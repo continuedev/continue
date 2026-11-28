@@ -1,6 +1,6 @@
 ---
 title: "Example MCP Servers"
-keywords: [mcp, integrations, sentry, slack, linear, posthog, supabase, netlify, atlassian, github, sanity, snyk, dlt, chrome-devtools]
+keywords: [mcp, integrations, sentry, slack, linear, posthog, supabase, netlify, atlassian, github, sanity, snyk, dlt, chrome-devtools, dealport]
 ---
 
 Ready-to-use MCP server configurations for popular tools and services. Copy these into your `config.yaml` to get started.
@@ -182,6 +182,35 @@ mcpServers:
 ```
 
 See also: [Chrome DevTools MCP guide](/guides/chrome-devtools-mcp-performance)
+
+## Dealport
+
+[Dealport](https://github.com/Dealport-HQ/dealport) (`com.dealport/dealport` on the Official MCP Registry) exposes 47 MCP tools across 28M+ cited US private company Records, commercial buildings, 50-state US property parcels, LLC officer unmasking, public filings, Projects, Playbooks, and double-opt-in owner outreach through Avery (Dealport's AI outreach specialist, who always discloses she is an AI). Omit `apiKey` to run keyless `$0.00` market sizing (`preview_companies`), or pass a workspace API key (`$5.00` free starting balance on pay-as-you-go; see [llms.txt](https://app.dealport.com/llms.txt)).
+
+**Remote (Streamable HTTP)**:
+
+```yaml
+mcpServers:
+  - name: Dealport
+    type: streamable-http
+    url: https://app.dealport.com/api/mcp
+    apiKey: ${{ secrets.DEALPORT_API_KEY }}
+```
+
+**Local (stdio)**:
+
+```yaml
+mcpServers:
+  - name: Dealport
+    command: npx
+    args:
+      - "-y"
+      - "dealport"
+      - "mcp"
+      - "serve"
+    env:
+      DP_API_KEY: ${{ secrets.DEALPORT_API_KEY }}
+```
 
 ## Other guides
 
