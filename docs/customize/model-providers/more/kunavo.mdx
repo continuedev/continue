@@ -4,9 +4,8 @@ sidebarTitle: "Kunavo"
 ---
 
 <Info>
-  [Kunavo](https://kunavo.com) is a hosted AI gateway that serves Claude,
-  Gemini and GPT models — plus image, video and music models — behind a single
-  OpenAI-compatible API key, with transparent per-token pricing.
+  [Kunavo](https://kunavo.com) serves Claude and GPT chat models through an
+  OpenAI-compatible API with prepaid, per-token pricing.
 </Info>
 
 <Tip>
@@ -78,8 +77,8 @@ so it works with Continue's `openai` provider and an `apiBase` override:
   </Tab>
 </Tabs>
 
-Model IDs are flat slugs (`claude-sonnet-4-6`, `gemini-3-6-flash`,
-`gpt-5-4` — no vendor prefix). The full catalog with live per-token pricing
+Model IDs are flat slugs (`claude-sonnet-4-6`, `gpt-6-luna`,
+`gpt-6-sol` — no vendor prefix). The full catalog with live per-token pricing
 is at [kunavo.com/models](https://kunavo.com/models).
 
 ## Recommended models
@@ -87,9 +86,9 @@ is at [kunavo.com/models](https://kunavo.com/models).
 | Role | Model | Why |
 | --- | --- | --- |
 | Chat / Edit | `claude-sonnet-4-6` | Value default for everyday agentic coding |
-| Hard refactors | `claude-opus-5` | Strongest reasoning; same price as the older `claude-opus-4-7` |
+| Hard refactors | `claude-opus-5` | Supports long-context code review |
 | Autocomplete / quick asks | `claude-haiku-4-5` | Fast and inexpensive |
-| High-volume, cost-sensitive | `gemini-3-6-flash` | Cheapest capable tier on the gateway |
+| High-volume, cost-sensitive | `gpt-6-luna` | Low per-token price for short chat requests |
 
 Failed requests are not billed, and one key covers every model on the
 gateway, so switching models is a one-line change in `config.yaml`.
