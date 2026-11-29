@@ -3,7 +3,7 @@ title: "FreeAITokens"
 description: "Configure FreeAITokens with Continue to use the free tiers of many AI providers through one local OpenAI-compatible endpoint"
 ---
 
-[FreeAITokens](https://github.com/timchosen/freeaitokens) is an open-source (MIT) local gateway that puts the free tiers of many AI providers behind one OpenAI-compatible endpoint, using your own keys. It picks a free model for each request, only among models with tool calling when the request has tools, and moves to another when one runs out.
+[FreeAITokens](https://github.com/timchosen/freeaitokens) is an open-source (MIT) local gateway that puts the free tiers of many AI providers behind one OpenAI-compatible endpoint, using your own keys plus some providers that need no key. It picks a free model for each request, only among models with tool calling when the request has tools, and moves to another when one runs out.
 
 ## Setup
 
@@ -58,6 +58,7 @@ Use the `openai` provider with the gateway's address. The model `free` lets the 
 
 ## Notes
 
+- Providers that need no key can be used even after you add keys. Some free tiers may train on prompts and answers (Kilo Gateway, which needs no key, is one), so check the providers' terms before sending anything sensitive.
 - Set `FREEAITOKENS_TOKEN` to the token from the startup banner.
 - To keep to one provider, use the provider's id as the model (for example `groq`); `npx freeaitokens list` shows them.
 - The gateway must be running while you use Continue.
