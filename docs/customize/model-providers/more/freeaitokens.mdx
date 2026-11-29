@@ -1,0 +1,64 @@
+---
+title: "FreeAITokens"
+description: "Configure FreeAITokens with Continue to use the free tiers of many AI providers through one local OpenAI-compatible endpoint"
+---
+
+[FreeAITokens](https://github.com/timchosen/freeaitokens) is an open-source (MIT) local gateway that puts the free tiers of many AI providers behind one OpenAI-compatible endpoint, using your own keys plus some providers that need no key. It picks a free model for each request, only among models with tool calling when the request has tools, and moves to another when one runs out.
+
+## Setup
+
+Add free provider keys (some providers need none), then start the gateway. The startup banner prints the endpoint and a local token:
+
+```bash
+npx freeaitokens add
+npx freeaitokens
+```
+
+## Configuration
+
+Use the `openai` provider with the gateway's address. The model `free` lets the gateway choose:
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: My Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: FreeAITokens
+      provider: openai
+      model: free
+      apiBase: http://127.0.0.1:4949/v1
+      apiKey: ${{ secrets.FREEAITOKENS_TOKEN }}
+      capabilities:
+        - tool_use
+      roles:
+        - chat
+        - edit
+        - apply
+  ```
+  </Tab>
+  <Tab title="JSON (Deprecated)">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "FreeAITokens",
+        "provider": "openai",
+        "model": "free",
+        "apiBase": "http://127.0.0.1:4949/v1",
+        "apiKey": "<YOUR_FREEAITOKENS_TOKEN>"
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## Notes
+
+- Providers that need no key can be used even after you add keys. Some free tiers may train on prompts and answers (Kilo Gateway, which needs no key, is one), so check the providers' terms before sending anything sensitive.
+- Set `FREEAITOKENS_TOKEN` to the token from the startup banner.
+- To keep to one provider, use the provider's id as the model (for example `groq`); `npx freeaitokens list` shows them.
+- The gateway must be running while you use Continue.
