@@ -254,6 +254,27 @@ describe("Configuration", () => {
     );
   });
 
+  it("should configure OpenLux OpenAI client with correct apiBase and apiKey", () => {
+    const openlux = constructLlmApi({
+      provider: "openlux",
+      apiKey: "sk-xxx",
+    });
+
+    expect((openlux as OpenAIApi).openai.baseURL).toBe(
+      "https://api.openlux.ai/v1/",
+    );
+    expect((openlux as OpenAIApi).openai.apiKey).toBe("sk-xxx");
+
+    const openlux2 = constructLlmApi({
+      provider: "openlux",
+      apiKey: "sk-xxx",
+      apiBase: "https://api.example.com",
+    });
+    expect((openlux2 as OpenAIApi).openai.baseURL).toBe(
+      "https://api.example.com",
+    );
+  });
+
   it("should configure Azure OpenAI client with root URL and trailing slash", () => {
     const azure = constructLlmApi({
       provider: "azure",
