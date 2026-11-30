@@ -1,3 +1,4 @@
+import { AmdTokenLab } from "./providers/amdTokenLab.js";
 import { Anthropic } from "./providers/anthropic.js";
 import { Azure } from "./providers/azure.js";
 import { Bedrock } from "./providers/bedrock.js";
@@ -29,6 +30,7 @@ export const allModelProviders: ModelProvider[] = [
   CometAPI,
   Inception,
   MiniMax,
+  AmdTokenLab,
   xAI,
   zAI,
 ];

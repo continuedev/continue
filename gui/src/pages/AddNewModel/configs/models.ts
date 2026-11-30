@@ -2788,6 +2788,80 @@ export const models: { [key: string]: ModelPackage } = {
     isOpenSource: true,
   },
 
+  // AMD Token Lab Models
+  amdTokenLabDeepSeekV41Flash: {
+    title: "DeepSeek V4.1 Flash",
+    description:
+      "DeepSeek's V4.1 Flash reasoning model with tool calling and image input. 1M token context window.",
+    params: {
+      title: "DeepSeek V4.1 Flash",
+      model: "DeepSeek-V4.1-Flash",
+      contextLength: 1_048_576,
+    },
+    providerOptions: ["amd-tokenlab"],
+    isOpenSource: false,
+  },
+  amdTokenLabDeepSeekV4Flash: {
+    title: "DeepSeek V4 Flash",
+    description:
+      "DeepSeek's V4 Flash reasoning model with tool calling. 1M token context window.",
+    params: {
+      title: "DeepSeek V4 Flash",
+      model: "DeepSeek-V4-Flash",
+      contextLength: 1_048_576,
+    },
+    providerOptions: ["amd-tokenlab"],
+    isOpenSource: false,
+  },
+  amdTokenLabQwen38_27B: {
+    title: "Qwen3.8 27B",
+    description:
+      "Qwen's 27B reasoning model with tool calling and image input. 256K context window.",
+    params: {
+      title: "Qwen3.8 27B",
+      model: "Qwen3.8-27B",
+      contextLength: 262_144,
+    },
+    providerOptions: ["amd-tokenlab"],
+    isOpenSource: false,
+  },
+  amdTokenLabGemma4_31B: {
+    title: "Gemma 4 31B IT",
+    description:
+      "Google's Gemma 4 31B instruction-tuned model with tool calling and image input. 256K context window.",
+    params: {
+      title: "Gemma 4 31B IT",
+      model: "Gemma-4-31B-IT",
+      contextLength: 262_144,
+    },
+    providerOptions: ["amd-tokenlab"],
+    isOpenSource: false,
+  },
+  amdTokenLabMiniCPMV47_35B: {
+    title: "MiniCPM-V 4.7 35B A3B",
+    description:
+      "OpenBMB's MiniCPM-V 4.7 mixture-of-experts vision model with tool calling. 256K context window.",
+    params: {
+      title: "MiniCPM-V 4.7 35B A3B",
+      model: "MiniCPM-V-4.7-35B-A3B",
+      contextLength: 262_144,
+    },
+    providerOptions: ["amd-tokenlab"],
+    isOpenSource: false,
+  },
+  amdTokenLabMiniCPM5_2B: {
+    title: "MiniCPM5 2B",
+    description:
+      "OpenBMB's small and fast MiniCPM5 2B text model with tool calling. 128K context window.",
+    params: {
+      title: "MiniCPM5 2B",
+      model: "MiniCPM5-2B",
+      contextLength: 131_072,
+    },
+    providerOptions: ["amd-tokenlab"],
+    isOpenSource: false,
+  },
+
   AUTODETECT: {
     title: "Autodetect",
     description:

@@ -412,6 +412,22 @@ export const PROVIDER_TOOL_SUPPORT: Record<string, (model: string) => boolean> =
         !!lower.match(/\bo[1-9]\b/)
       );
     },
+    "amd-tokenlab": (model) => {
+      // https://notebooks.amd.com/tokenlab
+      // All chat models on Token Lab accept tools/tool_choice except the 1B
+      // MiniCPM-V model, whose tool calls are not reliable enough for agent mode.
+      const lower = model.toLowerCase();
+      if (lower.startsWith("minicpm-v-4.7-1b")) {
+        return false;
+      }
+      return [
+        "deepseek-v4",
+        "gemma-4",
+        "qwen3",
+        "minicpm-v-4.7",
+        "minicpm5",
+      ].some((prefix) => lower.startsWith(prefix));
+    },
     zAI: (model) => {
       const lower = model.toLowerCase();
       return !!lower.match(/^glm-[4-9]/);

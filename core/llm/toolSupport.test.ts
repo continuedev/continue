@@ -380,6 +380,24 @@ describe("PROVIDER_TOOL_SUPPORT", () => {
     });
   });
 
+  describe("amd-tokenlab", () => {
+    const supportsFn = PROVIDER_TOOL_SUPPORT["amd-tokenlab"];
+
+    it("should return true for tool-capable Token Lab models", () => {
+      expect(supportsFn("DeepSeek-V4.1-Flash")).toBe(true);
+      expect(supportsFn("DeepSeek-V4-Flash")).toBe(true);
+      expect(supportsFn("Gemma-4-31B-IT")).toBe(true);
+      expect(supportsFn("Qwen3.8-27B")).toBe(true);
+      expect(supportsFn("MiniCPM-V-4.7-35B-A3B")).toBe(true);
+      expect(supportsFn("MiniCPM5-2B")).toBe(true);
+    });
+
+    it("should return false for MiniCPM-V-4.7-1B and unknown models", () => {
+      expect(supportsFn("MiniCPM-V-4.7-1B")).toBe(false);
+      expect(supportsFn("some-other-model")).toBe(false);
+    });
+  });
+
   describe("edge cases", () => {
     it("should handle empty model names", () => {
       expect(PROVIDER_TOOL_SUPPORT["anthropic"]("")).toBe(false);
