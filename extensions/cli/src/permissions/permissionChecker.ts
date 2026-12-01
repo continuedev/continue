@@ -6,8 +6,38 @@ import {
   PermissionCheckResult,
   PermissionPolicy,
   ToolCallRequest,
+  ToolPermissionPolicy,
   ToolPermissions,
 } from "./types.js";
+
+// Characters a single plain command needs. Anything else (`;`, `&`, `|`,
+// `<`, `>`, backticks, `$`, parentheses, braces, newlines) can chain, pipe,
+// redirect, expand or substitute in bash or PowerShell.
+const PLAIN_COMMAND = /^[\w \t\-.,/\\=:@%+~^!#*?[\]"']*$/;
+
+/**
+ * A command pattern like Bash(ls*) approves one command. If the command uses
+ * shell syntax beyond a plain command, the shell may run more than that, so an
+ * allow rule only covers it when its pattern matches the whole command exactly
+ * (no wildcards, which could stand in for further commands). This applies to
+ * both the Bash(...) form and argumentMatches.command. Ask and exclude rules
+ * still match, so they keep applying to compound commands.
+ */
+function allowRuleCoversCommand(
+  policy: ToolPermissionPolicy,
+  toolCall: ToolCallRequest,
+): boolean {
+  const command = toolCall.arguments?.command;
+  if (toolCall.name !== "Bash" || typeof command !== "string") return true;
+  if (PLAIN_COMMAND.test(command)) return true;
+
+  const patterns = [
+    policy.tool.match(/^Bash\((.+)\)$/)?.[1],
+    policy.argumentMatches?.command,
+  ].filter((pattern): pattern is string => typeof pattern === "string");
+
+  return patterns.every((pattern) => !/[*?]/.test(pattern));
+}
 
 /**
  * Checks if a tool name matches a pattern.
@@ -138,7 +168,9 @@ export function checkToolPermission(
   for (const policy of policies) {
     if (
       matchesToolPattern(toolCall.name, policy.tool, toolCall.arguments) &&
-      matchesArguments(toolCall.arguments, policy.argumentMatches)
+      matchesArguments(toolCall.arguments, policy.argumentMatches) &&
+      (policy.permission !== "allow" ||
+        allowRuleCoversCommand(policy, toolCall))
     ) {
       basePermission = policy.permission;
       matchedPolicy = policy;
