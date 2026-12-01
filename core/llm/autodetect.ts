@@ -74,6 +74,7 @@ const PROVIDER_HANDLES_TEMPLATING: string[] = [
   "nous",
   "zAI",
   "tensorix",
+  "amd-tokenlab",
   // TODO add these, change to inverted logic so only the ones that need templating are hardcoded
   // Asksage.ts
   // Azure.ts
@@ -133,6 +134,7 @@ const PROVIDER_SUPPORTS_IMAGES: string[] = [
   "watsonx",
   "zAI",
   "tensorix",
+  "amd-tokenlab",
 ];
 
 const MODEL_SUPPORTS_IMAGES: RegExp[] = [
@@ -153,6 +155,7 @@ const MODEL_SUPPORTS_IMAGES: RegExp[] = [
   /\bgemma-?[34](?!n)/, // gemma3/gemma4 support vision, but gemma3n doesn't!
   /\b(pali|med)gemma/,
   /qwen(.*)vl/,
+  /minicpm-v/,
   /mistral-small/,
   /mistral-medium/,
 ];
@@ -253,6 +256,7 @@ const PARALLEL_PROVIDERS: string[] = [
   "scaleway",
   "minimax",
   "tensorix",
+  "amd-tokenlab",
 ];
 
 function llmCanGenerateInParallel(provider: string, model: string): boolean {
