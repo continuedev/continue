@@ -76,28 +76,34 @@ export const defaultApplyPrompt: PromptTemplateFunction = (
   _history,
   otherData,
 ) => {
+  const markdownFence = otherData.markdown_fence;
+  const fence = markdownFence ?? "```";
   return [
     {
       role: "user",
-      content: dedent`
+      content:
+        dedent`
         ORIGINAL CODE:
-        \`\`\`
+        ${fence}
         ${otherData.original_code}
-        \`\`\`
+        ${fence}
 
         SUGGESTED EDIT:
-        \`\`\`
+        ${fence}
         ${otherData.new_code}
-        \`\`\`
+        ${fence}
 
         Apply the SUGGESTED EDIT to the ORIGINAL CODE. Output the complete modified file.
         - Output ONLY code. Do NOT explain, summarize, or describe changes.
         - Leave existing comments in place unless changes require modifying them.
-        - Preserve all unchanged code exactly as-is.`,
+        - Preserve all unchanged code exactly as-is.` +
+        (markdownFence
+          ? `\n- Keep the Markdown fences in the file. End the response with a line containing only ${fence}.`
+          : ""),
     },
     {
       role: "assistant",
-      content: `\`\`\`\n`,
+      content: `${fence}${markdownFence ? "markdown" : ""}\n`,
     },
   ];
 };
