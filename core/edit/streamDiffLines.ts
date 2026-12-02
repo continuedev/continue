@@ -18,11 +18,16 @@ import {
   stopAtLines,
 } from "../autocomplete/filtering/streamTransforms/lineStream";
 import { streamDiff } from "../diff/streamDiff";
-import { streamLines } from "../diff/util";
+import { LineStream, streamLines } from "../diff/util";
 import { getSystemMessageWithRules } from "../llm/rules/getSystemMessageWithRules";
 import { gptEditPrompt } from "../llm/templates/edit";
 import { defaultApplyPrompt } from "../llm/templates/edit/gpt";
 import { findLast } from "../util/findLast";
+import {
+  collectAllLines,
+  headerIsMarkdown,
+  isMarkdownFile,
+} from "../utils/markdownUtils";
 
 import { recursiveStream } from "./recursiveStream";
 
@@ -46,16 +51,43 @@ function constructEditPrompt(
 
 function constructApplyPrompt(
   originalCode: string,
-  newCode: string,
+  options: Extract<StreamDiffLinesPayload, { type: "apply" }>,
   llm: ILLM,
 ) {
   const template = llm.promptTemplates?.apply ?? defaultApplyPrompt;
-  const rendered = llm.renderPromptTemplate(template, [], {
+  const markdownFence =
+    template === defaultApplyPrompt &&
+    (headerIsMarkdown(options.language?.toLowerCase() ?? "") ||
+      isMarkdownFile(options.fileUri))
+      ? getMarkdownApplyFence(originalCode, options.newCode)
+      : undefined;
+  const prompt = llm.renderPromptTemplate(template, [], {
     original_code: originalCode,
-    new_code: newCode,
+    new_code: options.newCode,
+    ...(markdownFence ? { markdown_fence: markdownFence } : {}),
   });
 
-  return rendered;
+  return { prompt, markdownFence };
+}
+
+function getMarkdownApplyFence(originalCode: string, newCode: string): string {
+  // The response wrapper must be longer than the fences inside either input.
+  let length = 4;
+  for (const match of `${originalCode}\n${newCode}`.matchAll(/`{3,}/g)) {
+    length = Math.max(length, match[0].length + 1);
+  }
+  return "`".repeat(length);
+}
+
+async function* unwrapMarkdownApply(lines: LineStream, fence: string) {
+  const response = await collectAllLines(lines);
+  const first = response.findIndex((line) => line.trim() !== "");
+  const start = response[first]?.trim() === `${fence}markdown` ? first + 1 : 0;
+
+  for (let index = start; index < response.length; index++) {
+    if (response[index].trim() === fence) return;
+    yield response[index];
+  }
 }
 
 export async function* addIndentation(
@@ -95,13 +127,14 @@ export async function* streamDiffLines(
     oldLines = [];
   }
 
-  // Defaults to creating an edit prompt
-  // For apply can be overridden with simply apply prompt
+  const apply =
+    type === "apply" && !overridePrompt
+      ? constructApplyPrompt(oldLines.join("\n"), options, llm)
+      : undefined;
   let prompt =
     overridePrompt ??
-    (type === "apply"
-      ? constructApplyPrompt(oldLines.join("\n"), options.newCode, llm)
-      : constructEditPrompt(prefix, highlighted, suffix, llm, input, language));
+    apply?.prompt ??
+    constructEditPrompt(prefix, highlighted, suffix, llm, input, language);
 
   // Rules can be included with edit prompt
   // If any rules are present this will result in using chat instead of legacy completion
@@ -166,18 +199,24 @@ export async function* streamDiffLines(
 
   let lines = streamLines(completion);
 
-  lines = filterEnglishLinesAtStart(lines);
-  lines = filterCodeBlockLines(lines);
-  lines = stopAtLines(lines, () => {});
-  lines = skipLines(lines);
-  lines = removeTrailingWhitespace(lines);
-  if (inept) {
-    // lines = fixCodeLlamaFirstLineIndentation(lines);
-    lines = filterEnglishLinesAtEnd(lines);
+  if (apply?.markdownFence) {
+    lines = unwrapMarkdownApply(lines, apply.markdownFence);
+  } else {
+    lines = filterEnglishLinesAtStart(lines);
+    lines = filterCodeBlockLines(lines);
+    lines = stopAtLines(lines, () => {});
+    lines = skipLines(lines);
+    lines = removeTrailingWhitespace(lines);
+    if (inept) {
+      // lines = fixCodeLlamaFirstLineIndentation(lines);
+      lines = filterEnglishLinesAtEnd(lines);
+    }
   }
 
   let diffLines = streamDiff(oldLines, lines);
-  diffLines = filterLeadingAndTrailingNewLineInsertion(diffLines);
+  if (!apply?.markdownFence) {
+    diffLines = filterLeadingAndTrailingNewLineInsertion(diffLines);
+  }
   if (highlighted.length === 0) {
     const line = prefix.split("\n").slice(-1)[0];
     const indentation = line.slice(0, line.length - line.trimStart().length);
