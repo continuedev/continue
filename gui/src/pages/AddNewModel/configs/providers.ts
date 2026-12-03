@@ -1270,6 +1270,26 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     packages: [{ ...models.AUTODETECT }],
     apiKeyUrl: "https://app.tensorix.ai",
   },
+  uncensoredlabs: {
+    title: "UncensoredLabs",
+    provider: "uncensoredlabs",
+    description:
+      "Privacy-first OpenAI-compatible API gateway for abliterated and standard DeepSeek, GLM, Kimi, and MiniMax models.",
+    longDescription:
+      "To get started with UncensoredLabs, create an account (email or anonymous Account Key) and generate an API key at [uncensoredlabs.dev/dashboard/keys](https://uncensoredlabs.dev/dashboard/keys).",
+    tags: [ModelProviderTags.RequiresApiKey, ModelProviderTags.OpenSource],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your UncensoredLabs API key",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://uncensoredlabs.dev/dashboard/keys",
+  },
   venice: {
     title: "Venice",
     provider: "venice",

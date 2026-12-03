@@ -1,0 +1,66 @@
+---
+title: "UncensoredLabs"
+description: "Configure UncensoredLabs with Continue to access abliterated and standard DeepSeek, GLM, Kimi, and MiniMax models through a single OpenAI-compatible API gateway"
+---
+
+[UncensoredLabs](https://uncensoredlabs.dev) is a privacy-first OpenAI- and Anthropic-compatible API gateway providing access to abliterated and standard DeepSeek V4.1 Flash, GLM-5.3, Kimi K3.1 Pro, and MiniMax M3.1 Flash models. Pay-as-you-go with no subscription required, zero prompt/response retention, and a $0.10 free signup trial credit for eligible new accounts.
+
+<Info>
+  You can create an API key at
+  [uncensoredlabs.dev/dashboard/keys](https://uncensoredlabs.dev/dashboard/keys)
+  and view live model IDs at
+  [uncensoredlabs.dev/models](https://uncensoredlabs.dev/models).
+</Info>
+
+## Chat & Agent Model
+
+We recommend configuring **deepseek-v4.1-flash-1017-abliterated** (or **glm-5.3-abliterated** / **deepseek-v4.1-flash-fast**) as your chat and editing model.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: DeepSeek V4.1 Flash 1017 Abliterated
+        provider: uncensoredlabs
+        model: deepseek-v4.1-flash-1017-abliterated
+        apiKey: <YOUR_UNCENSOREDLABS_API_KEY>
+        roles:
+          - chat
+          - edit
+          - apply
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "DeepSeek V4.1 Flash 1017 Abliterated",
+          "provider": "uncensoredlabs",
+          "model": "deepseek-v4.1-flash-1017-abliterated",
+          "apiKey": "<YOUR_UNCENSOREDLABS_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Available Models
+
+All live models can be discovered automatically (`AUTODETECT`) via `GET https://uncensoredlabs.dev/v1/models`:
+
+- `deepseek-v4.1-flash-1017-abliterated`
+- `deepseek-v4.1-flash-abliterated-fast`
+- `deepseek-v4.1-flash-fast`
+- `glm-5.3-abliterated`
+- `glm-5.3-flash-abliterated`
+- `kimi-k3.1-pro-abliterated`
+- `kimi-k3.1-pro`
+- `minimax-m3.1-flash`
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/UncensoredLabs.ts)
