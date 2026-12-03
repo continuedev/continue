@@ -726,6 +726,27 @@ describe("Permission Checker", () => {
       mockEvaluateToolCallPolicy.mockClear();
     });
 
+    it("should return ask for a chained command that a prefix allow rule does not cover", () => {
+      mockEvaluateToolCallPolicy.mockReturnValue("allowedWithoutPermission");
+
+      const result = checkToolPermission(
+        { name: "Bash", arguments: { command: "ls; rm -rf ~" } },
+        {
+          policies: [
+            { tool: "Bash(ls*)", permission: "allow" },
+            { tool: "Bash", permission: "ask" },
+          ],
+        },
+      );
+
+      // The user-preference branch returns the policy loop's result.
+      expect(result.permission).toBe("ask");
+      expect(mockEvaluateToolCallPolicy).toHaveBeenCalledWith(
+        "allowedWithPermission", // converted from "ask"
+        { command: "ls; rm -rf ~" },
+      );
+    });
+
     describe("User has Bash in 'allow' mode", () => {
       const permissions: ToolPermissions = {
         policies: [
