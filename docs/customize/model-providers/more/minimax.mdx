@@ -17,9 +17,9 @@ sidebarTitle: "MiniMax"
   schema: v1
 
   models:
-    - name: MiniMax M2.7
+    - name: MiniMax M4
       provider: minimax
-      model: MiniMax-M2.7
+      model: MiniMax-M4
       apiKey: <YOUR_MINIMAX_API_KEY>
   ```
   </Tab>
@@ -28,9 +28,9 @@ sidebarTitle: "MiniMax"
   {
     "models": [
       {
-        "title": "MiniMax M2.7",
+        "title": "MiniMax M4",
         "provider": "minimax",
-        "model": "MiniMax-M2.7",
+        "model": "MiniMax-M4",
         "apiKey": "<YOUR_MINIMAX_API_KEY>"
       }
     ]
@@ -43,7 +43,9 @@ sidebarTitle: "MiniMax"
 
 | Model | Description |
 | :---- | :---------- |
-| `MiniMax-M2.7` | Latest flagship model with enhanced reasoning and coding. 204K context window. |
+| `MiniMax-M4` | Multimodal model with a 1,000,000-token context window and up to 262,144 output tokens. |
+| `MiniMax-M3` | Multimodal model with a 1,000,000-token context window. |
+| `MiniMax-M2.7` | Model with enhanced reasoning and coding. 204K context window. |
 | `MiniMax-M2.7-highspeed` | High-speed version of M2.7 for low-latency scenarios. 204K context window. |
 | `MiniMax-M2.5` | Peak performance with ultimate value. 204K context window. |
 | `MiniMax-M2.5-highspeed` | Same performance, faster and more agile. 204K context window. |
@@ -52,4 +54,4 @@ sidebarTitle: "MiniMax"
 
 - MiniMax uses an OpenAI-compatible API at `https://api.minimax.io/v1`
 - Set the `MINIMAX_API_KEY` environment variable or configure `apiKey` in your config
-- For users in China, set `apiBase` to `https://api.minimaxi.com/v1/`
+- For users in China, set `apiBase` to `https://api.minimax.cn/v1/`

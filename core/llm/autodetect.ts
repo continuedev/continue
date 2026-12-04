@@ -112,6 +112,7 @@ const PROVIDER_HANDLES_TEMPLATING: string[] = [
 ];
 
 const PROVIDER_SUPPORTS_IMAGES: string[] = [
+  "minimax",
   "openai",
   "ollama",
   "lemonade",
@@ -136,6 +137,7 @@ const PROVIDER_SUPPORTS_IMAGES: string[] = [
 ];
 
 const MODEL_SUPPORTS_IMAGES: RegExp[] = [
+  /^minimax[- ]m[34]$/,
   /llava/,
   /gpt-4-turbo/,
   /gpt-4o/,

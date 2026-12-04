@@ -2685,10 +2685,32 @@ export const models: { [key: string]: ModelPackage } = {
     providerOptions: ["sambanova"],
     isOpenSource: true,
   },
+  minimaxM4: {
+    title: "MiniMax M4",
+    description: "Multimodal model with a 1M token context window.",
+    params: {
+      title: "MiniMax M4",
+      model: "MiniMax-M4",
+      contextLength: 1_000_000,
+    },
+    providerOptions: ["minimax"],
+    isOpenSource: true,
+  },
+  minimaxM3: {
+    title: "MiniMax M3",
+    description: "Multimodal model with a 1M token context window.",
+    params: {
+      title: "MiniMax M3",
+      model: "MiniMax-M3",
+      contextLength: 1_000_000,
+    },
+    providerOptions: ["minimax"],
+    isOpenSource: false,
+  },
   minimaxM27: {
     title: "MiniMax M2.7",
     description:
-      "Latest flagship model with enhanced reasoning and coding capabilities. 204K context window.",
+      "Previous flagship model with enhanced reasoning and coding capabilities. 204K context window.",
     params: {
       title: "MiniMax M2.7",
       model: "MiniMax-M2.7",
@@ -2709,6 +2731,7 @@ export const models: { [key: string]: ModelPackage } = {
     providerOptions: ["minimax"],
     isOpenSource: false,
   },
+
   minimaxM25: {
     title: "MiniMax M2.5",
     description:

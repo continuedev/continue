@@ -1,14 +1,34 @@
-import { ModelProvider } from "../types.js";
+import { MediaType, ModelProvider } from "../types.js";
 
 export const MiniMax: ModelProvider = {
   models: [
+    {
+      model: "MiniMax-M4",
+      displayName: "MiniMax M4",
+      contextLength: 1000000,
+      maxCompletionTokens: 262144,
+      description: "Multimodal model with a 1M token context window.",
+      mediaTypes: [MediaType.Text, MediaType.Image],
+      regex: /^MiniMax-M4$/i,
+      recommendedFor: ["chat"],
+    },
+    {
+      model: "MiniMax-M3",
+      displayName: "MiniMax M3",
+      contextLength: 1000000,
+      maxCompletionTokens: 131072,
+      description: "Multimodal model with a 1M token context window.",
+      mediaTypes: [MediaType.Text, MediaType.Image],
+      regex: /MiniMax-M3$/i,
+      recommendedFor: ["chat"],
+    },
     {
       model: "MiniMax-M2.7",
       displayName: "MiniMax M2.7",
       contextLength: 204800,
       maxCompletionTokens: 192000,
       description:
-        "Latest flagship model with enhanced reasoning and coding capabilities.",
+        "Previous flagship model with enhanced reasoning and coding capabilities.",
       regex: /MiniMax-M2\.7$/i,
       recommendedFor: ["chat"],
     },

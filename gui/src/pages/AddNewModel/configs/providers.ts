@@ -575,6 +575,8 @@ Select the \`GPT-4o\` model below to complete your provider configuration, but n
       },
     ],
     packages: [
+      models.minimaxM4,
+      models.minimaxM3,
       models.minimaxM27,
       models.minimaxM27Highspeed,
       models.minimaxM25,
