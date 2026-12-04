@@ -1,0 +1,113 @@
+---
+title: "How to Configure Brocoding with Continue"
+sidebarTitle: "Brocoding"
+description: "Configure Brocoding with Continue to access Claude, GPT, Gemini, DeepSeek, Grok and other models through a single OpenAI-compatible API gateway"
+---
+
+[Brocoding](https://brocod.ing) is an OpenAI-compatible API gateway that serves Claude, GPT, Gemini, DeepSeek, Grok, Kimi and GLM models behind one API key and one base URL, `https://brocod.ing/v1`. Pricing is pay-per-token with no subscription.
+
+<Info>
+  Get an API key from [brocod.ing/keys](https://brocod.ing/keys). API documentation is
+  available at [brocod.ing/docs](https://brocod.ing/docs).
+</Info>
+
+Brocoding does not need a dedicated provider entry in Continue: use the built-in `openai`
+provider and point `apiBase` at the gateway.
+
+## Chat Model
+
+We recommend configuring **claude-sonnet-5.5** as your chat model.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: Claude Sonnet 5.5
+        provider: openai
+        model: claude-sonnet-5.5
+        apiBase: https://brocod.ing/v1/
+        apiKey: <YOUR_BROCODING_API_KEY>
+        roles:
+          - chat
+          - edit
+          - apply
+    ```
+    </Tab>
+    <Tab title="JSON (Deprecated)">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "Claude Sonnet 5.5",
+          "provider": "openai",
+          "model": "claude-sonnet-5.5",
+          "apiBase": "https://brocod.ing/v1/",
+          "apiKey": "<YOUR_BROCODING_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Autocomplete Model
+
+**deepseek-v4.1** is the cheapest option for fast autocomplete requests.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: DeepSeek V4.1 Flash
+        provider: openai
+        model: deepseek-v4.1
+        apiBase: https://brocod.ing/v1/
+        apiKey: <YOUR_BROCODING_API_KEY>
+        roles:
+          - autocomplete
+    ```
+    </Tab>
+    <Tab title="JSON (Deprecated)">
+    ```json title="config.json"
+    {
+      "tabAutocompleteModel": {
+        "title": "DeepSeek V4.1 Flash",
+        "provider": "openai",
+        "model": "deepseek-v4.1",
+        "apiBase": "https://brocod.ing/v1/",
+        "apiKey": "<YOUR_BROCODING_API_KEY>"
+      }
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Available Models
+
+Model IDs are passed through as-is. The full list, with context windows and per-token
+pricing, is on the [Brocoding models page](https://brocod.ing/models).
+
+| Model | Model ID |
+| ----- | -------- |
+| Claude Opus 5.5 | `claude-opus-5.5` |
+| Claude Sonnet 5.5 | `claude-sonnet-5.5` |
+| Claude Haiku 5.5 | `claude-haiku-5.5` |
+| GPT 6.2 Sol | `gpt-6.2-sol` |
+| GPT 6.2 Astra | `gpt-6.2-astra` |
+| Gemini 4 Carbon | `gemini-4-carbon` |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen` |
+| DeepSeek V4.1 Flash | `deepseek-v4.1` |
+| Grok 4.7 | `grok-4.7` |
+| GLM 5.3 | `glm-5.3` |
+| Kimi K3.1 Pro | `kimi-k3.1-pro` |
+
+The gateway also exposes the OpenAI Responses API at the same base URL, so models that
+support it can be used with `useResponsesApi: true`.
