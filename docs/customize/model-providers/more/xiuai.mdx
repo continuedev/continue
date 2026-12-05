@@ -1,0 +1,92 @@
+---
+title: "XiuAI"
+description: "Configure XiuAI with Continue to access Claude, GPT, Gemini, DeepSeek, Qwen, GLM, and Kimi models through a single OpenAI-compatible API gateway"
+---
+
+[XiuAI](https://xiu.ai) is a pay-as-you-go API gateway providing access to Claude, GPT, Gemini, DeepSeek, Qwen, GLM, and Kimi models with one API key.
+
+<Info>
+  You can create an API key in the
+  [XiuAI Console](https://router.xiu.ai/console/keys) and view live model IDs
+  and pricing at [xiu.ai/pricing](https://xiu.ai/pricing).
+</Info>
+
+## Chat Model
+
+We recommend configuring **claude-sonnet-4-6** or **gpt-6-sol** as your chat model.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: Claude Sonnet 4.6 (XiuAI)
+        provider: xiuai
+        model: claude-sonnet-4-6
+        apiKey: <YOUR_XIUAI_API_KEY>
+        roles:
+          - chat
+          - edit
+          - apply
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "Claude Sonnet 4.6 (XiuAI)",
+          "provider": "xiuai",
+          "model": "claude-sonnet-4-6",
+          "apiKey": "<YOUR_XIUAI_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Autocomplete Model
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: DeepSeek V4 Pro (XiuAI)
+        provider: xiuai
+        model: deepseek-v4-pro
+        apiKey: <YOUR_XIUAI_API_KEY>
+        roles:
+          - autocomplete
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "DeepSeek V4 Pro (XiuAI)",
+          "provider": "xiuai",
+          "model": "deepseek-v4-pro",
+          "apiKey": "<YOUR_XIUAI_API_KEY>"
+        }
+      ],
+      "tabAutocompleteModel": {
+        "title": "DeepSeek V4 Pro (XiuAI)",
+        "provider": "xiuai",
+        "model": "deepseek-v4-pro",
+        "apiKey": "<YOUR_XIUAI_API_KEY>"
+      }
+    }
+    ```
+    </Tab>
+</Tabs>
+
+See the full [XiuAI Integration Docs](https://docs.xiu.ai/en/router/integrations/) and [View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/XiuAI.ts).

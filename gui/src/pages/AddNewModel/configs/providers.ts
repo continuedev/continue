@@ -1270,6 +1270,26 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     packages: [{ ...models.AUTODETECT }],
     apiKeyUrl: "https://app.tensorix.ai",
   },
+  xiuai: {
+    title: "XiuAI",
+    provider: "xiuai",
+    description:
+      "XiuAI is a pay-as-you-go API gateway providing Claude, GPT, Gemini, DeepSeek, Qwen, GLM, and Kimi models through one API key.",
+    longDescription:
+      "To get started with XiuAI, create an account and issue an API key at [router.xiu.ai/console/keys](https://router.xiu.ai/console/keys).",
+    tags: [ModelProviderTags.RequiresApiKey, ModelProviderTags.OpenSource],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your XiuAI API key",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://router.xiu.ai/console/keys",
+  },
   venice: {
     title: "Venice",
     provider: "venice",
