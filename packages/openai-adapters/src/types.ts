@@ -61,6 +61,7 @@ export const OpenAIConfigSchema = BasePlusConfig.extend({
     z.literal("scaleway"),
     z.literal("tensorix"),
     z.literal("ncompass"),
+    z.literal("outrcore"),
     z.literal("relace"),
     z.literal("huggingface-inference-api"),
   ]),

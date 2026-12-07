@@ -1,0 +1,48 @@
+---
+title: "OutrCore"
+description: "Configure OutrCore Cloud with Continue for strict Zero Data Retention inference via an OpenAI-compatible API"
+---
+
+[OutrCore Cloud](https://outrcore.com/cloud) provides an OpenAI-compatible inference API with Strict Zero Data Retention (`X-OutrCore-ZDR: strict`), automatic prompt prefix caching, and instant developer onboarding (including a $5 GitHub free trial with no card required).
+
+<Info>
+  You can obtain an API key at [outrcore.com/cloud](https://outrcore.com/cloud) or browse live models and pricing at [api.outrcore.com/v1/models](https://api.outrcore.com/v1/models).
+</Info>
+
+## Chat Model
+
+We recommend **qwen/qwen3.8-27b** (262,144 context) for coding and reasoning, **ornith-ai/Ornith-1.5-35B-A3B** (131,072 context) for high-throughput generation, or **thinkingmachines/Inkling-2-Mini** (131,072 context) for multimodal vision + text tasks.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: Qwen 3.8 27B (OutrCore)
+        provider: outrcore
+        model: qwen/qwen3.8-27b
+        apiKey: <YOUR_OUTRCORE_API_KEY>
+        roles:
+          - chat
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "Qwen 3.8 27B (OutrCore)",
+          "provider": "outrcore",
+          "model": "qwen/qwen3.8-27b",
+          "apiKey": "<YOUR_OUTRCORE_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/OutrCore.ts)
