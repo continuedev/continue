@@ -47,6 +47,7 @@ import Nebius from "./Nebius";
 import Nous from "./Nous";
 import Novita from "./Novita";
 import Nvidia from "./Nvidia";
+import OutrCore from "./OutrCore";
 import Ollama from "./Ollama";
 import OpenAI from "./OpenAI";
 import OpenRouter from "./OpenRouter";
@@ -125,6 +126,7 @@ export const LLMClasses = [
   xAI,
   SiliconFlow,
   Tensorix,
+  OutrCore,
   Scaleway,
   Relace,
   Inception,

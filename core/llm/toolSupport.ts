@@ -485,6 +485,14 @@ export const PROVIDER_TOOL_SUPPORT: Record<string, (model: string) => boolean> =
 
       return false;
     },
+    outrcore: (model) => {
+      const lower = model.toLowerCase();
+      return (
+        lower.includes("qwen3.8") ||
+        lower.includes("ornith") ||
+        lower.includes("inkling")
+      );
+    },
   };
 
 export function isRecommendedAgentModel(modelName: string): boolean {

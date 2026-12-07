@@ -19,6 +19,7 @@ import Scaleway from "./Scaleway.js";
 import Venice from "./Venice.js";
 import Moonshot from "./Moonshot.js";
 import Novita from "./Novita.js";
+import OutrCore from "./OutrCore.js";
 import SiliconFlow from "./SiliconFlow.js";
 import Kindo from "./Kindo.js";
 import Azure from "./Azure.js";
@@ -456,4 +457,9 @@ createOpenAISubclassTests(Nebius, {
 createOpenAISubclassTests(OVHcloud, {
   providerName: "ovhcloud",
   defaultApiBase: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/",
+});
+
+createOpenAISubclassTests(OutrCore, {
+  providerName: "outrcore",
+  defaultApiBase: "https://api.outrcore.com/v1/",
 });

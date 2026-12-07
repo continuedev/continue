@@ -73,6 +73,7 @@ const PROVIDER_HANDLES_TEMPLATING: string[] = [
   "docker",
   "nous",
   "zAI",
+  "outrcore",
   "tensorix",
   // TODO add these, change to inverted logic so only the ones that need templating are hardcoded
   // Asksage.ts
@@ -132,6 +133,7 @@ const PROVIDER_SUPPORTS_IMAGES: string[] = [
   "ovhcloud",
   "watsonx",
   "zAI",
+  "outrcore",
   "tensorix",
 ];
 
@@ -252,6 +254,7 @@ const PARALLEL_PROVIDERS: string[] = [
   "function-network",
   "scaleway",
   "minimax",
+  "outrcore",
   "tensorix",
 ];
 

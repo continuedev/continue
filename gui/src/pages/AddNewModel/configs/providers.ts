@@ -1270,6 +1270,27 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     packages: [{ ...models.AUTODETECT }],
     apiKeyUrl: "https://app.tensorix.ai",
   },
+  outrcore: {
+    title: "OutrCore",
+    provider: "outrcore",
+    refPage: "outrcore",
+    description:
+      "OpenAI-compatible inference with Strict Zero Data Retention, prompt caching, and a $5 GitHub free trial.",
+    longDescription:
+      "OutrCore Cloud offers OpenAI-compatible inference for Qwen 3.8 27B (262K ctx), Ornith 1.5 35B-A3B, and Inkling 2 Mini with Strict Zero Data Retention (`X-OutrCore-ZDR: strict`). Obtain an API key or claim a $5 GitHub free trial at [outrcore.com/cloud](https://outrcore.com/cloud).",
+    tags: [ModelProviderTags.RequiresApiKey, ModelProviderTags.OpenSource],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your OutrCore API key",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://outrcore.com/cloud",
+  },
   venice: {
     title: "Venice",
     provider: "venice",
