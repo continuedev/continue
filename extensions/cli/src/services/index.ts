@@ -87,7 +87,8 @@ export async function initializeServices(initOptions: ServiceInitOptions = {}) {
     const path = await import("path");
 
     const CONFIG_PATH = path.join(env.continueHome, "config.yaml");
-    await createOrUpdateConfig(process.env.ANTHROPIC_API_KEY);
+    // Resolve the environment key at load time without persisting its value.
+    await createOrUpdateConfig("${{ secrets.ANTHROPIC_API_KEY }}");
 
     // Update options to use the created config
     commandOptions.config = CONFIG_PATH;

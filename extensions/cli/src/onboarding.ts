@@ -76,7 +76,7 @@ export async function runOnboardingFlow(
     // In test/CI environment, check for ANTHROPIC_API_KEY first
     if (process.env.ANTHROPIC_API_KEY) {
       console.log(chalk.blue("✓ Using ANTHROPIC_API_KEY from environment"));
-      await createOrUpdateConfig(process.env.ANTHROPIC_API_KEY);
+      await createOrUpdateConfig("${{ secrets.ANTHROPIC_API_KEY }}");
       console.log(chalk.gray(`  Config saved to: ${CONFIG_PATH}`));
       return false;
     }

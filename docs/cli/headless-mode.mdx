@@ -8,6 +8,12 @@ Run `cn -p "your prompt"` to execute a single task without an interactive sessio
 cn -p "Generate a conventional commit message for the staged changes"
 ```
 
+When `ANTHROPIC_API_KEY` is set and `--config` is omitted, the CLI creates or
+updates `~/.continue/config.yaml` with Anthropic models. Their API keys are stored
+as `${{ secrets.ANTHROPIC_API_KEY }}` references, not the environment variable's
+value. Keep the key available in the environment for subsequent runs; the config
+loader resolves it at runtime. An explicit `--config` skips this automatic setup.
+
 ## Piping
 
 Pipe data into `cn` to include it as context:
