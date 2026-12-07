@@ -2,8 +2,6 @@ import { readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 
-import node_machine_id from "node-machine-id";
-
 import { logger } from "./util/logger.js";
 
 export function getVersion(): string {
@@ -17,10 +15,6 @@ export function getVersion(): string {
     console.warn("Warning: Could not read version from package.json");
     return "unknown";
   }
-}
-
-function getEventUserId(): string {
-  return node_machine_id.machineIdSync();
 }
 
 // Singleton to cache the latest version result
@@ -37,11 +31,9 @@ export async function getLatestVersion(
   // Create and cache the promise
   latestVersionCache = (async () => {
     try {
-      const id = getEventUserId();
-      const response = await fetch(
-        `https://api.continue.dev/cn/info?id=${encodeURIComponent(id)}`,
-        { signal },
-      );
+      const response = await fetch("https://api.continue.dev/cn/info", {
+        signal,
+      });
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
@@ -61,18 +53,6 @@ export async function getLatestVersion(
 
   return latestVersionCache;
 }
-
-getLatestVersion()
-  .then((version) => {
-    if (version) {
-      logger?.info(`Latest version: ${version}`);
-    }
-  })
-  .catch((error) => {
-    logger?.debug(
-      `Warning: Could not fetch latest version from api.continue.dev: ${error}`,
-    );
-  });
 
 export function compareVersions(
   current: string,

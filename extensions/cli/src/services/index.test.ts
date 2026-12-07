@@ -8,6 +8,7 @@ describe("initializeServices", () => {
   describe("mode conversion", () => {
     it("should pass only auto flag for auto mode", async () => {
       const spy = vi.spyOn(services.toolPermissions, "initialize");
+      const updateSpy = vi.spyOn(services.updateService, "initialize");
       await initializeServices({
         headless: true, // Skip onboarding
         toolPermissionOverrides: {
@@ -17,6 +18,8 @@ describe("initializeServices", () => {
           exclude: ["tool3"],
         },
       });
+
+      expect(updateSpy).toHaveBeenCalledWith(true);
 
       expect(spy).toHaveBeenCalledWith(
         {

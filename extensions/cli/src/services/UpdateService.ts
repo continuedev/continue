@@ -50,8 +50,8 @@ export class UpdateService extends BaseService<UpdateServiceState> {
     });
 
     try {
-      // skip checking for updates in dev
-      if (this.currentState.currentVersion === "0.0.0-dev") {
+      // Respect the user's opt-out before making any network request.
+      if (!autoUpdate || this.currentState.currentVersion === "0.0.0-dev") {
         this.setState({
           status: UpdateStatus.IDLE,
           message: `Continue CLI`,
