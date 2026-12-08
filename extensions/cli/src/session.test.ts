@@ -329,6 +329,7 @@ describe("SessionManager", () => {
         history: [],
       };
       mockHistoryManager.load.mockReturnValue(existingSession);
+      mockFs.existsSync.mockReturnValue(true);
 
       const result = loadSessionById("existing-id");
 

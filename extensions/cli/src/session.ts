@@ -10,7 +10,10 @@ import type {
   Usage,
 } from "core/index.js";
 import historyManager from "core/util/history.js";
-import { getSessionFilePath } from "core/util/paths.js";
+// Aliased because this module already exports its own `getSessionFilePath()`,
+// which takes no argument and resolves to the *current* session. This is the
+// one `historyManager.load` uses to resolve an arbitrary session id.
+import { getSessionFilePath as resolveSessionFile } from "core/util/paths.js";
 import { v4 as uuidv4 } from "uuid";
 
 import { DEFAULT_SESSION_TITLE } from "./constants/session.js";
@@ -507,9 +510,10 @@ export function loadSessionById(sessionId: string): Session | null {
   try {
     // `historyManager.load` swallows a missing file into an empty session, so a
     // typo'd ID would otherwise look like a valid, empty session and `--fork`
-    // would silently start fresh. Check the file exists first so "not found"
-    // stays distinguishable from an empty session.
-    if (!fs.existsSync(getSessionFilePath(sessionId))) {
+    // would silently start fresh. Check that the file is really there first, so
+    // "not found" stays distinguishable from an empty session. Resolve the path
+    // through the same helper `load` uses, so the two can never disagree.
+    if (!fs.existsSync(resolveSessionFile(sessionId))) {
       return null;
     }
     const session = historyManager.load(sessionId);
