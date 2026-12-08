@@ -355,6 +355,7 @@ describe("SessionManager", () => {
   });
 
   describe("loadSession", () => {
+    it("should return null if session directory doesn't exist", () => {
       mockFs.existsSync.mockReturnValue(false);
 
       const result = loadSession();
