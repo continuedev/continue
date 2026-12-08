@@ -1,0 +1,44 @@
+---
+title: "How to Configure Rapid Router with Continue"
+sidebarTitle: "Rapid Router"
+---
+
+<Info>
+  [Rapid Router](https://rapidrouter.ai) is an OpenAI-compatible and Anthropic-compatible AI model gateway giving access to 900+ models (Claude, GPT, Gemini, DeepSeek, Sarvam, Qwen, Llama) through a single API key and prepaid balance.
+</Info>
+
+## Get an API Key
+
+1. Sign in at [rapidrouter.ai](https://rapidrouter.ai) and create a key under **Dashboard > API keys** (`sk-rr-v1-...`).
+2. Free models (such as `google/gemma-4-31b-it:free`) work with a zero balance (50 requests/day). Paid models bill at provider list price from prepaid credits (USD or INR via UPI with GST invoices).
+
+## Configuration
+
+Add Rapid Router to your `config.yaml` using the `openai` provider with `apiBase` set to `https://rapidrouter.ai/api/v1`:
+
+```yaml title="config.yaml"
+name: My Config
+version: 0.0.1
+schema: v1
+
+models:
+  - name: Claude Opus 5.5 (Rapid Router)
+    provider: openai
+    model: anthropic/claude-opus-5-5
+    apiBase: https://rapidrouter.ai/api/v1
+    apiKey: ${{ secrets.RAPIDROUTER_API_KEY }}
+    roles:
+      - chat
+      - edit
+      - apply
+
+  - name: Gemma 4 31B Free (Rapid Router)
+    provider: openai
+    model: google/gemma-4-31b-it:free
+    apiBase: https://rapidrouter.ai/api/v1
+    apiKey: ${{ secrets.RAPIDROUTER_API_KEY }}
+    roles:
+      - chat
+```
+
+See the [Rapid Router model catalog](https://rapidrouter.ai/models) for the full list of supported `vendor/model` IDs.
