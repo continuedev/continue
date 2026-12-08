@@ -183,19 +183,32 @@ install_node() {
     if [ ! -d "$FNM_INSTALL_DIR" ]; then
         CLEANUP_FNM=true
     fi
-    info "Installing fnm (Fast Node Manager)..."
 
-    mkdir -p "$FNM_INSTALL_DIR"
+    # A package manager may already provide fnm in its own prefix (Homebrew
+    # installs to /opt/homebrew/bin on Apple silicon, /usr/local/bin on Intel
+    # and Linux). Reinstalling into $FNM_INSTALL_DIR would then fail the
+    # binary check below even though fnm is perfectly usable, so reuse
+    # whatever `fnm` is already on PATH.
+    local reuse_existing_fnm=false
+    if command -v fnm &>/dev/null; then
+        reuse_existing_fnm=true
+        CLEANUP_FNM=false
+        info "Using the fnm already installed at $(command -v fnm)"
+    else
+        info "Installing fnm (Fast Node Manager)..."
 
-    if ! download "https://fnm.vercel.app/install" | bash -s -- --install-dir "$FNM_INSTALL_DIR" --skip-shell; then
-        error "Failed to install fnm. Check your network connection and try again."
+        mkdir -p "$FNM_INSTALL_DIR"
+
+        if ! download "https://fnm.vercel.app/install" | bash -s -- --install-dir "$FNM_INSTALL_DIR" --skip-shell; then
+            error "Failed to install fnm. Check your network connection and try again."
+        fi
+
+        if [ ! -x "$FNM_INSTALL_DIR/fnm" ]; then
+            error "fnm installation failed - binary not found at $FNM_INSTALL_DIR/fnm"
+        fi
+
+        export PATH="$FNM_INSTALL_DIR:$PATH"
     fi
-
-    if [ ! -x "$FNM_INSTALL_DIR/fnm" ]; then
-        error "fnm installation failed - binary not found at $FNM_INSTALL_DIR/fnm"
-    fi
-
-    export PATH="$FNM_INSTALL_DIR:$PATH"
 
     # Initialize fnm for current session
     if ! eval "$(fnm env --shell bash 2>/dev/null)"; then
@@ -215,21 +228,33 @@ install_node() {
         error "Node.js installation succeeded but 'node' command not found in PATH"
     fi
 
-    # Add to shell profile with shell-specific syntax
-    add_fnm_to_profile
+    # Add to shell profile with shell-specific syntax. When fnm came from a
+    # package manager its binary is already on PATH, so only make sure the
+    # `fnm env` line is present and leave the PATH line alone.
+    if [ "$reuse_existing_fnm" = true ]; then
+        add_fnm_to_profile false
+    else
+        add_fnm_to_profile
+    fi
 
     CLEANUP_FNM=false
     success "Node.js v$REQUIRED_NODE_VERSION installed"
 }
 
 add_fnm_to_profile() {
+    # $1 = "false" to skip the PATH line (fnm already lives on PATH)
+    local add_path_line="${1:-true}"
     case "$SHELL_TYPE" in
         fish)
-            add_to_profile "set -gx PATH \"$FNM_INSTALL_DIR\" \$PATH" "$FNM_INSTALL_DIR"
+            if [ "$add_path_line" = true ]; then
+                add_to_profile "set -gx PATH \"$FNM_INSTALL_DIR\" \$PATH" "$FNM_INSTALL_DIR"
+            fi
             add_to_profile 'fnm env --use-on-cd --shell fish | source' 'fnm env'
             ;;
         zsh|bash|*)
-            add_to_profile "export PATH=\"$FNM_INSTALL_DIR:\$PATH\"" "$FNM_INSTALL_DIR"
+            if [ "$add_path_line" = true ]; then
+                add_to_profile "export PATH=\"$FNM_INSTALL_DIR:\$PATH\"" "$FNM_INSTALL_DIR"
+            fi
             add_to_profile "eval \"\$(fnm env --use-on-cd --shell $SHELL_TYPE)\"" 'fnm env'
             ;;
     esac
