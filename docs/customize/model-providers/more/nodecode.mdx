@@ -1,0 +1,39 @@
+---
+title: "Nodecode"
+sidebarTitle: "Nodecode"
+description: "Configure Nodecode Cyber v1 as an OpenAI-compatible provider in Continue with 1M context, $0.009/1M cached input, and memory-only zero data retention."
+---
+
+[Nodecode](https://nodecode.ai/cyber) serves **Cyber v1** (`nodecode-cyber-v1`), an abliterated native FP8 DeepSeek V4.1 Flash 1017 model with a 1,048,576-token context window, 131,072 max output tokens, reasoning, tool calling, and memory-only zero data retention operated by Foresight Labs (Netherlands, EU).
+
+<Info>
+  Generate an API key in [Nodecode Account Keys](https://nodecode.ai/account/keys). Full configuration details and live pricing are in the [Nodecode Cyber v1 documentation](https://nodecode.ai/docs/cyber-litellm).
+</Info>
+
+## Configuration
+
+Add Nodecode to `~/.continue/config.yaml` using the OpenAI-compatible provider pointing at `https://api.nodecode.ai/v1`:
+
+```yaml title="config.yaml"
+name: My Config
+version: 0.0.1
+schema: v1
+
+models:
+  - name: Nodecode Cyber v1
+    provider: openai
+    apiBase: https://api.nodecode.ai/v1
+    apiKey: ${{ secrets.NODECODE_API_KEY }}
+    model: nodecode-cyber-v1
+    contextLength: 1048576
+    roles:
+      - chat
+      - edit
+      - apply
+```
+
+## Notes
+
+- **Base URL:** `https://api.nodecode.ai/v1` (OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages compatible).
+- **Model ID:** `nodecode-cyber-v1` (auto-discoverable via `GET https://api.nodecode.ai/v1/models`).
+- **Privacy:** Prompts and responses stay in volatile RAM only with zero prompt logging, per-org HMAC `cache_salt` isolation, and 30-minute idle KV cache expiry ([Zero Data Retention](https://nodecode.ai/zero-data-retention)).
