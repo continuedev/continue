@@ -12,6 +12,7 @@ import {
   hasSession,
   loadOrCreateSessionById,
   loadSession,
+  loadSessionById,
   saveSession,
   startNewSession,
   updateSessionHistory,
@@ -55,6 +56,10 @@ const mockHistoryManager: any = vi.hoisted(() => ({
 }));
 vi.mock("core/util/history.js", () => ({
   default: mockHistoryManager,
+}));
+vi.mock("core/util/paths.js", () => ({
+  getSessionFilePath: (sessionId: string) =>
+    `/home/test/.continue/sessions/${sessionId}.json`,
 }));
 
 const mockFs = vi.mocked(fs);
@@ -312,6 +317,41 @@ describe("SessionManager", () => {
       expect(session.sessionId).toBe("new-id");
       expect(session.history).toEqual([]);
       expect(getCurrentSession()).toBe(session);
+    });
+  });
+
+  describe("loadSessionById", () => {
+    it("should return the loaded session when the file exists", () => {
+      const existingSession: Session = {
+        sessionId: "existing-id",
+        title: "Existing",
+        workspaceDirectory: "/test/workspace",
+        history: [],
+      };
+      mockHistoryManager.load.mockReturnValue(existingSession);
+      mockFs.existsSync.mockReturnValue(true);
+
+      const result = loadSessionById("existing-id");
+
+      expect(result).toBe(existingSession);
+      expect(mockHistoryManager.load).toHaveBeenCalledWith("existing-id");
+    });
+
+    it("should return null when no session file exists for the id", () => {
+      // `historyManager.load` would otherwise swallow a missing file into an
+      // empty session, so a typo'd ID would fork a fresh session silently.
+      mockHistoryManager.load.mockReturnValue({
+        sessionId: "nosuchsession",
+        title: "New Session",
+        workspaceDirectory: "",
+        history: [],
+      });
+      mockFs.existsSync.mockReturnValue(false);
+
+      const result = loadSessionById("nosuchsession");
+
+      expect(result).toBeNull();
+      expect(mockHistoryManager.load).not.toHaveBeenCalled();
     });
   });
 
