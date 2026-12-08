@@ -1270,6 +1270,45 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     packages: [{ ...models.AUTODETECT }],
     apiKeyUrl: "https://app.tensorix.ai",
   },
+  "amd-tokenlab": {
+    title: "AMD Token Lab",
+    provider: "amd-tokenlab",
+    description:
+      "Free beta access to open models such as DeepSeek V4.1 Flash and Qwen3.8, served on AMD Instinct GPUs.",
+    longDescription:
+      "AMD Token Lab provides an OpenAI-compatible API for AMD AI Developer Program members. To get started, sign in at [notebooks.amd.com/tokenlab](https://notebooks.amd.com/tokenlab) with your AMD AI Developer Program account and create an API key.",
+    tags: [
+      ModelProviderTags.RequiresApiKey,
+      ModelProviderTags.Free,
+      ModelProviderTags.OpenSource,
+    ],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your AMD Token Lab API key",
+        required: true,
+      },
+      ...completionParamsInputsConfigs,
+    ],
+    packages: [
+      models.amdTokenLabDeepSeekV41Flash,
+      models.amdTokenLabDeepSeekV4Flash,
+      models.amdTokenLabQwen38_27B,
+      models.amdTokenLabGemma4_31B,
+      models.amdTokenLabMiniCPMV47_35B,
+      models.amdTokenLabMiniCPM5_2B,
+      {
+        ...models.AUTODETECT,
+        params: {
+          ...models.AUTODETECT.params,
+          title: "AMD Token Lab",
+        },
+      },
+    ],
+    apiKeyUrl: "https://notebooks.amd.com/tokenlab",
+  },
   venice: {
     title: "Venice",
     provider: "venice",

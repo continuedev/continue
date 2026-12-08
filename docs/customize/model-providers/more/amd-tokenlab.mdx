@@ -1,0 +1,98 @@
+---
+title: "AMD Token Lab"
+description: "Configure AMD Token Lab with Continue to use DeepSeek, Qwen, Gemma and MiniCPM models served on AMD Instinct GPUs"
+---
+
+[AMD Token Lab](https://notebooks.amd.com/tokenlab) is an OpenAI-compatible inference API for members of the AMD AI Developer Program. It serves open models such as DeepSeek V4.1 Flash, Qwen3.8 and Gemma 4 on AMD Instinct GPUs, and is currently a free beta.
+
+<Info>
+  Sign in at [notebooks.amd.com/tokenlab](https://notebooks.amd.com/tokenlab)
+  with your AMD AI Developer Program account to create an API key.
+</Info>
+
+## Chat Model
+
+We recommend configuring **DeepSeek-V4.1-Flash** as your chat model. It supports tool calling, so it works in Agent mode.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: DeepSeek V4.1 Flash
+        provider: amd-tokenlab
+        model: DeepSeek-V4.1-Flash
+        apiKey: ${{ secrets.AMD_TOKENLAB_API_KEY }}
+        roles:
+          - chat
+          - edit
+          - apply
+    ```
+    </Tab>
+    <Tab title="JSON (Deprecated)">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "DeepSeek V4.1 Flash",
+          "provider": "amd-tokenlab",
+          "model": "DeepSeek-V4.1-Flash",
+          "apiKey": "<YOUR_AMD_TOKENLAB_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+To keep the key out of your config, put `AMD_TOKENLAB_API_KEY=<your key>` in `~/.continue/.env` (or `<workspace>/.continue/.env`) and reference it as shown above.
+
+## Available Models
+
+Use the model ID exactly as written below.
+
+| Model                   | Context | Max output | Image input | Tool calling |
+| :---------------------- | :------ | :--------- | :---------- | :----------- |
+| `DeepSeek-V4.1-Flash`   | 1M      | 384K       | Yes         | Yes          |
+| `DeepSeek-V4-Flash`     | 1M      | 384K       | No          | Yes          |
+| `Qwen3.8-27B`           | 256K    | 32K        | Yes         | Yes          |
+| `Gemma-4-31B-IT`        | 256K    | 32K        | Yes         | Yes          |
+| `MiniCPM-V-4.7-35B-A3B` | 256K    | 32K        | Yes         | Yes          |
+| `MiniCPM5-2B`           | 128K    | 128K       | No          | Yes          |
+| `MiniCPM-V-4.7-1B`      | 200K    | 32K        | Yes         | Not recommended |
+
+All models are reasoning models; their thinking output is shown in Continue's reasoning block. You can also select **Autodetect** in the model picker to list whatever models Token Lab currently serves.
+
+Continue detects image support for Gemma and MiniCPM-V automatically. To send images to `DeepSeek-V4.1-Flash` or `Qwen3.8-27B`, add `image_input` to the model's capabilities:
+
+```yaml title="config.yaml"
+models:
+  - name: DeepSeek V4.1 Flash
+    provider: amd-tokenlab
+    model: DeepSeek-V4.1-Flash
+    apiKey: ${{ secrets.AMD_TOKENLAB_API_KEY }}
+    capabilities:
+      - tool_use
+      - image_input
+```
+
+## Usage Limits
+
+During the beta, each API key comes with 5 usage points and a limit of 20 requests per minute. Every model deducts points per 1M tokens processed:
+
+| Model                 | Input (per 1M tokens) | Output (per 1M tokens) |
+| :-------------------- | :-------------------- | :--------------------- |
+| `DeepSeek-V4.1-Flash` | 0.28 points           | 0.56 points            |
+| `DeepSeek-V4-Flash`   | 0.14 points           | 0.28 points            |
+| All other models      | 0.035 points          | 0.07 points            |
+
+Points are not billed; check [notebooks.amd.com/tokenlab](https://notebooks.amd.com/tokenlab) for your remaining balance. Agent mode sends large prompts, so the smaller models stretch the allowance furthest.
+
+## Notes
+
+- The API base is `https://api.tokenlab.amd.com/v1`. Only the Chat Completions endpoint is available.
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/AmdTokenLab.ts)
