@@ -310,7 +310,11 @@ export async function checks(
         break;
     }
   } catch (err) {
-    if (err instanceof Error && err.name === "AuthenticationRequiredError") {
+    // A failed lookup must not look like success: print the reason and exit
+    // non-zero. Only the authentication error used to be handled, so any other
+    // failure (an invalid PR URL, or the API being unreachable) was rethrown,
+    // surfaced as an unhandled rejection, and left the process to exit 0.
+    if (err instanceof Error) {
       console.error(chalk.red(err.message));
       await gracefulExit(1);
     }
