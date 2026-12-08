@@ -10,6 +10,7 @@ import type {
   Usage,
 } from "core/index.js";
 import historyManager from "core/util/history.js";
+import { getSessionFilePath } from "core/util/paths.js";
 import { v4 as uuidv4 } from "uuid";
 
 import { DEFAULT_SESSION_TITLE } from "./constants/session.js";
@@ -504,6 +505,13 @@ export async function listSessions(
  */
 export function loadSessionById(sessionId: string): Session | null {
   try {
+    // `historyManager.load` swallows a missing file into an empty session, so a
+    // typo'd ID would otherwise look like a valid, empty session and `--fork`
+    // would silently start fresh. Check the file exists first so "not found"
+    // stays distinguishable from an empty session.
+    if (!fs.existsSync(getSessionFilePath(sessionId))) {
+      return null;
+    }
     const session = historyManager.load(sessionId);
     return session;
   } catch (error) {
