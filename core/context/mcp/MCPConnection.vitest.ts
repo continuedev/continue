@@ -310,6 +310,223 @@ describe("MCPConnection", () => {
       expect(mockConnect).toHaveBeenCalled();
     });
 
+    it("should close pending transport when aborted externally during connect", async () => {
+      const conn = new MCPConnection(options);
+      let closeSpy: ReturnType<typeof vi.spyOn> | undefined;
+      let resolveConnect: (() => void) | undefined;
+
+      const mockConnect = vi
+        .spyOn(Client.prototype, "connect")
+        .mockImplementation((transport) => {
+          closeSpy = vi.spyOn(transport, "close").mockResolvedValue(undefined);
+          return new Promise<void>((resolve) => {
+            resolveConnect = resolve;
+          });
+        });
+      const mockGetServerCapabilities = vi
+        .spyOn(Client.prototype, "getServerCapabilities")
+        .mockReturnValue({ tools: {} });
+
+      const abortController = new AbortController();
+      const connectPromise = conn.connectClient(false, abortController.signal);
+
+      await vi.waitFor(() => {
+        expect(mockConnect).toHaveBeenCalledTimes(1);
+      });
+
+      abortController.abort();
+      await connectPromise;
+
+      await vi.waitFor(() => {
+        expect(closeSpy).toHaveBeenCalledTimes(1);
+      });
+
+      // Late resolution after abort must not flip status or query capabilities
+      resolveConnect?.();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(conn.status).not.toBe("connected");
+      expect(mockGetServerCapabilities).not.toHaveBeenCalled();
+    });
+
+    it("should close pending transport on connection timeout", async () => {
+      const conn = new MCPConnection({ ...options, timeout: 50 });
+      let closeSpy: ReturnType<typeof vi.spyOn> | undefined;
+      let resolveConnect: (() => void) | undefined;
+
+      const mockConnect = vi
+        .spyOn(Client.prototype, "connect")
+        .mockImplementation((transport) => {
+          closeSpy = vi.spyOn(transport, "close").mockResolvedValue(undefined);
+          return new Promise<void>((resolve) => {
+            resolveConnect = resolve;
+          });
+        });
+
+      const abortController = new AbortController();
+      await conn.connectClient(false, abortController.signal);
+
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(conn.status).toBe("error");
+      expect(conn.errors[0]).toContain("Connection timed out");
+      await vi.waitFor(() => {
+        expect(closeSpy).toHaveBeenCalledTimes(1);
+      });
+
+      // Late resolution after timeout must not flip status back to connected
+      resolveConnect?.();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(conn.status).toBe("error");
+    });
+
+    it("should not connect if aborted while constructStdioTransport is awaited", async () => {
+      const conn = new MCPConnection(options);
+      const mockTransport = {
+        start: vi.fn().mockResolvedValue(undefined),
+        send: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn().mockResolvedValue(undefined),
+      };
+      let resolveTransport: ((t: typeof mockTransport) => void) | undefined;
+
+      vi.spyOn(conn as any, "constructStdioTransport").mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveTransport = resolve;
+          }),
+      );
+      const mockConnect = vi
+        .spyOn(Client.prototype, "connect")
+        .mockResolvedValue(undefined);
+
+      const abortController = new AbortController();
+      const connectPromise = conn.connectClient(false, abortController.signal);
+
+      await vi.waitFor(() => {
+        expect(resolveTransport).toBeDefined();
+      });
+
+      abortController.abort();
+      await connectPromise;
+
+      resolveTransport?.(mockTransport);
+      await vi.waitFor(() => {
+        expect(mockTransport.close).toHaveBeenCalledTimes(1);
+      });
+      expect(mockConnect).not.toHaveBeenCalled();
+      expect(conn.status).not.toBe("connected");
+    });
+
+    it("should close failed HTTP transport and track SSE transport on no-type fallback", async () => {
+      const conn = new MCPConnection({
+        name: "test-fallback",
+        id: "fallback-id",
+        url: "http://test.com/mcp",
+      } as any);
+
+      let httpCloseSpy: ReturnType<typeof vi.spyOn> | undefined;
+      let sseCloseSpy: ReturnType<typeof vi.spyOn> | undefined;
+      let connectCalls = 0;
+
+      const mockConnect = vi
+        .spyOn(Client.prototype, "connect")
+        .mockImplementation((transport) => {
+          connectCalls += 1;
+          if (connectCalls === 1) {
+            httpCloseSpy = vi
+              .spyOn(transport, "close")
+              .mockResolvedValue(undefined);
+            return Promise.reject(new Error("HTTP connect failed"));
+          }
+          sseCloseSpy = vi
+            .spyOn(transport, "close")
+            .mockResolvedValue(undefined);
+          return new Promise(() => {});
+        });
+
+      const abortController = new AbortController();
+      const connectPromise = conn.connectClient(false, abortController.signal);
+
+      await vi.waitFor(() => {
+        expect(mockConnect).toHaveBeenCalledTimes(2);
+      });
+      expect(httpCloseSpy).toHaveBeenCalledTimes(1);
+
+      abortController.abort();
+      await connectPromise;
+
+      await vi.waitFor(() => {
+        expect(sseCloseSpy).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("should preserve stdio already started retry path", async () => {
+      const conn = new MCPConnection(options);
+      let closeSpy: ReturnType<typeof vi.spyOn> | undefined;
+      let connectCalls = 0;
+
+      const mockConnect = vi
+        .spyOn(Client.prototype, "connect")
+        .mockImplementation((transport) => {
+          connectCalls += 1;
+          if (connectCalls === 1) {
+            closeSpy = vi
+              .spyOn(transport, "close")
+              .mockResolvedValue(undefined);
+            return Promise.reject(
+              new Error("StdioClientTransport already started!"),
+            );
+          }
+          return Promise.resolve(undefined);
+        });
+      const mockClientClose = vi
+        .spyOn(Client.prototype, "close")
+        .mockResolvedValue(undefined);
+      vi.spyOn(Client.prototype, "getServerCapabilities").mockReturnValue({});
+
+      const abortController = new AbortController();
+      await conn.connectClient(false, abortController.signal);
+
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(mockClientClose).toHaveBeenCalledTimes(1);
+      expect(conn.status).toBe("connected");
+      expect(closeSpy).not.toHaveBeenCalled();
+    });
+
+    it("should not close transport on successful connect", async () => {
+      const conn = new MCPConnection(options);
+      let closeSpy: ReturnType<typeof vi.spyOn> | undefined;
+
+      vi.spyOn(Client.prototype, "connect").mockImplementation((transport) => {
+        closeSpy = vi.spyOn(transport, "close").mockResolvedValue(undefined);
+        return Promise.resolve(undefined);
+      });
+      vi.spyOn(Client.prototype, "getServerCapabilities").mockReturnValue({});
+
+      const abortController = new AbortController();
+      await conn.connectClient(false, abortController.signal);
+
+      expect(conn.status).toBe("connected");
+      expect(closeSpy).not.toHaveBeenCalled();
+    });
+
+    it("should remove external abort listener when connectClient settles", async () => {
+      const conn = new MCPConnection(options);
+      vi.spyOn(Client.prototype, "connect").mockResolvedValue(undefined);
+      vi.spyOn(Client.prototype, "getServerCapabilities").mockReturnValue({});
+
+      const abortController = new AbortController();
+      const addSpy = vi.spyOn(abortController.signal, "addEventListener");
+      const removeSpy = vi.spyOn(abortController.signal, "removeEventListener");
+
+      await conn.connectClient(false, abortController.signal);
+
+      expect(addSpy).toHaveBeenCalledWith("abort", expect.any(Function), {
+        once: true,
+      });
+      const addedHandler = addSpy.mock.calls[0][1];
+      expect(removeSpy).toHaveBeenCalledWith("abort", addedHandler);
+    });
+
     it.skip("should include stderr output in error message when stdio command fails", async () => {
       // Clear any existing mocks to ensure we get real behavior
       vi.restoreAllMocks();
@@ -338,6 +555,67 @@ describe("MCPConnection", () => {
       expect(conn.errors[0]).toContain("Process output:");
       expect(conn.errors[0]).toContain("STDERR:");
       expect(conn.errors[0]).toContain("Custom error message from stderr");
+    });
+  });
+
+  describe("disconnect", () => {
+    const options: InternalStdioMcpOptions = {
+      name: "test-mcp",
+      id: "test-id",
+      type: "stdio",
+      command: "test-cmd",
+      args: [],
+    };
+
+    it("should resolve and set status to not-connected on a never-connected instance", async () => {
+      const conn = new MCPConnection(options);
+
+      await expect(conn.disconnect()).resolves.toBeUndefined();
+      expect(conn.status).toBe("not-connected");
+
+      await expect(conn.disconnect(true)).resolves.toBeUndefined();
+      expect(conn.status).toBe("disabled");
+    });
+
+    it("should resolve and set status to not-connected after an aborted connect", async () => {
+      const conn = new MCPConnection(options);
+      const mockConnect = vi
+        .spyOn(Client.prototype, "connect")
+        .mockImplementation((transport) => {
+          vi.spyOn(transport, "close").mockResolvedValue(undefined);
+          return new Promise(() => {});
+        });
+
+      const abortController = new AbortController();
+      const connectPromise = conn.connectClient(false, abortController.signal);
+
+      await vi.waitFor(() => {
+        expect(mockConnect).toHaveBeenCalledTimes(1);
+      });
+
+      abortController.abort();
+      await connectPromise;
+
+      await expect(conn.disconnect()).resolves.toBeUndefined();
+      expect(conn.status).toBe("not-connected");
+    });
+
+    it("should reset status even if closing transport throws", async () => {
+      const conn = new MCPConnection(options);
+      vi.spyOn(Client.prototype, "connect").mockImplementation((transport) => {
+        vi.spyOn(transport, "close").mockRejectedValue(
+          new Error("transport close failed"),
+        );
+        return Promise.resolve(undefined);
+      });
+      vi.spyOn(Client.prototype, "getServerCapabilities").mockReturnValue({});
+
+      const abortController = new AbortController();
+      await conn.connectClient(false, abortController.signal);
+      expect(conn.status).toBe("connected");
+
+      await expect(conn.disconnect()).rejects.toThrow("transport close failed");
+      expect(conn.status).toBe("not-connected");
     });
   });
 
