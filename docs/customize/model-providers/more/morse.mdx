@@ -1,0 +1,71 @@
+---
+title: "How to Configure Morse with Continue"
+sidebarTitle: "Morse"
+description: "Configure Morse with Continue to use open-weight and uncensored models through an OpenAI-compatible API"
+---
+
+[Morse](https://trymorse.ai) is an OpenAI-compatible inference service that serves open-weight models, including uncensored variants. You can get an API key from [console.trymorse.ai](https://console.trymorse.ai).
+
+## Configuration
+
+Because Morse exposes an OpenAI-compatible API, use Continue's `openai` provider with `apiBase` set to `https://inference.trymorse.ai/v1`.
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: My Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: GLM 5.3 Flash Uncensored
+      provider: openai
+      model: z-ai/glm-5.3-flash-uncensored
+      apiBase: https://inference.trymorse.ai/v1
+      apiKey: <YOUR_MORSE_API_KEY>
+      contextLength: 1048576
+      capabilities:
+        - tool_use
+        - image_input
+  ```
+  </Tab>
+  <Tab title="JSON (Deprecated)">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "GLM 5.3 Flash Uncensored",
+        "provider": "openai",
+        "model": "z-ai/glm-5.3-flash-uncensored",
+        "apiBase": "https://inference.trymorse.ai/v1",
+        "apiKey": "<YOUR_MORSE_API_KEY>",
+        "contextLength": 1048576,
+        "capabilities": {
+          "tools": true,
+          "uploadImage": true
+        }
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## Popular Models
+
+Morse serves models from several labs. These are some of the models in the catalog; the live list, including context limits and pricing, is at [inference.trymorse.ai/v1/models](https://inference.trymorse.ai/v1/models).
+
+| Model | Description |
+| :---- | :---------- |
+| `z-ai/glm-5.3-flash-uncensored` | Uncensored GLM 5.3 Flash variant with a 1M token context window |
+| `deepseek-ai/deepseek-v4.1-flash-uncensored` | Uncensored DeepSeek V4.1 Flash variant with a 1M token context window |
+| `z-ai/glm-5.3-flash` | GLM 5.3 Flash with image input and a 1M token context window |
+| `qwen/qwen3-coder` | Qwen3 Coder for coding tasks with a 262K token context window |
+| `moonshotai/kimi-k3.1-pro` | Kimi K3.1 Pro with image input and a 1M token context window |
+| `openai/gpt-oss-120b` | Open-weight GPT-OSS model with a 128K token context window |
+
+Use the model id exactly as it appears in the list. Set `contextLength` and `capabilities` to match the model you choose, because Continue does not autodetect them for custom model ids.
+
+<Info>
+  Set `apiKey` directly, or put `MORSE_API_KEY` in a `.env` file and reference it as `${{ secrets.MORSE_API_KEY }}`. See [How to reference secrets in config.yaml](/faqs#how-to-reference-secrets-in-configyaml).
+</Info>
