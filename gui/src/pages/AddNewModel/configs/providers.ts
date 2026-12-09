@@ -1270,6 +1270,27 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     packages: [{ ...models.AUTODETECT }],
     apiKeyUrl: "https://app.tensorix.ai",
   },
+  neurorouters: {
+    title: "NeuroRouters",
+    provider: "neurorouters",
+    refPage: "neurorouters",
+    description:
+      "Unified OpenAI-compatible AI router with team spending guardrails, model allowlists, and European endpoint transparency.",
+    longDescription:
+      "To get started with NeuroRouters, create an account and generate an API key at [neurorouters.com](https://neurorouters.com/billing?activeTab=api_keys).",
+    tags: [ModelProviderTags.RequiresApiKey, ModelProviderTags.OpenSource],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your NeuroRouters API key",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://neurorouters.com/billing?activeTab=api_keys",
+  },
   venice: {
     title: "Venice",
     provider: "venice",

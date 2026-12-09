@@ -58,6 +58,7 @@ import SageMaker from "./SageMaker";
 import SambaNova from "./SambaNova";
 import Scaleway from "./Scaleway";
 import SiliconFlow from "./SiliconFlow";
+import NeuroRouters from "./NeuroRouters";
 import Tensorix from "./Tensorix";
 import TARS from "./TARS";
 import TestLLM from "./Test";
@@ -124,6 +125,7 @@ export const LLMClasses = [
   VertexAI,
   xAI,
   SiliconFlow,
+  NeuroRouters,
   Tensorix,
   Scaleway,
   Relace,

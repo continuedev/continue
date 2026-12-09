@@ -1,0 +1,59 @@
+---
+title: "NeuroRouters"
+description: "Configure NeuroRouters with Continue to access frontier and open-weight models through a single OpenAI-compatible API gateway"
+---
+
+[NeuroRouters](https://neurorouters.com) is an OpenAI-compatible AI router and inference platform providing access to OpenAI, Anthropic, Google, DeepSeek, Qwen, and other models, with team spending guardrails, model allowlists, European endpoint transparency, and dedicated Zero Data Retention compute options.
+
+You can create an API key in [NeuroRouters Billing & API Keys](https://neurorouters.com/billing?activeTab=api_keys).
+
+## Available Models
+
+Browse live model IDs, pricing, context windows, and European endpoint availability at [neurorouters.com/models](https://neurorouters.com/models).
+
+## Chat Model
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: My Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: Gemini 2.5 Flash Lite (NeuroRouters)
+      provider: neurorouters
+      model: google/gemini-2.5-flash-lite
+      apiKey: <YOUR_NEUROROUTERS_API_KEY>
+  ```
+  </Tab>
+  <Tab title="JSON">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "Gemini 2.5 Flash Lite (NeuroRouters)",
+        "provider": "neurorouters",
+        "model": "google/gemini-2.5-flash-lite",
+        "apiKey": "<YOUR_NEUROROUTERS_API_KEY>"
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## Dedicated Zero Data Retention Compute
+
+To route requests directly to a dedicated NeuroRouters Compute endpoint, override `apiBase`:
+
+```yaml title="config.yaml"
+models:
+  - name: Qwen3 VL 8B (NeuroRouters Compute)
+    provider: neurorouters
+    apiBase: https://inference-api.neurorouters.com/v1/
+    model: qwen/qwen3-vl-8b-instruct
+    apiKey: <YOUR_NEUROROUTERS_API_KEY>
+```
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/NeuroRouters.ts)
