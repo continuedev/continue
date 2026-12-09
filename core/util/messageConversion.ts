@@ -234,11 +234,10 @@ function handleToolResult(
   if (!historyItems[lastAssistantIndex].toolCallStates) return;
 
   // Guard: only match if this toolCallId belongs to THIS assistant turn
-  const belongsToThisTurn = historyItems[
-      lastAssistantIndex
-    ].toolCallStates?.some(
-      (ts: ToolCallState) => ts.toolCallId === unifiedMessage.toolCallId,
-    );
+  const belongsToThisTurn =
+      historyItems[lastAssistantIndex].toolCallStates?.some(
+        (ts: ToolCallState) => ts.toolCallId === unifiedMessage.toolCallId,
+      );
   if (!belongsToThisTurn) return;
 
   const toolState = historyItems[lastAssistantIndex].toolCallStates?.find(
@@ -314,7 +313,8 @@ export function convertFromUnifiedHistory(
   historyItems: ChatHistoryItem[],
 ): ChatCompletionMessageParam[] {
   const messages: ChatCompletionMessageParam[] = [];
-  const emittedToolCallIds = new Set<string>(); // prevent duplicate tool results for reused IDs
+  // Prevent duplicate tool results for reused IDs
+  const emittedToolCallIds = new Set<string>(); 
 
   for (const item of historyItems) {
     const baseMessage = convertFromUnifiedMessage(item.message);
