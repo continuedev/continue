@@ -24,15 +24,15 @@ describe("OpenLux", () => {
   });
 
   it("should use the OpenLux API base by default", () => {
-    const openlux = new OpenLux({ model: "gpt-5.4" });
+    const openlux = new OpenLux({ model: "gpt-6.1-sol" });
 
     expect(openlux.apiBase).toBe("https://api.openlux.ai/v1/");
-    expect(openlux.model).toBe("gpt-5.4");
+    expect(openlux.model).toBe("gpt-6.1-sol");
   });
 
   it("should let users override the API base", () => {
     const openlux = new OpenLux({
-      model: "gpt-5.4",
+      model: "gpt-6.1-sol",
       apiBase: "https://example.com/v1/",
     });
 
@@ -40,7 +40,7 @@ describe("OpenLux", () => {
   });
 
   it("should send the API key as a bearer token", () => {
-    const openlux = new OpenLux({ model: "gpt-5.4", apiKey: "sk-test" });
+    const openlux = new OpenLux({ model: "gpt-6.1-sol", apiKey: "sk-test" });
 
     const headers = openlux["_getHeaders"]() as Record<string, string>;
 
@@ -57,12 +57,14 @@ describe("OpenLux", () => {
     expect(
       modelSupportsImages("openlux", "claude-sonnet-5-5", undefined, undefined),
     ).toBe(true);
-    expect(modelSupportsImages("openlux", "gpt-4o", undefined, undefined)).toBe(
-      true,
-    );
+    expect(
+      modelSupportsImages("openlux", "claude-haiku-5-5", undefined, undefined),
+    ).toBe(true);
   });
 
   it("should support parallel generation", () => {
-    expect(llmCanGenerateInParallel("openlux", "deepseek-v4-pro")).toBe(true);
+    expect(llmCanGenerateInParallel("openlux", "deepseek-v4.1-flash")).toBe(
+      true,
+    );
   });
 });
