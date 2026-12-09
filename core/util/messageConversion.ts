@@ -234,8 +234,8 @@ function handleToolResult(
   if (!historyItems[lastAssistantIndex].toolCallStates) return;
 
   // Guard: only match if this toolCallId belongs to THIS assistant turn
-  const belongsToThisTurn =
-      historyItems[lastAssistantIndex].toolCallStates?.some(
+  const belongsToThisTurn = historyItems[lastAssistantIndex].toolCallStates
+    ?.some(
         (ts: ToolCallState) => ts.toolCallId === unifiedMessage.toolCallId,
       );
   if (!belongsToThisTurn) return;
