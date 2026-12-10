@@ -32,21 +32,29 @@ if (!isRecord(listing)) {
 }
 const listingRecord = listing as Record<string, unknown>;
 const items = Array.isArray(listingRecord.data) ? listingRecord.data : [];
-const item = items.find((i: unknown) => isRecord(i) && (!wanted || i.id === wanted));
+const item = items.find(
+  (i: unknown) => isRecord(i) && (!wanted || i.id === wanted),
+);
 if (!item) {
   warn("model not in listing");
   process.exit(0);
 }
 const descriptors = Array.isArray(item.describedby) ? item.describedby : [];
 const desc = descriptors.find(
-  (d: unknown) => isRecord(d) && String(d.mediaType ?? "").split(";")[0] === "application/json",
+  (d: unknown) =>
+    isRecord(d) &&
+    String(d.mediaType ?? "").split(";")[0] === "application/json",
 );
 if (!desc) {
-  warn("no application/json describedby descriptor; behaving as without the integration");
+  warn(
+    "no application/json describedby descriptor; behaving as without the integration",
+  );
   process.exit(0);
 }
 if (typeof desc.data !== "string" || !desc.data) {
-  warn("descriptor is urls-only; fetch it with a short timeout and verify the same way (C2)");
+  warn(
+    "descriptor is urls-only; fetch it with a short timeout and verify the same way (C2)",
+  );
   process.exit(0);
 }
 const raw = Buffer.from(desc.data, "base64");
@@ -56,7 +64,9 @@ if (raw.length !== desc.size) {
 }
 const digest = "sha256:" + createHash("sha256").update(raw).digest("hex");
 if (digest !== desc.digest) {
-  warn(`digest mismatch: descriptor says ${desc.digest}, bytes hash to ${digest}`);
+  warn(
+    `digest mismatch: descriptor says ${desc.digest}, bytes hash to ${digest}`,
+  );
   process.exit(0);
 }
 let facts: unknown;
@@ -67,15 +77,24 @@ try {
   process.exit(0);
 }
 if (!isRecord(facts)) {
-  warn("facts payload is not a JSON object; behaving as without the integration");
+  warn(
+    "facts payload is not a JSON object; behaving as without the integration",
+  );
   process.exit(0);
 }
 const factsRecord = facts as Record<string, unknown>;
-const out: Record<string, unknown> = { model: item.id, layer: factsRecord.layer };
+const out: Record<string, unknown> = {
+  model: item.id,
+  layer: factsRecord.layer,
+};
 const limit = isRecord(factsRecord.limit) ? factsRecord.limit : undefined;
 for (const key of ["context", "output"] as const) {
   const value = limit?.[key];
-  if (typeof value === "number" && Number.isInteger(value) && value >= 0) out[key] = value;
-  else if (value !== undefined) warn(`limit.${key} is not a non-negative integer: ${String(value)} (ignored)`);
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0)
+    out[key] = value;
+  else if (value !== undefined)
+    warn(
+      `limit.${key} is not a non-negative integer: ${String(value)} (ignored)`,
+    );
 }
 console.log(JSON.stringify(out));
