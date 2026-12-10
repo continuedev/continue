@@ -233,12 +233,6 @@ function handleToolResult(
   if (lastAssistantIndex < 0) return;
   if (!historyItems[lastAssistantIndex].toolCallStates) return;
 
-  // Guard: only match if this toolCallId belongs to THIS assistant turn
-  const inTurn = historyItems[lastAssistantIndex].toolCallStates?.some(
-      (ts: ToolCallState) => ts.toolCallId === unifiedMessage.toolCallId,
-    );
-  if (!inTurn) return;
-
   const toolState = historyItems[lastAssistantIndex].toolCallStates?.find(
     (ts: ToolCallState) => ts.toolCallId === unifiedMessage.toolCallId,
   );
@@ -341,7 +335,8 @@ export function convertFromUnifiedHistory(
     if (item.toolCallStates) {
       for (const toolState of item.toolCallStates) {
         const id = toolState.toolCallId;
-        if (emittedToolCallIds.has(id)) continue; // skip duplicate reused IDs
+        // skip duplicate reused IDs
+        if (emittedToolCallIds.has(id)) continue;
         emittedToolCallIds.add(id);
 
         if (toolState.output && toolState.output.length > 0) {
