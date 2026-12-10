@@ -23,12 +23,12 @@
     "currency": "USD",
     "tokens": {
       "per": 1,
-      "input": 2e-06,
-      "output": 1e-05,
-      "cache_read": 1e-07,
+      "input": 2e-6,
+      "output": 1e-5,
+      "cache_read": 1e-7,
       "cache_write": {
-        "PT5M": 2.5e-06,
-        "PT1H": 4e-06
+        "PT5M": 2.5e-6,
+        "PT1H": 4e-6
       }
     },
     "calls": {

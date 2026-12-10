@@ -27,11 +27,15 @@ const desc = (item.describedby ?? []).find(
   (d: any) => String(d.mediaType ?? "").split(";")[0] === "application/json",
 );
 if (!desc) {
-  warn("no application/json describedby descriptor; behaving as without the integration");
+  warn(
+    "no application/json describedby descriptor; behaving as without the integration",
+  );
   process.exit(0);
 }
 if (!desc.data) {
-  warn("descriptor is urls-only; fetch it with a short timeout and verify the same way (C2)");
+  warn(
+    "descriptor is urls-only; fetch it with a short timeout and verify the same way (C2)",
+  );
   process.exit(0);
 }
 const raw = Buffer.from(desc.data, "base64");
@@ -41,7 +45,9 @@ if (raw.length !== desc.size) {
 }
 const digest = "sha256:" + createHash("sha256").update(raw).digest("hex");
 if (digest !== desc.digest) {
-  warn(`digest mismatch: descriptor says ${desc.digest}, bytes hash to ${digest}`);
+  warn(
+    `digest mismatch: descriptor says ${desc.digest}, bytes hash to ${digest}`,
+  );
   process.exit(0);
 }
 const facts = JSON.parse(raw.toString("utf8"));
@@ -49,6 +55,7 @@ const out: Record<string, unknown> = { model: item.id, layer: facts.layer };
 for (const key of ["context", "output"] as const) {
   const value = facts.limit?.[key];
   if (Number.isInteger(value) && value >= 0) out[key] = value;
-  else if (value !== undefined) warn(`limit.${key} is not a non-negative integer: ${value} (ignored)`);
+  else if (value !== undefined)
+    warn(`limit.${key} is not a non-negative integer: ${value} (ignored)`);
 }
 console.log(JSON.stringify(out));
