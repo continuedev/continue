@@ -2052,6 +2052,20 @@ export const models: { [key: string]: ModelPackage } = {
     providerOptions: ["ovhcloud"],
     isOpenSource: true,
   },
+  qwen4_35b_a3b: {
+    title: "Qwen4 35B A3B",
+    description:
+      "Qwen4-35B-A3B is Qwen's open mixture-of-experts reasoning model, 3B active parameters, with image input and a 1M context window.",
+    refUrl: "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    params: {
+      title: "Qwen4 35B A3B",
+      model: "qwen/qwen4-35b-a3b",
+      contextLength: 1048576,
+    },
+    icon: "qwen.png",
+    providerOptions: ["mallard"],
+    isOpenSource: true,
+  },
   MistralSmall32: {
     title: "Mistral Small 3.2 24B",
     description:
