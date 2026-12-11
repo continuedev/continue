@@ -1,8 +1,8 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Start Core Dev Server" type="NodeJSConfigurationType" path-to-js-file="out/index.js" working-dir="$PROJECT_DIR$/binary">
     <envs>
-      <env name="CONTINUE_DEVELOPMENT" value="true" />
-      <env name="CONTINUE_GLOBAL_DIR" value="$PROJECT_DIR$/extensions/.continue-debug" />
+      <env name="AIVENUE_DEVELOPMENT" value="true" />
+      <env name="AIVENUE_GLOBAL_DIR" value="$PROJECT_DIR$/extensions/.aivenue-debug" />
     </envs>
     <method v="2">
       <option name="NpmBeforeRunTask" enabled="true">

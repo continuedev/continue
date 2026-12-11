@@ -1,4 +1,4 @@
-jest.mock("@continuedev/fetch", () => ({
+jest.mock("@aivenue/fetch", () => ({
   streamResponse: jest.fn(),
 }));
 

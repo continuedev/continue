@@ -1,7 +1,7 @@
 {
-  "name": "@continuedev/terminal-security",
+  "name": "@aivenue/terminal-security",
   "version": "1.0.0",
-  "description": "Terminal command security evaluation for Continue",
+  "description": "Terminal command security evaluation for Aivenue",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",

@@ -1,7 +1,7 @@
 {
-  "name": "@continuedev/cli",
+  "name": "@aivenue/cli",
   "version": "0.0.0-dev",
-  "description": "Continue CLI",
+  "description": "Aivenue CLI",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
@@ -22,14 +22,14 @@
     "build": "npm run build:validate && npm run build:bundle",
     "start": "node dist/cn.js",
     "dev": "tsx src/index.ts",
-    "repomix:sdk": "npx repomix node_modules/@continuedev/sdk --ignore **/api,cli-repomix.xml -o sdk-repomix.xml",
+    "repomix:sdk": "npx repomix node_modules/@aivenue/sdk --ignore **/api,cli-repomix.xml -o sdk-repomix.xml",
     "repomix:cli": "npx repomix --ignore sdk-repomix.xml -o cli-repomix.xml",
     "lint": "tsc --noEmit && eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "watch:logs": "touch ~/.continue/logs/cn.log && tail -f ~/.continue/logs/cn.log",
+    "watch:logs": "touch ~/.aivenue/logs/cn.log && tail -f ~/.aivenue/logs/cn.log",
     "prepare": "npm run build",
     "semantic-release": "semantic-release",
     "semantic-release:dry-run": "semantic-release --dry-run"
@@ -38,12 +38,12 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/continuedev/continue.git"
+    "url": "https://github.com/itslowis/aivenue.git"
   },
   "bugs": {
-    "url": "https://github.com/continuedev/continue/issues"
+    "url": "https://github.com/itslowis/aivenue/issues"
   },
-  "homepage": "https://continue.dev",
+  "homepage": "https://aivenue.dev",
   "dependencies": {
     "fdir": "^6.4.2",
     "find-up": "^8.0.0",
@@ -51,10 +51,10 @@
     "js-yaml": "^4.1.1"
   },
   "devDependencies": {
-    "@continuedev/config-yaml": "file:../../packages/config-yaml",
-    "@continuedev/openai-adapters": "file:../../packages/openai-adapters",
-    "@continuedev/sdk": "^0.0.13",
-    "@continuedev/terminal-security": "file:../../packages/terminal-security",
+    "@aivenue/config-yaml": "file:../../packages/config-yaml",
+    "@aivenue/openai-adapters": "file:../../packages/openai-adapters",
+    "@aivenue/sdk": "file:../../packages/aivenue-sdk/typescript",
+    "@aivenue/terminal-security": "file:../../packages/terminal-security",
     "@modelcontextprotocol/sdk": "^1.24.0",
     "@opentelemetry/api": "^1.9.0",
     "@opentelemetry/exporter-metrics-otlp-grpc": "^0.203.0",

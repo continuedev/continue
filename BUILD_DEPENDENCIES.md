@@ -1,6 +1,6 @@
 # Build Dependencies & Secrets
 
-This document catalogs all build dependencies, secrets, and environment variables required by the continue-fork repository.
+This document catalogs all build dependencies, secrets, and environment variables required by the aivenue-fork repository.
 
 ---
 
@@ -32,8 +32,8 @@ This document catalogs all build dependencies, secrets, and environment variable
 
 | Variable            | Purpose                                                                 | Referenced In                                                                                      |
 | ------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `CONTINUE_API_BASE` | Base URL for the Continue API (defaults to `https://api.continue.dev/`) | `extensions/cli/.env.example`                                                                      |
-| `CONTINUE_API_KEY`  | API key for Continue authentication                                     | `extensions/cli/.env.example`, `packages/continue-sdk/typescript/.env.example`, multiple workflows |
+| `AIVENUE_API_BASE` | Base URL for the Aivenue API (defaults to `https://api.aivenue.dev/`) | `extensions/cli/.env.example`                                                                      |
+| `AIVENUE_API_KEY`  | API key for Aivenue authentication                                     | `extensions/cli/.env.example`, `packages/aivenue-sdk/typescript/.env.example`, multiple workflows |
 
 ---
 
@@ -54,7 +54,7 @@ Used for integration tests in PR checks and package releases.
 | Secret                                | Purpose                                | Referenced In                                                                                         |
 | ------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `OPENAI_API_KEY`                      | OpenAI API key                         | `pr-checks.yaml`, `reusable-release.yml`, `release-*.yml`                                             |
-| `ANTHROPIC_API_KEY`                   | Anthropic API key                      | `pr-checks.yaml`, `reusable-release.yml`, `release-*.yml`, `cli-pr-checks.yml`, `continue-agents.yml` |
+| `ANTHROPIC_API_KEY`                   | Anthropic API key                      | `pr-checks.yaml`, `reusable-release.yml`, `release-*.yml`, `cli-pr-checks.yml`, `aivenue-agents.yml` |
 | `GEMINI_API_KEY`                      | Google Gemini API key                  | `pr-checks.yaml`, `reusable-release.yml`, `release-*.yml`                                             |
 | `MISTRAL_API_KEY`                     | Mistral API key                        | `pr-checks.yaml`, `reusable-release.yml`, `release-*.yml`                                             |
 | `AZURE_OPENAI_API_KEY`                | Azure OpenAI API key                   | `pr-checks.yaml`, `reusable-release.yml`, `release-*.yml`                                             |
@@ -73,7 +73,7 @@ Used for integration tests in PR checks and package releases.
 | ------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `GITHUB_TOKEN`     | Default GitHub Actions token (automatic)                        | Many workflows                                                                                                        |
 | `CI_GITHUB_TOKEN`  | Elevated GitHub PAT for cross-repo operations and PR management | `jetbrains-release.yaml`, `preview.yaml`, `main.yaml`, `pr-checks.yaml`, `auto-assign-issue.yaml`                     |
-| `CONTINUE_API_KEY` | Continue platform API key for agent workflows                   | `run-continue-agent.yml`, `tidy-up-codebase.yml`, `snyk-agent.yaml`, `auto-fix-failed-tests.yml`, `cli-pr-checks.yml` |
+| `AIVENUE_API_KEY` | Aivenue platform API key for agent workflows                   | `run-aivenue-agent.yml`, `tidy-up-codebase.yml`, `snyk-agent.yaml`, `auto-fix-failed-tests.yml`, `cli-pr-checks.yml` |
 | `RUNLOOP_API_KEY`  | Runloop API key for uploading sandbox blueprints                | `stable-release.yml`, `upload-runloop-blueprint.yml`                                                                  |
 | `SNYK_TOKEN`       | Snyk security scanning token                                    | `snyk-agent.yaml`                                                                                                     |
 
@@ -102,4 +102,4 @@ Used for integration tests in PR checks and package releases.
 All workflow files are located under `.github/workflows/`. Environment example files are at:
 
 - `extensions/cli/.env.example`
-- `packages/continue-sdk/typescript/.env.example`
+- `packages/aivenue-sdk/typescript/.env.example`

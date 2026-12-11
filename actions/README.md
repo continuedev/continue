@@ -1,6 +1,6 @@
-# Continue PR Review Actions
+# Aivenue PR Review Actions
 
-GitHub Actions that provide automated code reviews for pull requests using Continue CLI.
+GitHub Actions that provide automated code reviews for pull requests using Aivenue CLI.
 
 ## Available Actions
 
@@ -10,8 +10,8 @@ This repository provides a GitHub Action for automated PR reviews:
 
 Provides high-level PR assessment with overall feedback and recommendations.
 
-- **Path:** `continuedev/continue/actions/general-review@main`
-- **Trigger:** `@continue-review`
+- **Path:** `itslowis/aivenue/actions/general-review@main`
+- **Trigger:** `@aivenue-review`
 - **Output:** Summary comment with strengths, issues, and recommendations
 
 ## Quick Start
@@ -36,11 +36,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: continuedev/continue/actions/general-review@main
+      - uses: itslowis/aivenue/actions/general-review@main
         with:
-          continue-api-key: ${{ secrets.CONTINUE_API_KEY }}
-          continue-org: "your-org-name"
-          continue-config: "your-org-name/review-bot"
+          aivenue-api-key: ${{ secrets.AIVENUE_API_KEY }}
+          aivenue-org: "your-org-name"
+          aivenue-config: "your-org-name/review-bot"
 ```
 
 ## Inputs
@@ -49,25 +49,25 @@ The action accepts the following inputs:
 
 | Input              | Description                            | Required |
 | ------------------ | -------------------------------------- | -------- |
-| `continue-api-key` | API key for Continue service           | Yes      |
-| `continue-org`     | Organization for Continue config       | Yes      |
-| `continue-config`  | Config path (e.g., "myorg/review-bot") | Yes      |
+| `aivenue-api-key` | API key for Aivenue service           | Yes      |
+| `aivenue-org`     | Organization for Aivenue config       | Yes      |
+| `aivenue-config`  | Config path (e.g., "myorg/review-bot") | Yes      |
 
 ## Setup Requirements
 
-### 1. Continue API Key
+### 1. Aivenue API Key
 
-Add your Continue API key as a secret named `CONTINUE_API_KEY` in your repository:
+Add your Aivenue API key as a secret named `AIVENUE_API_KEY` in your repository:
 
 1. Go to your repository's Settings
 2. Navigate to Secrets and variables → Actions
 3. Click "New repository secret"
-4. Name: `CONTINUE_API_KEY`
-5. Value: Your Continue API key
+4. Name: `AIVENUE_API_KEY`
+5. Value: Your Aivenue API key
 
-### 2. Continue Configuration
+### 2. Aivenue Configuration
 
-Set up your review bot configuration in Continue:
+Set up your review bot configuration in Aivenue:
 
 1. Create a configuration for your organization
 2. Configure the review bot settings
@@ -94,7 +94,7 @@ The action can be triggered in two ways:
 
 Team members can trigger reviews by commenting on any pull request:
 
-- `@continue-review` - Triggers a review
+- `@aivenue-review` - Triggers a review
 
 ## Review Output
 
@@ -110,7 +110,7 @@ The general review provides a structured comment that includes:
 1. Checks out repository code
 2. Fetches PR diff using GitHub CLI
 3. Generates a comprehensive review prompt
-4. Runs Continue CLI with specified configuration
+4. Runs Aivenue CLI with specified configuration
 5. Posts review as a PR comment
 
 ## Versioning
@@ -122,7 +122,7 @@ We recommend using the main branch:
 Example:
 
 ```yaml
-uses: continuedev/continue/actions/general-review@main
+uses: itslowis/aivenue/actions/general-review@main
 ```
 
 ## Troubleshooting
@@ -131,18 +131,18 @@ uses: continuedev/continue/actions/general-review@main
 
 - Ensure the PR author or commenter has appropriate permissions (OWNER, MEMBER, or COLLABORATOR)
 - Check that the workflow file is in the default branch
-- Verify the Continue API key is correctly set as a repository secret
+- Verify the Aivenue API key is correctly set as a repository secret
 
 ### No review output generated
 
 - Check the action logs for any errors
-- Verify your Continue configuration is correct
-- Ensure your Continue API key is valid
+- Verify your Aivenue configuration is correct
+- Ensure your Aivenue API key is valid
 
 ## Support
 
 For issues or questions:
 
-- [Continue Documentation](https://docs.continue.dev)
-- [GitHub Issues](https://github.com/continuedev/continue/issues)
+- [Aivenue Documentation](https://docs.aivenue.dev)
+- [GitHub Issues](https://github.com/itslowis/aivenue/issues)
 - [GitHub Discussions](https://github.com/continuedev/continue/discussions)

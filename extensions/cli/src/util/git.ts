@@ -62,10 +62,10 @@ export function isGitHubActions(): boolean {
 }
 
 /**
- * Check if running in Continue remote agents
+ * Check if running in Aivenue remote agents
  */
-export function isContinueRemoteAgent(): boolean {
-  return process.env.CONTINUE_REMOTE === "true";
+export function isAivenueRemoteAgent(): boolean {
+  return process.env.AIVENUE_REMOTE === "true";
 }
 
 /**

@@ -1,6 +1,6 @@
-import { ConfigResult } from "@continuedev/config-yaml";
+import { ConfigResult } from "@aivenue/config-yaml";
 import type {
-  BrowserSerializedContinueConfig,
+  BrowserSerializedAivenueConfig,
   ContextItemWithId,
   ContextProviderName,
   IndexingProgressUpdate,
@@ -11,7 +11,7 @@ import type { ProfileDescription } from "../config/ProfileLifecycleManager.js";
 export type ToWebviewFromIdeOrCoreProtocol = {
   configUpdate: [
     {
-      result: ConfigResult<BrowserSerializedContinueConfig>;
+      result: ConfigResult<BrowserSerializedAivenueConfig>;
       profileId: string | null;
       profiles: ProfileDescription[];
     },
@@ -27,7 +27,7 @@ export type ToWebviewFromIdeOrCoreProtocol = {
     void,
   ];
   didCloseFiles: [{ uris: string[] }, void];
-  isContinueInputFocused: [undefined, boolean];
+  isAivenueInputFocused: [undefined, boolean];
   addContextItem: [
     {
       historyIndex: number;

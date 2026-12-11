@@ -96,9 +96,9 @@ describe("isModelCapable", () => {
     });
   });
 
-  describe("Continue Proxy models", () => {
-    test("should consider continue-proxy models as not capable", () => {
-      expect(isModelCapable("continue-proxy", "any-model")).toBe(false);
+  describe("Aivenue Proxy models", () => {
+    test("should consider aivenue-proxy models as not capable", () => {
+      expect(isModelCapable("aivenue-proxy", "any-model")).toBe(false);
     });
   });
 

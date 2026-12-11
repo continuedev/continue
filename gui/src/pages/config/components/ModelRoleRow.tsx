@@ -1,4 +1,4 @@
-import { ModelRole } from "@continuedev/config-yaml";
+import { ModelRole } from "@aivenue/config-yaml";
 import { Cog6ToothIcon } from "@heroicons/react/24/outline";
 import { ModelDescription } from "core";
 import { ReactNode } from "react";

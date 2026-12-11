@@ -5,7 +5,7 @@ import {
   ContextProviderExtras,
   FetchFunction,
 } from "../..";
-import { getHeaders } from "../../continueServer/stubs/headers";
+import { getHeaders } from "../../aivenueServer/stubs/headers";
 const TRIAL_PROXY_URL = "https://proxy-server-blue-l6vsfbzhba-uw.a.run.app";
 
 export const fetchSearchResults = async (

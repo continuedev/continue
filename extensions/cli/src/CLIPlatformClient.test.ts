@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 
-import { FQSN, SecretResult, SecretType } from "@continuedev/config-yaml";
+import { FQSN, SecretResult, SecretType } from "@aivenue/config-yaml";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CLIPlatformClient } from "./CLIPlatformClient.js";
@@ -14,7 +14,7 @@ vi.mock("node:fs", () => ({
 // Mock env module
 vi.mock("./env.js", () => ({
   env: {
-    continueHome: "/home/user/.continue",
+    aivenueHome: "/home/user/.aivenue",
   },
 }));
 

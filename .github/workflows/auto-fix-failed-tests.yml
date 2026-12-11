@@ -101,15 +101,15 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install Continue CLI globally
+      - name: Install Aivenue CLI globally
         if: steps.workflow-details.outputs.has_failed_tests == 'true'
-        run: npm i -g @continuedev/cli
+        run: npm i -g @aivenue/cli
 
       - name: Start remote session to fix failed tests
         if: steps.workflow-details.outputs.has_failed_tests == 'true'
         id: remote-session
         env:
-          CONTINUE_API_KEY: ${{ secrets.CONTINUE_API_KEY }}
+          AIVENUE_API_KEY: ${{ secrets.AIVENUE_API_KEY }}
         run: |
           # Create a detailed prompt for fixing the failed tests
           cat > /tmp/fix_tests_prompt.txt << 'PROMPT_EOF'
@@ -140,7 +140,7 @@ jobs:
           Please start by examining the failing tests and their error messages, then proceed with the necessary fixes.
           PROMPT_EOF
 
-          echo "Starting Continue CLI remote session for test fixes..."
+          echo "Starting Aivenue CLI remote session for test fixes..."
           echo "Prompt content:"
           cat /tmp/fix_tests_prompt.txt
 

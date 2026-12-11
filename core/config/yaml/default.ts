@@ -1,4 +1,4 @@
-import { AssistantUnrolled } from "@continuedev/config-yaml";
+import { AssistantUnrolled } from "@aivenue/config-yaml";
 
 // TODO
 export const defaultConfigYaml: AssistantUnrolled = {

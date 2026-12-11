@@ -36,9 +36,9 @@ describe.skip("Test the ConfigHandler and E2E config loading", () => {
     expect(config.systemMessage).toBe("SYSTEM");
   });
 
-  test("should acknowledge override from .continuerc.json", async () => {
+  test("should acknowledge override from .aivenuerc.json", async () => {
     fs.writeFileSync(
-      path.join(TEST_DIR, ".continuerc.json"),
+      path.join(TEST_DIR, ".aivenuerc.json"),
       JSON.stringify({ systemMessage: "SYSTEM2" }),
     );
     const config = await testConfigHandler.reloadConfig("test");

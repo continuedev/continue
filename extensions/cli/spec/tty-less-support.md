@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Continue CLI supports running in TTY-less environments (environments without a terminal/TTY), which is essential for:
+The Aivenue CLI supports running in TTY-less environments (environments without a terminal/TTY), which is essential for:
 
 - VSCode and IntelliJ extensions using the `run_terminal_command` tool
 - Docker containers without TTY allocation
@@ -121,7 +121,7 @@ docker run --rm my-image cn -p "Generate a README"
 ### From CI/CD Pipeline
 
 ```yaml
-- name: Run Continue CLI
+- name: Run Aivenue CLI
   run: |
     cn -p "Review code changes" --format json
 ```
@@ -137,7 +137,7 @@ cn -p "Generate commit message for current changes" --silent
 ## Environment Variables
 
 - `FORCE_NO_TTY`: Forces TTY-less mode, prevents stdin reading
-- `CONTINUE_CLI_TEST`: Marks test environment, prevents stdin reading
+- `AIVENUE_CLI_TEST`: Marks test environment, prevents stdin reading
 
 ## Testing
 

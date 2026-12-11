@@ -1,4 +1,4 @@
-import { ToolPolicy } from "@continuedev/terminal-security";
+import { ToolPolicy } from "@aivenue/terminal-security";
 import {
   ChevronDownIcon,
   ChevronRightIcon,

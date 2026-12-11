@@ -1,15 +1,15 @@
-name: "Continue PR Review"
-description: "Automated code review for pull requests using Continue CLI"
+name: "Aivenue PR Review"
+description: "Automated code review for pull requests using Aivenue CLI"
 author: "Continue Dev, Inc."
 
 inputs:
-  continue-api-key:
-    description: "API key for Continue service"
+  aivenue-api-key:
+    description: "API key for Aivenue service"
     required: true
-  continue-org:
-    description: "Organization for Continue config"
+  aivenue-org:
+    description: "Organization for Aivenue config"
     required: true
-  continue-agent:
+  aivenue-agent:
     description: 'Agent path to use (e.g., "myorg/review-bot")'
     required: true
 
@@ -62,7 +62,7 @@ runs:
             }
           } else if (context.eventName === 'issue_comment') {
             // Check if it's a PR comment with the trigger phrase
-            const hasTrigger = context.payload.comment.body.includes('@continue-review');
+            const hasTrigger = context.payload.comment.body.includes('@aivenue-review');
             if (context.payload.issue.pull_request && hasTrigger) {
               const commenter = context.payload.comment.user.login;
               try {
@@ -91,7 +91,7 @@ runs:
                 }
               }
             } else {
-              skipReason = 'Comment does not contain @continue-review trigger, or is not on a PR';
+              skipReason = 'Comment does not contain @aivenue-review trigger, or is not on a PR';
             }
           } else {
             skipReason = `Unsupported event type: ${context.eventName}`;
@@ -110,49 +110,49 @@ runs:
       with:
         node-version: 20
 
-    - name: Install Continue CLI
+    - name: Install Aivenue CLI
       if: env.SHOULD_RUN == 'true'
       shell: bash
-      run: npm install -g @continuedev/cli@latest
+      run: npm install -g @aivenue/cli@latest
 
     - name: Setup Action Scripts
       if: env.SHOULD_RUN == 'true'
       shell: bash
       run: |
         # Create directory for scripts
-        mkdir -p .continue-action-scripts
+        mkdir -p .aivenue-action-scripts
         
-        # Check if we're running in the Continue repo itself (scripts exist locally)
+        # Check if we're running in the Aivenue repo itself (scripts exist locally)
         if [ -f "actions/general-review/scripts/buildPrompt.js" ] && [ -f "actions/general-review/scripts/writeMarkdown.js" ]; then
-          echo "Running in Continue repo - using local scripts from current checkout"
-          cp actions/general-review/scripts/buildPrompt.js .continue-action-scripts/buildPrompt.js
-          cp actions/general-review/scripts/writeMarkdown.js .continue-action-scripts/writeMarkdown.js
+          echo "Running in Aivenue repo - using local scripts from current checkout"
+          cp actions/general-review/scripts/buildPrompt.js .aivenue-action-scripts/buildPrompt.js
+          cp actions/general-review/scripts/writeMarkdown.js .aivenue-action-scripts/writeMarkdown.js
         else
-          echo "Running in external repo - downloading scripts from Continue repo"
+          echo "Running in external repo - downloading scripts from Aivenue repo"
           
-          # Download scripts from Continue repo
+          # Download scripts from Aivenue repo
           echo "Downloading buildPrompt.js..."
           curl -sSL https://raw.githubusercontent.com/continuedev/continue/main/actions/general-review/scripts/buildPrompt.js \
-            -o .continue-action-scripts/buildPrompt.js
+            -o .aivenue-action-scripts/buildPrompt.js
           
           echo "Downloading writeMarkdown.js..."
           curl -sSL https://raw.githubusercontent.com/continuedev/continue/main/actions/general-review/scripts/writeMarkdown.js \
-            -o .continue-action-scripts/writeMarkdown.js
+            -o .aivenue-action-scripts/writeMarkdown.js
         fi
         
         # Verify scripts exist
-        if [ ! -f .continue-action-scripts/buildPrompt.js ]; then
+        if [ ! -f .aivenue-action-scripts/buildPrompt.js ]; then
           echo "Error: buildPrompt.js not found"
           exit 1
         fi
         
-        if [ ! -f .continue-action-scripts/writeMarkdown.js ]; then
+        if [ ! -f .aivenue-action-scripts/writeMarkdown.js ]; then
           echo "Error: writeMarkdown.js not found"
           exit 1
         fi
         
         echo "Scripts ready:"
-        ls -lh .continue-action-scripts/
+        ls -lh .aivenue-action-scripts/
 
     - name: Post Initial Comment
       if: env.SHOULD_RUN == 'true'
@@ -160,7 +160,7 @@ runs:
       uses: actions/github-script@v7
       with:
         script: |
-          const marker = '<!-- continue-agent-review -->';
+          const marker = '<!-- aivenue-agent-review -->';
 
           // Get PR number based on event type
           let prNumber;
@@ -179,7 +179,7 @@ runs:
             per_page: 100
           });
 
-          // Find existing Continue review comment
+          // Find existing Aivenue review comment
           const existingComment = comments
             .filter(c => c.body && c.body.includes(marker))
             .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
@@ -194,13 +194,13 @@ runs:
             initialMessage = `${marker}\n**🔄 Review In Progress**\n\n*Triggered by @${context.payload.comment.user.login}'s request*\n\n`;
           }
 
-          initialMessage += `Continue AI is analyzing the code changes...\n\n`;
+          initialMessage += `Aivenue AI is analyzing the code changes...\n\n`;
           initialMessage += `📊 **Review Scope:**\n`;
           initialMessage += `- Repository: ${context.repo.owner}/${context.repo.repo}\n`;
           initialMessage += `- PR #${prNumber}\n\n`;
           initialMessage += `⏱️ This typically takes 1-2 minutes.\n\n`;
           initialMessage += `[View live progress →](${workflowRunUrl})\n\n`;
-          initialMessage += `---\n<!-- ${new Date().toISOString()} | Powered by Continue (https://continue.dev) -->`;
+          initialMessage += `---\n<!-- ${new Date().toISOString()} | Powered by Aivenue (https://aivenue.dev) -->`;
 
           if (existingComment) {
             // Check if comment is less than 1 hour old
@@ -257,19 +257,19 @@ runs:
         # Gather PR context and build prompt without heredocs
         gh pr diff "$PR_NUMBER" > pr_diff.txt
         gh pr view "$PR_NUMBER" --json title,author,body,files > pr_data.json
-        node .continue-action-scripts/buildPrompt.js "$PR_NUMBER"
+        node .aivenue-action-scripts/buildPrompt.js "$PR_NUMBER"
         rm -f pr_data.json
 
-    - name: Run Continue CLI Review
+    - name: Run Aivenue CLI Review
       if: env.SHOULD_RUN == 'true'
       shell: bash
       env:
-        CONTINUE_API_KEY: ${{ inputs.continue-api-key }}
-        CONTINUE_ORG: ${{ inputs.continue-org }}
-        CONTINUE_AGENT: ${{ inputs.continue-agent }}
+        AIVENUE_API_KEY: ${{ inputs.aivenue-api-key }}
+        AIVENUE_ORG: ${{ inputs.aivenue-org }}
+        AIVENUE_AGENT: ${{ inputs.aivenue-agent }}
         GITHUB_TOKEN: ${{ github.token }}
       run: |
-        echo "Running Continue CLI with prompt:"
+        echo "Running Aivenue CLI with prompt:"
         echo "=================================="
         head -n 100 review_prompt.txt
         echo "... [truncated] ..."
@@ -277,54 +277,54 @@ runs:
         echo ""
 
         # Validate API key
-        if [ -z "$CONTINUE_API_KEY" ]; then
-          echo "Warning: CONTINUE_API_KEY environment variable is not set"
+        if [ -z "$AIVENUE_API_KEY" ]; then
+          echo "Warning: AIVENUE_API_KEY environment variable is not set"
           # Create fallback review and continue
-          node .continue-action-scripts/writeMarkdown.js code_review.md missing_api_key
+          node .aivenue-action-scripts/writeMarkdown.js code_review.md missing_api_key
           echo "SKIP_CLI=true" >> $GITHUB_ENV
         else
           echo "SKIP_CLI=false" >> $GITHUB_ENV
         fi
 
         # Validate inputs to prevent command injection
-        if [[ ! "$CONTINUE_ORG" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+        if [[ ! "$AIVENUE_ORG" =~ ^[a-zA-Z0-9_-]+$ ]]; then
           echo "Error: Invalid organization name. Must contain only alphanumeric characters, hyphens, and underscores."
           exit 1
         fi
 
-        if [[ ! "$CONTINUE_AGENT" =~ ^[a-zA-Z0-9_/-]+$ ]]; then
+        if [[ ! "$AIVENUE_AGENT" =~ ^[a-zA-Z0-9_/-]+$ ]]; then
           echo "Error: Invalid config path. Must contain only alphanumeric characters, hyphens, underscores, and forward slashes."
           exit 1
         fi
 
-        # Test Continue CLI availability
+        # Test Aivenue CLI availability
         if [ "$SKIP_CLI" != "true" ]; then
-          echo "Testing Continue CLI..."
+          echo "Testing Aivenue CLI..."
           if ! which cn > /dev/null 2>&1; then
-            echo "Warning: Continue CLI not found or not working"
-            node .continue-action-scripts/writeMarkdown.js code_review.md cli_install_failed
+            echo "Warning: Aivenue CLI not found or not working"
+            node .aivenue-action-scripts/writeMarkdown.js code_review.md cli_install_failed
             echo "SKIP_CLI=true" >> $GITHUB_ENV
           else
-            echo "Continue CLI found at: $(which cn)"
-            echo "Continue CLI version: $(cn --version 2>/dev/null || echo 'version check failed')"
+            echo "Aivenue CLI found at: $(which cn)"
+            echo "Aivenue CLI version: $(cn --version 2>/dev/null || echo 'version check failed')"
           fi
         fi
 
         # Run the CLI with validated config and error handling
         if [ "$SKIP_CLI" != "true" ]; then
-          echo "Executing Continue CLI with config: $CONTINUE_ORG/$CONTINUE_AGENT"
+          echo "Executing Aivenue CLI with config: $AIVENUE_ORG/$AIVENUE_AGENT"
           
           # Write prompt to temp file for headless mode
-          PROMPT_FILE="/tmp/continue-review-$RANDOM.txt"
+          PROMPT_FILE="/tmp/aivenue-review-$RANDOM.txt"
           cp review_prompt.txt "$PROMPT_FILE"
           echo "Prompt file: $PROMPT_FILE"
           echo "Prompt length: $(wc -c < "$PROMPT_FILE") characters"
           
           # Use timeout to prevent hanging (360 seconds = 6 minutes)
-          echo "Executing command: cn --agent $CONTINUE_ORG/$CONTINUE_AGENT -p @$PROMPT_FILE --allow Bash"
+          echo "Executing command: cn --agent $AIVENUE_ORG/$AIVENUE_AGENT -p @$PROMPT_FILE --allow Bash"
           
-          if timeout 360 cn --agent "$CONTINUE_ORG/$CONTINUE_AGENT" -p "@$PROMPT_FILE" --allow Bash > code_review_raw.md 2>cli_error.log; then
-            echo "Continue CLI completed successfully"
+          if timeout 360 cn --agent "$AIVENUE_ORG/$AIVENUE_AGENT" -p "@$PROMPT_FILE" --allow Bash > code_review_raw.md 2>cli_error.log; then
+            echo "Aivenue CLI completed successfully"
             echo "Raw output length: $(wc -c < code_review_raw.md) characters"
             
             # Clean up ANSI codes if any
@@ -337,23 +337,23 @@ runs:
             
             # Check if output is empty
             if [ ! -s code_review.md ]; then
-              echo "Warning: Continue CLI returned empty output"
-              node .continue-action-scripts/writeMarkdown.js code_review.md empty_output
+              echo "Warning: Aivenue CLI returned empty output"
+              node .aivenue-action-scripts/writeMarkdown.js code_review.md empty_output
             fi
           else
-            echo "Error: Continue CLI command failed with exit code $?"
+            echo "Error: Aivenue CLI command failed with exit code $?"
             echo "CLI error log:"
             cat cli_error.log
             
             # Check for specific error patterns
             if grep -q "not found\|ENOENT" cli_error.log 2>/dev/null; then
-              node .continue-action-scripts/writeMarkdown.js code_review.md cli_not_found
+              node .aivenue-action-scripts/writeMarkdown.js code_review.md cli_not_found
             elif grep -q "config\|assistant" cli_error.log 2>/dev/null; then
-              node .continue-action-scripts/writeMarkdown.js code_review.md config_error
+              node .aivenue-action-scripts/writeMarkdown.js code_review.md config_error
             elif grep -q "api\|auth" cli_error.log 2>/dev/null; then
-              node .continue-action-scripts/writeMarkdown.js code_review.md auth_error
+              node .aivenue-action-scripts/writeMarkdown.js code_review.md auth_error
             else
-              node .continue-action-scripts/writeMarkdown.js code_review.md generic_failure
+              node .aivenue-action-scripts/writeMarkdown.js code_review.md generic_failure
             fi
           fi
           
@@ -389,7 +389,7 @@ runs:
             } else {
               // Build direct link to workflow logs
               const workflowRunUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-              reviewContent = `⚠️ AI review completed but no review output was generated.\n\n**Likely cause:** Expired CONTINUE_API_KEY or missing continuedev/review-bot assistant\n\n[📋 View workflow logs](${workflowRunUrl}) for details.`;
+              reviewContent = `⚠️ AI review completed but no review output was generated.\n\n**Likely cause:** Expired AIVENUE_API_KEY or missing aivenue/review-bot assistant\n\n[📋 View workflow logs](${workflowRunUrl}) for details.`;
             }
 
             // Get PR number based on event type
@@ -408,10 +408,10 @@ runs:
 
             // Add footer with timestamp and branding
             const timestamp = new Date().toISOString();
-            reviewContent += `\n\n---\n<!-- ${timestamp} | Powered by Continue (https://continue.dev) -->`;
+            reviewContent += `\n\n---\n<!-- ${timestamp} | Powered by Aivenue (https://aivenue.dev) -->`;
 
             // Look for existing review comment to update (sticky comment)
-            const marker = '<!-- continue-agent-review -->';
+            const marker = '<!-- aivenue-agent-review -->';
 
             // Try to get comment_id from the initial comment step
             const initialCommentId = '${{ steps.initial-comment.outputs.comment_id }}';
@@ -439,7 +439,7 @@ runs:
                   per_page: 100
                 });
 
-                // Find existing Continue review comment
+                // Find existing Aivenue review comment
                 const existingComment = comments
                   .filter(c => c.body && c.body.includes(marker))
                   .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
@@ -472,7 +472,7 @@ runs:
                 per_page: 100
               });
 
-              // Find existing Continue review comment
+              // Find existing Aivenue review comment
               const existingComment = comments
                 .filter(c => c.body && c.body.includes(marker))
                 .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];

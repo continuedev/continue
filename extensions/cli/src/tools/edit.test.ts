@@ -1,6 +1,6 @@
 import * as fs from "fs";
 
-import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
+import { AivenueError, AivenueErrorReason } from "core/util/errors.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -63,8 +63,8 @@ describe("editTool", () => {
       };
 
       const error = await editTool.preprocess!(args).catch((e) => e);
-      expect(error).toBeInstanceOf(ContinueError);
-      expect(error.reason).toBe(ContinueErrorReason.EditToolFileNotRead);
+      expect(error).toBeInstanceOf(AivenueError);
+      expect(error.reason).toBe(AivenueErrorReason.EditToolFileNotRead);
     });
 
     it("should throw error if file does not exist", async () => {
@@ -79,8 +79,8 @@ describe("editTool", () => {
       };
 
       const error = await editTool.preprocess!(args).catch((e) => e);
-      expect(error).toBeInstanceOf(ContinueError);
-      expect(error.reason).toBe(ContinueErrorReason.FileNotFound);
+      expect(error).toBeInstanceOf(AivenueError);
+      expect(error.reason).toBe(AivenueErrorReason.FileNotFound);
     });
 
     it("should throw error if old_string is not found", async () => {
@@ -94,9 +94,9 @@ describe("editTool", () => {
       };
 
       const error = await editTool.preprocess!(args).catch((e) => e);
-      expect(error).toBeInstanceOf(ContinueError);
+      expect(error).toBeInstanceOf(AivenueError);
       expect(error.reason).toBe(
-        ContinueErrorReason.FindAndReplaceOldStringNotFound,
+        AivenueErrorReason.FindAndReplaceOldStringNotFound,
       );
     });
 
@@ -111,9 +111,9 @@ describe("editTool", () => {
       };
 
       const error = await editTool.preprocess!(args).catch((e) => e);
-      expect(error).toBeInstanceOf(ContinueError);
+      expect(error).toBeInstanceOf(AivenueError);
       expect(error.reason).toBe(
-        ContinueErrorReason.FindAndReplaceMultipleOccurrences,
+        AivenueErrorReason.FindAndReplaceMultipleOccurrences,
       );
     });
 
@@ -127,9 +127,9 @@ describe("editTool", () => {
       };
 
       const error = await editTool.preprocess!(args).catch((e) => e);
-      expect(error).toBeInstanceOf(ContinueError);
+      expect(error).toBeInstanceOf(AivenueError);
       expect(error.reason).toBe(
-        ContinueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
+        AivenueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
       );
     });
 
@@ -211,8 +211,8 @@ describe("editTool", () => {
       };
 
       const error = await editTool.run(args).catch((e) => e);
-      expect(error).toBeInstanceOf(ContinueError);
-      expect(error.reason).toBe(ContinueErrorReason.FileWriteError);
+      expect(error).toBeInstanceOf(AivenueError);
+      expect(error.reason).toBe(AivenueErrorReason.FileWriteError);
     });
   });
 

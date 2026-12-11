@@ -91,7 +91,7 @@ describe("StorageSyncService", () => {
 
     expect(result).toBe(false);
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("no Continue API key"),
+      expect.stringContaining("no Aivenue API key"),
     );
     warnSpy.mockRestore();
   });

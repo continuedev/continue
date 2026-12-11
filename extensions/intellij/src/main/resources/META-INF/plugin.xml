@@ -1,8 +1,8 @@
 <!-- Plugin Configuration File. Read more: https://plugins.jetbrains.com/docs/intellij/plugin-configuration-file.html -->
 <idea-plugin>
-    <id>com.github.continuedev.continueintellijextension</id>
-    <name>Continue</name>
-    <vendor url="https://www.continue.dev/">continue-dev</vendor>
+    <id>com.github.aivenue.aivenueintellijextension</id>
+    <name>Aivenue</name>
+    <vendor url="https://www.aivenue.dev/">aivenue-dev</vendor>
     <change-notes>
         <![CDATA[View the latest release notes on <a href="https://github.com/continuedev/continue/releases">GitHub</a>]]></change-notes>
 
@@ -10,188 +10,188 @@
     <depends>org.jetbrains.plugins.terminal</depends>
 
     <!-- See here for why this is optional:  https://github.com/continuedev/continue/issues/2775#issuecomment-2535620877-->
-    <depends optional="true" config-file="continueintellijextension-withJSON.xml">
+    <depends optional="true" config-file="aivenueintellijextension-withJSON.xml">
         com.intellij.modules.json
     </depends>
 
     <extensions defaultExtensionNs="com.intellij">
-        <toolWindow id="Continue" anchor="right" icon="com.github.continuedev.continueintellijextension.Icons.Continue"
-                    factoryClass="com.github.continuedev.continueintellijextension.toolWindow.ContinuePluginToolWindowFactory"/>
-        <projectService id="ContinuePluginService"
-                        serviceImplementation="com.github.continuedev.continueintellijextension.services.ContinuePluginService"/>
+        <toolWindow id="Aivenue" anchor="right" icon="com.github.aivenue.aivenueintellijextension.Icons.Aivenue"
+                    factoryClass="com.github.aivenue.aivenueintellijextension.toolWindow.AivenuePluginToolWindowFactory"/>
+        <projectService id="AivenuePluginService"
+                        serviceImplementation="com.github.aivenue.aivenueintellijextension.services.AivenuePluginService"/>
         <projectService
                 id="DiffStreamService"
-                serviceImplementation="com.github.continuedev.continueintellijextension.editor.DiffStreamService"/>
+                serviceImplementation="com.github.aivenue.aivenueintellijextension.editor.DiffStreamService"/>
 
-        <projectService serviceInterface="com.github.continuedev.continueintellijextension.autocomplete.CompletionService"
-                        serviceImplementation="com.github.continuedev.continueintellijextension.autocomplete.ContinueCompletionService"/>
+        <projectService serviceInterface="com.github.aivenue.aivenueintellijextension.autocomplete.CompletionService"
+                        serviceImplementation="com.github.aivenue.aivenueintellijextension.autocomplete.AivenueCompletionService"/>
         <projectService
-                serviceInterface="com.github.continuedev.continueintellijextension.nextEdit.NextEditService"
-                serviceImplementation="com.github.continuedev.continueintellijextension.nextEdit.ContinueNextEditService"/>
-
-        <projectService
-                serviceImplementation="com.github.continuedev.continueintellijextension.nextEdit.NextEditWindowManager"/>
+                serviceInterface="com.github.aivenue.aivenueintellijextension.nextEdit.NextEditService"
+                serviceImplementation="com.github.aivenue.aivenueintellijextension.nextEdit.AivenueNextEditService"/>
 
         <projectService
-                serviceImplementation="com.github.continuedev.continueintellijextension.nextEdit.NextEditJumpManager"/>
+                serviceImplementation="com.github.aivenue.aivenueintellijextension.nextEdit.NextEditWindowManager"/>
 
-        <inline.completion.provider id="Continue" implementation="com.github.continuedev.continueintellijextension.autocomplete.ContinueInlineCompletionProvider"/>
+        <projectService
+                serviceImplementation="com.github.aivenue.aivenueintellijextension.nextEdit.NextEditJumpManager"/>
+
+        <inline.completion.provider id="Aivenue" implementation="com.github.aivenue.aivenueintellijextension.autocomplete.AivenueInlineCompletionProvider"/>
         
-        <notificationGroup id="Continue"
+        <notificationGroup id="Aivenue"
                            displayType="BALLOON"/>
         <actionPromoter order="last"
-                        implementation="com.github.continuedev.continueintellijextension.actions.ContinueActionPromote"/>
+                        implementation="com.github.aivenue.aivenueintellijextension.actions.AivenueActionPromote"/>
         <postStartupActivity
-                implementation="com.github.continuedev.continueintellijextension.activities.ContinuePluginStartupActivity"/>
-        <postStartupActivity implementation="com.github.continuedev.continueintellijextension.proxy.ProxyPoolingActivity"/>
+                implementation="com.github.aivenue.aivenueintellijextension.activities.AivenuePluginStartupActivity"/>
+        <postStartupActivity implementation="com.github.aivenue.aivenueintellijextension.proxy.ProxyPoolingActivity"/>
         <applicationConfigurable
                 parentId="tools"
-                instance="com.github.continuedev.continueintellijextension.services.ContinueExtensionConfigurable"
-                id="com.github.continuedev.continueintellijextension.services.ContinueExtensionConfigurable"
-                displayName="Continue"/>
+                instance="com.github.aivenue.aivenueintellijextension.services.AivenueExtensionConfigurable"
+                id="com.github.aivenue.aivenueintellijextension.services.AivenueExtensionConfigurable"
+                displayName="Aivenue"/>
         <applicationService
-                serviceImplementation="com.github.continuedev.continueintellijextension.services.ContinueExtensionSettings"/>
+                serviceImplementation="com.github.aivenue.aivenueintellijextension.services.AivenueExtensionSettings"/>
     </extensions>
 
     <actions>
-        <action class="com.github.continuedev.continueintellijextension.editor.InlineEditAction"
-                id="continue.inlineEdit"
+        <action class="com.github.aivenue.aivenueintellijextension.editor.InlineEditAction"
+                id="aivenue.inlineEdit"
                 description="Inline Edit"
                 text="Inline Edit">
             <keyboard-shortcut keymap="$default"
                                first-keystroke="ctrl I"/>
             <keyboard-shortcut keymap="Mac OS X"
                                first-keystroke="meta I"/>
-            <override-text place="GoToAction" text="Continue: Edit Code"/>
+            <override-text place="GoToAction" text="Aivenue: Edit Code"/>
         </action>
 
-        <action id="continue.acceptDiff"
-                class="com.github.continuedev.continueintellijextension.actions.AcceptDiffAction"
+        <action id="aivenue.acceptDiff"
+                class="com.github.aivenue.aivenueintellijextension.actions.AcceptDiffAction"
                 text="Accept Diff" description="Accept Diff">
             <keyboard-shortcut keymap="$default"
                                first-keystroke="shift ctrl ENTER"/>
             <keyboard-shortcut keymap="Mac OS X"
                                first-keystroke="shift meta ENTER"/>
-            <override-text place="GoToAction" text="Continue: Accept Diff"/>
+            <override-text place="GoToAction" text="Aivenue: Accept Diff"/>
         </action>
 
-        <action id="continue.restartProcess"
-                class="com.github.continuedev.continueintellijextension.actions.RestartContinueProcess"
+        <action id="aivenue.restartProcess"
+                class="com.github.aivenue.aivenueintellijextension.actions.RestartAivenueProcess"
                 text="Restart Process"
                 description="Restart Process">
-            <override-text place="GoToAction" text="Continue: Restart Process"/>
+            <override-text place="GoToAction" text="Aivenue: Restart Process"/>
         </action>
 
-        <action id="continue.rejectDiff"
-                class="com.github.continuedev.continueintellijextension.actions.RejectDiffAction"
+        <action id="aivenue.rejectDiff"
+                class="com.github.aivenue.aivenueintellijextension.actions.RejectDiffAction"
                 text="Reject Diff" description="Reject Diff">
             <keyboard-shortcut keymap="$default"
                                first-keystroke="shift ctrl BACK_SPACE"/>
             <keyboard-shortcut keymap="Mac OS X"
                                first-keystroke="shift meta BACK_SPACE"/>
-            <override-text place="GoToAction" text="Continue: Reject Diff"/>
+            <override-text place="GoToAction" text="Aivenue: Reject Diff"/>
         </action>
 
-        <action id="continue.acceptVerticalDiffBlock"
-                class="com.github.continuedev.continueintellijextension.actions.AcceptDiffAction"
+        <action id="aivenue.acceptVerticalDiffBlock"
+                class="com.github.aivenue.aivenueintellijextension.actions.AcceptDiffAction"
                 text="Accept Diff" description="Accept Vertical Diff Block">
             <keyboard-shortcut keymap="$default"
                                first-keystroke="alt shift Y"/>
             <keyboard-shortcut keymap="Mac OS X"
                                first-keystroke="alt shift Y"/>
-            <override-text place="GoToAction" text="Continue: Accept Vertical Diff Block"/>
+            <override-text place="GoToAction" text="Aivenue: Accept Vertical Diff Block"/>
         </action>
 
-        <action id="continue.rejectVerticalDiffBlock"
-                class="com.github.continuedev.continueintellijextension.actions.RejectDiffAction"
+        <action id="aivenue.rejectVerticalDiffBlock"
+                class="com.github.aivenue.aivenueintellijextension.actions.RejectDiffAction"
                 text="Reject Diff" description="Reject Vertical Diff Block">
             <keyboard-shortcut keymap="$default"
                                first-keystroke="alt shift N"/>
             <keyboard-shortcut keymap="Mac OS X"
                                first-keystroke="alt shift N"/>
-            <override-text place="GoToAction" text="Continue: Reject Vertical Diff Block"/>
+            <override-text place="GoToAction" text="Aivenue: Reject Vertical Diff Block"/>
         </action>
 
-        <action id="continue.addLicenseKey"
-                class="com.github.continuedev.continueintellijextension.license.AddLicenseKey"
+        <action id="aivenue.addLicenseKey"
+                class="com.github.aivenue.aivenueintellijextension.license.AddLicenseKey"
                 text="Enter Enterprise License Key"
                 description="Enter Enterprise License Key">
-            <override-text place="GoToAction" text="Continue: Enter Enterprise License Key"/>
+            <override-text place="GoToAction" text="Aivenue: Enter Enterprise License Key"/>
         </action>
 
-        <action id="continue.focusContinueInputWithoutClear"
-                class="com.github.continuedev.continueintellijextension.actions.FocusContinueInputWithoutClearAction"
+        <action id="aivenue.focusAivenueInputWithoutClear"
+                class="com.github.aivenue.aivenueintellijextension.actions.FocusAivenueInputWithoutClearAction"
                 text="Add selected code to context"
-                description="Focus Continue Input With Edit">
+                description="Focus Aivenue Input With Edit">
             <keyboard-shortcut keymap="$default"
                                first-keystroke="ctrl shift J"/>
             <keyboard-shortcut keymap="Mac OS X"
                                first-keystroke="meta shift J"/>
-            <override-text place="GoToAction" text="Continue: Add Highlighted Code to Context"/>
+            <override-text place="GoToAction" text="Aivenue: Add Highlighted Code to Context"/>
         </action>
 
-        <action id="continue.newContinueSession"
+        <action id="aivenue.newAivenueSession"
                 icon="AllIcons.General.Add"
-                class="com.github.continuedev.continueintellijextension.actions.NewContinueSessionAction"
+                class="com.github.aivenue.aivenueintellijextension.actions.NewAivenueSessionAction"
                 text="New Session"
                 description="New Session">
 
             <override-text place="GoToAction" text="New Session"/>
         </action>
 
-        <action id="continue.viewHistory"
+        <action id="aivenue.viewHistory"
                 icon="AllIcons.Vcs.History"
-                class="com.github.continuedev.continueintellijextension.actions.ViewHistoryAction"
+                class="com.github.aivenue.aivenueintellijextension.actions.ViewHistoryAction"
                 text="View History"
                 description="View History">
             <override-text place="GoToAction" text="View History"/>
         </action>
 
-        <action id="continue.openConfigPage"
-                class="com.github.continuedev.continueintellijextension.actions.OpenConfigAction"
+        <action id="aivenue.openConfigPage"
+                class="com.github.aivenue.aivenueintellijextension.actions.OpenConfigAction"
                 icon="AllIcons.General.GearPlain"
                 text="Settings"
                 description="Settings">
             <override-text place="GoToAction" text="Settings"/>
         </action>
 
-        <action id="continue.reloadPage"
-                class="com.github.continuedev.continueintellijextension.actions.ReloadBrowserAction"
+        <action id="aivenue.reloadPage"
+                class="com.github.aivenue.aivenueintellijextension.actions.ReloadBrowserAction"
                 icon="AllIcons.Actions.Refresh"
-                text="Reload Continue Browser"
-                description="Reload Continue Browser">
-            <override-text place="GoToAction" text="Reload Continue Browser"/>
+                text="Reload Aivenue Browser"
+                description="Reload Aivenue Browser">
+            <override-text place="GoToAction" text="Reload Aivenue Browser"/>
         </action>
 
-        <action id="continue.openLogs"
-                class="com.github.continuedev.continueintellijextension.actions.OpenLogsAction"
+        <action id="aivenue.openLogs"
+                class="com.github.aivenue.aivenueintellijextension.actions.OpenLogsAction"
                 icon="AllIcons.General.ShowInfos"
                 text="Open Logs"
-                description="Open Continue Logs">
-            <override-text place="GoToAction" text="Open Continue Logs"/>
+                description="Open Aivenue Logs">
+            <override-text place="GoToAction" text="Open Aivenue Logs"/>
         </action>
 
-        <group id="ContinueSidebarActionsGroup">
-            <reference ref="continue.newContinueSession"/>
-            <reference ref="continue.viewHistory"/>
-            <reference ref="continue.openConfigPage"/>
-            <reference ref="continue.reloadPage" />
+        <group id="AivenueSidebarActionsGroup">
+            <reference ref="aivenue.newAivenueSession"/>
+            <reference ref="aivenue.viewHistory"/>
+            <reference ref="aivenue.openConfigPage"/>
+            <reference ref="aivenue.reloadPage" />
         </group>
 
-        <action id="continue.focusContinueInput"
-                class="com.github.continuedev.continueintellijextension.actions.FocusContinueInputAction"
+        <action id="aivenue.focusAivenueInput"
+                class="com.github.aivenue.aivenueintellijextension.actions.FocusAivenueInputAction"
                 text="Add selected code to context"
-                description="Focus Continue Input">
+                description="Focus Aivenue Input">
             <keyboard-shortcut keymap="$default"
                                first-keystroke="ctrl J"/>
             <keyboard-shortcut keymap="Mac OS X"
                                first-keystroke="meta J"/>
             <add-to-group group-id="EditorPopupMenu"/>
-            <override-text place="GoToAction" text="Continue: Add Highlighted Code to Context and Clear Chat"/>
+            <override-text place="GoToAction" text="Aivenue: Add Highlighted Code to Context and Clear Chat"/>
         </action>
-        <group id="ContinueProjectViewPopUpMenuGroup" popup="true" text="Continue" icon="/icons/continue.svg">
-            <action id="com.github.continuedev.continueintellijextension.actions.AddToChatAction"
-                    class="com.github.continuedev.continueintellijextension.actions.AddToChatAction"
+        <group id="AivenueProjectViewPopUpMenuGroup" popup="true" text="Aivenue" icon="/icons/aivenue.svg">
+            <action id="com.github.aivenue.aivenueintellijextension.actions.AddToChatAction"
+                    class="com.github.aivenue.aivenueintellijextension.actions.AddToChatAction"
                     text="Add to Chat">
             </action>
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>

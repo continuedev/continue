@@ -14,9 +14,9 @@ const useTutorialListener = (onTutorialClosed: () => void) => {
     const isTutorial = uris.some((uri) => {
       const lowercaseUri = uri.toLowerCase();
       return (
-        lowercaseUri.endsWith("continue_tutorial.py") ||
-        lowercaseUri.endsWith("continue_tutorial.java") ||
-        lowercaseUri.endsWith("continue_tutorial.ts")
+        lowercaseUri.endsWith("aivenue_tutorial.py") ||
+        lowercaseUri.endsWith("aivenue_tutorial.java") ||
+        lowercaseUri.endsWith("aivenue_tutorial.ts")
       );
     });
 

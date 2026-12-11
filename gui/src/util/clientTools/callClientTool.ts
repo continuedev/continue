@@ -1,6 +1,6 @@
 import { ContextItem, ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
-import { ContinueError, ContinueErrorReason } from "core/util/errors";
+import { AivenueError, AivenueErrorReason } from "core/util/errors";
 import { IIdeMessenger } from "../../context/IdeMessenger";
 import { AppThunkDispatch, RootState } from "../../redux/store";
 import { editToolImpl } from "./editImpl";
@@ -19,7 +19,7 @@ export interface ClientToolOutput {
 }
 
 export interface ClientToolResult extends ClientToolOutput {
-  error?: ContinueError;
+  error?: AivenueError;
 }
 
 export type ClientToolImpl = (
@@ -57,11 +57,11 @@ export async function callClientTool(
     return {
       respondImmediately: true,
       error:
-        e instanceof ContinueError
+        e instanceof AivenueError
           ? e
           : e instanceof Error
-            ? new ContinueError(ContinueErrorReason.Unspecified, e.message)
-            : new ContinueError(ContinueErrorReason.Unknown, String(e)),
+            ? new AivenueError(AivenueErrorReason.Unspecified, e.message)
+            : new AivenueError(AivenueErrorReason.Unknown, String(e)),
       output: undefined,
     };
   }

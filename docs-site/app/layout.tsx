@@ -6,9 +6,9 @@ import "./globals.css";
 import "./docs.css";
 
 export const metadata: Metadata = {
-  title: "Continue Docs",
+  title: "Aivenue Docs",
   description:
-    "Documentation for Continue — the open-source AI code assistant.",
+    "Documentation for Aivenue — the open-source AI code assistant.",
 };
 
 export default function RootLayout({

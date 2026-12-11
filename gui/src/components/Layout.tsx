@@ -72,7 +72,7 @@ const Layout = () => {
   );
 
   useWebviewListener(
-    "isContinueInputFocused",
+    "isAivenueInputFocused",
     async () => {
       return false;
     },
@@ -81,7 +81,7 @@ const Layout = () => {
   );
 
   useWebviewListener(
-    "focusContinueInputWithNewSession",
+    "focusAivenueInputWithNewSession",
     async () => {
       navigate(ROUTES.HOME);
       if (isInEdit) {

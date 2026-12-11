@@ -1,9 +1,9 @@
 import fs from "fs";
 import os from "os";
 
-import { ModelConfig } from "@continuedev/config-yaml";
+import { ModelConfig } from "@aivenue/config-yaml";
 import {
-  ContinueConfig,
+  AivenueConfig,
   ExperimentalModelRoles,
   IDE,
   ILLM,
@@ -105,7 +105,7 @@ export function deleteModel(title: string) {
 }
 
 export function getModelByRole<T extends keyof ExperimentalModelRoles>(
-  config: ContinueConfig,
+  config: AivenueConfig,
   role: T,
 ): ILLM | undefined {
   const roleTitle = config.experimental?.modelRoles?.[role];
@@ -185,7 +185,7 @@ async function showUnsupportedCpuToast(ide: IDE) {
 
   if (shouldOpenLink) {
     void ide.openUrl(
-      "https://docs.continue.dev/troubleshooting#i-received-a-codebase-indexing-disabled---your-linux-system-lacks-required-cpu-features-avx2-fma-notification",
+      "https://docs.aivenue.dev/troubleshooting#i-received-a-codebase-indexing-disabled---your-linux-system-lacks-required-cpu-features-avx2-fma-notification",
     );
   }
 }

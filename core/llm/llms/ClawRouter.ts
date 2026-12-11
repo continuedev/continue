@@ -3,8 +3,8 @@ import { osModelsEditPrompt } from "../templates/edit.js";
 
 import OpenAI from "./OpenAI.js";
 
-// Get Continue version from package.json at build time
-const CONTINUE_VERSION = process.env.npm_package_version || "unknown";
+// Get Aivenue version from package.json at build time
+const AIVENUE_VERSION = process.env.npm_package_version || "unknown";
 
 /**
  * ClawRouter LLM Provider
@@ -38,13 +38,13 @@ class ClawRouter extends OpenAI {
   };
 
   /**
-   * Override headers to include Continue-specific User-Agent
+   * Override headers to include Aivenue-specific User-Agent
    * This helps ClawRouter track integration usage and optimize accordingly
    */
   protected _getHeaders() {
     return {
       ...super._getHeaders(),
-      "User-Agent": `Continue/${CONTINUE_VERSION}`,
+      "User-Agent": `Aivenue/${AIVENUE_VERSION}`,
       "X-Continue-Provider": "clawrouter",
     };
   }

@@ -27,13 +27,13 @@ export class ClawRouterApi extends OpenAIApi {
   }
 
   /**
-   * Override headers to include Continue-specific User-Agent
+   * Override headers to include Aivenue-specific User-Agent
    * This helps ClawRouter track integration usage and optimize accordingly
    */
   protected override getHeaders(): Record<string, string> {
     return {
       ...super.getHeaders(),
-      "User-Agent": "Continue/IDE",
+      "User-Agent": "Aivenue/IDE",
       "X-Continue-Provider": "clawrouter",
     };
   }

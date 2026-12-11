@@ -1,5 +1,5 @@
-import { RequestOptions } from "@continuedev/config-types";
-import { fetchwithRequestOptions, patchedFetch } from "@continuedev/fetch";
+import { RequestOptions } from "@aivenue/config-types";
+import { fetchwithRequestOptions, patchedFetch } from "@aivenue/fetch";
 import {
   ChatCompletionChunk,
   CompletionUsage,

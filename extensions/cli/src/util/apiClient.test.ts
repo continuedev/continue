@@ -11,7 +11,7 @@ import {
 
 vi.mock("../env.js", () => ({
   env: {
-    apiBase: "https://api.continue.dev",
+    apiBase: "https://api.aivenue.dev",
   },
 }));
 
@@ -54,7 +54,7 @@ describe("apiClient", () => {
       });
 
       expect(mockFetch).toHaveBeenCalledWith(
-        new URL("test-endpoint", "https://api.continue.dev"),
+        new URL("test-endpoint", "https://api.aivenue.dev"),
         {
           method: "POST",
           headers: {

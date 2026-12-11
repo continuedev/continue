@@ -44,14 +44,14 @@ fn remove_seps_from_path(dir: &Path) -> String {
 
 fn path_for_tag(tag: &Tag) -> PathBuf {
     let mut path = get_my_home().unwrap().unwrap();
-    path.push(".continue/index/tags");
+    path.push(".aivenue/index/tags");
     path.push(remove_seps_from_path(tag.dir));
     path.push(tag.branch);
     path.push(tag.provider_id);
     return path;
 }
 
-/// Stored in ~/.continue/index/.last_sync
+/// Stored in ~/.aivenue/index/.last_sync
 fn get_last_sync_time(tag: &Tag) -> u64 {
     // TODO: Error handle here
     let path = path_for_tag(tag).join(".last_sync");
@@ -209,7 +209,7 @@ impl<'a> IndexCache<'a> {
 
     fn provider_dir(provider_id: &str) -> PathBuf {
         let mut path = get_my_home().unwrap().unwrap();
-        path.push(".continue/index/providers");
+        path.push(".aivenue/index/providers");
         path.push(provider_id);
         return path;
     }
@@ -526,7 +526,7 @@ mod tests {
             .add("dir1/file1.txt", "File 1")
             .add("dir1/file2.txt", "File 2")
             .add("dir2/file3.txt", "File 3")
-            .add("dir2/subdir/continue.py", "[continue for i in range(10)]")
+            .add("dir2/subdir/aivenue.py", "[continue for i in range(10)]")
             .add("__init__.py", "a = 5")
             .create();
 

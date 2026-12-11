@@ -1,16 +1,18 @@
 # Security Policy
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-If you discover a security vulnerability, please do not open a public issue. Instead, please report it by emailing security@continue.dev. We will be highly responsive to all security concerns and ask that you give us sufficient time to investigate and address the vulnerability before disclosing it publicly.
+Please do not open a public issue for security vulnerabilities. Report them privately through [GitHub's private vulnerability reporting](https://github.com/itslowis/aivenue/security/advisories/new) instead.
 
-Please include the following details in your report:
+Please include:
 
 - A description of the vulnerability
-- Steps to reproduce the issue
-- Your assessment of the potential impact
+- Steps to reproduce it
+- The potential impact
 - Any possible mitigations
 
-## Contact
+Please allow time for a fix before disclosing the issue publicly.
 
-For any other questions or concerns related to security, please contact us at security@continue.dev.
+## Supported versions
+
+Only the latest commit on `main` receives security fixes. Releases of the original Continue project are no longer maintained.

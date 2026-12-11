@@ -1,4 +1,4 @@
-import { AssistantUnrolled, ModelConfig } from "@continuedev/config-yaml";
+import { AssistantUnrolled, ModelConfig } from "@aivenue/config-yaml";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 // Mock dependencies before imports
@@ -136,12 +136,12 @@ describe("ModelService", () => {
       );
     });
 
-    test("should handle continue-proxy provider specially", async () => {
+    test("should handle aivenue-proxy provider specially", async () => {
       const proxyModel = {
-        provider: "continue-proxy",
+        provider: "aivenue-proxy",
         model: "proxy-model",
         name: "Proxy Model",
-        apiBase: "https://proxy.continue.dev",
+        apiBase: "https://proxy.aivenue.dev",
         apiKeyLocation: "env.PROXY_KEY",
         roles: ["chat"],
       } as ModelConfig;

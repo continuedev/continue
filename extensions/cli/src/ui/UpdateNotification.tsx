@@ -39,7 +39,7 @@ const UpdateNotification: React.FC<UpdateNotificationProps> = ({
 
   const text = useMemo(() => {
     if (!services.update?.message) {
-      return "Continue CLI";
+      return "Aivenue CLI";
     }
 
     return services.update.message;

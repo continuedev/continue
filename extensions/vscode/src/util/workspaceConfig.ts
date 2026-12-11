@@ -1,7 +1,7 @@
 import { workspace } from "vscode";
 
-export const CONTINUE_WORKSPACE_KEY = "continue";
+export const AIVENUE_WORKSPACE_KEY = "aivenue";
 
-export function getContinueWorkspaceConfig() {
-  return workspace.getConfiguration(CONTINUE_WORKSPACE_KEY);
+export function getAivenueWorkspaceConfig() {
+  return workspace.getConfiguration(AIVENUE_WORKSPACE_KEY);
 }

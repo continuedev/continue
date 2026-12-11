@@ -1,4 +1,4 @@
-import { ContinueErrorReason } from "core/util/errors";
+import { AivenueErrorReason } from "core/util/errors";
 import * as ideUtils from "core/util/ideUtils";
 import { beforeEach, describe, expect, it, Mock, vi } from "vitest";
 import { applyForEditTool } from "../../redux/thunks/handleApplyStateUpdate";
@@ -64,7 +64,7 @@ describe("singleFindAndReplaceImpl", () => {
         singleFindAndReplaceImpl(args, "tool-call-id", mockExtras),
       ).rejects.toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceMissingFilepath,
+          reason: AivenueErrorReason.FindAndReplaceMissingFilepath,
         }),
       );
     });
@@ -79,7 +79,7 @@ describe("singleFindAndReplaceImpl", () => {
         singleFindAndReplaceImpl(args, "tool-call-id", mockExtras),
       ).rejects.toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceMissingOldString,
+          reason: AivenueErrorReason.FindAndReplaceMissingOldString,
         }),
       );
     });
@@ -94,7 +94,7 @@ describe("singleFindAndReplaceImpl", () => {
         singleFindAndReplaceImpl(args, "tool-call-id", mockExtras),
       ).rejects.toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceMissingNewString,
+          reason: AivenueErrorReason.FindAndReplaceMissingNewString,
         }),
       );
     });
@@ -110,7 +110,7 @@ describe("singleFindAndReplaceImpl", () => {
         singleFindAndReplaceImpl(args, "tool-call-id", mockExtras),
       ).rejects.toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
+          reason: AivenueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
         }),
       );
     });
@@ -130,7 +130,7 @@ describe("singleFindAndReplaceImpl", () => {
         singleFindAndReplaceImpl(args, "tool-call-id", mockExtras),
       ).rejects.toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FileNotFound,
+          reason: AivenueErrorReason.FileNotFound,
         }),
       );
     });
@@ -179,7 +179,7 @@ describe("singleFindAndReplaceImpl", () => {
         singleFindAndReplaceImpl(args, "tool-call-id", mockExtras),
       ).rejects.toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceOldStringNotFound,
+          reason: AivenueErrorReason.FindAndReplaceOldStringNotFound,
         }),
       );
     });
@@ -223,7 +223,7 @@ describe("singleFindAndReplaceImpl", () => {
         singleFindAndReplaceImpl(args, "tool-call-id", mockExtras),
       ).rejects.toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceMultipleOccurrences,
+          reason: AivenueErrorReason.FindAndReplaceMultipleOccurrences,
         }),
       );
     });

@@ -1,4 +1,4 @@
-import { streamSse } from "@continuedev/fetch";
+import { streamSse } from "@aivenue/fetch";
 import {
   ChatMessage,
   Chunk,

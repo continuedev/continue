@@ -137,13 +137,13 @@ codeql
 **/**/.qodana
 **/**/build
 
-continue_server.build
-continue_server.dist
+aivenue_server.build
+aivenue_server.dist
 
 Icon
 Icon?
 
-.continuerc.json
+.aivenuerc.json
 .aider*
 
 *.notes.md
@@ -151,7 +151,7 @@ notes.md
 *.notes.md
 
 manual-testing-sandbox/.idea/**
-manual-testing-sandbox/.continue/**
+manual-testing-sandbox/.aivenue/**
 extensions/intellij/.idea/**
 
 **/.idea/workspace.xml
@@ -163,15 +163,15 @@ extensions/intellij/.idea/**
 
 
 extensions/intellij/bin
-extensions/.continue-debug/
+extensions/.aivenue-debug/
 
 *.vsix
 
 # intellij module library files
 *.iml
 
-.continuerules
-**/.continue/assistants/
+.aivenuerules
+**/.aivenue/assistants/
 keys
 
 .channels_cache.json

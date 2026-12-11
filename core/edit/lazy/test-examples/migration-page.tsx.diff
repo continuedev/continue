@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import ContinueButton from "../components/mainInput/ContinueButton";
+import AivenueButton from "../components/mainInput/AivenueButton";
 
 function MigrationPage() {
   const navigate = useNavigate();
@@ -10,7 +10,7 @@ function MigrationPage() {
       </h1>
 
       <p>
-        Continue now uses a .json config file. We hope that this takes the
+        Aivenue now uses a .json config file. We hope that this takes the
         guesswork out of setting up.
       </p>
 
@@ -23,7 +23,7 @@ function MigrationPage() {
         For a summary of what changed and examples of <code>config.json</code>,
         please see the{" "}
         <a
-          href="https://docs.continue.dev/walkthroughs/config-file-migration"
+          href="https://docs.aivenue.dev/walkthroughs/config-file-migration"
           target="_blank"
         >
           migration walkthrough
@@ -40,7 +40,7 @@ function MigrationPage() {
         server, this message does not apply.
       </i>
 
-      <ContinueButton
+      <AivenueButton
         showStop={false}
         onClick={() => {
           navigate("/");
@@ -56,7 +56,7 @@ export default MigrationPage;
 ---
 
 import { useNavigate } from "react-router-dom";
-import ContinueButton from "../components/mainInput/ContinueButton";
+import AivenueButton from "../components/mainInput/AivenueButton";
 
 function MigrationPage() {
   const navigate = useNavigate();
@@ -67,7 +67,7 @@ function MigrationPage() {
       </h1>
 
       <p className="text-sm">
-        Continue now uses a .json config file. We hope that this takes the
+        Aivenue now uses a .json config file. We hope that this takes the
         guesswork out of setting up.
       </p>
 
@@ -80,7 +80,7 @@ function MigrationPage() {
         For a summary of what changed and examples of <code>config.json</code>,
         please see the{" "}
         <a
-          href="https://docs.continue.dev/walkthroughs/config-file-migration"
+          href="https://docs.aivenue.dev/walkthroughs/config-file-migration"
           target="_blank"
         >
           migration walkthrough
@@ -107,7 +107,7 @@ export default MigrationPage;
 ---
 
 import { useNavigate } from "react-router-dom";
-import ContinueButton from "../components/mainInput/ContinueButton";
+import AivenueButton from "../components/mainInput/AivenueButton";
 
 function MigrationPage() {
   const navigate = useNavigate();
@@ -119,7 +119,7 @@ function MigrationPage() {
 
 -       <p>
 +       <p className="text-sm">
-        Continue now uses a .json config file. We hope that this takes the
+        Aivenue now uses a .json config file. We hope that this takes the
         guesswork out of setting up.
       </p>
 
@@ -134,7 +134,7 @@ function MigrationPage() {
         For a summary of what changed and examples of <code>config.json</code>,
         please see the{" "}
         <a
-          href="https://docs.continue.dev/walkthroughs/config-file-migration"
+          href="https://docs.aivenue.dev/walkthroughs/config-file-migration"
           target="_blank"
         >
           migration walkthrough
@@ -152,7 +152,7 @@ function MigrationPage() {
         server, this message does not apply.
       </i>
 
-      <ContinueButton
+      <AivenueButton
         showStop={false}
         onClick={() => {
           navigate("/");

@@ -26,7 +26,7 @@ export function FeedbackButtons({ item }: FeedbackButtonsProps) {
           name: "chatFeedback",
           data: {
             ...logData,
-            completionOptions: {}, // TODO delete completionOptions from @continuedev/config-yaml
+            completionOptions: {}, // TODO delete completionOptions from @aivenue/config-yaml
             modelProvider: modelProvider || "unknown",
             modelName: modelTitle,
             modelTitle: modelTitle,

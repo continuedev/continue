@@ -1,4 +1,4 @@
-import { ConfigYaml, parseConfigYaml } from "@continuedev/config-yaml";
+import { ConfigYaml, parseConfigYaml } from "@aivenue/config-yaml";
 import {
   ArrowPathIcon,
   ChevronDownIcon,

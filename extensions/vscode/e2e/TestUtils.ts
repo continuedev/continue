@@ -6,11 +6,11 @@ import * as path from "path";
 import { DEFAULT_TIMEOUT } from "./constants";
 
 export class TestUtils {
-  public static CONTINUE_GLOBAL_DIR = process.env.CONTINUE_GLOBAL_DIR ?? "";
+  public static AIVENUE_GLOBAL_DIR = process.env.AIVENUE_GLOBAL_DIR ?? "";
 
   public static getGlobalContextFilePath(): string {
     return path.join(
-      TestUtils.CONTINUE_GLOBAL_DIR,
+      TestUtils.AIVENUE_GLOBAL_DIR,
       "index",
       "globalContext.json",
     );
@@ -85,7 +85,7 @@ export class TestUtils {
           break;
         }
       } catch (e) {
-        // Continue if there's an error (element not found)
+        // Aivenue if there's an error (element not found)
       }
       await new Promise((resolve) => setTimeout(resolve, interval));
     }

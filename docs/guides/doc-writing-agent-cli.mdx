@@ -1,7 +1,7 @@
 ---
-title: "Automating Documentation Updates with Continue CLI"
-sidebarTitle: "Automating Documentation Updates with Continue CLI"
-description: "Learn how to create automated documentation generation workflows using Continue CLI. Set up AI agents to analyze code changes and generate or update documentation automatically in GitHub workflows or local development."
+title: "Automating Documentation Updates with Aivenue CLI"
+sidebarTitle: "Automating Documentation Updates with Aivenue CLI"
+description: "Learn how to create automated documentation generation workflows using Aivenue CLI. Set up AI agents to analyze code changes and generate or update documentation automatically in GitHub workflows or local development."
 ---
 
 import { OSAutoDetect } from '/snippets/OSAutoDetect.jsx'
@@ -21,11 +21,11 @@ import CLIInstall from '/snippets/cli-install.mdx'
 
 # Getting Started
 
-This guide demonstrates how to create automated documentation generation based on code updates in a git branch using the Continue CLI, either as part of your local workflow or as part of a GitHub workflow.
+This guide demonstrates how to create automated documentation generation based on code updates in a git branch using the Aivenue CLI, either as part of your local workflow or as part of a GitHub workflow.
 
-This process utilizes the **Continue CLI** (`cn`) in **headless mode** to analyze changes and generate the necessary documentation, and commit and push the changes. The goal is to keep the workflow as simple as possible by using straightforward shell commands, Continue CLI prompts, and basic git operations.
+This process utilizes the **Aivenue CLI** (`cn`) in **headless mode** to analyze changes and generate the necessary documentation, and commit and push the changes. The goal is to keep the workflow as simple as possible by using straightforward shell commands, Aivenue CLI prompts, and basic git operations.
 
-## Why Use Continue CLI for Documentation?
+## Why Use Aivenue CLI for Documentation?
 
 <CardGroup cols={2}>
   <Card title="Intelligent Analysis" icon="brain">
@@ -48,19 +48,19 @@ This process utilizes the **Continue CLI** (`cn`) in **headless mode** to analyz
 ## Prerequisites
 
 <CardGroup cols={1}>
-  <Card title="Install Continue CLI" icon="terminal">
-    Continue CLI requires Node.js 20 or higher.
+  <Card title="Install Aivenue CLI" icon="terminal">
+    Aivenue CLI requires Node.js 20 or higher.
     
     <CLIInstall />
   </Card>
 
-  <Card title="Continue API Key" icon="key">
-    Get your API key from [continue.dev/settings/api-keys](https://continue.dev/settings/api-keys) and set:
+  <Card title="Aivenue API Key" icon="key">
+    Get your API key from [aivenue.dev/settings/api-keys](https://aivenue.dev/settings/api-keys) and set:
     ```bash
-    export CONTINUE_API_KEY=your_key_here
+    export AIVENUE_API_KEY=your_key_here
     ```
     <Info>
-    You can use the Continue CLI in headless mode without interactive login by setting the `CONTINUE_API_KEY` environment variable.
+    You can use the Aivenue CLI in headless mode without interactive login by setting the `AIVENUE_API_KEY` environment variable.
     </Info>
   </Card>
 
@@ -77,7 +77,7 @@ The documentation generation process follows these sequential steps:
 
 <Steps>
   <Step title="Environment Setup">
-    Validate environment, install Continue CLI, and set up authentication with API keys.
+    Validate environment, install Aivenue CLI, and set up authentication with API keys.
   </Step>
 
   <Step title="Change Analysis">
@@ -89,7 +89,7 @@ The documentation generation process follows these sequential steps:
   </Step>
 
   <Step title="AI Documentation Generation">
-    Use Continue CLI with custom rules to analyze changes and generate or update documentation files.
+    Use Aivenue CLI with custom rules to analyze changes and generate or update documentation files.
     <Tip>
     Use an agent configuration with rules specific for documentation writing in your project and fine-tune it to work for your team's standards.
     </Tip>
@@ -120,9 +120,9 @@ This example uses a manual workflow dispatch that requires two inputs: the repos
 **Required Inputs:**
 - **repository:** The repository you are operating on (format: `owner/repo`)
 - **branch_name:** The name of the branch you have code changes on and want to generate documentation for
-- **continue_config:** The Continue agent configuration to use
+- **aivenue_config:** The Aivenue agent configuration to use
   - Consider setting a default value if you have a default config your'd like to use
-- **continue_org:** The Continue org to use
+- **aivenue_org:** The Aivenue org to use
   - Consider setting a default value if you have a default org your'd like to use
 
 
@@ -139,13 +139,13 @@ on:
       branch_name:
         description: 'Branch name to generate docs for'
         required: true
-      continue_config:
-        description: 'Continue agent configuration to use'
+      aivenue_config:
+        description: 'Aivenue agent configuration to use'
         required: true
         # Set a default value if you have a default config your'd like to use
         # default: 'agent-config-name'
-      continue_org:
-        description: 'Continue org to use'
+      aivenue_org:
+        description: 'Aivenue org to use'
         required: true
         # Set a default value if you have a default org your'd like to use
         # default: 'your-org-name'
@@ -155,9 +155,9 @@ jobs:
     runs-on: ubuntu-latest
     name: Write Documentation for Branch
     env:
-      CONTINUE_API_KEY: ${{ secrets.CONTINUE_API_KEY }}
-      CONTINUE_ORG: ${{ github.event.inputs.continue_org }}
-      CONTINUE_CONFIG: ${{ github.event.inputs.continue_config }}
+      AIVENUE_API_KEY: ${{ secrets.AIVENUE_API_KEY }}
+      AIVENUE_ORG: ${{ github.event.inputs.aivenue_org }}
+      AIVENUE_CONFIG: ${{ github.event.inputs.aivenue_config }}
 
     steps:
 
@@ -183,14 +183,14 @@ jobs:
       with:
         node-version: '18'
 
-    - name: Install Continue CLI
+    - name: Install Aivenue CLI
       run: |
-        echo "Installing Continue CLI..."
-        npm i -g @continuedev/cli
+        echo "Installing Aivenue CLI..."
+        npm i -g @aivenue/cli
 
-    - name: Verify Continue CLI installation
+    - name: Verify Aivenue CLI installation
       run: |
-        echo "Checking Continue CLI version..."
+        echo "Checking Aivenue CLI version..."
         cn --version || exit 1
 
     - name: Set branch name
@@ -214,10 +214,10 @@ jobs:
         echo "Creating branch: ${{ steps.branch.outputs.branch_name }}"
         git checkout -b "${{ steps.branch.outputs.branch_name }}"
 
-    - name: Generate documentation with Continue CLI
+    - name: Generate documentation with Aivenue CLI
       run: |
-        echo "Running Continue agent to generate documentation..."
-        cn --config <continue-user>/<agent-config> \
+        echo "Running Aivenue agent to generate documentation..."
+        cn --config <aivenue-user>/<agent-config> \
            --auto \
            --allow Write \
            -p \
@@ -249,16 +249,16 @@ jobs:
 ### Local Development Implementation
 
 <Warning>
-Make sure to set your `CONTINUE_API_KEY` environment variable before running local scripts to enable headless mode.
+Make sure to set your `AIVENUE_API_KEY` environment variable before running local scripts to enable headless mode.
 </Warning>
 
-When using the Continue CLI on your local machine, you can build workflows in various ways, one of which is by simply creating shell scripts that you can run, which call the CLI.
+When using the Aivenue CLI on your local machine, you can build workflows in various ways, one of which is by simply creating shell scripts that you can run, which call the CLI.
 
 The below shell script snippet shows the final part of a docs updating shell script that can be used to generate documentation for the code changes in a branch of a git repository.
 
 For the example snippet below to work you will need to set the following variables:
-- `CONTINUE_ORG`
-- `CONTINUE_CONFIG`
+- `AIVENUE_ORG`
+- `AIVENUE_CONFIG`
 - `BASE_BRANCH`
 - `COMPARE_BRANCH`
 - `DOCS_BRANCH_NAME`
@@ -283,9 +283,9 @@ cat context.txt
 echo "Creating branch: $DOCS_BRANCH_NAME"
 git checkout -b "$DOCS_BRANCH_NAME"
 
-# Generate documentation with Continue CLI
-echo "Running Continue agent to generate documentation..."
-cn -config "$CONTINUE_ORG/$CONTINUE_CONFIG" \
+# Generate documentation with Aivenue CLI
+echo "Running Aivenue agent to generate documentation..."
+cn -config "$AIVENUE_ORG/$AIVENUE_CONFIG" \
    --auto \
    --allow Write \
    -p \
@@ -344,11 +344,11 @@ The workflow above is a basic example and can be enhanced in various ways to fit
 
 ## Next Steps
 
-Ready to implement automated documentation with Continue CLI? Here are some helpful resources to get you started:
+Ready to implement automated documentation with Aivenue CLI? Here are some helpful resources to get you started:
 
 <CardGroup cols={2}>
-  <Card title="Continue CLI Guide" icon="terminal" href="/guides/cli">
-    Learn the fundamentals of using Continue CLI for automated coding tasks and headless workflows.
+  <Card title="Aivenue CLI Guide" icon="terminal" href="/guides/cli">
+    Learn the fundamentals of using Aivenue CLI for automated coding tasks and headless workflows.
   </Card>
 
   <Card title="Understanding Configs" icon="robot" href="/guides/understanding-configs">
@@ -356,10 +356,10 @@ Ready to implement automated documentation with Continue CLI? Here are some help
   </Card>
 
   <Card title="Video: Leverage AI to help with your docs" icon="video" href="https://www.youtube.com/watch?v=rJ2taa8OLvY">
-    Checkout this video from Tetrate about using Continue Agents to help with writing your docs.
+    Checkout this video from Tetrate about using Aivenue Agents to help with writing your docs.
   </Card>
 
-  <Card title="Continue Documentation" icon="book" href="https://docs.continue.dev">
-    Explore Continue documentation and guides.
+  <Card title="Aivenue Documentation" icon="book" href="https://docs.aivenue.dev">
+    Explore Aivenue documentation and guides.
   </Card>
 </CardGroup>

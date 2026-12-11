@@ -1,12 +1,11 @@
-<h1 align="center">Continue</h1>
+<h1 align="center">Aivenue</h1>
 
-<p align="center">Pioneering open-source coding agent</p>
+<p align="center">Open-source AI coding agent for VS Code, JetBrains, and the terminal</p>
 
 <div align="center">
 
 <a href="https://opensource.org/licenses/Apache-2.0"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" /></a>
-<a href="https://docs.continue.dev"><img src="https://img.shields.io/badge/Docs-docs.continue.dev-blue" /></a>
-<a href="https://github.com/continuedev/continue/releases"><img src="https://img.shields.io/badge/Changelog-GitHub_Releases-blue" /></a>
+<a href="https://docs.aivenue.dev"><img src="https://img.shields.io/badge/Docs-docs.aivenue.dev-blue" /></a>
 
 </div>
 
@@ -14,50 +13,40 @@
   <img src="media/github-readme.png" alt="Banner" />
 </p>
 
-## What is Continue?
+## About this fork
 
-> _Note: The `continuedev/continue` repository is no longer actively maintained and is read-only for all users._
+Aivenue is a community fork of [Continue](https://github.com/continuedev/continue). Continue was discontinued and its repository is no longer maintained, so Aivenue picks up where it left off: fixing bugs, keeping dependencies and model support current, and continuing development.
 
-Continue is a coding agent available as a [CLI](#cli), [VS Code extension](#vs-code), and [JetBrains plugin](#jetbrains).
+Configuration lives in `~/.aivenue` (previously `~/.continue`). To carry over an existing setup, copy your old folder:
+
+```bash
+cp -r ~/.continue ~/.aivenue
+```
+
+## What's included
+
+| Component                              | Description                                    |
+| -------------------------------------- | ---------------------------------------------- |
+| [VS Code extension](extensions/vscode) | Agent, chat, edit, and autocomplete in VS Code |
+| [JetBrains plugin](extensions/intellij) | The same features in IntelliJ-based IDEs       |
+| [CLI](extensions/cli) (`cn`)           | Terminal coding agent with a headless mode     |
+
+## Getting started
+
+Aivenue is not published to the extension marketplaces or npm yet, so you need to build it from source. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, debugging, and packaging a `.vsix`.
 
 ## Documentation
 
-To learn how to configure Continue, how it works, and how to customize it, check out the [Continue Docs](https://docs.continue.dev).
+The documentation source is in [`docs/`](docs) and is published at [docs.aivenue.dev](https://docs.aivenue.dev).
 
-## Final 2.0.0 Release
+## Contributing
 
-We polished Continue and did a final 2.0.0 release of the VS Code extension, CLI, and JetBrains plugin.
+Bug reports and pull requests are welcome. Please [open an issue](https://github.com/itslowis/aivenue/issues) first for anything non-trivial.
 
-This included removing anonymous telemetry, pulling out authentication, squashing bugs, and more.
+## Acknowledgements
 
-### VS Code
-
-[![VS Code Marketplace](https://img.shields.io/badge/VS_Code_Marketplace-007ACC?logo=visualstudiocode&logoColor=white)](https://marketplace.visualstudio.com/items?itemName=Continue.continue) [![OpenVSX Registry](https://img.shields.io/badge/OpenVSX_Registry-C160EF?logo=eclipseide&logoColor=white)](https://open-vsx.org/extension/Continue/continue) [![View source](https://img.shields.io/badge/View_source-181717?logo=github&logoColor=white)](extensions/vscode)
-
-### CLI
-
-[![npm](https://img.shields.io/badge/npm-CB3837?logo=npm&logoColor=white)](https://www.npmjs.com/package/@continuedev/cli) [![View source](https://img.shields.io/badge/View_source-181717?logo=github&logoColor=white)](extensions/cli)
-
-### JetBrains
-
-> _Note: We recommend using the Continue CLI instead of the JetBrains plugin._
-
-[![GitHub Releases](https://img.shields.io/badge/GitHub_Releases-181717?logo=github&logoColor=white)](https://github.com/continuedev/continue/releases) [![View source](https://img.shields.io/badge/View_source-181717?logo=github&logoColor=white)](extensions/intellij)
-
-## Contributors
-
-Thank you to the entire Continue community for helping us create a pioneering coding agent.
-
-What we built together pushed the boundaries of what AI developer tooling could be.
-
-We hope this codebase continues to serve as a foundation for others.
-
-## Code friends
-
-<a href="https://github.com/continuedev/continue/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=continuedev/continue&max=500" />
-</a>
+Aivenue is built on the work of the Continue team and its [contributors](https://github.com/continuedev/continue/graphs/contributors).
 
 ## License
 
-Apache 2.0 © 2023-2026 Continue Dev, Inc.
+[Apache 2.0](LICENSE). Original work © 2023-2026 Continue Dev, Inc.

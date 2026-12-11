@@ -83,9 +83,9 @@ vi.mock("../auth/workos.js", () => ({
 }));
 
 // Mock the config-yaml package
-vi.mock("@continuedev/config-yaml", async (importOriginal) => {
+vi.mock("@aivenue/config-yaml", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@continuedev/config-yaml")>();
+    await importOriginal<typeof import("@aivenue/config-yaml")>();
   return {
     ...actual,
   };
@@ -516,10 +516,10 @@ You are a helpful agent`;
         mockLoadPackageFromHub.mockResolvedValue(mockAgentFile);
 
         const result =
-          await agentFileService.getAgentFile("continue/dev-agent");
+          await agentFileService.getAgentFile("aivenue/dev-agent");
 
         expect(mockLoadPackageFromHub).toHaveBeenCalledWith(
-          "continue/dev-agent",
+          "aivenue/dev-agent",
           expect.any(Object),
         );
         expect(result).toEqual(mockAgentFile);

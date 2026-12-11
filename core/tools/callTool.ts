@@ -1,7 +1,7 @@
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ContextItem, McpUiState, Tool, ToolCall, ToolExtras } from "..";
 import { MCPManagerSingleton } from "../context/mcp/MCPManagerSingleton";
-import { ContinueError, ContinueErrorReason } from "../util/errors";
+import { AivenueError, AivenueErrorReason } from "../util/errors";
 import { canParseUrl } from "../util/url";
 import { BuiltInToolNames } from "./builtIn";
 
@@ -239,7 +239,7 @@ export async function callTool(
 ): Promise<{
   contextItems: ContextItem[];
   errorMessage: string | undefined;
-  errorReason?: ContinueErrorReason;
+  errorReason?: AivenueErrorReason;
   mcpUiState?: McpUiState;
 }> {
   try {
@@ -262,9 +262,9 @@ export async function callTool(
     };
   } catch (e) {
     let errorMessage = `${e}`;
-    let errorReason: ContinueErrorReason | undefined;
+    let errorReason: AivenueErrorReason | undefined;
 
-    if (e instanceof ContinueError) {
+    if (e instanceof AivenueError) {
       errorMessage = e.message;
       errorReason = e.reason;
     } else if (e instanceof Error) {

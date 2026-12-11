@@ -1,6 +1,6 @@
 import {
   ApplyState,
-  BrowserSerializedContinueConfig,
+  BrowserSerializedAivenueConfig,
   ToolCallState,
 } from "core";
 import { IIdeMessenger } from "../context/IdeMessenger";
@@ -11,7 +11,7 @@ import { ChatHistoryItemWithMessageId } from "../redux/slices/sessionSlice";
  */
 function extractModelInfo(
   history: ChatHistoryItemWithMessageId[],
-  config: BrowserSerializedContinueConfig,
+  config: BrowserSerializedAivenueConfig,
   toolCallState: ToolCallState,
 ): {
   modelProvider: string;
@@ -150,7 +150,7 @@ function extractCodeChanges(applyState: ApplyState): {
  */
 export function assembleEditOutcomeData(
   history: ChatHistoryItemWithMessageId[],
-  config: BrowserSerializedContinueConfig,
+  config: BrowserSerializedAivenueConfig,
   toolCallState: ToolCallState,
   applyState: ApplyState,
   accepted: boolean,
@@ -185,7 +185,7 @@ export function assembleEditOutcomeData(
  */
 export async function logAgentModeEditOutcome(
   history: ChatHistoryItemWithMessageId[],
-  config: BrowserSerializedContinueConfig,
+  config: BrowserSerializedAivenueConfig,
   toolCallState: ToolCallState,
   applyState: ApplyState,
   accepted: boolean,

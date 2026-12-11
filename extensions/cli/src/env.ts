@@ -6,7 +6,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 export const env = {
-  apiBase: process.env.CONTINUE_API_BASE ?? "https://api.continue.dev/",
-  continueHome:
-    process.env.CONTINUE_GLOBAL_DIR || path.join(os.homedir(), ".continue"),
+  apiBase: process.env.AIVENUE_API_BASE ?? "https://api.aivenue.dev/",
+  aivenueHome:
+    process.env.AIVENUE_GLOBAL_DIR || path.join(os.homedir(), ".aivenue"),
 };

@@ -2,11 +2,11 @@ import {
   ConfigResult,
   ConfigValidationError,
   FullSlug,
-} from "@continuedev/config-yaml";
+} from "@aivenue/config-yaml";
 
 import {
-  BrowserSerializedContinueConfig,
-  ContinueConfig,
+  BrowserSerializedAivenueConfig,
+  AivenueConfig,
   IContextProvider,
   IDE,
 } from "../index.js";
@@ -26,9 +26,9 @@ export interface ProfileDescription {
 }
 
 export class ProfileLifecycleManager {
-  private savedConfigResult: ConfigResult<ContinueConfig> | undefined;
-  private savedBrowserConfigResult?: ConfigResult<BrowserSerializedContinueConfig>;
-  private pendingConfigPromise?: Promise<ConfigResult<ContinueConfig>>;
+  private savedConfigResult: ConfigResult<AivenueConfig> | undefined;
+  private savedBrowserConfigResult?: ConfigResult<BrowserSerializedAivenueConfig>;
+  private pendingConfigPromise?: Promise<ConfigResult<AivenueConfig>>;
 
   constructor(
     private readonly profileLoader: IProfileLoader,
@@ -48,7 +48,7 @@ export class ProfileLifecycleManager {
   // Clear saved config and reload
   async reloadConfig(
     additionalContextProviders: IContextProvider[] = [],
-  ): Promise<ConfigResult<ContinueConfig>> {
+  ): Promise<ConfigResult<AivenueConfig>> {
     this.savedConfigResult = undefined;
     this.savedBrowserConfigResult = undefined;
     this.pendingConfigPromise = undefined;
@@ -59,7 +59,7 @@ export class ProfileLifecycleManager {
   async loadConfig(
     additionalContextProviders: IContextProvider[],
     forceReload: boolean = false,
-  ): Promise<ConfigResult<ContinueConfig>> {
+  ): Promise<ConfigResult<AivenueConfig>> {
     // If we already have a config, return it
     if (!forceReload) {
       if (this.savedConfigResult) {
@@ -72,7 +72,7 @@ export class ProfileLifecycleManager {
     // Set pending config promise
     this.pendingConfigPromise = new Promise((resolve) => {
       void (async () => {
-        let result: ConfigResult<ContinueConfig>;
+        let result: ConfigResult<AivenueConfig>;
         // This try catch is expected to catch high-level errors that aren't block-specific
         // Like invalid json, invalid yaml, file read errors, etc.
         // NOT block-specific loading errors
@@ -118,7 +118,7 @@ export class ProfileLifecycleManager {
 
   async getSerializedConfig(
     additionalContextProviders: IContextProvider[],
-  ): Promise<ConfigResult<BrowserSerializedContinueConfig>> {
+  ): Promise<ConfigResult<BrowserSerializedAivenueConfig>> {
     if (this.savedBrowserConfigResult) {
       return this.savedBrowserConfigResult;
     } else {

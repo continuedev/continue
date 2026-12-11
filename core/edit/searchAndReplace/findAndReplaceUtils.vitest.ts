@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ContinueErrorReason } from "../../util/errors";
+import { AivenueErrorReason } from "../../util/errors";
 import { trimEmptyLines, validateSingleEdit } from "./findAndReplaceUtils";
 
 describe("validateSingleEdit", () => {
@@ -71,7 +71,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit(null as any, "new", undefined);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceMissingOldString,
+          reason: AivenueErrorReason.FindAndReplaceMissingOldString,
         }),
       );
     });
@@ -81,7 +81,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit(undefined as any, "new", undefined);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceMissingOldString,
+          reason: AivenueErrorReason.FindAndReplaceMissingOldString,
         }),
       );
     });
@@ -91,7 +91,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit("old", undefined as any, undefined);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceMissingNewString,
+          reason: AivenueErrorReason.FindAndReplaceMissingNewString,
         }),
       );
     });
@@ -101,7 +101,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit("same", "same", undefined);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
+          reason: AivenueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
         }),
       );
     });
@@ -111,7 +111,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit("", "", undefined);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
+          reason: AivenueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
         }),
       );
     });
@@ -121,7 +121,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit("old", "new", "invalid" as any);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceInvalidReplaceAll,
+          reason: AivenueErrorReason.FindAndReplaceInvalidReplaceAll,
         }),
       );
     });
@@ -131,7 +131,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit("old", "new", null as any);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceInvalidReplaceAll,
+          reason: AivenueErrorReason.FindAndReplaceInvalidReplaceAll,
         }),
       );
     });
@@ -141,7 +141,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit("old", "new", 1 as any);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceInvalidReplaceAll,
+          reason: AivenueErrorReason.FindAndReplaceInvalidReplaceAll,
         }),
       );
     });
@@ -153,7 +153,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit(null as any, "new", undefined, 2);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceMissingOldString,
+          reason: AivenueErrorReason.FindAndReplaceMissingOldString,
         }),
       );
     });
@@ -163,7 +163,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit("old", undefined as any, undefined, 0);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceMissingNewString,
+          reason: AivenueErrorReason.FindAndReplaceMissingNewString,
         }),
       );
     });
@@ -173,7 +173,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit("same", "same", undefined, 4);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
+          reason: AivenueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
         }),
       );
     });
@@ -183,7 +183,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit("old", "new", "invalid" as any, 3);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceInvalidReplaceAll,
+          reason: AivenueErrorReason.FindAndReplaceInvalidReplaceAll,
         }),
       );
     });
@@ -193,7 +193,7 @@ describe("validateSingleEdit", () => {
         validateSingleEdit("same", "same", undefined);
       }).toThrowError(
         expect.objectContaining({
-          reason: ContinueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
+          reason: AivenueErrorReason.FindAndReplaceIdenticalOldAndNewStrings,
         }),
       );
     });

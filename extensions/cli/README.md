@@ -1,28 +1,23 @@
-# Continue CLI
+# Aivenue CLI
 
-The Continue CLI (`cn`) is a customizable command line coding agent.
+The Aivenue CLI (`cn`) is a customizable command line coding agent.
 
-![Continue CLI Demo](./media/demo.gif)
+![Aivenue CLI Demo](./media/demo.gif)
 
 ## Installation
 
-**macOS / Linux:**
+The CLI is not published to npm yet. Build it from source:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/continuedev/continue/main/extensions/cli/scripts/install.sh | bash
+# from the repository root
+node ./scripts/build-packages.js
+cd extensions/cli
+npm install
+npm run build
+npm link   # puts `cn` on your PATH
 ```
 
-**Windows (PowerShell):**
-
-```powershell
-irm https://raw.githubusercontent.com/continuedev/continue/main/extensions/cli/scripts/install.ps1 | iex
-```
-
-Or install with npm if you have Node.js 20+:
-
-```bash
-npm i -g @continuedev/cli
-```
+See [BUILD.md](./BUILD.md) for details on the build.
 
 ## Usage
 
@@ -80,17 +75,13 @@ cn ls --json
 
 ## Environment Variables
 
-- `CONTINUE_CLI_DISABLE_COMMIT_SIGNATURE`: Disable adding the Continue commit signature to generated commit messages
+- `AIVENUE_CLI_DISABLE_COMMIT_SIGNATURE`: Disable adding the Aivenue commit signature to generated commit messages
 - `FORCE_NO_TTY`: Force TTY-less mode, prevents stdin reading (useful for testing and automation)
 
 ## Commands
 
 - `cn`: Start an interactive chat session
 - `cn ls`: List recent sessions with TUI selector to choose one to resume
-- `cn login`: Authenticate with Continue
-- `cn logout`: Sign out of current session
-- `cn remote`: Launch a remote instance
-- `cn serve`: Start HTTP server mode
 
 ### Session Listing (`cn ls`)
 

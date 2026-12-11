@@ -1,6 +1,6 @@
 # Test Helpers
 
-This directory contains helper functions for testing the Continue CLI.
+This directory contains helper functions for testing the Aivenue CLI.
 
 ## Mock LLM Server
 

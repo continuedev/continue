@@ -21,8 +21,8 @@
       "preLaunchTask": "vscode-extension:build-with-packages",
       "env": {
         // "CONTROL_PLANE_ENV": "local",
-        "CONTINUE_GLOBAL_DIR": "${workspaceFolder}/extensions/.continue-debug"
-        // "staging" for the preview deployment	        "CONTINUE_GLOBAL_DIR": "${workspaceFolder}/extensions/.continue-debug"
+        "AIVENUE_GLOBAL_DIR": "${workspaceFolder}/extensions/.aivenue-debug"
+        // "staging" for the preview deployment	        "AIVENUE_GLOBAL_DIR": "${workspaceFolder}/extensions/.aivenue-debug"
         // "local" for entirely local development of control plane/proxy
       }
     },
@@ -39,8 +39,8 @@
       "cwd": "${workspaceFolder}/binary",
       "env": {
         // "CONTROL_PLANE_ENV": "test",
-        "CONTINUE_DEVELOPMENT": "true",
-        "CONTINUE_GLOBAL_DIR": "${workspaceFolder}/extensions/.continue-debug"
+        "AIVENUE_DEVELOPMENT": "true",
+        "AIVENUE_GLOBAL_DIR": "${workspaceFolder}/extensions/.aivenue-debug"
       }
     },
     {
@@ -168,7 +168,7 @@
       "runtimeArgs": ["--enable-source-maps"],
       "env": {
         "NODE_ENV": "development",
-        "CONTINUE_USE_BEDROCK": "1"
+        "AIVENUE_USE_BEDROCK": "1"
       },
       "console": "integratedTerminal",
       "internalConsoleOptions": "neverOpen",

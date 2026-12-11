@@ -102,10 +102,10 @@ export class RecentlyVisitedRangesService {
         (s) =>
           !currentFilepath ||
           (s.filepath !== currentFilepath &&
-            // Exclude Continue's own output as it makes it super-hard for users to test the autocomplete feature
-            // while looking at the prompts in the Continue's output
+            // Exclude Aivenue's own output as it makes it super-hard for users to test the autocomplete feature
+            // while looking at the prompts in the Aivenue's output
             !s.filepath.startsWith(
-              "output:extension-output-Continue.continue",
+              "output:extension-output-Aivenue.aivenue",
             )),
       )
       .sort((a, b) => b.timestamp - a.timestamp)

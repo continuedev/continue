@@ -1,7 +1,7 @@
 /**
  * Resolve internal paths for the standalone docs app.
  *
- * On the docs subdomain, /docs/X becomes /X (we're already on docs.continue.dev).
+ * On the docs subdomain, /docs/X becomes /X (we're already on docs.aivenue.dev).
  * Cross-app links get absolute URLs.
  */
 export function resolveHref(path: string): string {
@@ -11,9 +11,9 @@ export function resolveHref(path: string): string {
 
   // Cross-app links → absolute URLs
   if (path.startsWith("/blog"))
-    return `https://blog.continue.dev${path.slice(5) || ""}`;
-  if (path === "/login") return "https://continue.dev/login";
-  if (path === "/") return "https://continue.dev";
+    return `https://blog.aivenue.dev${path.slice(5) || ""}`;
+  if (path === "/login") return "https://aivenue.dev/login";
+  if (path === "/") return "https://aivenue.dev";
 
   // Everything else stays as-is
   return path;

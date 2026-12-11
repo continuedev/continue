@@ -8,8 +8,8 @@ This document specifies the behavior of the CLI's configuration loading system, 
 
 **Authentication Source Priority:**
 
-1. **Environment Variable**: `CONTINUE_API_KEY` environment variable
-2. **File-Based Auth**: `~/.continue/auth.json` file
+1. **Environment Variable**: `AIVENUE_API_KEY` environment variable
+2. **File-Based Auth**: `~/.aivenue/auth.json` file
 3. **No Authentication**: Unauthenticated mode
 
 **Authentication Effects:**
@@ -25,7 +25,7 @@ This document specifies the behavior of the CLI's configuration loading system, 
 1. **CLI `--config` Flag** (highest priority)
 
    - File path (starts with `.`, `/`, `~`): Loads local YAML file
-   - Assistant slug (`owner/package`): Fetches from Continue platform
+   - Assistant slug (`owner/package`): Fetches from Aivenue platform
    - Overrides any saved preferences
 
 2. **Saved Config URI** (if no `--config` flag)
@@ -36,8 +36,8 @@ This document specifies the behavior of the CLI's configuration loading system, 
 
 3. **Default Resolution** (if no flag and no saved URI)
    - **Authenticated**: First user assistant from `listAssistants()`
-   - **config.yaml**: The saved config file at `~/.continue/config.yaml`
-   - **Unauthenticated**: Falls back to `continuedev/default-cli-config`
+   - **config.yaml**: The saved config file at `~/.aivenue/config.yaml`
+   - **Unauthenticated**: Falls back to `aivenue/default-cli-config`
 
 ## Authentication State Interactions
 
@@ -61,7 +61,7 @@ This document specifies the behavior of the CLI's configuration loading system, 
 **Available Options:**
 
 - Local YAML files only
-- Default assistant (`continuedev/default-cli-config`)
+- Default assistant (`aivenue/default-cli-config`)
 
 **Behavior:**
 
@@ -69,7 +69,7 @@ This document specifies the behavior of the CLI's configuration loading system, 
 - No config URI persistence
 - Direct fallback to default when no config specified
 
-### Environment Variable Auth (`CONTINUE_API_KEY`)
+### Environment Variable Auth (`AIVENUE_API_KEY`)
 
 **Behavior:**
 
@@ -121,7 +121,7 @@ This document specifies the behavior of the CLI's configuration loading system, 
 **No User Assistants:**
 
 - Authenticated user has no personal assistants
-- **Result**: Falls back to `continuedev/default-cli-config`
+- **Result**: Falls back to `aivenue/default-cli-config`
 
 **Default Agent Unavailable:**
 

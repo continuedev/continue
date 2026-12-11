@@ -26,7 +26,7 @@ describe("UpdateNotification", () => {
         update: {
           autoUpdate: true,
           status: UpdateStatus.IDLE,
-          message: "Continue CLI v1.0.0",
+          message: "Aivenue CLI v1.0.0",
           error: null,
           isUpdateAvailable: false,
           latestVersion: null,
@@ -43,7 +43,7 @@ describe("UpdateNotification", () => {
   it("should show default message when no update is available", () => {
     const { lastFrame } = render(<UpdateNotification />);
 
-    expect(lastFrame()).toContain("◉ Continue CLI v1.0.0");
+    expect(lastFrame()).toContain("◉ Aivenue CLI v1.0.0");
   });
 
   it("should show update available message when update is available", () => {
@@ -152,7 +152,7 @@ describe("UpdateNotification", () => {
         update: {
           autoUpdate: true,
           status: UpdateStatus.IDLE,
-          message: "Continue CLI v1.0.0",
+          message: "Aivenue CLI v1.0.0",
           error: null,
           isUpdateAvailable: false,
           latestVersion: null,
@@ -203,6 +203,6 @@ describe("UpdateNotification", () => {
 
     const { lastFrame } = render(<UpdateNotification />);
 
-    expect(lastFrame()).toContain("◉ Continue CLI");
+    expect(lastFrame()).toContain("◉ Aivenue CLI");
   });
 });

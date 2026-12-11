@@ -1,4 +1,4 @@
-name: Release @continuedev/fetch
+name: Release @aivenue/fetch
 
 on:
   push:

@@ -1,0 +1,10 @@
+<idea-plugin>
+    <extensions defaultExtensionNs="JavaScript.JsonSchema">
+        <ProviderFactory
+                implementation="com.github.aivenue.aivenueintellijextension.aivenue.ConfigJsonSchemaProviderFactory"/>
+    </extensions>
+    <extensions defaultExtensionNs="JavaScript.JsonSchema">
+        <ProviderFactory
+                implementation="com.github.aivenue.aivenueintellijextension.aivenue.ConfigRcJsonSchemaProviderFactory"/>
+    </extensions>
+</idea-plugin>

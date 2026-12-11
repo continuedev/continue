@@ -1,4 +1,4 @@
-import { ConfigYaml } from "@continuedev/config-yaml";
+import { ConfigYaml } from "@aivenue/config-yaml";
 import {
   ArrowPathIcon,
   PencilIcon,
