@@ -466,6 +466,33 @@ Select the \`GPT-4o\` model below to complete your provider configuration, but n
     ],
     apiKeyUrl: "https://platform.xiaomimimo.com/",
   },
+  malibu: {
+    title: "Malibu",
+    provider: "malibu",
+    description:
+      "OpenAI-compatible AI router serving 52+ uncensored, hardware-attested TEE, and frontier models",
+    longDescription:
+      "Malibu provides unified OpenAI-compatible API access to uncensored, Intel TDX/NVIDIA TEE, and frontier models. Get an API key at [Malibu Console](https://malibu.tech/console/keys/?ref=ghcontinue).",
+    icon: "malibu.png",
+    tags: [ModelProviderTags.RequiresApiKey],
+    packages: [
+      models.malibuDeepSeekV41Flash,
+      models.malibuDeepSeekV41FlashUncensored,
+      models.malibuDeepSeekV41FlashUncensoredTee,
+      models.malibuGlm53FlashUncensored,
+    ],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your Malibu API key",
+        required: true,
+      },
+      ...completionParamsInputsConfigs,
+    ],
+    apiKeyUrl: "https://malibu.tech/console/keys/?ref=ghcontinue",
+  },
   ollama: {
     title: "Ollama",
     provider: "ollama",

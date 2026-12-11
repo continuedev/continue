@@ -3312,6 +3312,65 @@ export const models: { [key: string]: ModelPackage } = {
     isOpenSource: false,
   },
 
+  // Malibu models
+  malibuDeepSeekV41Flash: {
+    title: "DeepSeek V4.1 Flash",
+    description: "Fast coding and reasoning model via Malibu",
+    refUrl: "https://malibu.tech/console/keys/?ref=ghcontinue",
+    params: {
+      title: "DeepSeek V4.1 Flash",
+      model: "deepseek/deepseek-v4.1-flash",
+      contextLength: 131_072,
+      apiKey: "",
+    },
+    providerOptions: ["malibu"],
+    icon: "malibu.png",
+    isOpenSource: false,
+  },
+  malibuDeepSeekV41FlashUncensored: {
+    title: "DeepSeek V4.1 Flash Uncensored",
+    description: "Uncensored DeepSeek V4.1 Flash via Malibu",
+    refUrl: "https://malibu.tech/console/keys/?ref=ghcontinue",
+    params: {
+      title: "DeepSeek V4.1 Flash Uncensored",
+      model: "deepseek/deepseek-v4.1-flash-uncensored",
+      contextLength: 131_072,
+      apiKey: "",
+    },
+    providerOptions: ["malibu"],
+    icon: "malibu.png",
+    isOpenSource: false,
+  },
+  malibuDeepSeekV41FlashUncensoredTee: {
+    title: "DeepSeek V4.1 Flash Uncensored (TEE)",
+    description:
+      "Hardware-attested Intel TDX / NVIDIA TEE uncensored model via Malibu",
+    refUrl: "https://malibu.tech/console/keys/?ref=ghcontinue",
+    params: {
+      title: "DeepSeek V4.1 Flash Uncensored (TEE)",
+      model: "deepseek/deepseek-v4.1-flash-uncensored-tee",
+      contextLength: 131_072,
+      apiKey: "",
+    },
+    providerOptions: ["malibu"],
+    icon: "malibu.png",
+    isOpenSource: false,
+  },
+  malibuGlm53FlashUncensored: {
+    title: "GLM 5.3 Flash Uncensored",
+    description: "Uncensored GLM 5.3 Flash via Malibu",
+    refUrl: "https://malibu.tech/console/keys/?ref=ghcontinue",
+    params: {
+      title: "GLM 5.3 Flash Uncensored",
+      model: "zai-org/glm-5.3-flash-uncensored",
+      contextLength: 200_000,
+      apiKey: "",
+    },
+    providerOptions: ["malibu"],
+    icon: "malibu.png",
+    isOpenSource: false,
+  },
+
   // Inception Labs models
   mercury2: {
     title: "Mercury 2",
