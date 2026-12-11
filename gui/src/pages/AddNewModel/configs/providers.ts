@@ -1203,7 +1203,7 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     ],
     icon: "mallard.png",
     tags: [ModelProviderTags.RequiresApiKey, ModelProviderTags.OpenSource],
-    packages: [models.qwen36_35b_a3b],
+    packages: [models.qwen4_35b_a3b],
     apiKeyUrl: "https://mallardai.co.uk/account/",
   },
   nebius: {

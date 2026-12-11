@@ -12,7 +12,7 @@ description: "Configure Mallard AI with Continue to use open models through an O
 
 ## Chat Model
 
-We recommend configuring **Qwen3.6 35B A3B** as your chat model: 262K context window, tool calling and image input.
+We recommend configuring **Qwen4 35B A3B** as your chat model: 1M context window, tool calling and image input.
 
 <Tabs>
     <Tab title="YAML">
@@ -22,9 +22,9 @@ We recommend configuring **Qwen3.6 35B A3B** as your chat model: 262K context wi
     schema: v1
 
     models:
-      - name: Qwen3.6 35B A3B
+      - name: Qwen4 35B A3B
         provider: mallard
-        model: qwen/qwen3.6-35b-a3b
+        model: qwen/qwen4-35b-a3b
         apiKey: <YOUR_MALLARD_API_KEY>
         capabilities:
           - tool_use
@@ -36,9 +36,9 @@ We recommend configuring **Qwen3.6 35B A3B** as your chat model: 262K context wi
     {
       "models": [
         {
-          "title": "Qwen3.6 35B A3B",
+          "title": "Qwen4 35B A3B",
           "provider": "mallard",
-          "model": "qwen/qwen3.6-35b-a3b",
+          "model": "qwen/qwen4-35b-a3b",
           "apiKey": "<YOUR_MALLARD_API_KEY>"
         }
       ]
@@ -49,13 +49,13 @@ We recommend configuring **Qwen3.6 35B A3B** as your chat model: 262K context wi
 
 ## Reasoning
 
-Reasoning is on by default. To switch it off, send `reasoning.enabled: false` with each request:
+Reasoning is on by default, at high effort. Set `reasoning.effort` to `none`, `low`, `high` or `xhigh` to change it, or switch it off with `reasoning.enabled: false`:
 
 ```yaml title="config.yaml"
 models:
-  - name: Qwen3.6 35B A3B
+  - name: Qwen4 35B A3B
     provider: mallard
-    model: qwen/qwen3.6-35b-a3b
+    model: qwen/qwen4-35b-a3b
     apiKey: <YOUR_MALLARD_API_KEY>
     requestOptions:
       extraBodyProperties:

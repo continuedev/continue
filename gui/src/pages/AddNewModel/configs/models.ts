@@ -2052,15 +2052,15 @@ export const models: { [key: string]: ModelPackage } = {
     providerOptions: ["ovhcloud"],
     isOpenSource: true,
   },
-  qwen36_35b_a3b: {
-    title: "Qwen3.6 35B A3B",
+  qwen4_35b_a3b: {
+    title: "Qwen4 35B A3B",
     description:
-      "Qwen3.6-35B-A3B is Qwen's open mixture-of-experts model for agents and coding, with image input and a 262K context window.",
-    refUrl: "https://huggingface.co/Qwen/Qwen3.6-35B-A3B",
+      "Qwen4-35B-A3B is Qwen's open mixture-of-experts reasoning model, 3B active parameters, with image input and a 1M context window.",
+    refUrl: "https://huggingface.co/Qwen/Qwen4-35B-A3B",
     params: {
-      title: "Qwen3.6 35B A3B",
-      model: "qwen/qwen3.6-35b-a3b",
-      contextLength: 262144,
+      title: "Qwen4 35B A3B",
+      model: "qwen/qwen4-35b-a3b",
+      contextLength: 1048576,
     },
     icon: "qwen.png",
     providerOptions: ["mallard"],
