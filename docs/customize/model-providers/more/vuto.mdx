@@ -1,0 +1,59 @@
+---
+title: "How to Configure Vuto with Continue"
+sidebarTitle: "Vuto"
+---
+
+<Info>
+  [Vuto](https://vuto.ai/developers) serves `vuto-2` (524k context, prompt caching, vision, and tool calling) over an OpenAI-compatible API at `https://vuto.ai/v2`.
+</Info>
+
+## Get an API Key
+
+1. Create an API key in the [Vuto Console](https://vuto.ai/console/keys).
+2. Store it in Continue as `VUTO_API_KEY` (or export `VUTO_API_KEY` in your environment).
+
+## Configuration
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: My Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: Vuto 2
+      provider: openai
+      model: vuto-2
+      apiBase: https://vuto.ai/v2
+      apiKey: ${{ secrets.VUTO_API_KEY }}
+      roles:
+        - chat
+        - edit
+        - apply
+      defaultCompletionOptions:
+        contextLength: 524288
+        maxTokens: 16384
+  ```
+  </Tab>
+  <Tab title="JSON (Deprecated)">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "Vuto 2",
+        "provider": "openai",
+        "model": "vuto-2",
+        "apiBase": "https://vuto.ai/v2",
+        "apiKey": "YOUR_VUTO_API_KEY",
+        "contextLength": 524288
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## Hosted MCP Server
+
+Vuto also exposes a hosted Streamable HTTP MCP server at `https://vuto.ai/mcp` (13 tools including docs/code search, image generation/editing, and typed decisions). See [https://vuto.ai/guides/mcp](https://vuto.ai/guides/mcp) for setup.
