@@ -201,7 +201,9 @@ export function History() {
             ] as const
           ).map(([scope, label]) => {
             const isActive =
-              scope === "workspace" ? isScopedToWorkspace : !isScopedToWorkspace;
+              scope === "workspace"
+                ? isScopedToWorkspace
+                : !isScopedToWorkspace;
             return (
               <button
                 key={scope}
