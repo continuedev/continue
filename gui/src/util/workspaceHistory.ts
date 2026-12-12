@@ -1,4 +1,5 @@
 import { BaseSessionMetadata } from "core";
+import { Tab } from "../redux/slices/tabsSlice";
 
 /**
  * The workspace folders open in this IDE window (all roots of a multi-root
@@ -33,4 +34,23 @@ export function pickWorkspaceSessionId(
     return preferredSessionId;
   }
   return candidates[0]?.sessionId;
+}
+
+/**
+ * Keep only the chat tabs that belong to this workspace. Chat tabs are stored
+ * in webview storage shared by all IDE windows, so without this a window shows
+ * (and can switch to) chats from other projects. Tabs without a session are
+ * kept. If the active tab was removed, the last remaining tab becomes active.
+ */
+export function filterTabsToWorkspace(
+  tabs: Tab[],
+  workspaceSessionIds: Set<string>,
+): Tab[] {
+  const kept = tabs.filter(
+    (tab) => !tab.sessionId || workspaceSessionIds.has(tab.sessionId),
+  );
+  if (kept.length === 0 || kept.some((tab) => tab.isActive)) {
+    return kept;
+  }
+  return kept.map((tab, i) => ({ ...tab, isActive: i === kept.length - 1 }));
 }

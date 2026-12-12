@@ -209,6 +209,59 @@ describe("sessionMatchesWorkspace", () => {
   });
 });
 
+describe("Saving keeps a session's original workspace", () => {
+  const id = uuidv4();
+  const session: Session = {
+    history: [],
+    title: "keeps workspace",
+    workspaceDirectory: "file:///home/user/project-a",
+    sessionId: id,
+  };
+
+  afterAll(() => {
+    historyManager.delete(id);
+  });
+
+  test("saving from another workspace does not move the session", () => {
+    historyManager.save(session);
+    historyManager.save({
+      ...session,
+      title: "edited in another window",
+      workspaceDirectory: "file:///home/user/project-b",
+    });
+
+    expect(historyManager.load(id).workspaceDirectory).toBe(
+      "file:///home/user/project-a",
+    );
+    const listed = historyManager.list({
+      workspaceDirectories: ["file:///home/user/project-a"],
+    });
+    expect(listed.map((s) => [s.sessionId, s.title])).toContainEqual([
+      id,
+      "edited in another window",
+    ]);
+    expect(
+      historyManager.list({
+        workspaceDirectories: ["file:///home/user/project-b"],
+      }),
+    ).toHaveLength(0);
+  });
+
+  test("a session saved without a workspace adopts the first one it gets", () => {
+    const noWsId = uuidv4();
+    historyManager.save({ ...session, sessionId: noWsId, workspaceDirectory: "" });
+    historyManager.save({
+      ...session,
+      sessionId: noWsId,
+      workspaceDirectory: "file:///home/user/project-b",
+    });
+    expect(historyManager.load(noWsId).workspaceDirectory).toBe(
+      "file:///home/user/project-b",
+    );
+    historyManager.delete(noWsId);
+  });
+});
+
 describe("Many sessions created", () => {
   test("Create 100 sessions and list all", () => {
     for (let i = 0; i < 100; i++) {

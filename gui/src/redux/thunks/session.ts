@@ -12,9 +12,11 @@ import {
   setIsSessionMetadataLoading,
   updateSessionMetadata,
 } from "../slices/sessionSlice";
+import { setTabs } from "../slices/tabsSlice";
 import { ThunkApiType } from "../store";
 import { updateSelectedModelByRole } from "../thunks/updateSelectedModelByRole";
 import {
+  filterTabsToWorkspace,
   getWorkspaceDirectories,
   pickWorkspaceSessionId,
 } from "../../util/workspaceHistory";
@@ -72,25 +74,35 @@ async function resolveWorkspaceSessionId(
   ideMessenger: IIdeMessenger,
   preferredSessionId: string | undefined,
   excludeSessionId?: string,
-): Promise<string | undefined> {
+): Promise<{
+  sessionId: string | undefined;
+  /** Ids of this workspace's sessions, if they could be listed */
+  workspaceSessionIds?: Set<string>;
+}> {
   const workspaceDirectories = getWorkspaceDirectories();
   if (workspaceDirectories.length === 0) {
-    return preferredSessionId === excludeSessionId
-      ? undefined
-      : preferredSessionId;
+    return {
+      sessionId:
+        preferredSessionId === excludeSessionId
+          ? undefined
+          : preferredSessionId,
+    };
   }
   const result = await ideMessenger.request("history/list", {
     workspaceDirectories,
   });
   if (result.status === "error") {
     // Keep the previous behaviour if the history can't be read
-    return preferredSessionId;
+    return { sessionId: preferredSessionId };
   }
-  return pickWorkspaceSessionId(
-    result.content,
-    preferredSessionId,
-    excludeSessionId,
-  );
+  return {
+    sessionId: pickWorkspaceSessionId(
+      result.content,
+      preferredSessionId,
+      excludeSessionId,
+    ),
+    workspaceSessionIds: new Set(result.content.map((s) => s.sessionId)),
+  };
 }
 
 export const deleteSession = createAsyncThunk<void, string, ThunkApiType>(
@@ -185,7 +197,7 @@ export const loadLastSession = createAsyncThunk<void, void, ThunkApiType>(
     const state = getState();
     // lastSessionId is shared by all IDE windows, so it may belong to another
     // workspace: only reopen it if it was saved from this workspace
-    const lastSessionId = await resolveWorkspaceSessionId(
+    const { sessionId: lastSessionId } = await resolveWorkspaceSessionId(
       extra.ideMessenger,
       state.session.lastSessionId,
       state.session.id,
@@ -222,11 +234,19 @@ export const loadInitialSession = createAsyncThunk<
   ThunkApiType
 >(
   "session/loadInitial",
-  async ({ preferredSessionId }, { extra, dispatch }) => {
-    const sessionId = await resolveWorkspaceSessionId(
+  async ({ preferredSessionId }, { extra, dispatch, getState }) => {
+    const { sessionId, workspaceSessionIds } = await resolveWorkspaceSessionId(
       extra.ideMessenger,
       preferredSessionId,
     );
+    if (workspaceSessionIds) {
+      // Chat tabs are shared by all IDE windows: hide other projects' chats
+      const tabs = getState().tabs.tabs;
+      const workspaceTabs = filterTabsToWorkspace(tabs, workspaceSessionIds);
+      if (workspaceTabs.length !== tabs.length) {
+        dispatch(setTabs(workspaceTabs));
+      }
+    }
     if (sessionId) {
       await dispatch(loadSession({ sessionId, saveCurrentSession: false }));
     } else if (preferredSessionId) {

@@ -134,14 +134,38 @@ export class HistoryManager {
     }
   }
 
+  /**
+   * The workspace a session was first saved in, if it has one. A session keeps
+   * that workspace even when it is later opened and saved from another IDE
+   * window (e.g. via "All workspaces" history), so it stays listed under the
+   * project it belongs to.
+   */
+  private getSavedWorkspaceDirectory(sessionId: string): string | undefined {
+    try {
+      const sessionsList: BaseSessionMetadata[] = JSON.parse(
+        fs.readFileSync(getSessionsListPath(), "utf-8"),
+      );
+      const saved = sessionsList.find(
+        (s) => s.sessionId === sessionId,
+      )?.workspaceDirectory;
+      return typeof saved === "string" && saved !== "" ? saved : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   save(session: Session) {
+    const workspaceDirectory =
+      this.getSavedWorkspaceDirectory(session.sessionId) ??
+      session.workspaceDirectory;
+
     // Save the main session json file
     // Explicitely rewriting here to influence the written key order in the file!
     // e.g. id at the top, history next, etc.
     const orderedSession: Session = {
       sessionId: session.sessionId,
       title: session.title,
-      workspaceDirectory: session.workspaceDirectory,
+      workspaceDirectory,
       history: session.history,
     };
     if (session.mode) {
@@ -183,7 +207,7 @@ export class HistoryManager {
       for (const sessionMetadata of sessionsList) {
         if (sessionMetadata.sessionId === session.sessionId) {
           sessionMetadata.title = session.title;
-          sessionMetadata.workspaceDirectory = session.workspaceDirectory;
+          sessionMetadata.workspaceDirectory = workspaceDirectory;
           sessionMetadata.messageCount = messageCount;
           found = true;
           break;
@@ -195,7 +219,7 @@ export class HistoryManager {
           sessionId: session.sessionId,
           title: session.title,
           dateCreated: String(Date.now()),
-          workspaceDirectory: session.workspaceDirectory,
+          workspaceDirectory,
           messageCount,
         };
         sessionsList.push(sessionMetadata);
