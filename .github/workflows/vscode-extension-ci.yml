@@ -1,0 +1,118 @@
+name: VS Code Extension CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "extensions/vscode/**"
+      - "core/**"
+      - "gui/**"
+      - "packages/**"
+      - "sync/**"
+      - "scripts/build-packages.js"
+      - ".github/actions/build-vscode-extension/**"
+      - ".github/actions/setup-packages/**"
+      - ".github/actions/setup-component/**"
+      - ".github/workflows/vscode-extension-ci.yml"
+      - ".nvmrc"
+      - "package.json"
+      - "package-lock.json"
+  push:
+    branches: [main]
+    paths:
+      - "extensions/vscode/**"
+      - "core/**"
+      - "gui/**"
+      - "packages/**"
+      - "sync/**"
+      - "scripts/build-packages.js"
+      - ".github/actions/build-vscode-extension/**"
+      - ".github/actions/setup-packages/**"
+      - ".github/actions/setup-component/**"
+      - ".github/workflows/vscode-extension-ci.yml"
+      - ".nvmrc"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vscode-extension-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vscode-checks:
+    name: VS Code extension checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            core/package-lock.json
+            gui/package-lock.json
+            extensions/vscode/package-lock.json
+
+      - name: Build shared packages
+        run: node ./scripts/build-packages.js
+
+      - name: Install core dependencies
+        working-directory: core
+        run: |
+          npm ci
+          npm install vectordb
+
+      - name: Install GUI dependencies
+        working-directory: gui
+        run: npm ci
+
+      - name: Install VS Code extension dependencies
+        working-directory: extensions/vscode
+        run: npm ci
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Type-check VS Code extension and shared core
+        working-directory: extensions/vscode
+        run: |
+          npm run write-build-timestamp
+          npx tsc --noEmit
+
+      - name: Lint VS Code extension
+        working-directory: extensions/vscode
+        run: npm run lint
+
+      - name: Run VS Code extension unit tests
+        working-directory: extensions/vscode
+        run: npm run vitest
+
+  vscode-package:
+    name: Build VS Code extension package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Linux x64 VSIX
+        uses: ./.github/actions/build-vscode-extension
+        with:
+          platform: linux
+          arch: x64
+          npm_config_arch: x64
+          pre-release: false
+          commit-sha: ${{ github.sha }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload VSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: continue-vscode-linux-x64
+          path: extensions/vscode/*.vsix
+          if-no-files-found: error
+          retention-days: 7
