@@ -46,9 +46,14 @@ export const streamThunkWrapper = createAsyncThunk<
 
       if (shouldRetry) {
         await dispatch(cancelStream());
+        // cancelStream installs a fresh controller. Another cancel or session
+        // switch aborts it, and a new submission can start during the delay.
+        const { signal } = getState().session.streamAborter;
         const delayMs = OVERLOADED_DELAY_MS * 2 ** attempt;
         await new Promise((resolve) => setTimeout(resolve, delayMs));
-        await dispatch(cancelStream());
+        if (signal.aborted || getState().session.isStreaming) {
+          return;
+        }
       } else {
         await dispatch(cancelStream());
         dispatch(setDialogMessage(<StreamErrorDialog error={e} />));
