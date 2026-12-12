@@ -57,6 +57,7 @@ const saveSubsetFilters = [
     "toolGroupSettings",
     "ruleSettings",
     "reasoningSettings",
+    "historyScope",
   ]),
   createFilter("indexing", []),
   createFilter("tabs", ["tabs"]),

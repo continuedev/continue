@@ -16,6 +16,7 @@ export type ToolPolicies = { [toolName: string]: ToolPolicy };
 export type RulePolicies = { [ruleName: string]: RulePolicy };
 export type ToolGroupPolicies = { [toolGroupName: string]: ToolGroupPolicy };
 export type ReasoningSettings = { [modelTitle: string]: boolean };
+export type HistoryScope = "workspace" | "all";
 
 type UIState = {
   showDialog: boolean;
@@ -29,6 +30,7 @@ type UIState = {
   ruleSettings: RulePolicies;
   reasoningSettings: ReasoningSettings;
   ttsActive: boolean;
+  historyScope: HistoryScope;
 };
 
 export const DEFAULT_TOOL_SETTING: ToolPolicy = "allowedWithPermission";
@@ -49,6 +51,7 @@ export const DEFAULT_UI_SLICE: UIState = {
   },
   ruleSettings: {},
   reasoningSettings: {},
+  historyScope: "workspace",
 };
 
 export const uiSlice = createSlice({
@@ -69,6 +72,9 @@ export const uiSlice = createSlice({
     },
     setShowDialog: (state, action: PayloadAction<UIState["showDialog"]>) => {
       state.showDialog = action.payload;
+    },
+    setHistoryScope: (state, action: PayloadAction<HistoryScope>) => {
+      state.historyScope = action.payload;
     },
     setIsExploreDialogOpen: (
       state,
@@ -166,6 +172,7 @@ export const {
   toggleRuleSetting,
   setTTSActive,
   setReasoningSetting,
+  setHistoryScope,
 } = uiSlice.actions;
 
 export default uiSlice.reducer;

@@ -18,10 +18,16 @@ import {
   newSession,
   setAllSessionMetadata,
 } from "../../redux/slices/sessionSlice";
-import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
+import {
+  HistoryScope,
+  setDialogMessage,
+  setHistoryScope,
+  setShowDialog,
+} from "../../redux/slices/uiSlice";
 import { refreshSessionMetadata } from "../../redux/thunks/session";
 import { getFontSize, getPlatform } from "../../util";
 import { ROUTES } from "../../util/navigation";
+import { getWorkspaceDirectories } from "../../util/workspaceHistory";
 import ConfirmationDialog from "../dialogs/ConfirmationDialog";
 import { Button } from "../ui";
 import { HistoryTableRow } from "./HistoryTableRow";
@@ -48,6 +54,17 @@ export function History() {
   const isSessionMetadataLoading = useAppSelector(
     (state) => state.session.isSessionMetadataLoading,
   );
+  const historyScope = useAppSelector((state) => state.ui.historyScope);
+  const hasWorkspace = useMemo(() => getWorkspaceDirectories().length > 0, []);
+  const isScopedToWorkspace = hasWorkspace && historyScope !== "all";
+
+  const changeHistoryScope = (scope: HistoryScope) => {
+    if (scope === historyScope) {
+      return;
+    }
+    dispatch(setHistoryScope(scope));
+    void dispatch(refreshSessionMetadata({}));
+  };
 
   useEffect(() => {
     try {
@@ -170,6 +187,44 @@ export function History() {
         )}
       </div>
 
+      {hasWorkspace && (
+        <div
+          className="mb-1 flex justify-center gap-1 text-xs"
+          role="radiogroup"
+          aria-label="Sessions to show"
+          data-testid="history-scope-toggle"
+        >
+          {(
+            [
+              ["workspace", "This workspace"],
+              ["all", "All workspaces"],
+            ] as const
+          ).map(([scope, label]) => {
+            const isActive =
+              scope === "workspace"
+                ? isScopedToWorkspace
+                : !isScopedToWorkspace;
+            return (
+              <button
+                key={scope}
+                type="button"
+                role="radio"
+                aria-checked={isActive}
+                data-testid={`history-scope-${scope}`}
+                className={`text-vsc-foreground cursor-pointer rounded-md border-none px-2 py-1 text-xs hover:brightness-125 ${
+                  isActive
+                    ? "bg-vsc-input-background"
+                    : "text-description bg-transparent"
+                }`}
+                onClick={() => changeHistoryScope(scope)}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="thin-scrollbar flex w-full flex-1 flex-col overflow-y-auto">
         {filteredAndSortedSessions.length === 0 && (
           <div className="m-3 text-center">
@@ -177,9 +232,11 @@ export function History() {
               "Loading Sessions..."
             ) : (
               <>
-                No past sessions found. To start a new session, either click the
-                "+" button or use the keyboard shortcut:{" "}
-                <Shortcut>meta L</Shortcut>
+                {isScopedToWorkspace
+                  ? "No past sessions found in this workspace."
+                  : "No past sessions found."}{" "}
+                To start a new session, either click the "+" button or use the
+                keyboard shortcut: <Shortcut>meta L</Shortcut>
               </>
             )}
           </div>
