@@ -14,6 +14,10 @@ import {
 } from "../slices/sessionSlice";
 import { ThunkApiType } from "../store";
 import { updateSelectedModelByRole } from "../thunks/updateSelectedModelByRole";
+import {
+  getWorkspaceDirectories,
+  pickWorkspaceSessionId,
+} from "../../util/workspaceHistory";
 
 const MAX_TITLE_LENGTH = 100;
 
@@ -38,18 +42,56 @@ export const refreshSessionMetadata = createAsyncThunk<
     limit?: number;
   },
   ThunkApiType
->("session/refreshMetadata", async ({ offset, limit }, { dispatch, extra }) => {
-  const result = await extra.ideMessenger.request("history/list", {
-    limit,
-    offset,
+>(
+  "session/refreshMetadata",
+  async ({ offset, limit }, { dispatch, extra, getState }) => {
+    const scopeToWorkspace = getState().ui.historyScope !== "all";
+    const result = await extra.ideMessenger.request("history/list", {
+      limit,
+      offset,
+      workspaceDirectories: scopeToWorkspace
+        ? getWorkspaceDirectories()
+        : undefined,
+    });
+    if (result.status === "error") {
+      throw new Error(result.error);
+    }
+    dispatch(setIsSessionMetadataLoading(false));
+    dispatch(setAllSessionMetadata(result.content));
+    return result.content;
+  },
+);
+
+/**
+ * Resolve which session to open for the current workspace. Returns
+ * `preferredSessionId` if it was saved from one of the open workspace folders,
+ * otherwise the most recent session of this workspace, or undefined if there is
+ * none. With no workspace folder open, `preferredSessionId` is returned as is.
+ */
+async function resolveWorkspaceSessionId(
+  ideMessenger: IIdeMessenger,
+  preferredSessionId: string | undefined,
+  excludeSessionId?: string,
+): Promise<string | undefined> {
+  const workspaceDirectories = getWorkspaceDirectories();
+  if (workspaceDirectories.length === 0) {
+    return preferredSessionId === excludeSessionId
+      ? undefined
+      : preferredSessionId;
+  }
+  const result = await ideMessenger.request("history/list", {
+    workspaceDirectories,
   });
   if (result.status === "error") {
-    throw new Error(result.error);
+    // Keep the previous behaviour if the history can't be read
+    return preferredSessionId;
   }
-  dispatch(setIsSessionMetadataLoading(false));
-  dispatch(setAllSessionMetadata(result.content));
-  return result.content;
-});
+  return pickWorkspaceSessionId(
+    result.content,
+    preferredSessionId,
+    excludeSessionId,
+  );
+}
 
 export const deleteSession = createAsyncThunk<void, string, ThunkApiType>(
   "session/delete",
@@ -140,14 +182,14 @@ export const selectChatModelForProfile = createAsyncThunk<
 export const loadLastSession = createAsyncThunk<void, void, ThunkApiType>(
   "session/loadLast",
   async (_, { extra, dispatch, getState }) => {
-    let lastSessionId = getState().session.lastSessionId;
-
-    // const lastSessionResult = await extra.ideMessenger.request("history/list", {
-    //   limit: 1,
-    // });
-    // if (lastSessionResult.status === "success") {
-    //   lastSessionId = lastSessionResult.content.at(0)?.sessionId;
-    // }
+    const state = getState();
+    // lastSessionId is shared by all IDE windows, so it may belong to another
+    // workspace: only reopen it if it was saved from this workspace
+    const lastSessionId = await resolveWorkspaceSessionId(
+      extra.ideMessenger,
+      state.session.lastSessionId,
+      state.session.id,
+    );
 
     if (!lastSessionId) {
       dispatch(newSession());
@@ -165,6 +207,32 @@ export const loadLastSession = createAsyncThunk<void, void, ThunkApiType>(
     dispatch(newSession(session));
     if (session.chatModelTitle) {
       dispatch(selectChatModelForProfile(session.chatModelTitle));
+    }
+  },
+);
+
+/**
+ * Open the session to show when the GUI starts: the previously open session if
+ * it belongs to this workspace, otherwise this workspace's most recent session,
+ * otherwise a new session.
+ */
+export const loadInitialSession = createAsyncThunk<
+  void,
+  { preferredSessionId: string | undefined },
+  ThunkApiType
+>(
+  "session/loadInitial",
+  async ({ preferredSessionId }, { extra, dispatch }) => {
+    const sessionId = await resolveWorkspaceSessionId(
+      extra.ideMessenger,
+      preferredSessionId,
+    );
+    if (sessionId) {
+      await dispatch(loadSession({ sessionId, saveCurrentSession: false }));
+    } else if (preferredSessionId) {
+      // The persisted session belongs to another workspace: start fresh rather
+      // than reusing (and later overwriting) its id
+      dispatch(newSession());
     }
   },
 );

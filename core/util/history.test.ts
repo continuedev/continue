@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from "uuid";
 
 import { Session } from "..";
 import { NEW_SESSION_TITLE } from "./constants";
-import historyManager from "./history";
+import historyManager, { sessionMatchesWorkspace } from "./history";
 import { getSessionFilePath } from "./paths";
 
 const sessionId = uuidv4();
@@ -152,6 +152,60 @@ describe("Workspace directory filtering", () => {
     });
     expect(sessions.length).toBe(1);
     expect(sessions[0].sessionId).toBe("ws-a-1");
+  });
+
+  test("Multiple workspace directories match any (multi-root)", () => {
+    const sessions = historyManager.list({
+      workspaceDirectories: ["/home/user/project-a", "/home/user/project-b"],
+    });
+    expect(sessions.map((s) => s.sessionId)).toEqual([
+      "ws-a-2",
+      "ws-b-1",
+      "ws-a-1",
+    ]);
+  });
+
+  test("Empty workspaceDirectories array returns all sessions", () => {
+    const sessions = historyManager.list({ workspaceDirectories: [] });
+    expect(sessions.length).toBe(4);
+  });
+
+  test("Workspace filter ignores trailing slashes", () => {
+    const sessions = historyManager.list({
+      workspaceDirectories: ["/home/user/project-b/"],
+    });
+    expect(sessions.map((s) => s.sessionId)).toEqual(["ws-b-1"]);
+  });
+
+  test("Sessions without a workspace directory never match a filter", () => {
+    const sessions = historyManager.list({ workspaceDirectories: [""] });
+    expect(sessions.length).toBe(0);
+  });
+});
+
+describe("sessionMatchesWorkspace", () => {
+  test("matches file URIs case-insensitively", () => {
+    expect(
+      sessionMatchesWorkspace(
+        { workspaceDirectory: "file:///Home/User/Test" },
+        ["file:///other", "file:///home/user/test/"],
+      ),
+    ).toBe(true);
+  });
+
+  test("does not match a parent or child directory", () => {
+    expect(
+      sessionMatchesWorkspace({ workspaceDirectory: "file:///a/b" }, [
+        "file:///a",
+        "file:///a/b/c",
+      ]),
+    ).toBe(false);
+  });
+
+  test("never matches a session without a workspace directory", () => {
+    expect(
+      sessionMatchesWorkspace({ workspaceDirectory: "" }, ["file:///a"]),
+    ).toBe(false);
   });
 });
 

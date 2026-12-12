@@ -21,6 +21,31 @@ function safeParseArray<T>(
   }
 }
 
+function normalizeWorkspaceDirectory(dir: string): string {
+  return dir.replace(/[\\/]+$/, "").toLowerCase();
+}
+
+/**
+ * Whether a session was saved from one of the given workspace directories.
+ * Comparison is case-insensitive and ignores trailing slashes. Sessions without
+ * a workspace directory (older data) never match.
+ */
+export function sessionMatchesWorkspace(
+  session: Pick<BaseSessionMetadata, "workspaceDirectory">,
+  workspaceDirectories: string[],
+): boolean {
+  if (
+    typeof session.workspaceDirectory !== "string" ||
+    session.workspaceDirectory === ""
+  ) {
+    return false;
+  }
+  const sessionDir = normalizeWorkspaceDirectory(session.workspaceDirectory);
+  return workspaceDirectories.some(
+    (dir) => dir !== "" && normalizeWorkspaceDirectory(dir) === sessionDir,
+  );
+}
+
 export class HistoryManager {
   list(options: ListHistoryOptions): BaseSessionMetadata[] {
     const filepath = getSessionsListPath();
@@ -38,13 +63,14 @@ export class HistoryManager {
       })
       .reverse();
 
-    // Filter by workspace directory if provided
-    if (options.workspaceDirectory) {
-      const target = options.workspaceDirectory.toLowerCase();
-      sessions = sessions.filter(
-        (session) =>
-          typeof session.workspaceDirectory === "string" &&
-          session.workspaceDirectory.toLowerCase() === target,
+    // Filter by workspace directory/directories if provided
+    const workspaceDirs = [
+      ...(options.workspaceDirectory ? [options.workspaceDirectory] : []),
+      ...(options.workspaceDirectories ?? []),
+    ];
+    if (workspaceDirs.length > 0) {
+      sessions = sessions.filter((session) =>
+        sessionMatchesWorkspace(session, workspaceDirs),
       );
     }
 

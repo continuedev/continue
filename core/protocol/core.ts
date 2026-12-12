@@ -57,7 +57,15 @@ export enum OnboardingModes {
 export interface ListHistoryOptions {
   offset?: number;
   limit?: number;
+  /** Only return sessions saved from this workspace directory (case-insensitive). */
   workspaceDirectory?: string;
+  /**
+   * Only return sessions saved from any of these workspace directories
+   * (case-insensitive). Used for multi-root workspaces. If both this and
+   * `workspaceDirectory` are given, a session matching either is returned.
+   * An empty array means no filtering.
+   */
+  workspaceDirectories?: string[];
 }
 
 export type ToCoreFromIdeOrWebviewProtocol = {
