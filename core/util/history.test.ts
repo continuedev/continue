@@ -249,7 +249,11 @@ describe("Saving keeps a session's original workspace", () => {
 
   test("a session saved without a workspace adopts the first one it gets", () => {
     const noWsId = uuidv4();
-    historyManager.save({ ...session, sessionId: noWsId, workspaceDirectory: "" });
+    historyManager.save({
+      ...session,
+      sessionId: noWsId,
+      workspaceDirectory: "",
+    });
     historyManager.save({
       ...session,
       sessionId: noWsId,

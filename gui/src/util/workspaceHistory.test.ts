@@ -74,8 +74,6 @@ describe("filterTabsToWorkspace", () => {
   });
 
   it("returns an empty list when nothing belongs here", () => {
-    expect(filterTabsToWorkspace([tab("a", "x", true)], new Set())).toEqual(
-      [],
-    );
+    expect(filterTabsToWorkspace([tab("a", "x", true)], new Set())).toEqual([]);
   });
 });
