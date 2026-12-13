@@ -35,8 +35,8 @@ describe("overloaded stream retries", () => {
     const { dispatch, run, pending } = startBackoff();
     await vi.advanceTimersByTimeAsync(1000);
     await dispatch(cancelStream());
-    await vi.advanceTimersByTimeAsync(1000);
     await pending;
+    expect(vi.getTimerCount()).toBe(0);
     expect(run).toHaveBeenCalledTimes(1);
   });
 

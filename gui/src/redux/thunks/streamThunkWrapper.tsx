@@ -50,7 +50,21 @@ export const streamThunkWrapper = createAsyncThunk<
         // switch aborts it, and a new submission can start during the delay.
         const { signal } = getState().session.streamAborter;
         const delayMs = OVERLOADED_DELAY_MS * 2 ** attempt;
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) {
+            resolve();
+            return;
+          }
+          const onAbort = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(() => {
+            signal.removeEventListener("abort", onAbort);
+            resolve();
+          }, delayMs);
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
         if (signal.aborted || getState().session.isStreaming) {
           return;
         }
