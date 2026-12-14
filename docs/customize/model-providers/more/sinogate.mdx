@@ -1,0 +1,21 @@
+---
+title: "SinoGate"
+description: "Use DeepSeek, Qwen, GLM, Kimi, and MiniMax models via SinoGate's OpenAI-compatible API"
+---
+
+[SinoGate](https://sinogate.ai) is an OpenAI-compatible API gateway for Chinese foundation models (`DeepSeek V4.1`, `Qwen4-Max`, `GLM-5.4`, `Kimi K3.1 Pro`, `MiniMax M3`) with unified USD billing and prompt caching.
+
+## Setup
+
+1. Sign up and create an API key in the [SinoGate Console](https://sinogate.ai/app/keys).
+2. Add SinoGate to your Continue `config.yaml`:
+
+```yaml
+models:
+  - name: DeepSeek V4.1 Flash (SinoGate)
+    provider: sinogate
+    model: deepseek-v4-1-flash-261017
+    apiKey: <YOUR_SINOGATE_API_KEY>
+```
+
+You can also use any other active model from the [SinoGate Model Catalog](https://sinogate.ai/models), such as `qwen4-max`, `glm-5.4`, or `kimi-k3.1-pro`.

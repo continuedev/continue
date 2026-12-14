@@ -2685,6 +2685,42 @@ export const models: { [key: string]: ModelPackage } = {
     providerOptions: ["sambanova"],
     isOpenSource: true,
   },
+  sinogateDeepSeekV41Flash: {
+    title: "DeepSeek V4.1 Flash (SinoGate)",
+    description:
+      "Fast multimodal reasoning model with 1M context, thinking mode, vision, and tool calling via SinoGate.",
+    params: {
+      title: "DeepSeek V4.1 Flash",
+      model: "deepseek-v4-1-flash-261017",
+      contextLength: 1_000_000,
+    },
+    providerOptions: ["sinogate"],
+    isOpenSource: false,
+  },
+  sinogateQwen4Max: {
+    title: "Qwen4 Max (SinoGate)",
+    description:
+      "Flagship multimodal model combining coding, reasoning, vision understanding, and tool calling via SinoGate.",
+    params: {
+      title: "Qwen4 Max",
+      model: "qwen4-max",
+      contextLength: 1_000_000,
+    },
+    providerOptions: ["sinogate"],
+    isOpenSource: false,
+  },
+  sinogateGlm54: {
+    title: "GLM-5.4 (SinoGate)",
+    description:
+      "Zhipu flagship reasoning and coding model with vision support and tool calling via SinoGate.",
+    params: {
+      title: "GLM-5.4",
+      model: "glm-5.4",
+      contextLength: 200_000,
+    },
+    providerOptions: ["sinogate"],
+    isOpenSource: false,
+  },
   minimaxM27: {
     title: "MiniMax M2.7",
     description:

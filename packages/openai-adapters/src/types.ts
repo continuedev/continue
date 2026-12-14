@@ -82,6 +82,11 @@ export const MiniMaxConfigSchema = OpenAIConfigSchema.extend({
 });
 export type MiniMaxConfig = z.infer<typeof MiniMaxConfigSchema>;
 
+export const SinoGateConfigSchema = OpenAIConfigSchema.extend({
+  provider: z.literal("sinogate"),
+});
+export type SinoGateConfig = z.infer<typeof SinoGateConfigSchema>;
+
 export const BedrockConfigSchema = OpenAIConfigSchema.extend({
   provider: z.literal("bedrock"),
   // cacheBehavior: z.object({
@@ -261,6 +266,7 @@ export const LLMConfigSchema = z.discriminatedUnion("provider", [
   MoonshotConfigSchema,
   DeepseekConfigSchema,
   MiniMaxConfigSchema,
+  SinoGateConfigSchema,
   CohereConfigSchema,
   AzureConfigSchema,
   GeminiConfigSchema,
