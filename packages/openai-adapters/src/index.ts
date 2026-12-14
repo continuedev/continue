@@ -143,6 +143,8 @@ export function constructLlmApi(config: LLMConfig): BaseLlmApi | undefined {
       return openAICompatible("https://api.groq.com/openai/v1/", config);
     case "minimax":
       return new MiniMaxApi(config);
+    case "sinogate":
+      return openAICompatible("https://api.sinogate.ai/v1/", config);
     case "sambanova":
       return openAICompatible("https://api.sambanova.ai/v1/", config);
     case "text-gen-webui":

@@ -589,6 +589,37 @@ Select the \`GPT-4o\` model below to complete your provider configuration, but n
     ],
     apiKeyUrl: "https://platform.minimax.io",
   },
+  sinogate: {
+    title: "SinoGate",
+    provider: "sinogate",
+    description:
+      "Unified OpenAI-compatible gateway for Chinese frontier models (DeepSeek, Qwen, GLM, Kimi, MiniMax) with USD billing.",
+    longDescription:
+      "To get started with SinoGate, create an API key in the [SinoGate Console](https://sinogate.ai/app/keys).",
+    tags: [ModelProviderTags.RequiresApiKey],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your SinoGate API key (sk-sg-...)",
+        required: true,
+      },
+    ],
+    packages: [
+      models.sinogateDeepSeekV41Flash,
+      models.sinogateQwen4Max,
+      models.sinogateGlm54,
+      {
+        ...models.AUTODETECT,
+        params: {
+          ...models.AUTODETECT.params,
+          title: "SinoGate",
+        },
+      },
+    ],
+    apiKeyUrl: "https://sinogate.ai/app/keys",
+  },
   inception: {
     title: "Inception Labs",
     provider: "inception",
