@@ -199,6 +199,66 @@ describe("calculateRequestCost", () => {
       description: "Provider name case insensitive",
     },
 
+    // Current models that used to fall through to the wrong price or to null
+    {
+      provider: "openai",
+      model: "gpt-4.1",
+      promptTokens: 1000,
+      completionTokens: 500,
+      expectedCost: 0.006,
+      description: "GPT-4.1 is not billed as GPT-4",
+    },
+    {
+      provider: "openai",
+      model: "gpt-5-mini-2025-08-07",
+      promptTokens: 1000,
+      completionTokens: 500,
+      expectedCost: 0.00125,
+      description: "GPT-5 mini (dated id)",
+    },
+    {
+      provider: "openai",
+      model: "gpt-5-pro",
+      promptTokens: 1000,
+      completionTokens: 500,
+      expectedCost: 0.075,
+      description: "GPT-5 pro is not billed as GPT-5",
+    },
+    {
+      provider: "openai",
+      model: "gpt-3.5-turbo",
+      promptTokens: 1000,
+      completionTokens: 500,
+      expectedCost: 0.00125,
+      description: "GPT-3.5 Turbo (current alias)",
+    },
+    {
+      provider: "anthropic",
+      model: "claude-sonnet-4-5-20250929",
+      promptTokens: 1000,
+      completionTokens: 500,
+      cachedTokens: 2000,
+      expectedCost: 0.0111,
+      description: "Claude Sonnet 4.5 with cache reads",
+    },
+    {
+      provider: "anthropic",
+      model: "claude-opus-4-1-20250805",
+      promptTokens: 1000,
+      completionTokens: 500,
+      expectedCost: 0.0525,
+      description: "Claude Opus 4.1",
+    },
+    {
+      provider: "anthropic",
+      model: "claude-haiku-4-5",
+      promptTokens: 1000,
+      completionTokens: 500,
+      cacheWriteTokens: 1000,
+      expectedCost: 0.00475,
+      description: "Claude Haiku 4.5 with cache writes",
+    },
+
     // Unknown models/providers
     {
       provider: "anthropic",
