@@ -52,6 +52,7 @@ export const OpenAIConfigSchema = BasePlusConfig.extend({
     z.literal("kindo"),
     z.literal("msty"),
     z.literal("openrouter"),
+    z.literal("sinogate"),
     z.literal("clawrouter"),
     z.literal("sambanova"),
     z.literal("text-gen-webui"),
@@ -81,11 +82,6 @@ export const MiniMaxConfigSchema = OpenAIConfigSchema.extend({
   provider: z.literal("minimax"),
 });
 export type MiniMaxConfig = z.infer<typeof MiniMaxConfigSchema>;
-
-export const SinoGateConfigSchema = OpenAIConfigSchema.extend({
-  provider: z.literal("sinogate"),
-});
-export type SinoGateConfig = z.infer<typeof SinoGateConfigSchema>;
 
 export const BedrockConfigSchema = OpenAIConfigSchema.extend({
   provider: z.literal("bedrock"),
@@ -266,7 +262,6 @@ export const LLMConfigSchema = z.discriminatedUnion("provider", [
   MoonshotConfigSchema,
   DeepseekConfigSchema,
   MiniMaxConfigSchema,
-  SinoGateConfigSchema,
   CohereConfigSchema,
   AzureConfigSchema,
   GeminiConfigSchema,
