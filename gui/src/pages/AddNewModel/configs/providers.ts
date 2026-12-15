@@ -1270,6 +1270,26 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     packages: [{ ...models.AUTODETECT }],
     apiKeyUrl: "https://app.tensorix.ai",
   },
+  chaselux: {
+    title: "ChaseLux",
+    provider: "chaselux",
+    description:
+      "ChaseLux is an OpenAI-compatible API gateway with access to Claude, GPT, Gemini and other models.",
+    longDescription:
+      "See the [setup guide](https://chaselux.com/docs/beginner-guide) to create an API key and configure ChaseLux.",
+    tags: [ModelProviderTags.RequiresApiKey],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your ChaseLux API key",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://chaselux.com/docs/beginner-guide",
+  },
   venice: {
     title: "Venice",
     provider: "venice",
