@@ -1,0 +1,53 @@
+---
+title: "ChaseLux"
+description: "Configure ChaseLux with Continue as an OpenAI-compatible API gateway"
+---
+
+[ChaseLux](https://chaselux.com) is an OpenAI-compatible API gateway with access to Claude, GPT, Gemini, Grok, DeepSeek, GLM and Kimi models.
+
+<Info>
+  Create an API key in the ChaseLux console and follow the
+  [setup guide](https://chaselux.com/docs/beginner-guide).
+</Info>
+
+## Chat Model
+
+The provider uses `https://chaselux.com/v1/` as its API base. Verified model IDs include `claude-opus-5`, `claude-sonnet-5-5`, `claude-fable-5-1`, `gpt-6.3-astra`, `gpt-6.1-sol`, `gemini-4-neon`, `gemini-3.1-pro`, `grok-4.7`, `deepseek-v4.1-flash`, `glm-5.3` and `kimi-k3-pro`. See the [public price page](https://chaselux.com/model-plaza) for the current model list.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: Claude Opus 5
+        provider: chaselux
+        model: claude-opus-5
+        apiKey: <YOUR_CHASELUX_API_KEY>
+        roles:
+          - chat
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "Claude Opus 5",
+          "provider": "chaselux",
+          "model": "claude-opus-5",
+          "apiKey": "<YOUR_CHASELUX_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Other roles
+
+Use any model ID exposed by ChaseLux with the same `chaselux` provider for other roles, for example `gpt-6.1-sol` for autocomplete or `gpt-6.3-astra` for edit and apply.
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/ChaseLux.ts)
