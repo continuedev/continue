@@ -159,36 +159,18 @@ export class OpenAIApi implements BaseLlmApi {
         signal,
       },
     );
-    // OpenAI puts usage on a final chunk with an empty choices array.
-    // Gemini's OpenAI-compat endpoint (and some gateways) attach usage to
-    // every chunk next to real deltas, and may add unknown fields such as
-    // extra_content. Those deltas still have to be streamed. Usage is
-    // remembered as we go and a choices-less usage chunk, if any, is emitted
-    // last so the latest usage wins.
-    let pendingUsageOnly: ChatCompletionChunk | undefined;
+    let lastChunkWithUsage: ChatCompletionChunk | undefined;
     for await (const result of response) {
-      const hasChoices =
-        Array.isArray(result.choices) && result.choices.length > 0;
-
-      if (!hasChoices) {
-        if (result.usage) {
-          pendingUsageOnly = result;
-        } else {
-          yield result;
-        }
-        continue;
-      }
-
-      yield result;
-
-      // Usage carried on a delta is newer than a usage-only chunk we have
-      // not emitted yet. Drop that held chunk so it cannot overwrite this.
-      if (result.usage) {
-        pendingUsageOnly = undefined;
+      // Hold only usage-only chunks (empty choices). Providers like Gemini
+      // attach usage next to real deltas; those must still stream.
+      if (result.usage && (!result.choices || result.choices.length === 0)) {
+        lastChunkWithUsage = result;
+      } else {
+        yield result;
       }
     }
-    if (pendingUsageOnly) {
-      yield pendingUsageOnly;
+    if (lastChunkWithUsage) {
+      yield lastChunkWithUsage;
     }
   }
   async completionNonStream(
