@@ -595,7 +595,7 @@ Select the \`GPT-4o\` model below to complete your provider configuration, but n
     description:
       "Atlas Cloud is an OpenAI-compatible gateway to 300+ models — OpenAI, Anthropic, DeepSeek, Qwen, GLM, Kimi, and more — behind one endpoint.",
     longDescription:
-      "To get started with Atlas Cloud, obtain an API key from the [Atlas Cloud Platform](https://www.atlascloud.ai/).",
+      "To get started with Atlas Cloud, obtain an API key from the [Atlas Cloud Platform](https://www.atlascloud.ai/?utm_source=github&utm_medium=link&utm_campaign=continue).",
     tags: [ModelProviderTags.RequiresApiKey],
     collectInputFor: [
       {
@@ -624,7 +624,7 @@ Select the \`GPT-4o\` model below to complete your provider configuration, but n
         },
       },
     ],
-    apiKeyUrl: "https://www.atlascloud.ai/",
+    apiKeyUrl: "https://www.atlascloud.ai/?utm_source=github&utm_medium=link&utm_campaign=continue",
   },
   inception: {
     title: "Inception Labs",
