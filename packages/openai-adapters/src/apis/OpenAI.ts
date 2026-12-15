@@ -161,15 +161,14 @@ export class OpenAIApi implements BaseLlmApi {
     );
     let lastChunkWithUsage: ChatCompletionChunk | undefined;
     for await (const result of response) {
-      // Check if this chunk contains usage information
-      if (result.usage) {
-        // Store it to emit after all content chunks
+      // Hold only usage-only chunks (empty choices). Providers like Gemini
+      // attach usage next to real deltas; those must still stream.
+      if (result.usage && (!result.choices || result.choices.length === 0)) {
         lastChunkWithUsage = result;
       } else {
         yield result;
       }
     }
-    // Emit the usage chunk at the end if we have one
     if (lastChunkWithUsage) {
       yield lastChunkWithUsage;
     }
