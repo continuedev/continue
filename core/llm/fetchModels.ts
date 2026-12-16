@@ -149,6 +149,39 @@ async function fetchOpenRouterModels(): Promise<FetchedModel[]> {
   }
 }
 
+async function fetchFluenceModels(apiBase?: string): Promise<FetchedModel[]> {
+  try {
+    const base = apiBase
+      ? apiBase.endsWith("/")
+        ? apiBase
+        : `${apiBase}/`
+      : "https://api.fluence.cloud/v1/";
+    const response = await fetch(new URL("models", base));
+    if (!response.ok) {
+      throw new Error(`Failed to fetch Fluence models: ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data.data || !Array.isArray(data.data)) {
+      return [];
+    }
+
+    return data.data
+      .filter((m: any) => typeof m?.id === "string" && m.id.length > 0)
+      .map((m: any) => ({
+        name: m.name || m.id,
+        modelId: m.id,
+        icon: "fluence.svg",
+        contextLength: m.context_length,
+        maxTokens: m.max_output_tokens,
+        supportsTools: Boolean(m.tools),
+      }));
+  } catch (error) {
+    console.error("Error fetching Fluence models:", error);
+    return [];
+  }
+}
+
 async function fetchAnthropicModels(apiKey?: string): Promise<FetchedModel[]> {
   const response = await fetch(
     "https://api.anthropic.com/v1/models?limit=100",
@@ -248,6 +281,8 @@ export async function fetchModels(
       return fetchOllamaModels();
     case "openrouter":
       return fetchOpenRouterModels();
+    case "fluence":
+      return fetchFluenceModels(apiBase);
     case "anthropic":
       return fetchAnthropicModels(apiKey);
     case "gemini":

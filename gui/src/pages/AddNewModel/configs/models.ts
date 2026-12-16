@@ -3327,4 +3327,101 @@ export const models: { [key: string]: ModelPackage } = {
     icon: "inception.png",
     isOpenSource: false,
   },
+
+  // Fluence models
+  fluenceClaudeSonnet46: {
+    title: "Claude Sonnet 4.6",
+    description:
+      "Anthropic's Claude Sonnet 4.6 for coding, reasoning, and agentic workflows via Fluence.",
+    refUrl: "https://inference.fluence.cloud/",
+    params: {
+      title: "Claude Sonnet 4.6",
+      model: "anthropic/claude-sonnet-4.6",
+      contextLength: 1_000_000,
+      completionOptions: { maxTokens: 128_000 },
+      capabilities: { tools: true },
+    },
+    providerOptions: ["fluence"],
+    icon: "fluence.svg",
+    isOpenSource: false,
+  },
+  fluenceClaudeOpus46: {
+    title: "Claude Opus 4.6",
+    description:
+      "Anthropic's Claude Opus 4.6 for complex reasoning and multi-step engineering via Fluence.",
+    refUrl: "https://inference.fluence.cloud/",
+    params: {
+      title: "Claude Opus 4.6",
+      model: "anthropic/claude-opus-4.6",
+      contextLength: 1_000_000,
+      completionOptions: { maxTokens: 128_000 },
+      capabilities: { tools: true },
+    },
+    providerOptions: ["fluence"],
+    icon: "fluence.svg",
+    isOpenSource: false,
+  },
+  fluenceGpt54: {
+    title: "GPT-5.4",
+    description:
+      "OpenAI's GPT-5.4 flagship model with 1M+ context window via Fluence.",
+    refUrl: "https://inference.fluence.cloud/",
+    params: {
+      title: "GPT-5.4",
+      model: "openai/gpt-5.4",
+      contextLength: 1_050_000,
+      completionOptions: { maxTokens: 128_000 },
+      capabilities: { tools: true },
+    },
+    providerOptions: ["fluence"],
+    icon: "fluence.svg",
+    isOpenSource: false,
+  },
+  fluenceGemini31Pro: {
+    title: "Gemini 3.1 Pro Preview",
+    description:
+      "Google's Gemini 3.1 Pro Preview with 1M context window via Fluence.",
+    refUrl: "https://inference.fluence.cloud/",
+    params: {
+      title: "Gemini 3.1 Pro Preview",
+      model: "google/gemini-3.1-pro-preview",
+      contextLength: 1_048_576,
+      completionOptions: { maxTokens: 65_536 },
+      capabilities: { tools: true },
+    },
+    providerOptions: ["fluence"],
+    icon: "fluence.svg",
+    isOpenSource: false,
+  },
+  fluenceDeepseekV32: {
+    title: "DeepSeek V3.2",
+    description:
+      "DeepSeek V3.2 open-weight reasoning and coding model via Fluence.",
+    refUrl: "https://inference.fluence.cloud/",
+    params: {
+      title: "DeepSeek V3.2",
+      model: "deepseek/deepseek-v3.2",
+      contextLength: 163_840,
+      completionOptions: { maxTokens: 65_536 },
+      capabilities: { tools: true },
+    },
+    providerOptions: ["fluence"],
+    icon: "fluence.svg",
+    isOpenSource: true,
+  },
+  fluenceQwen3Coder: {
+    title: "Qwen3 Coder 480B",
+    description: "Qwen3 Coder 480B A35B specialized coding model via Fluence.",
+    refUrl: "https://inference.fluence.cloud/",
+    params: {
+      title: "Qwen3 Coder 480B",
+      model: "qwen/qwen3-coder",
+      contextLength: 262_144,
+      completionOptions: { maxTokens: 65_536 },
+      capabilities: { tools: true },
+    },
+    providerOptions: ["fluence"],
+    icon: "fluence.svg",
+    isOpenSource: true,
+  },
 };

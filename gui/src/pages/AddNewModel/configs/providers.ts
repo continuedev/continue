@@ -45,6 +45,15 @@ export const ollamaStaticModels = Object.values(models).filter(
   ({ providerOptions }) => providerOptions?.includes("ollama"),
 );
 
+export const fluenceStaticModels = [
+  models.fluenceClaudeSonnet46,
+  models.fluenceClaudeOpus46,
+  models.fluenceGpt54,
+  models.fluenceGemini31Pro,
+  models.fluenceDeepseekV32,
+  models.fluenceQwen3Coder,
+];
+
 export const apiBaseInput: InputDescriptor = {
   inputType: "text",
   key: "apiBase",
@@ -220,6 +229,38 @@ export const providers: Partial<Record<string, ProviderInfo>> = {
         description: "Fetching available models from OpenRouter",
         params: { model: "placeholder" },
         isOpenSource: false,
+      },
+    ],
+  },
+  fluence: {
+    title: "Fluence",
+    provider: "fluence",
+    refPage: "fluence",
+    description:
+      "Unified OpenAI-compatible API for Claude, GPT, Gemini, DeepSeek, Qwen, and 300+ models.",
+    longDescription:
+      "Fluence provides unified OpenAI-compatible API access to frontier and open-weight models. Create an API key at [inference.fluence.cloud](https://inference.fluence.cloud/app/keys).",
+    icon: "fluence.svg",
+    tags: [ModelProviderTags.RequiresApiKey],
+    apiKeyUrl: "https://inference.fluence.cloud/app/keys",
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your Fluence API key",
+        required: true,
+      },
+      ...completionParamsInputsConfigs,
+    ],
+    packages: [
+      ...fluenceStaticModels,
+      {
+        ...models.AUTODETECT,
+        params: {
+          ...models.AUTODETECT.params,
+          title: "Fluence",
+        },
       },
     ],
   },

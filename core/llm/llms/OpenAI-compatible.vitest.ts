@@ -4,6 +4,7 @@ import { createOpenAISubclassTests } from "./test-utils/openai-test-utils.js";
 import OpenAI from "./OpenAI.js";
 import Groq from "./Groq.js";
 import Fireworks from "./Fireworks.js";
+import Fluence from "./Fluence.js";
 import Together from "./Together.js";
 import Deepseek from "./Deepseek.js";
 import OpenRouter from "./OpenRouter.js";
@@ -456,4 +457,9 @@ createOpenAISubclassTests(Nebius, {
 createOpenAISubclassTests(OVHcloud, {
   providerName: "ovhcloud",
   defaultApiBase: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/",
+});
+
+createOpenAISubclassTests(Fluence, {
+  providerName: "fluence",
+  defaultApiBase: "https://api.fluence.cloud/v1/",
 });

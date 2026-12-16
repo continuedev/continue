@@ -412,6 +412,57 @@ export const PROVIDER_TOOL_SUPPORT: Record<string, (model: string) => boolean> =
         !!lower.match(/\bo[1-9]\b/)
       );
     },
+    fluence: (model) => {
+      const lower = model.toLowerCase();
+
+      if (
+        [
+          "vision",
+          "math",
+          "guard",
+          "mistrallite",
+          "mistral-openorca",
+          "ocr",
+        ].some((part) => lower.includes(part))
+      ) {
+        return false;
+      }
+
+      const supportedPrefixes = [
+        "anthropic/claude",
+        "openai/gpt-",
+        "openai/codex",
+        "google/gemini",
+        "google/gemma-4",
+        "deepseek/deepseek",
+        "qwen/qwen3",
+        "qwen/qwen4",
+        "qwen/qwen-",
+        "mistralai/mistral",
+        "mistralai/ministral",
+        "mistralai/codestral",
+        "mistralai/devstral",
+        "meta-llama/llama-3.1",
+        "meta-llama/llama-3.3",
+        "meta-llama/llama-4",
+        "x-ai/grok",
+        "cohere/command-r",
+        "cohere/command-a",
+        "moonshotai/kimi",
+        "zai-org/glm",
+        "minimax/",
+      ];
+
+      if (supportedPrefixes.some((prefix) => lower.startsWith(prefix))) {
+        return true;
+      }
+
+      if (lower.match(/^openai\/o[1-9]/)) {
+        return true;
+      }
+
+      return false;
+    },
     zAI: (model) => {
       const lower = model.toLowerCase();
       return !!lower.match(/^glm-[4-9]/);

@@ -380,6 +380,31 @@ describe("PROVIDER_TOOL_SUPPORT", () => {
     });
   });
 
+  describe("fluence", () => {
+    const supportsFn = PROVIDER_TOOL_SUPPORT["fluence"];
+
+    it("should return true for tool-supporting Fluence models", () => {
+      expect(supportsFn("anthropic/claude-sonnet-4.6")).toBe(true);
+      expect(supportsFn("anthropic/claude-opus-4.6")).toBe(true);
+      expect(supportsFn("openai/gpt-5.4")).toBe(true);
+      expect(supportsFn("openai/o3")).toBe(true);
+      expect(supportsFn("google/gemini-3.1-pro-preview")).toBe(true);
+      expect(supportsFn("deepseek/deepseek-v3.2")).toBe(true);
+      expect(supportsFn("qwen/qwen3-coder")).toBe(true);
+      expect(supportsFn("mistralai/devstral-2512")).toBe(true);
+      expect(supportsFn("meta-llama/llama-4-maverick")).toBe(true);
+      expect(supportsFn("x-ai/grok-4.20")).toBe(true);
+    });
+
+    it("should return false for excluded or unknown Fluence models", () => {
+      expect(supportsFn("meta-llama/llama-guard-4-12b")).toBe(false);
+      expect(supportsFn("qwen/qwen-vl-ocr")).toBe(false);
+      expect(supportsFn("some/vision-model")).toBe(false);
+      expect(supportsFn("unknown/random-model")).toBe(false);
+      expect(supportsFn("")).toBe(false);
+    });
+  });
+
   describe("edge cases", () => {
     it("should handle empty model names", () => {
       expect(PROVIDER_TOOL_SUPPORT["anthropic"]("")).toBe(false);

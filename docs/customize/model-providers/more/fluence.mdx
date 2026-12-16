@@ -1,0 +1,60 @@
+---
+title: "Fluence"
+description: "Configure Fluence with Continue for unified OpenAI-compatible access to Claude, GPT, Gemini, DeepSeek, Qwen, and 300+ models"
+---
+
+[Fluence](https://inference.fluence.cloud) provides an OpenAI-compatible API gateway with access to frontier and open-weight models through a single API key.
+
+<Info>
+  Create an API key at [inference.fluence.cloud/app/keys](https://inference.fluence.cloud/app/keys).
+</Info>
+
+## Chat Model
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: Claude Sonnet 4.6 (Fluence)
+        provider: fluence
+        model: anthropic/claude-sonnet-4.6
+        apiKey: ${{ secrets.FLUENCE_API_KEY }}
+        roles:
+          - chat
+          - edit
+          - apply
+    ```
+    </Tab>
+    <Tab title="JSON (Deprecated)">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "Claude Sonnet 4.6 (Fluence)",
+          "provider": "fluence",
+          "model": "anthropic/claude-sonnet-4.6",
+          "apiKey": "<YOUR_FLUENCE_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Dynamic Model Discovery
+
+Set `model: AUTODETECT` to load available models dynamically from `https://api.fluence.cloud/v1/models`:
+
+```yaml title="config.yaml"
+models:
+  - name: Fluence
+    provider: fluence
+    model: AUTODETECT
+    apiKey: ${{ secrets.FLUENCE_API_KEY }}
+```
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/Fluence.ts)

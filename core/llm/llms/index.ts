@@ -23,6 +23,7 @@ import Deepseek from "./Deepseek";
 import Docker from "./Docker";
 import Fireworks from "./Fireworks";
 import Flowise from "./Flowise";
+import Fluence from "./Fluence";
 import FunctionNetwork from "./FunctionNetwork";
 import Gemini from "./Gemini";
 import Groq from "./Groq";
@@ -102,6 +103,7 @@ export const LLMClasses = [
   Flowise,
   Groq,
   Fireworks,
+  Fluence,
   NCompass,
   Cloudflare,
   Deepseek,
