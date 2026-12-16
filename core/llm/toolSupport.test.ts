@@ -380,6 +380,57 @@ describe("PROVIDER_TOOL_SUPPORT", () => {
     });
   });
 
+  describe("fluence", () => {
+    const supportsFn = PROVIDER_TOOL_SUPPORT["fluence"];
+
+    it("should return true for tool-supporting Fluence models", () => {
+      expect(supportsFn("anthropic/claude-sonnet-4.6")).toBe(true);
+      expect(supportsFn("anthropic/claude-opus-4.6")).toBe(true);
+      expect(supportsFn("~anthropic/claude-sonnet-latest")).toBe(true);
+      expect(supportsFn("openai/gpt-5.4")).toBe(true);
+      expect(supportsFn("openai/gpt-oss-safeguard-20b")).toBe(true);
+      expect(supportsFn("openai/o3")).toBe(true);
+      expect(supportsFn("google/gemini-3.1-pro-preview")).toBe(true);
+      expect(supportsFn("google/gemma-3-27b-it")).toBe(true);
+      expect(supportsFn("deepseek/deepseek-v3.2")).toBe(true);
+      expect(supportsFn("deepseek/deepseek-v4-flash-vision-exp")).toBe(true);
+      expect(supportsFn("qwen/qwen3-coder")).toBe(true);
+      expect(supportsFn("mistralai/devstral-2512")).toBe(true);
+      expect(supportsFn("meta-llama/llama-4-maverick")).toBe(true);
+      expect(supportsFn("meta/muse-spark-1.3")).toBe(true);
+      expect(supportsFn("x-ai/grok-4.20")).toBe(true);
+      expect(supportsFn("z-ai/glm-4.6")).toBe(true);
+      expect(supportsFn("~z-ai/glm-latest")).toBe(true);
+      expect(supportsFn("amazon/nova-pro-v1")).toBe(true);
+      expect(supportsFn("inception/mercury-2")).toBe(true);
+      expect(supportsFn("nvidia/nemotron-3-super-120b-a12b")).toBe(true);
+      expect(supportsFn("xiaomi/mimo-v2.6-pro")).toBe(true);
+      expect(supportsFn("bytedance-seed/seed-2.0-code")).toBe(true);
+      expect(supportsFn("stepfun/step-3.5-flash")).toBe(true);
+      expect(supportsFn("tencent/hy4")).toBe(true);
+    });
+
+    it("should return false for non-tool-supporting or unknown Fluence models", () => {
+      expect(supportsFn("meta-llama/llama-guard-4-12b")).toBe(false);
+      expect(supportsFn("nvidia/nemotron-3.5-content-safety")).toBe(false);
+      expect(supportsFn("qwen/qwen-vl-ocr")).toBe(false);
+      expect(supportsFn("qwen/qwen3-8b")).toBe(false);
+      expect(supportsFn("qwen/qwen3-235b-a22b")).toBe(false);
+      expect(supportsFn("qwen/qwen3-max")).toBe(false);
+      expect(supportsFn("qwen/qwen-2.5-coder-32b-instruct")).toBe(false);
+      expect(supportsFn("qwen/qwen-flash-character")).toBe(false);
+      expect(supportsFn("qwen/qwen-plus-character")).toBe(false);
+      expect(supportsFn("qwen/qwen-plus-character-ja")).toBe(false);
+      expect(supportsFn("google/gemini-omni-1.2-flash")).toBe(false);
+      expect(supportsFn("mistralai/mistral-small-24b-instruct-2501")).toBe(
+        false,
+      );
+      expect(supportsFn("x-ai/grok-4.20-multi-agent")).toBe(false);
+      expect(supportsFn("unknown/random-model")).toBe(false);
+      expect(supportsFn("")).toBe(false);
+    });
+  });
+
   describe("edge cases", () => {
     it("should handle empty model names", () => {
       expect(PROVIDER_TOOL_SUPPORT["anthropic"]("")).toBe(false);

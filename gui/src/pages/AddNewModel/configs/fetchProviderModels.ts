@@ -2,7 +2,11 @@ import { ModelProviderTags } from "../../../components/modelSelection/utils";
 import { IIdeMessenger } from "../../../context/IdeMessenger";
 import { ModelPackage } from "./models";
 import { models } from "./models";
-import { ollamaStaticModels, providers } from "./providers";
+import {
+  fluenceStaticModels,
+  ollamaStaticModels,
+  providers,
+} from "./providers";
 
 interface FetchedModel {
   name: string;
@@ -58,6 +62,24 @@ function toOpenRouterPackage(model: FetchedModel): ModelPackage {
     tags: [ModelProviderTags.RequiresApiKey],
     providerOptions: ["openrouter"],
     icon: model.icon ?? "openrouter.png",
+  };
+}
+
+function toFluencePackage(model: FetchedModel): ModelPackage {
+  const id = model.modelId ?? model.name;
+  return {
+    title: model.name,
+    description: model.name,
+    refUrl: "https://inference.fluence.cloud/",
+    params: {
+      title: model.name,
+      model: id,
+      ...modelParams(model),
+    },
+    isOpenSource: false,
+    tags: [ModelProviderTags.RequiresApiKey],
+    providerOptions: ["fluence"],
+    icon: model.icon ?? "fluence.svg",
   };
 }
 
@@ -140,5 +162,38 @@ export async function initializeDynamicModels(ideMessenger: IIdeMessenger) {
     }
   } catch (error) {
     console.error("Failed to initialize OpenRouter models:", error);
+  }
+
+  if (providers.fluence) {
+    const fluenceAutodetect = {
+      ...models.AUTODETECT,
+      params: { ...models.AUTODETECT.params, title: "Fluence" },
+    };
+    providers.fluence.popularPackages = [
+      ...fluenceStaticModels,
+      fluenceAutodetect,
+    ];
+
+    try {
+      const fetched = await fetchModels(ideMessenger, "fluence");
+      const fetchedPkgs = fetched.map(toFluencePackage);
+      const popularModelIds = new Set(
+        providers.fluence.popularPackages.map((p) => p.params.model),
+      );
+      const popularTitles = new Set(
+        providers.fluence.popularPackages.map((p) => p.title),
+      );
+      const additional = fetchedPkgs.filter(
+        (p) =>
+          !popularModelIds.has(p.params.model) && !popularTitles.has(p.title),
+      );
+      providers.fluence.packages = [
+        ...providers.fluence.popularPackages,
+        ...additional,
+      ];
+    } catch (error) {
+      console.error("Failed to initialize Fluence models:", error);
+      providers.fluence.packages = [...providers.fluence.popularPackages];
+    }
   }
 }

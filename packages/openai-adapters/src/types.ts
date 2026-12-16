@@ -40,6 +40,7 @@ export const OpenAIConfigSchema = BasePlusConfig.extend({
     z.literal("nvidia"),
     z.literal("ovhcloud"),
     z.literal("fireworks"),
+    z.literal("fluence"),
     z.literal("together"),
     z.literal("novita"),
     z.literal("nebius"),
