@@ -413,51 +413,103 @@ export const PROVIDER_TOOL_SUPPORT: Record<string, (model: string) => boolean> =
       );
     },
     fluence: (model) => {
-      const lower = model.toLowerCase();
+      const normalized = model.toLowerCase().replace(/^~/, "");
+
+      const excludedModels = new Set([
+        "aion-labs/aion-rp-llama-3.1-8b",
+        "google/gemini-omni-1.2-flash",
+        "google/gemma-3-4b-it",
+        "ibm-granite/granite-4.0-h-micro",
+        "meta-llama/llama-3.2-3b-instruct",
+        "mistralai/mistral-small-24b-instruct-2501",
+        "mistralai/pixtral-large-2502",
+        "perceptron/perceptron-mk1",
+        "qwen/qwen-2.5-coder-32b-instruct",
+        "qwen/qwen3-8b",
+        "qwen/qwen3-235b-a22b",
+        "qwen/qwen3-max",
+        "rekaai/reka-flash-3",
+      ]);
+
+      if (excludedModels.has(normalized)) {
+        return false;
+      }
 
       if (
         [
-          "vision",
+          "llama-guard",
+          "content-safety",
           "math",
-          "guard",
           "mistrallite",
           "mistral-openorca",
-          "ocr",
-        ].some((part) => lower.includes(part))
+          "-ocr",
+          "-character",
+          "-multi-agent",
+        ].some((part) => normalized.includes(part))
       ) {
         return false;
       }
 
       const supportedPrefixes = [
+        "aion-labs/aion-",
+        "amazon/ergo-",
+        "amazon/nova-",
         "anthropic/claude",
-        "openai/gpt-",
-        "openai/codex",
-        "google/gemini",
-        "google/gemma-4",
+        "baidu/ernie",
+        "bytedance-seed/seed-",
+        "cohere/command-",
         "deepseek/deepseek",
-        "qwen/qwen3",
-        "qwen/qwen4",
-        "qwen/qwen-",
+        "elorian/glimpse",
+        "fireworks/ember-",
+        "google/gemini",
+        "google/gemma-3-12b",
+        "google/gemma-3-27b",
+        "google/gemma-4",
+        "ibm-granite/granite-",
+        "inception/mercury-",
+        "inclusionai/ling",
+        "liquid/lfm-",
+        "meituan/longcat-",
+        "meta/muse-",
+        "meta-llama/llama-3.1",
+        "meta-llama/llama-3.3",
+        "meta-llama/llama-4",
+        "minimax/",
         "mistralai/mistral",
         "mistralai/ministral",
         "mistralai/codestral",
         "mistralai/devstral",
-        "meta-llama/llama-3.1",
-        "meta-llama/llama-3.3",
-        "meta-llama/llama-4",
-        "x-ai/grok",
-        "cohere/command-r",
-        "cohere/command-a",
+        "mistralai/voxtral",
         "moonshotai/kimi",
-        "zai-org/glm",
-        "minimax/",
+        "nvidia/nemotron",
+        "openai/gpt-",
+        "openai/codex",
+        "particle-ai/particle-",
+        "perceptron/perceptron-",
+        "prism-ml/ternary-bonsai-",
+        "qwen/qwen3",
+        "qwen/qwen4",
+        "qwen/qwen-",
+        "radixark/daisyrose-",
+        "reflection/beam-",
+        "rekaai/reka-edge",
+        "relace/relace-",
+        "sakana/",
+        "stepfun/step-",
+        "subquadratic/subq-",
+        "tencent/hy",
+        "thinkingmachines/inkling",
+        "upstage/solar-",
+        "x-ai/grok",
+        "xiaomi/mimo-",
+        "z-ai/glm",
       ];
 
-      if (supportedPrefixes.some((prefix) => lower.startsWith(prefix))) {
+      if (supportedPrefixes.some((prefix) => normalized.startsWith(prefix))) {
         return true;
       }
 
-      if (lower.match(/^openai\/o[1-9]/)) {
+      if (normalized.match(/^openai\/o[1-9]/)) {
         return true;
       }
 

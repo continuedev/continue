@@ -244,7 +244,8 @@ export function AddModelForm({ onDone }: AddModelFormProps) {
                     apiKeyValue &&
                     apiKeyValue.length > 0 &&
                     selectedProvider.provider !== "ollama" &&
-                    selectedProvider.provider !== "openrouter"
+                    selectedProvider.provider !== "openrouter" &&
+                    selectedProvider.provider !== "fluence"
                       ? `text-description-muted hover:text-foreground`
                       : "invisible"
                   }`}

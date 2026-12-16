@@ -153,7 +153,11 @@ export class NextEditProvider {
       llm.completionOptions.temperature = 0.01;
     }
 
-    if (llm instanceof OpenAI && llm.providerName !== "openrouter") {
+    if (
+      llm instanceof OpenAI &&
+      llm.providerName !== "openrouter" &&
+      llm.providerName !== "fluence"
+    ) {
       llm.useLegacyCompletionsEndpoint = true;
     }
 
