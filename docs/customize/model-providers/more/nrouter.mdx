@@ -1,0 +1,59 @@
+---
+title: "nRouter"
+description: "Configure nRouter with Continue to reach OpenAI, Anthropic, Google, DeepSeek and other models through one OpenAI-compatible API gateway"
+---
+
+[nRouter](https://nrouter.ai) is a managed LLM gateway with an OpenAI-compatible API. One key reaches models from OpenAI, Anthropic, Google, AWS Bedrock, Azure and open-weight providers, billed at each provider's list price, with per-key budgets and per-request cost tracking.
+
+<Info>
+  Create an API key in the [nRouter dashboard](https://nrouter.ai/signup) under **API Keys**. Keys start with `sk-nrouter-`. Model IDs are listed in the [nRouter model catalog](https://nrouter.ai/models).
+</Info>
+
+Continue connects to nRouter through the `openai` provider with a custom `apiBase`.
+
+## Chat Model
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: Claude Sonnet 5.5 (nRouter)
+        provider: openai
+        model: anthropic/claude-sonnet-5-5
+        apiBase: https://api.nrouter.ai/v1
+        apiKey: ${{ secrets.NROUTER_API_KEY }}
+        roles:
+          - chat
+          - edit
+          - apply
+        capabilities:
+          - tool_use
+    ```
+    </Tab>
+    <Tab title="JSON (Deprecated)">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "Claude Sonnet 5.5 (nRouter)",
+          "provider": "openai",
+          "model": "anthropic/claude-sonnet-5-5",
+          "apiBase": "https://api.nrouter.ai/v1",
+          "apiKey": "<YOUR_NROUTER_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+Use `nrouter/auto` as the model to let nRouter pick a model for each request.
+
+## Notes
+
+- Any model ID returned by `GET https://api.nrouter.ai/v1/models` works in the `model` field.
+- Each response carries `x-nr-model` and `x-nr-request-cost` headers, so you can see which model served a request and what it cost.
