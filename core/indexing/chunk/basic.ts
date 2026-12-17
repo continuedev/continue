@@ -25,7 +25,9 @@ export async function* basicChunker(
 
   for (const lt of lineTokens) {
     if (chunkTokens + lt.tokenCount > maxChunkSize - 5) {
-      yield { content: chunkContent, startLine, endLine: currLine - 1 };
+      if (chunkContent.length > 0) {
+        yield { content: chunkContent, startLine, endLine: currLine - 1 };
+      }
       chunkContent = "";
       chunkTokens = 0;
       startLine = currLine;
@@ -34,14 +36,18 @@ export async function* basicChunker(
     if (lt.tokenCount < maxChunkSize) {
       chunkContent += `${lt.line}\n`;
       chunkTokens += lt.tokenCount + 1;
+    } else {
+      startLine = currLine + 1;
     }
 
     currLine++;
   }
 
-  yield {
-    content: chunkContent,
-    startLine,
-    endLine: currLine - 1,
-  };
+  if (chunkContent.length > 0) {
+    yield {
+      content: chunkContent,
+      startLine,
+      endLine: currLine - 1,
+    };
+  }
 }
