@@ -38,13 +38,13 @@ export function normalizeRepoUrl(url: string): string {
     normalized = normalized.replace("git@github.com:", "https://github.com/");
   }
 
-  // Convert SSH protocol to HTTPS: ssh://git@github.com/owner/repo.git -> https://github.com/owner/repo
-  // Also handles: ssh://git@github.com:owner/repo.git (less common)
-  if (normalized.startsWith("ssh://git@github.com")) {
-    normalized = normalized
-      .replace("ssh://git@github.com/", "https://github.com/")
-      .replace("ssh://git@github.com:", "https://github.com/");
-  }
+  // A numeric segment is a port only when it is followed by an owner and repo.
+  normalized = normalized
+    .replace(
+      /^ssh:\/\/git@(?:ssh\.)?github\.com(?::\d+\/(?=[^/]+\/[^/?#]+)|\/)/,
+      "https://github.com/",
+    )
+    .replace(/^ssh:\/\/git@github\.com:/, "https://github.com/");
 
   // Convert shorthand owner/repo to full URL
   if (

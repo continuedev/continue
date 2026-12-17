@@ -40,6 +40,26 @@ describe("normalizeRepoUrl", () => {
         "https://github.com/owner/repo",
       );
     });
+
+    it.each([
+      "ssh://git@github.com:22/owner/repo.git",
+      "ssh://git@github.com:443/owner/repo.git",
+      "ssh://git@ssh.github.com:443/Owner/Repo.git/",
+    ])("should normalize a GitHub SSH URL with a port (%s)", (url) => {
+      expect(normalizeRepoUrl(url)).toBe("https://github.com/owner/repo");
+    });
+
+    it("should keep a numeric owner in the legacy colon format", () => {
+      expect(normalizeRepoUrl("ssh://git@github.com:123/repo.git")).toBe(
+        "https://github.com/123/repo",
+      );
+    });
+
+    it("should leave other SSH hosts with ports on their original host", () => {
+      expect(
+        normalizeRepoUrl("ssh://git@github.com.example:22/owner/repo.git"),
+      ).toBe("ssh://git@github.com.example:22/owner/repo");
+    });
   });
 
   describe("shorthand format conversion", () => {
