@@ -32,24 +32,18 @@ export function intersection(a: Range, b: Range): Range | null {
     return null;
   }
 
-  if (startLine === endLine) {
-    const startCharacter = Math.max(a.start.character, b.start.character);
-    const endCharacter = Math.min(a.end.character, b.end.character);
+  const startCharacter = Math.max(
+    a.start.line === startLine ? a.start.character : 0,
+    b.start.line === startLine ? b.start.character : 0,
+  );
+  const endCharacter = Math.min(
+    a.end.line === endLine ? a.end.character : Infinity,
+    b.end.line === endLine ? b.end.character : Infinity,
+  );
 
-    if (startCharacter > endCharacter) {
-      return null;
-    }
-
-    return {
-      start: { line: startLine, character: startCharacter },
-      end: { line: endLine, character: endCharacter },
-    };
+  if (startLine === endLine && startCharacter > endCharacter) {
+    return null;
   }
-
-  const startCharacter =
-    startLine === a.start.line ? a.start.character : b.start.character;
-  const endCharacter =
-    endLine === a.end.line ? a.end.character : b.end.character;
 
   return {
     start: { line: startLine, character: startCharacter },

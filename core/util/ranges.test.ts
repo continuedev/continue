@@ -301,8 +301,7 @@ describe("intersection", () => {
     expect(result).toBeNull();
   });
 
-  // TODO
-  test.skip("returns correct intersection for single line overlap", () => {
+  test("returns correct intersection for single line overlap", () => {
     rangeA = {
       start: { line: 1, character: 0 },
       end: { line: 1, character: 5 },
@@ -317,6 +316,60 @@ describe("intersection", () => {
     expect(result).toEqual({
       start: { line: 1, character: 3 },
       end: { line: 1, character: 5 },
+    });
+  });
+
+  test("returns correct intersection for a single line contained in a multi-line range", () => {
+    rangeA = {
+      start: { line: 0, character: 8 },
+      end: { line: 2, character: 1 },
+    };
+
+    rangeB = {
+      start: { line: 1, character: 2 },
+      end: { line: 1, character: 4 },
+    };
+
+    const expected = {
+      start: { line: 1, character: 2 },
+      end: { line: 1, character: 4 },
+    };
+
+    expect(intersection(rangeA, rangeB)).toEqual(expected);
+    expect(intersection(rangeB, rangeA)).toEqual(expected);
+  });
+
+  test("returns correct intersection on the end line of a multi-line range", () => {
+    rangeA = {
+      start: { line: 0, character: 0 },
+      end: { line: 1, character: 5 },
+    };
+
+    rangeB = {
+      start: { line: 1, character: 3 },
+      end: { line: 1, character: 8 },
+    };
+
+    expect(intersection(rangeA, rangeB)).toEqual({
+      start: { line: 1, character: 3 },
+      end: { line: 1, character: 5 },
+    });
+  });
+
+  test("returns correct intersection when both ranges share start and end lines", () => {
+    rangeA = {
+      start: { line: 1, character: 1 },
+      end: { line: 3, character: 8 },
+    };
+
+    rangeB = {
+      start: { line: 1, character: 5 },
+      end: { line: 3, character: 2 },
+    };
+
+    expect(intersection(rangeA, rangeB)).toEqual({
+      start: { line: 1, character: 5 },
+      end: { line: 3, character: 2 },
     });
   });
 
