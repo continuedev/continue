@@ -63,6 +63,10 @@ export function isAzureAnthropicEndpoint(apiBase?: string): boolean {
   }
 }
 
+// OAuth tokens issued by `claude setup-token` are bearer tokens. Anthropic
+// rejects them when they are sent in x-api-key.
+const ANTHROPIC_OAUTH_TOKEN_PREFIX = "sk-ant-oat";
+
 export function getAnthropicHeaders(
   apiKey: string,
   enableCaching: boolean,
@@ -87,8 +91,13 @@ export function getAnthropicHeaders(
     "Content-Type": "application/json",
     Accept: "application/json",
     "anthropic-version": "2023-06-01",
-    [authHeaderName]: apiKey,
   };
+
+  if (apiKey.startsWith(ANTHROPIC_OAUTH_TOKEN_PREFIX)) {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  } else {
+    headers[authHeaderName] = apiKey;
+  }
 
   if (enableCaching) {
     headers["anthropic-beta"] = "prompt-caching-2024-07-31";

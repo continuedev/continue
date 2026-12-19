@@ -1,3 +1,4 @@
+import { getAnthropicHeaders } from "@continuedev/openai-adapters";
 import { LLMClasses, llmFromProviderAndOptions } from "./llms/index.js";
 
 export interface FetchedModel {
@@ -153,10 +154,7 @@ async function fetchAnthropicModels(apiKey?: string): Promise<FetchedModel[]> {
   const response = await fetch(
     "https://api.anthropic.com/v1/models?limit=100",
     {
-      headers: {
-        "x-api-key": apiKey ?? "",
-        "anthropic-version": "2023-06-01",
-      },
+      headers: getAnthropicHeaders(apiKey ?? "", false),
     },
   );
   if (!response.ok) {
