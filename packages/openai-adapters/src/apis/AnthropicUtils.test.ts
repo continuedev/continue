@@ -118,6 +118,27 @@ describe("getAnthropicHeaders", () => {
       expect(headers["x-api-key"]).toBe("test-key");
       expect(headers["api-key"]).toBeUndefined();
     });
+
+    it("uses Authorization Bearer for OAuth tokens", () => {
+      const headers = getAnthropicHeaders(
+        "sk-ant-oat01-oauth-token",
+        false,
+        "https://api.anthropic.com",
+      );
+      expect(headers["Authorization"]).toBe("Bearer sk-ant-oat01-oauth-token");
+      expect(headers["x-api-key"]).toBeUndefined();
+      expect(headers["api-key"]).toBeUndefined();
+    });
+
+    it("keeps x-api-key for regular Anthropic API keys", () => {
+      const headers = getAnthropicHeaders(
+        "sk-ant-api03-regular-key",
+        false,
+        "https://api.anthropic.com",
+      );
+      expect(headers["x-api-key"]).toBe("sk-ant-api03-regular-key");
+      expect(headers["Authorization"]).toBeUndefined();
+    });
   });
 
   describe("caching headers", () => {
