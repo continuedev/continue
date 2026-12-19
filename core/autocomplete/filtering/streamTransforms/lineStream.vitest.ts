@@ -723,6 +723,43 @@ describe("lineStream", () => {
     });
   });
 
+  describe("filterLeadingNewline", () => {
+    it("should remove a blank line at the start of the stream", async () => {
+      const linesGenerator = await getLineGenerator([
+        "",
+        "const x = 5;",
+        "let y = 10;",
+      ]);
+
+      const result = lineStream.filterLeadingNewline(linesGenerator);
+      const filteredLines = await getFilteredLines(result);
+
+      expect(filteredLines).toEqual(["const x = 5;", "let y = 10;"]);
+    });
+
+    it("should keep blank lines that are not leading", async () => {
+      const linesGenerator = await getLineGenerator([
+        "const x = 5;",
+        "",
+        "let y = 10;",
+      ]);
+
+      const result = lineStream.filterLeadingNewline(linesGenerator);
+      const filteredLines = await getFilteredLines(result);
+
+      expect(filteredLines).toEqual(["const x = 5;", "", "let y = 10;"]);
+    });
+
+    it("should only remove the first blank line", async () => {
+      const linesGenerator = await getLineGenerator(["", "", "const x = 5;"]);
+
+      const result = lineStream.filterLeadingNewline(linesGenerator);
+      const filteredLines = await getFilteredLines(result);
+
+      expect(filteredLines).toEqual(["", "const x = 5;"]);
+    });
+  });
+
   describe("fixCodeLlamaFirstLineIndentation", () => {
     it("should fix indentation of the first line", async () => {
       const linesGenerator = await getLineGenerator([
