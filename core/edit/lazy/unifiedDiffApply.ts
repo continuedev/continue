@@ -103,11 +103,14 @@ interface Hunk {
  */
 function parseUnifiedDiff(diffText: string): Hunk[] {
   const lines = diffText.split(/\r?\n/);
+  if (lines[lines.length - 1] === "") {
+    lines.pop();
+  }
   const hunks: Hunk[] = [];
   let currentHunk: Hunk | null = null;
 
   for (const line of lines) {
-    if (line.startsWith("---") || line.startsWith("+++")) {
+    if (!currentHunk && (line.startsWith("---") || line.startsWith("+++"))) {
       // Skip file header lines.
       continue;
     }
@@ -116,6 +119,9 @@ function parseUnifiedDiff(diffText: string): Hunk[] {
         hunks.push(currentHunk);
       }
       currentHunk = { lines: [] };
+      continue;
+    }
+    if (line.startsWith("\\")) {
       continue;
     }
     currentHunk?.lines.push(line);
