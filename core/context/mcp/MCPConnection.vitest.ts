@@ -1,4 +1,5 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   InternalSseMcpOptions,
@@ -281,6 +282,59 @@ describe("MCPConnection", () => {
       // The connection should timeout before connect is called due to transport construction
       // Since transport construction happens first, and we're not mocking that,
       // the timeout will happen during transport construction or connect attempt
+    });
+
+    it("should close the pending stdio transport when the external signal aborts", async () => {
+      const conn = new MCPConnection(options);
+      let connectStarted: () => void = () => {};
+      const started = new Promise<void>((resolve) => {
+        connectStarted = resolve;
+      });
+      vi.spyOn(Client.prototype, "connect").mockImplementation(() => {
+        connectStarted();
+        return new Promise<void>(() => {});
+      });
+      const closeSpy = vi
+        .spyOn(StdioClientTransport.prototype, "close")
+        .mockResolvedValue(undefined);
+
+      const abortController = new AbortController();
+      const connection = conn.connectClient(false, abortController.signal);
+      await started;
+      abortController.abort();
+      await connection;
+
+      expect(closeSpy).toHaveBeenCalled();
+    });
+
+    it("should close the pending stdio transport when the connection times out", async () => {
+      const conn = new MCPConnection({ ...options, timeout: 20 });
+      let connectStarted: () => void = () => {};
+      const started = new Promise<void>((resolve) => {
+        connectStarted = resolve;
+      });
+      vi.spyOn(Client.prototype, "connect").mockImplementation(() => {
+        connectStarted();
+        return new Promise<void>(() => {});
+      });
+      const closeSpy = vi
+        .spyOn(StdioClientTransport.prototype, "close")
+        .mockResolvedValue(undefined);
+
+      const abortController = new AbortController();
+      const connection = conn.connectClient(false, abortController.signal);
+      await started;
+      await connection;
+
+      expect(conn.status).toBe("error");
+      expect(closeSpy).toHaveBeenCalled();
+    });
+
+    it("should not throw when disconnecting before a connection is established", async () => {
+      const conn = new MCPConnection(options);
+
+      await expect(conn.disconnect()).resolves.toBeUndefined();
+      expect(conn.status).toBe("not-connected");
     });
 
     it("should handle already connected state", async () => {

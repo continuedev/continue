@@ -71,7 +71,7 @@ class MCPConnection {
   public tools: MCPTool[] = [];
   public resources: MCPResource[] = [];
   public resourceTemplates: MCPResourceTemplate[] = [];
-  private transport: Transport;
+  private transport?: Transport;
   private connectionPromise: Promise<unknown> | null = null;
   private stdioOutput: { stdout: string; stderr: string } = {
     stdout: "",
@@ -83,7 +83,7 @@ class MCPConnection {
     public extras?: MCPExtras,
   ) {
     // Don't construct transport in constructor to avoid blocking
-    this.transport = {} as Transport; // Will be set in connectClient
+    // this.transport is set in connectClient once the connection succeeds
 
     this.client = new Client(
       {
@@ -101,7 +101,11 @@ class MCPConnection {
   async disconnect(disable = false) {
     this.abortController.abort();
     await this.client.close();
-    await this.transport.close();
+    const transport = this.transport;
+    if (transport) {
+      await transport.close();
+      this.transport = undefined;
+    }
     this.status = disable ? "disabled" : "not-connected";
   }
 
@@ -205,6 +209,59 @@ Org-level secrets can only be used for MCP by Background Agents (https://docs.co
           this.options.timeout ?? DEFAULT_MCP_TIMEOUT,
         );
 
+        // Capture the controller of this attempt; this.abortController can be
+        // replaced by a newer connection attempt while this one is in flight.
+        const abortSignal = this.abortController.signal;
+
+        // A transport that is being connected but has not been assigned to
+        // this.transport yet. It must be closed if the connection is aborted,
+        // times out, or fails, otherwise stdio child processes and sockets leak.
+        let pendingTransport: Transport | undefined;
+
+        const closePendingTransport = async () => {
+          const transport = pendingTransport;
+          pendingTransport = undefined;
+          if (transport && transport !== this.transport) {
+            try {
+              await transport.close();
+            } catch {
+              // Best effort: the transport may already be closed
+            }
+          }
+        };
+
+        const isAborted = () =>
+          externalSignal.aborted ||
+          abortSignal.aborted ||
+          timeoutController.signal.aborted;
+
+        const onAbort = () => {
+          void closePendingTransport();
+        };
+        externalSignal.addEventListener("abort", onAbort, { once: true });
+        abortSignal.addEventListener("abort", onAbort, { once: true });
+        timeoutController.signal.addEventListener("abort", onAbort, {
+          once: true,
+        });
+
+        // Connects a transport and only promotes it to this.transport when the
+        // connection succeeded and was not aborted in the meantime.
+        const connectTransport = async (transport: Transport) => {
+          pendingTransport = transport;
+          if (isAborted()) {
+            await closePendingTransport();
+            return false;
+          }
+          await this.client.connect(transport, {});
+          if (isAborted()) {
+            await closePendingTransport();
+            return false;
+          }
+          this.transport = transport;
+          pendingTransport = undefined;
+          return true;
+        };
+
         try {
           await Promise.race([
             new Promise((_, reject) => {
@@ -219,8 +276,9 @@ Org-level secrets can only be used for MCP by Background Agents (https://docs.co
                   this.options,
                 );
                 try {
-                  await this.client.connect(transport, {});
-                  this.transport = transport;
+                  if (!(await connectTransport(transport))) {
+                    return;
+                  }
                 } catch (error) {
                   // Allow the case where for whatever reason is already connected
                   if (
@@ -230,8 +288,9 @@ Org-level secrets can only be used for MCP by Background Agents (https://docs.co
                     )
                   ) {
                     await this.client.close();
-                    await this.client.connect(transport);
-                    this.transport = transport;
+                    if (!(await connectTransport(transport))) {
+                      return;
+                    }
                   } else {
                     throw error;
                   }
@@ -240,18 +299,21 @@ Org-level secrets can only be used for MCP by Background Agents (https://docs.co
                 // SSE/HTTP: if type isn't explicit: try http and fall back to sse
                 if (this.options.type === "sse") {
                   const transport = this.constructSseTransport(this.options);
-                  await this.client.connect(transport, {});
-                  this.transport = transport;
+                  if (!(await connectTransport(transport))) {
+                    return;
+                  }
                 } else if (this.options.type === "streamable-http") {
                   const transport = this.constructHttpTransport(this.options);
-                  await this.client.connect(transport, {});
-                  this.transport = transport;
+                  if (!(await connectTransport(transport))) {
+                    return;
+                  }
                 } else if (this.options.type === "websocket") {
                   const transport = this.constructWebsocketTransport(
                     this.options,
                   );
-                  await this.client.connect(transport, {});
-                  this.transport = transport;
+                  if (!(await connectTransport(transport))) {
+                    return;
+                  }
                 } else if (this.options.type) {
                   throw new Error(
                     `Unsupported transport type: ${this.options.type}`,
@@ -262,16 +324,19 @@ Org-level secrets can only be used for MCP by Background Agents (https://docs.co
                       ...this.options,
                       type: "streamable-http",
                     });
-                    await this.client.connect(transport, {});
-                    this.transport = transport;
+                    if (!(await connectTransport(transport))) {
+                      return;
+                    }
                   } catch (e) {
+                    await closePendingTransport();
                     try {
                       const transport = this.constructSseTransport({
                         ...this.options,
                         type: "sse",
                       });
-                      await this.client.connect(transport, {});
-                      this.transport = transport;
+                      if (!(await connectTransport(transport))) {
+                        return;
+                      }
                     } catch (e) {
                       throw new Error(
                         `MCP config with URL and no type specified failed both SSE and HTTP connection: ${e instanceof Error ? e.message : String(e)}`,
@@ -356,10 +421,19 @@ Org-level secrets can only be used for MCP by Background Agents (https://docs.co
                 }
               }
 
+              if (isAborted()) {
+                return;
+              }
               this.status = "connected";
             })(),
           ]);
         } catch (error) {
+          // Don't report an error for an attempt that was aborted: a newer
+          // connection attempt may already be in progress.
+          if (externalSignal.aborted || abortSignal.aborted) {
+            return;
+          }
+
           // Otherwise it's a connection error
           let errorMessage = `Failed to connect to "${this.options.name}"\n`;
           if (error instanceof Error) {
@@ -403,6 +477,10 @@ Org-level secrets can only be used for MCP by Background Agents (https://docs.co
           this.status = "error";
           this.errors.push(errorMessage);
         } finally {
+          externalSignal.removeEventListener("abort", onAbort);
+          abortSignal.removeEventListener("abort", onAbort);
+          timeoutController.signal.removeEventListener("abort", onAbort);
+          await closePendingTransport();
           this.connectionPromise = null;
           clearTimeout(connectionTimeout);
         }
