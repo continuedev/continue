@@ -24,6 +24,8 @@ const createMockProcess = (
   const mockProcess = {
     pid,
     killed,
+    exitCode: killed ? 0 : null,
+    signalCode: null,
     kill: jest.fn(),
   } as unknown as jest.Mocked<ChildProcess>;
 
@@ -229,17 +231,11 @@ describe("processTerminalStates", () => {
       expect(mockProcess.kill).not.toHaveBeenCalled();
     });
 
-    test("should send SIGKILL after timeout if process not killed", async () => {
+    test("should send SIGKILL after timeout if the process is still running", async () => {
       const toolCallId = "test-123";
+      // Like a real ChildProcess: kill() sets killed=true immediately, but the
+      // process has not exited until an exit code or signal code is set
       const mockProcess = createMockProcess();
-
-      // Mock kill to not actually set killed=true for SIGTERM
-      mockProcess.kill.mockImplementation((signal) => {
-        if (signal === "SIGKILL") {
-          (mockProcess as any).killed = true;
-        }
-        return true;
-      });
 
       markProcessAsRunning(toolCallId, mockProcess);
 
@@ -254,9 +250,17 @@ describe("processTerminalStates", () => {
       expect(mockProcess.kill).toHaveBeenCalledWith("SIGKILL");
     });
 
-    test("should not send SIGKILL if process was already killed", async () => {
+    test("should not send SIGKILL if the process exits after SIGTERM", async () => {
       const toolCallId = "test-123";
       const mockProcess = createMockProcess();
+
+      mockProcess.kill.mockImplementation((signal) => {
+        (mockProcess as any).killed = true;
+        if (signal === "SIGTERM") {
+          (mockProcess as any).signalCode = "SIGTERM";
+        }
+        return true;
+      });
 
       markProcessAsRunning(toolCallId, mockProcess);
 
@@ -269,6 +273,27 @@ describe("processTerminalStates", () => {
 
       expect(mockProcess.kill).toHaveBeenCalledWith("SIGTERM");
       expect(mockProcess.kill).toHaveBeenCalledTimes(1); // Only SIGTERM, no SIGKILL
+    });
+
+    test("should not throw if the process exits before SIGKILL", async () => {
+      const toolCallId = "test-123";
+      const mockProcess = createMockProcess();
+
+      mockProcess.kill.mockImplementation((signal) => {
+        (mockProcess as any).killed = true;
+        if (signal === "SIGKILL") {
+          throw new Error("ESRCH");
+        }
+        return true;
+      });
+
+      markProcessAsRunning(toolCallId, mockProcess);
+
+      const cancelPromise = killTerminalProcess(toolCallId);
+
+      expect(() => jest.advanceTimersByTime(5000)).not.toThrow();
+
+      await cancelPromise;
     });
   });
 
