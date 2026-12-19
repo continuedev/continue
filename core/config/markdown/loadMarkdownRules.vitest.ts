@@ -85,10 +85,10 @@ describe("loadMarkdownRules", () => {
   });
 
   it("falls back to the next workspace when the first has no agent file", async () => {
-    const ide = createIde(
-      { "file:///other/CLAUDE.md": "# Other workspace" },
-      [workspaceDir, "file:///other"],
-    );
+    const ide = createIde({ "file:///other/CLAUDE.md": "# Other workspace" }, [
+      workspaceDir,
+      "file:///other",
+    ]);
 
     const { rules } = await loadMarkdownRules(ide);
 
