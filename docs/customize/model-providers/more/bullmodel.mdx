@@ -1,0 +1,64 @@
+---
+title: "How to Configure BullModel with Continue"
+sidebarTitle: "BullModel"
+description: "Access 246+ Claude, GPT, DeepSeek, Gemini, and Qwen models through BullModel's OpenAI-compatible API gateway in Continue"
+---
+
+[BullModel](https://www.bullmodel.com/) provides a unified OpenAI-compatible (`/v1`) and Anthropic-compatible LLM API gateway covering 246+ models with pay-as-you-go wholesale pricing and real-time throughput telemetry.
+
+<Info>
+  Sign in with GitHub, Google, or Email to create an API key at [www.bullmodel.com/console/keys](https://www.bullmodel.com/console/keys) and compare live rates at [www.bullmodel.com/compare](https://www.bullmodel.com/compare/).
+</Info>
+
+## Configuration
+
+BullModel works directly with Continue's built-in `openai` provider by setting `apiBase: https://api.bullmodel.com/v1`:
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: My Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: Claude Sonnet 4.6 (BullModel)
+      provider: openai
+      model: claude-sonnet-4-6
+      apiBase: https://api.bullmodel.com/v1
+      apiKey: <YOUR_BULLMODEL_API_KEY>
+      roles:
+        - chat
+        - edit
+        - apply
+
+    - name: DeepSeek V3.2 (BullModel)
+      provider: openai
+      model: deepseek-v3.2
+      apiBase: https://api.bullmodel.com/v1
+      apiKey: <YOUR_BULLMODEL_API_KEY>
+      roles:
+        - chat
+        - autocomplete
+  ```
+  </Tab>
+  <Tab title="JSON (Deprecated)">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "Claude Sonnet 4.6 (BullModel)",
+        "provider": "openai",
+        "model": "claude-sonnet-4-6",
+        "apiBase": "https://api.bullmodel.com/v1",
+        "apiKey": "<YOUR_BULLMODEL_API_KEY>"
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## Optional MCP Pricing Companion
+
+You can also attach BullModel's read-only pricing & benchmark MCP server (`npx -y bullmodel-mcp`) to inspect live per-1M token costs inside Continue.
