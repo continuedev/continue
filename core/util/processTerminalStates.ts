@@ -74,10 +74,16 @@ export async function killTerminalProcess(toolCallId: string): Promise<void> {
 
     process.kill("SIGTERM");
 
-    // Force kill after 5 seconds if still running
+    // Force kill after 5 seconds if still running.
+    // `killed` is set as soon as a signal is sent, so it cannot tell us
+    // whether the process has actually exited.
     setTimeout(() => {
-      if (!process.killed) {
-        process.kill("SIGKILL");
+      if (process.exitCode === null && process.signalCode === null) {
+        try {
+          process.kill("SIGKILL");
+        } catch (e) {
+          // Process exited between the check and the kill
+        }
       }
     }, 5000);
 
