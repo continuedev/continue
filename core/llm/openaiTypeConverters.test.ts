@@ -1,4 +1,8 @@
-import { toResponsesInput, isItemType } from "./openaiTypeConverters";
+import {
+  fromChatCompletionChunk,
+  isItemType,
+  toResponsesInput,
+} from "./openaiTypeConverters";
 import { ChatMessage } from "..";
 import type {
   EasyInputMessage,
@@ -845,6 +849,39 @@ describe("openaiTypeConverters", () => {
         const devMessages = getMessagesByRole(result, "developer");
         expect(devMessages.length).toBe(1);
       });
+    });
+  });
+
+  describe("fromChatCompletionChunk", () => {
+    it("should keep the tool call index on streamed deltas", () => {
+      const chunk = {
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call_a",
+                  type: "function",
+                  function: { name: "read_file", arguments: '{"path":' },
+                },
+                {
+                  index: 1,
+                  id: "call_b",
+                  type: "function",
+                  function: { name: "read_file", arguments: '{"path":' },
+                },
+              ],
+            },
+          },
+        ],
+      } as any;
+
+      const message = fromChatCompletionChunk(chunk);
+
+      expect(message?.toolCalls?.map((toolCall) => toolCall.index)).toEqual([
+        0, 1,
+      ]);
     });
   });
 });

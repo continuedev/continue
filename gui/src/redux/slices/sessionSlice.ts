@@ -129,13 +129,17 @@ function applyToolCallDelta(
     );
   } else {
     // No ID in delta (common in OpenAI streaming fragments)
-    // Strategy: Update the most recently added tool call that's still being generated
+    // Strategy: match the index when present, otherwise update the most recently added tool call
     // This handles the pattern: initial tool call with ID, then fragments without ID
-    existingStateIndex = toolCallStates.length - 1;
+    existingStateIndex =
+      toolCallDelta.index !== undefined
+        ? toolCallStates.findIndex(
+            (state) => state.toolCallIndex === toolCallDelta.index,
+          )
+        : -1;
 
-    // Ensure we have at least one tool call to update
     if (existingStateIndex < 0) {
-      existingStateIndex = -1; // Will create new tool call
+      existingStateIndex = toolCallStates.length - 1;
     }
   }
 
