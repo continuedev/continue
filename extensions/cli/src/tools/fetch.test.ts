@@ -103,13 +103,16 @@ describe("fetchTool", () => {
     );
   });
 
-  it("should throw errors from core implementation", async () => {
-    const error = new Error("Network error");
-    mockFetchUrlContentImpl.mockRejectedValue(error);
+  it("keeps console.error intact during and after a failed fetch", async () => {
+    const before = console.error;
+    mockFetchUrlContentImpl.mockRejectedValue(new Error("Network error"));
 
-    await expect(fetchTool.run({ url: "https://example.com" })).rejects.toThrow(
-      "Error: Network error",
-    );
+    const pending = fetchTool.run({ url: "https://example.com" });
+    const during = console.error;
+
+    await expect(pending).rejects.toThrow("Error: Network error");
+    expect(during).toBe(before);
+    expect(console.error).toBe(before);
   });
 
   it("should call fetchUrlContentImpl with correct arguments", async () => {

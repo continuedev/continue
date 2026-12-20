@@ -1,5 +1,5 @@
 import { Readability } from "@mozilla/readability";
-import { JSDOM } from "jsdom";
+import { JSDOM, VirtualConsole } from "jsdom";
 import { NodeHtmlMarkdown } from "node-html-markdown";
 
 import { BaseContextProvider } from "../";
@@ -44,7 +44,7 @@ export async function getUrlContextItems(
 
   const html = await resp.text();
 
-  const dom = new JSDOM(html);
+  const dom = new JSDOM(html, { virtualConsole: new VirtualConsole() });
   let reader = new Readability(dom.window.document);
   let article = reader.parse();
   const content = article?.content || "";

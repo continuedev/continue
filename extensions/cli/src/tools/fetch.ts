@@ -51,15 +51,7 @@ export const fetchTool: Tool = {
     const { url } = args;
 
     try {
-      // Suppress console errors from JSDOM CSS parsing
-      const originalConsoleError = console.error;
-      console.error = () => {};
-
-      // Use the core fetchUrlContent implementation
       const contextItems = await fetchUrlContentImpl({ url }, { fetch });
-
-      // Restore console.error
-      console.error = originalConsoleError;
 
       if (contextItems.length === 0) {
         throw new ContinueError(
@@ -68,13 +60,11 @@ export const fetchTool: Tool = {
         );
       }
 
-      // Format the results for CLI display
       const combinedContent = contextItems
         .filter((item: ContextItem) => item.name !== "Truncation warning")
         .map((item: ContextItem) => item.content)
         .join("\n\n");
 
-      // Apply CLI-level truncation
       const maxChars = getFetchMaxChars();
       const { output: truncatedOutput } = truncateOutputFromEnd(
         combinedContent,
