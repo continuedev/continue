@@ -12,26 +12,31 @@ import {
 } from "@jest/globals";
 
 import type { IDE, ILLM } from "..";
-import { CodeSnippetsCodebaseIndex } from "../indexing/CodeSnippetsIndex";
-import { walkDirs } from "../indexing/walkDir";
-import generateRepoMap from "./generateRepoMap";
-import { getRepoMapFilePath } from "./paths";
 
-jest.mock("../indexing/CodeSnippetsIndex", () => ({
+jest.unstable_mockModule("../indexing/CodeSnippetsIndex", () => ({
   CodeSnippetsCodebaseIndex: { getPathsAndSignatures: jest.fn() },
 }));
-jest.mock("../indexing/walkDir", () => ({ walkDirs: jest.fn() }));
-jest.mock("../llm/countTokens", () => ({
+jest.unstable_mockModule("../indexing/walkDir", () => ({
+  walkDirs: jest.fn(),
+}));
+jest.unstable_mockModule("../llm/countTokens", () => ({
   pruneLinesFromTop: jest.fn(() => {
     throw new Error("These fixtures must fit without pruning");
   }),
 }));
-jest.mock("./paths", () => ({ getRepoMapFilePath: jest.fn() }));
-jest.mock("./uri", () => ({
+jest.unstable_mockModule("./paths", () => ({ getRepoMapFilePath: jest.fn() }));
+jest.unstable_mockModule("./uri", () => ({
   findUriInDirs: (uri: string) => ({
     relativePathOrBasename: uri.slice("file:///workspace/".length),
   }),
 }));
+
+const { CodeSnippetsCodebaseIndex } = await import(
+  "../indexing/CodeSnippetsIndex"
+);
+const { walkDirs } = await import("../indexing/walkDir");
+const { default: generateRepoMap } = await import("./generateRepoMap");
+const { getRepoMapFilePath } = await import("./paths");
 
 describe("generateRepoMap signature filtering", () => {
   let directory: string;
