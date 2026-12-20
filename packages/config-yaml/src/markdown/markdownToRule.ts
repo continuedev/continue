@@ -21,31 +21,23 @@ export function parseMarkdownRule(content: string): {
   frontmatter: RuleFrontmatter;
   markdown: string;
 } {
-  // Normalize line endings to \n
   const normalizedContent = content.replace(/\r\n/g, "\n");
-
-  // More reliable frontmatter detection
-  const parts = normalizedContent.split(/^---\s*$/m);
-
-  // If we have at least 3 parts (before ---, frontmatter, after ---), we have frontmatter
-  if (parts.length >= 3) {
-    const frontmatterStr = parts[1];
-    // Join the remaining parts back together (in case there are more --- in the markdown)
-    const markdownContent = parts.slice(2).join("---");
-
-    try {
-      // Parse YAML frontmatter
-      const frontmatter = YAML.parse(frontmatterStr) || {}; // Handle empty frontmatter
-      return { frontmatter, markdown: markdownContent.trim() };
-    } catch (e) {
-      // Error parsing frontmatter, treat as markdown only
-      console.warn("Error parsing markdown frontmatter:", e);
-      return { frontmatter: {}, markdown: normalizedContent };
-    }
+  const [start, end] = normalizedContent.matchAll(/^---[ \t]*$/gm);
+  if (!start || !end || normalizedContent.slice(0, start.index).trim()) {
+    return { frontmatter: {}, markdown: normalizedContent };
   }
 
-  // No frontmatter found
-  return { frontmatter: {}, markdown: normalizedContent };
+  try {
+    const yaml = normalizedContent.slice(
+      start.index + start[0].length,
+      end.index,
+    );
+    const markdown = normalizedContent.slice(end.index + end[0].length).trim();
+    return { frontmatter: YAML.parse(yaml) || {}, markdown };
+  } catch (e) {
+    console.warn("Error parsing markdown frontmatter:", e);
+    return { frontmatter: {}, markdown: normalizedContent };
+  }
 }
 
 export function getRuleName(

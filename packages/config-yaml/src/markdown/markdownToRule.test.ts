@@ -50,6 +50,34 @@ This is a test rule without frontmatter.`;
     expect(result.name).toBe("to/file"); // Should use last two path segments
   });
 
+  it("should not treat horizontal rules as frontmatter", () => {
+    const content = `# Test Rule
+
+---
+
+This is a test rule.
+
+---
+
+More content.`;
+
+    const result = markdownToRule(content, mockId, "/path/to/");
+    expect(result.rule).toBe(content);
+  });
+
+  it("preserves horizontal rules and blank lines after frontmatter", () => {
+    const content = "\r\n---\r\nname: Example\r\n---\r\nA\r\n---  \r\n\r\nB";
+
+    const result = markdownToRule(content, mockId);
+    expect(result.name).toBe("Example");
+    expect(result.rule).toBe("A\n---  \n\nB");
+  });
+
+  it("keeps an unclosed frontmatter block as markdown", () => {
+    const content = "---\nname: Example\n\nText";
+    expect(markdownToRule(content, mockId).rule).toBe(content);
+  });
+
   it("should handle empty frontmatter", () => {
     const content = `---
 ---
