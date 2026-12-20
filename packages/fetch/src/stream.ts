@@ -130,7 +130,7 @@ export async function* streamSse(response: Response): AsyncGenerator<any> {
 
       const { done, data } = parseSseLine(line);
       if (done) {
-        break;
+        return;
       }
       if (data) {
         yield data;

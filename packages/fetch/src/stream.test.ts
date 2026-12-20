@@ -3,17 +3,10 @@ import { describe, expect, it, test } from "vitest";
 import { parseDataLine, streamSse } from "./stream.js";
 
 function createMockResponse(sseLines: string[]): Response {
-  // Create a Readable stream that emits the SSE lines
-  const stream = new Readable({
-    read() {
-      for (const line of sseLines) {
-        this.push(line + "\n\n");
-      }
-      this.push(null); // End of stream
-    },
-  }) as any;
+  const stream = Readable.from(
+    sseLines.map((line) => Buffer.from(line + "\n\n")),
+  );
 
-  // Minimal Response mock
   return {
     status: 200,
     body: stream,
@@ -66,6 +59,19 @@ describe("streamSse", () => {
     }
 
     expect(results).toEqual([{ foo: "bar" }, { baz: 42 }]);
+  });
+
+  it("stops at [DONE] before reading data from later chunks", async () => {
+    const response = createMockResponse([
+      ": ping",
+      'data: {"n":1}',
+      "data: [DONE]",
+      'data: {"n":2}',
+    ]);
+
+    const stream = streamSse(response);
+    expect(await stream.next()).toEqual({ done: false, value: { n: 1 } });
+    expect((await stream.next()).done).toBe(true);
   });
 
   it("throws on malformed JSON", async () => {
