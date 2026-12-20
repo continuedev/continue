@@ -19,6 +19,8 @@ describe("CLōD OpenAI adapter", () => {
       apiBase: "https://custom.clod.io/v1/",
     });
     expect(api).toBeInstanceOf(OpenAIApi);
-    expect((api as OpenAIApi).openai.baseURL).toBe("https://custom.clod.io/v1/");
+    expect((api as OpenAIApi).openai.baseURL).toBe(
+      "https://custom.clod.io/v1/",
+    );
   });
 });
