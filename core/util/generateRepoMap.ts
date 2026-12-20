@@ -95,18 +95,19 @@ class RepoMapGenerator {
             (signature) => signature.trim() !== fileContent.trim(),
           );
 
-          if (filteredSignatures.length > 0) {
-            this.pathsInDirsWithSnippets.add(uri);
+          if (filteredSignatures.length === 0) {
+            continue;
           }
+          this.pathsInDirsWithSnippets.add(uri);
 
           let content = `${this.getUriForWrite(uri)}:\n`;
 
-          for (const signature of signatures.slice(0, -1)) {
+          for (const signature of filteredSignatures.slice(0, -1)) {
             content += `${this.indentMultilineString(signature)}\n\t...\n`;
           }
 
           content += `${this.indentMultilineString(
-            signatures[signatures.length - 1],
+            filteredSignatures[filteredSignatures.length - 1],
           )}\n\n`;
 
           if (content) {
