@@ -1,98 +1,66 @@
-import { markdownToRule } from "@continuedev/config-yaml";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { IDE } from "../..";
-import { getAllDotContinueDefinitionFiles } from "../loadLocalAssistants";
 import { loadMarkdownRules } from "./loadMarkdownRules";
 
-vi.mock("@continuedev/config-yaml", () => ({
-  markdownToRule: vi.fn(),
-}));
-
 vi.mock("../loadLocalAssistants", () => ({
-  getAllDotContinueDefinitionFiles: vi.fn(),
+  getAllDotContinueDefinitionFiles: async () => [],
 }));
-
-const workspaceDir = "file:///workspace";
 
 function createIde(
   files: Record<string, string>,
-  workspaceDirs: string[] = [workspaceDir],
-): IDE {
-  return {
-    getWorkspaceDirs: vi.fn().mockResolvedValue(workspaceDirs),
-    fileExists: vi.fn(async (uri: string) => uri in files),
-    readFile: vi.fn(async (uri: string) => {
-      const content = files[uri];
-      if (content === undefined) {
-        throw new Error(`File not found: ${uri}`);
-      }
-      return content;
-    }),
-  } as unknown as IDE;
+  dirs = ["file:///workspace"],
+) {
+  const ide: Pick<IDE, "getWorkspaceDirs" | "fileExists" | "readFile"> = {
+    getWorkspaceDirs: async () => dirs,
+    fileExists: async (uri) => Object.hasOwn(files, uri),
+    readFile: async (uri) => files[uri],
+  };
+  return ide as IDE;
 }
 
 describe("loadMarkdownRules", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    (markdownToRule as any).mockImplementation(
-      (content: string, meta: Record<string, unknown>) => ({
-        name: "agent-rule",
-        rule: content,
-        ...meta,
-      }),
+  it.each([
+    ["AGENTS.md", "AGENT.md", "CLAUDE.md"],
+    ["AGENT.md", "CLAUDE.md"],
+    ["CLAUDE.md"],
+  ])("selects %s as the first available file", async (...names) => {
+    const files = Object.fromEntries(
+      names.map((name) => [`file:///workspace/${name}`, `# ${name}`]),
     );
-    (getAllDotContinueDefinitionFiles as any).mockResolvedValue([]);
-  });
-
-  it("falls back to CLAUDE.md when AGENTS.md and AGENT.md do not exist", async () => {
-    const ide = createIde({
-      "file:///workspace/CLAUDE.md": "# Claude instructions",
-    });
-
-    const { rules, errors } = await loadMarkdownRules(ide);
-
+    const { rules, errors } = await loadMarkdownRules(createIde(files));
     expect(errors).toEqual([]);
-    expect(rules).toHaveLength(1);
-    expect(rules[0]).toMatchObject({
-      source: "agentFile",
-      sourceFile: "file:///workspace/CLAUDE.md",
-      alwaysApply: true,
-    });
-  });
-
-  it("prefers AGENTS.md over the other agent files", async () => {
-    const ide = createIde({
-      "file:///workspace/AGENTS.md": "# Agents",
-      "file:///workspace/CLAUDE.md": "# Claude",
-    });
-
-    const { rules } = await loadMarkdownRules(ide);
-
-    expect(rules).toHaveLength(1);
-    expect(rules[0].sourceFile).toBe("file:///workspace/AGENTS.md");
-  });
-
-  it("uses AGENT.md when AGENTS.md is missing", async () => {
-    const ide = createIde({
-      "file:///workspace/AGENT.md": "# Agent",
-      "file:///workspace/CLAUDE.md": "# Claude",
-    });
-
-    const { rules } = await loadMarkdownRules(ide);
-
-    expect(rules).toHaveLength(1);
-    expect(rules[0].sourceFile).toBe("file:///workspace/AGENT.md");
-  });
-
-  it("falls back to the next workspace when the first has no agent file", async () => {
-    const ide = createIde({ "file:///other/CLAUDE.md": "# Other workspace" }, [
-      workspaceDir,
-      "file:///other",
+    expect(rules).toMatchObject([
+      {
+        rule: `# ${names[0]}`,
+        source: "agentFile",
+        sourceFile: `file:///workspace/${names[0]}`,
+        alwaysApply: true,
+      },
     ]);
+  });
+
+  it("uses only the first workspace with an agent file", async () => {
+    const ide = createIde(
+      {
+        "file:///second/CLAUDE.md": "# Second",
+        "file:///third/AGENTS.md": "# Third",
+      },
+      ["file:///first", "file:///second", "file:///third"],
+    );
+    const { rules } = await loadMarkdownRules(ide);
+    expect(rules.map((rule) => rule.sourceFile)).toEqual([
+      "file:///second/CLAUDE.md",
+    ]);
+  });
+
+  it("continues after an unreadable file", async () => {
+    const ide = createIde({
+      "file:///workspace/AGENTS.md": "# First",
+      "file:///workspace/AGENT.md": "# Second",
+    });
+    vi.spyOn(ide, "readFile").mockRejectedValueOnce(new Error("Cannot read"));
 
     const { rules } = await loadMarkdownRules(ide);
-
-    expect(rules).toHaveLength(1);
-    expect(rules[0].sourceFile).toBe("file:///other/CLAUDE.md");
+    expect(rules.map((rule) => rule.rule)).toEqual(["# Second"]);
   });
 });

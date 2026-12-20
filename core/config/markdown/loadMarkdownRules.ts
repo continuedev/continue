@@ -19,38 +19,29 @@ export async function loadMarkdownRules(ide: IDE): Promise<{
   const errors: ConfigValidationError[] = [];
   const rules: RuleWithSource[] = [];
 
-  // First, try to load agent files from workspace root
   const workspaceDirs = await ide.getWorkspaceDirs();
 
   for (const workspaceDir of workspaceDirs) {
-    let agentFileFound = false;
     for (const fileName of SUPPORTED_AGENT_FILES) {
       try {
         const agentFileUri = joinPathsToUri(workspaceDir, fileName);
-        const exists = await ide.fileExists(agentFileUri);
-        if (exists) {
-          const agentContent = await ide.readFile(agentFileUri);
-
-          const rule = markdownToRule(agentContent, {
-            uriType: "file",
-            fileUri: agentFileUri,
-          });
-          rules.push({
-            ...rule,
-            source: "agentFile",
-            sourceFile: agentFileUri,
-            alwaysApply: true,
-          });
-          agentFileFound = true;
-          break; // Use the first found agent file in this workspace
-        }
-      } catch (e) {
-        // File doesn't exist or can't be read, continue to next file
+        if (!(await ide.fileExists(agentFileUri))) continue;
+        const rule = markdownToRule(await ide.readFile(agentFileUri), {
+          uriType: "file",
+          fileUri: agentFileUri,
+        });
+        rules.push({
+          ...rule,
+          source: "agentFile",
+          sourceFile: agentFileUri,
+          alwaysApply: true,
+        });
+        break;
+      } catch {
+        // An unreadable file should not hide the next candidate.
       }
     }
-    if (agentFileFound) {
-      break; // Use agent file from first workspace that has one
-    }
+    if (rules.length > 0) break;
   }
 
   // Load markdown files from both .continue/rules and .continue/prompts
