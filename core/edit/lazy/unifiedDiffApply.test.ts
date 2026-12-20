@@ -13,6 +13,10 @@ describe("isUnifiedDiffFormat", () => {
     expect(isUnifiedDiffFormat(validDiff)).toBe(true);
   });
 
+  it("accepts a single deletion without file headers", () => {
+    expect(isUnifiedDiffFormat("@@ -1 +0,0 @@\n-old")).toBe(true);
+  });
+
   it("should return false for empty diff", () => {
     expect(isUnifiedDiffFormat("")).toBe(false);
   });
@@ -56,6 +60,34 @@ describe("isUnifiedDiffFormat", () => {
 });
 
 describe("applyUnifiedDiff", () => {
+  it("keeps header-like content inside a hunk", () => {
+    const diff = "--- a.txt\n+++ b.txt\n@@ -1 +1 @@\n---old\n+++new";
+    expect(isUnifiedDiffFormat(diff)).toBe(true);
+    expect(applyUnifiedDiff("--old", diff)).toEqual([
+      { type: "old", line: "--old" },
+      { type: "new", line: "++new" },
+    ]);
+  });
+
+  it("does not consume another line for a trailing newline", () => {
+    const diff = "@@ -2 +2 @@\r\n-old\r\n+new\r\n";
+    expect(applyUnifiedDiff("first\nold\nlast", diff)).toEqual([
+      { type: "same", line: "first" },
+      { type: "old", line: "old" },
+      { type: "new", line: "new" },
+      { type: "same", line: "last" },
+    ]);
+  });
+
+  it("ignores missing-newline markers on both sides of a change", () => {
+    const marker = "\\ No newline at end of file";
+    const diff = ["@@ -1 +1 @@", "-old", marker, "+new", marker].join("\n");
+    expect(applyUnifiedDiff("old", diff)).toEqual([
+      { type: "old", line: "old" },
+      { type: "new", line: "new" },
+    ]);
+  });
+
   it("should correctly apply a add line of unified diff", () => {
     const sourceCode = `func main() {
     scanner := bufio.NewScanner(os.Stdin)

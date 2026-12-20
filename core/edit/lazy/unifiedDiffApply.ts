@@ -1,31 +1,19 @@
 import { DiffLine } from "../../index";
 
-/**
- * Checks if a string matches unified diff format by validating:
- * 1. Has at least one hunk header (@@ -n,m +n,m @@)
- * 2. Contains valid diff content lines (starting with +, -, or space) which are not header lines
- */
 export function isUnifiedDiffFormat(diff: string): boolean {
-  const lines = diff.trim().split("\n");
-
-  if (lines.length < 3) {
-    return false;
-  }
+  const lines = diff.trim().split(/\r?\n/);
 
   let hasHunkHeader = false;
-  let hasValidContent = false;
 
   for (const line of lines) {
-    if (line.startsWith("---") || line.startsWith("+++")) {
-      // ignore file headers - they are not required or useful
-    } else if (line.match(/^@@ -\d+,?\d* \+\d+,?\d* @@/)) {
+    if (line.match(/^@@ -\d+,?\d* \+\d+,?\d* @@/)) {
       hasHunkHeader = true;
-    } else if (line.match(/^[+ -]/) || line === "") {
-      hasValidContent = true;
+    } else if (hasHunkHeader && (line.match(/^[+ -]/) || line === "")) {
+      return true;
     }
   }
 
-  return hasHunkHeader && hasValidContent;
+  return false;
 }
 
 function extractBeforeLines(hunkLines: string[]): string[] {
@@ -96,26 +84,23 @@ interface Hunk {
   lines: string[];
 }
 
-/**
- * Parses a unified diff string into an array of hunks.
- * It skips the file header lines (starting with "---" or "+++") and hunk header lines (starting with "@@"),
- * then collects the remaining lines (which may start with '+' or '-' or have no prefix).
- */
 function parseUnifiedDiff(diffText: string): Hunk[] {
   const lines = diffText.split(/\r?\n/);
+  if (lines[lines.length - 1] === "") {
+    lines.pop();
+  }
   const hunks: Hunk[] = [];
   let currentHunk: Hunk | null = null;
 
   for (const line of lines) {
-    if (line.startsWith("---") || line.startsWith("+++")) {
-      // Skip file header lines.
-      continue;
-    }
     if (line.startsWith("@@")) {
       if (currentHunk) {
         hunks.push(currentHunk);
       }
       currentHunk = { lines: [] };
+      continue;
+    }
+    if (line.startsWith("\\")) {
       continue;
     }
     currentHunk?.lines.push(line);
