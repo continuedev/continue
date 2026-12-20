@@ -69,26 +69,30 @@ export function removeRunningProcess(toolCallId: string): void {
 
 export async function killTerminalProcess(toolCallId: string): Promise<void> {
   const processInfo = processTerminalForegroundStates.get(toolCallId);
-  if (processInfo && !processInfo.process.killed) {
-    const { process } = processInfo;
+  if (!processInfo) return;
 
-    process.kill("SIGTERM");
-
-    // Force kill after 5 seconds if still running.
-    // `killed` is set as soon as a signal is sent, so it cannot tell us
-    // whether the process has actually exited.
-    setTimeout(() => {
-      if (process.exitCode === null && process.signalCode === null) {
-        try {
-          process.kill("SIGKILL");
-        } catch (e) {
-          // Process exited between the check and the kill
-        }
-      }
-    }, 5000);
-
+  const { process } = processInfo;
+  const hasExited = () =>
+    process.exitCode !== null || process.signalCode !== null;
+  if (hasExited()) {
     processTerminalForegroundStates.delete(toolCallId);
+    return;
   }
+
+  if (!process.killed) process.kill("SIGTERM");
+  processTerminalForegroundStates.delete(toolCallId);
+
+  const timeout = setTimeout(() => {
+    if (hasExited()) return;
+    try {
+      process.kill("SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+        console.warn("Failed to stop terminal process", error);
+      }
+    }
+  }, 5000);
+  process.once("exit", () => clearTimeout(timeout));
 }
 
 // Function to cancel multiple terminal commands at once
