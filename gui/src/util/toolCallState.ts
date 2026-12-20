@@ -14,8 +14,9 @@ export function addToolCallDeltaToState(
   // If we have a current state and the delta has a different ID, ignore the delta
   if (
     currentState &&
+    currentCall?.id &&
     toolCallDelta.id &&
-    currentCall?.id !== toolCallDelta.id
+    currentCall.id !== toolCallDelta.id
   ) {
     return currentState;
   }

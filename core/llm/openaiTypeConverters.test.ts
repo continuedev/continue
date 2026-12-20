@@ -854,34 +854,30 @@ describe("openaiTypeConverters", () => {
 
   describe("fromChatCompletionChunk", () => {
     it("should keep the tool call index on streamed deltas", () => {
-      const chunk = {
+      const message = fromChatCompletionChunk({
+        id: "chunk",
+        created: 0,
+        model: "test",
+        object: "chat.completion.chunk",
         choices: [
           {
+            index: 0,
+            finish_reason: null,
+            logprobs: null,
             delta: {
               tool_calls: [
-                {
-                  index: 0,
-                  id: "call_a",
-                  type: "function",
-                  function: { name: "read_file", arguments: '{"path":' },
-                },
-                {
-                  index: 1,
-                  id: "call_b",
-                  type: "function",
-                  function: { name: "read_file", arguments: '{"path":' },
-                },
+                { index: 3, id: "call_a", type: "function" },
+                { index: 5, function: { arguments: '{"path":' } },
               ],
             },
           },
         ],
-      } as any;
+      });
 
-      const message = fromChatCompletionChunk(chunk);
-
-      expect(message?.toolCalls?.map((toolCall) => toolCall.index)).toEqual([
-        0, 1,
-      ]);
+      expect(message).toMatchObject({
+        role: "assistant",
+        toolCalls: [{ id: "call_a", index: 3 }, { index: 5 }],
+      });
     });
   });
 });
