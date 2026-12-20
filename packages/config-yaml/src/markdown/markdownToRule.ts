@@ -28,7 +28,7 @@ export function parseMarkdownRule(content: string): {
   const parts = normalizedContent.split(/^---\s*$/m);
 
   // If we have at least 3 parts (before ---, frontmatter, after ---), we have frontmatter
-  if (parts.length >= 3) {
+  if (parts.length >= 3 && parts[0].trim() === "") {
     const frontmatterStr = parts[1];
     // Join the remaining parts back together (in case there are more --- in the markdown)
     const markdownContent = parts.slice(2).join("---");
