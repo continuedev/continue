@@ -51,7 +51,7 @@ async function searchWithRipgrep(
     args.push("-g", `!${ignorePattern}`);
   }
 
-  args.push("-e", pattern, searchPath);
+  args.push("-e", pattern, "--", searchPath);
   const { stdout, stderr } = await execFilePromise("rg", args);
   return { stdout, stderr };
 }
@@ -66,17 +66,15 @@ async function searchWithGrepOrFindstr(
   const ignorePatterns = await getGitignorePatterns();
   if (isWindows) {
     const fileSpec = filePattern ? filePattern : "*";
-    // findstr does not support ignoring patterns
     const { stdout, stderr } = await execFilePromise(
       "findstr",
-      ["/S", "/N", "/P", "/R", pattern, fileSpec],
+      ["/S", "/N", "/P", "/R", `/C:${pattern}`, fileSpec],
       { cwd: searchPath },
     );
     return { stdout, stderr };
   }
 
   const excludeArgs = ignorePatterns.flatMap((ignorePattern) => [
-    // use both exclude and exclude-dir because ignorePattern can be a file or directory
     `--exclude=${ignorePattern}`,
     `--exclude-dir=${ignorePattern}`,
   ]);
@@ -95,7 +93,9 @@ async function searchWithGrepOrFindstr(
         "-nH",
         "-I",
         ...excludeArgs,
+        "-e",
         pattern,
+        "--",
         "{}",
         "+",
       ],
@@ -106,7 +106,7 @@ async function searchWithGrepOrFindstr(
 
   const { stdout, stderr } = await execFilePromise(
     "grep",
-    ["-R", "-n", "-H", "-I", ...excludeArgs, pattern, "."],
+    ["-R", "-n", "-H", "-I", ...excludeArgs, "-e", pattern, "--", "."],
     { cwd: searchPath },
   );
   return { stdout, stderr };
