@@ -9,14 +9,8 @@ import { renderChatMessage } from "../util/messageContent.js";
 import { getContinueGlobalPath } from "../util/paths.js";
 
 // If useful elsewhere, helper funcs should move to core/util/index.ts or similar
-function getOffsetDatetime(date: Date): Date {
-  const offset = date.getTimezoneOffset();
-  const offsetHours = Math.floor(offset / 60);
-  const offsetMinutes = offset % 60;
-  date.setHours(date.getHours() - offsetHours);
-  date.setMinutes(date.getMinutes() - offsetMinutes);
-
-  return date;
+export function getOffsetDatetime(date: Date): Date {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60 * 1000);
 }
 
 function asBasicISOString(date: Date): string {
