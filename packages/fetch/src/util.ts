@@ -76,7 +76,8 @@ export function patternMatchesHostname(hostname: string, pattern: string) {
   // Domain suffix match (.example.com)
   if (
     patternWithoutPort.startsWith(".") &&
-    hostnameWithoutPort.endsWith(patternWithoutPort.slice(1))
+    (hostnameWithoutPort === patternWithoutPort.slice(1) ||
+      hostnameWithoutPort.endsWith(patternWithoutPort))
   ) {
     return true;
   }
