@@ -491,14 +491,12 @@ export class GeminiApi implements BaseLlmApi {
       },
     );
 
-    const data = (await response.json()) as any;
+    const { embeddings } = (await response.json()) as {
+      embeddings: { values: number[] }[];
+    };
     return embedding({
       model: body.model,
-      usage: {
-        total_tokens: data.total_tokens,
-        prompt_tokens: data.prompt_tokens,
-      },
-      data: data.batchEmbedContents.map((embedding: any) => embedding.values),
+      data: embeddings.map(({ values }) => values),
     });
   }
 
