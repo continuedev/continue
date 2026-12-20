@@ -724,40 +724,21 @@ describe("lineStream", () => {
   });
 
   describe("filterLeadingNewline", () => {
-    it("should remove a blank line at the start of the stream", async () => {
-      const linesGenerator = await getLineGenerator([
-        "",
-        "const x = 5;",
-        "let y = 10;",
-      ]);
-
-      const result = lineStream.filterLeadingNewline(linesGenerator);
-      const filteredLines = await getFilteredLines(result);
-
-      expect(filteredLines).toEqual(["const x = 5;", "let y = 10;"]);
-    });
-
-    it("should keep blank lines that are not leading", async () => {
-      const linesGenerator = await getLineGenerator([
-        "const x = 5;",
-        "",
-        "let y = 10;",
-      ]);
-
-      const result = lineStream.filterLeadingNewline(linesGenerator);
-      const filteredLines = await getFilteredLines(result);
-
-      expect(filteredLines).toEqual(["const x = 5;", "", "let y = 10;"]);
-    });
-
-    it("should only remove the first blank line", async () => {
-      const linesGenerator = await getLineGenerator(["", "", "const x = 5;"]);
-
-      const result = lineStream.filterLeadingNewline(linesGenerator);
-      const filteredLines = await getFilteredLines(result);
-
-      expect(filteredLines).toEqual(["", "const x = 5;"]);
-    });
+    it.each([
+      { input: [], expected: [] },
+      { input: ["", "a"], expected: ["a"] },
+      { input: [" \t", "a"], expected: ["a"] },
+      { input: ["a", "", "b"], expected: ["a", "", "b"] },
+      { input: ["", "", "a"], expected: ["", "a"] },
+      { input: ["a", " \t"], expected: ["a", " \t"] },
+    ])(
+      "filters only the first blank line in $input",
+      async ({ input, expected }) => {
+        const lines = await getLineGenerator(input);
+        const result = lineStream.filterLeadingNewline(lines);
+        expect(await getFilteredLines(result)).toEqual(expected);
+      },
+    );
   });
 
   describe("fixCodeLlamaFirstLineIndentation", () => {

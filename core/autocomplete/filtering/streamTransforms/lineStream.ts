@@ -517,7 +517,6 @@ export async function* filterLeadingNewline(lines: LineStream): LineStream {
   for await (const line of lines) {
     if (firstLine) {
       firstLine = false;
-      // Only a blank line at the very start of the stream is dropped
       if (line.trim() === "") {
         continue;
       }
