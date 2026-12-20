@@ -1,0 +1,106 @@
+---
+title: "HeFu AI"
+description: "Configure HeFu AI with Continue — a unified multi-model API platform with OpenAI-compatible endpoints, one API key and one balance for Claude-, GPT-, DeepSeek- and Kimi-style models"
+---
+
+<Info>
+  [HeFu AI](https://hefu.hk) is a unified multi-model API platform: one base URL, one API key and one balance for Claude-, GPT-, DeepSeek- and Kimi-style models, with OpenAI-compatible endpoints and USD billing. Create an API key in the [HeFu Console](https://hefu.hk/dashboard), browse the live [model catalog](https://hefu.hk/models), or query `GET https://api.hefu.hk/v1/models` with your key.
+</Info>
+
+HeFu exposes an OpenAI-compatible endpoint at `https://api.hefu.hk/v1`, so you can use it with Continue via the `openai` provider by setting `apiBase`.
+
+## Configuration
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: My Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: DeepSeek V4 Flash (HeFu)
+      provider: openai
+      model: deepseek-v4-flash
+      apiKey: <YOUR_HEFU_API_KEY>
+      apiBase: https://api.hefu.hk/v1
+  ```
+  </Tab>
+  <Tab title="JSON">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "DeepSeek V4 Flash (HeFu)",
+        "provider": "openai",
+        "model": "deepseek-v4-flash",
+        "apiKey": "<YOUR_HEFU_API_KEY>",
+        "apiBase": "https://api.hefu.hk/v1"
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## Multiple models
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: My Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: DeepSeek V4 Flash (HeFu)
+      provider: openai
+      model: deepseek-v4-flash
+      apiKey: <YOUR_HEFU_API_KEY>
+      apiBase: https://api.hefu.hk/v1
+      roles:
+        - chat
+        - edit
+
+    - name: Second model (HeFu)
+      provider: openai
+      model: <SECOND_MODEL_ID>
+      apiKey: <YOUR_HEFU_API_KEY>
+      apiBase: https://api.hefu.hk/v1
+      roles:
+        - apply
+  ```
+  </Tab>
+  <Tab title="JSON">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "DeepSeek V4 Flash (HeFu)",
+        "provider": "openai",
+        "model": "deepseek-v4-flash",
+        "apiKey": "<YOUR_HEFU_API_KEY>",
+        "apiBase": "https://api.hefu.hk/v1",
+        "roles": ["chat", "edit"]
+      },
+      {
+        "title": "Second model (HeFu)",
+        "provider": "openai",
+        "model": "<SECOND_MODEL_ID>",
+        "apiKey": "<YOUR_HEFU_API_KEY>",
+        "apiBase": "https://api.hefu.hk/v1",
+        "roles": ["apply"]
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## Model IDs
+
+Model IDs follow the live catalog. Query `GET https://api.hefu.hk/v1/models` with your API key or open the [model catalog](https://hefu.hk/models) to list current IDs and advertised capabilities before depending on a specific model. The concrete example above uses `deepseek-v4-flash`, a low-latency DeepSeek tier documented in the platform's public OpenAPI spec.
+
+<Tip>
+  HeFu also serves an Anthropic-compatible Messages endpoint at the same origin for clients that require it, and provides an OAuth/ext API for teams building multi-tenant AI features. See the [HeFu API documentation](https://hefu.hk/docs). If a model behaves unexpectedly, the open-source [HeFu API Doctor](https://hefu.hk/api-doctor/) can validate the endpoint contract before you tune your Continue configuration.
+</Tip>
