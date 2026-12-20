@@ -65,6 +65,19 @@ More content.`;
     expect(result.rule).toBe(content);
   });
 
+  it("preserves horizontal rules and blank lines after frontmatter", () => {
+    const content = "\r\n---\r\nname: Example\r\n---\r\nA\r\n---  \r\n\r\nB";
+
+    const result = markdownToRule(content, mockId);
+    expect(result.name).toBe("Example");
+    expect(result.rule).toBe("A\n---  \n\nB");
+  });
+
+  it("keeps an unclosed frontmatter block as markdown", () => {
+    const content = "---\nname: Example\n\nText";
+    expect(markdownToRule(content, mockId).rule).toBe(content);
+  });
+
   it("should handle empty frontmatter", () => {
     const content = `---
 ---
