@@ -2,6 +2,7 @@ import { IProtocol } from "core/protocol";
 import { IMessenger, Message } from "core/protocol/messenger";
 import net from "net";
 import { v4 as uuidv4 } from "uuid";
+import { createMessageHandler } from "./messageFraming";
 
 export class TcpMessenger<
   ToProtocol extends IProtocol,
@@ -23,9 +24,10 @@ export class TcpMessenger<
         console.log("Connected to server");
       });
 
-      socket.on("data", (data: Buffer) => {
-        this._handleData(data);
-      });
+      socket.on(
+        "data",
+        createMessageHandler((line) => this._handleLine(line)),
+      );
 
       socket.on("end", () => {
         console.log("Disconnected from server");
@@ -127,18 +129,6 @@ export class TcpMessenger<
       console.error("Error parsing line: ", truncatedLine, e);
       return;
     }
-  }
-
-  private _unfinishedLine: string | undefined = undefined;
-
-  private _handleData(data: Buffer) {
-    const d = (this._unfinishedLine ?? "") + data.toString();
-    const lines = d.split(/\r?\n/);
-    const lastLine = lines.pop();
-    this._unfinishedLine = lastLine || undefined;
-    lines
-      .filter((line) => line.trim() !== "")
-      .forEach((line) => this._handleLine(line));
   }
 
   send<T extends keyof FromProtocol>(

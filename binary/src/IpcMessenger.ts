@@ -4,6 +4,7 @@ import { ChildProcessWithoutNullStreams } from "node:child_process";
 import * as fs from "node:fs";
 import net from "node:net";
 import { v4 as uuidv4 } from "uuid";
+import { createMessageHandler } from "./messageFraming";
 
 class IPCMessengerBase<
   ToProtocol extends IProtocol,
@@ -93,17 +94,9 @@ class IPCMessengerBase<
     }
   }
 
-  private _unfinishedLine: string | undefined = undefined;
-
-  protected _handleData(data: Buffer) {
-    const d = (this._unfinishedLine ?? "") + data.toString();
-    const lines = d.split(/\r?\n/);
-    const lastLine = lines.pop();
-    this._unfinishedLine = lastLine || undefined;
-    lines
-      .filter((line) => line.trim() !== "")
-      .forEach((line) => this._handleLine(line));
-  }
+  protected readonly _handleData = createMessageHandler((line) =>
+    this._handleLine(line),
+  );
 
   private _onErrorHandlers: ((message: Message, error: Error) => void)[] = [];
 
@@ -127,8 +120,7 @@ class IPCMessengerBase<
   }
 
   mock(data: any) {
-    const d = JSON.stringify(data);
-    this._handleData(Buffer.from(d));
+    this._handleLine(JSON.stringify(data));
   }
 
   send<T extends keyof FromProtocol>(
@@ -180,10 +172,7 @@ export class IpcMessenger<
   constructor() {
     super();
     console.log("Setup");
-    process.stdin.on("data", (data) => {
-      // console.log("[info] Received data: ", data.toString());
-      this._handleData(data);
-    });
+    process.stdin.on("data", this._handleData);
     process.stdout.on("close", () => {
       fs.writeFileSync("./error.log", `${new Date().toISOString()}\n`);
       console.log("[info] Exiting Continue core...");
@@ -256,10 +245,7 @@ export class CoreBinaryTcpMessenger<
     const socket = net.createConnection(this.port, "localhost");
 
     this.socket = socket;
-    socket.on("data", (data: Buffer) => {
-      // console.log("[info] Received data from core:", data.toString() + "\n");
-      this._handleData(data);
-    });
+    socket.on("data", this._handleData);
 
     socket.on("end", () => {
       console.log("Disconnected from server");

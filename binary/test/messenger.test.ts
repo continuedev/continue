@@ -1,50 +1,37 @@
-import { EventEmitter } from "node:events";
-import { CoreBinaryMessenger } from "../src/IpcMessenger";
+import { createMessageHandler } from "../src/messageFraming";
 
-class TestMessenger extends CoreBinaryMessenger<any, any> {
-  feed(data: string) {
-    this._handleData(Buffer.from(data));
-  }
-}
+describe("message framing", () => {
+  it("preserves messages across every UTF-8 and CRLF boundary", () => {
+    const lines = ['{"data":"café 🌍"}', '{"data":"second"}'];
+    const bytes = Buffer.from(lines.join("\r\n") + "\r\n");
 
-function createMessenger(): TestMessenger {
-  const subprocess = {
-    stdout: new EventEmitter(),
-    stdin: { on: jest.fn(), write: jest.fn() },
-  } as any;
-  return new TestMessenger(subprocess);
-}
-
-describe("CoreBinaryMessenger message framing", () => {
-  it("keeps messages intact when a chunk ends between CR and LF", () => {
-    const messenger = createMessenger();
-    const received: string[] = [];
-    messenger.on("readFile", (msg) => {
-      received.push(msg.data);
-    });
-
-    messenger.feed(
-      '{"messageType":"readFile","messageId":"1","data":"first"}\r',
-    );
-    messenger.feed(
-      '\n{"messageType":"readFile","messageId":"2","data":"second"}\r\n',
-    );
-
-    expect(received).toEqual(["first", "second"]);
+    for (let split = 1; split < bytes.length; split++) {
+      const received: string[] = [];
+      const feed = createMessageHandler((line) => received.push(line));
+      feed(bytes.subarray(0, split));
+      feed(bytes.subarray(split));
+      expect(received).toEqual(lines);
+    }
   });
 
-  it("does not merge the next message into an unfinished line", () => {
-    const messenger = createMessenger();
+  it("waits for a terminator and skips blank lines", () => {
     const received: string[] = [];
-    messenger.on("readFile", (msg) => {
-      received.push(msg.data);
-    });
+    const feed = createMessageHandler((line) => received.push(line));
 
-    messenger.feed('{"messageType":"readFile","messageId":"1","data":"first"}');
-    messenger.feed(
-      '\r\n{"messageType":"readFile","messageId":"2","data":"second"}\r\n',
-    );
+    feed(Buffer.from(' \r\n\n{"id":1}'));
+    expect(received).toEqual([]);
+    feed(Buffer.from('\n{"id":2}\r\n'));
+    expect(received).toEqual(['{"id":1}', '{"id":2}']);
+  });
 
-    expect(received).toEqual(["first", "second"]);
+  it("keeps partial messages separate between connections", () => {
+    const received: string[] = [];
+    const first = createMessageHandler((line) => received.push(line));
+    const second = createMessageHandler((line) => received.push(line));
+
+    first(Buffer.from('{"id":'));
+    second(Buffer.from('{"id":2}\r\n'));
+    first(Buffer.from("1}\r\n"));
+    expect(received).toEqual(['{"id":2}', '{"id":1}']);
   });
 });
