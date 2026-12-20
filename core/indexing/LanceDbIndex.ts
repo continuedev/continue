@@ -251,6 +251,10 @@ export class LanceDbIndex implements CodebaseIndex {
     }
   }
 
+  private escapeSqlString(value: string): string {
+    return value.replace(/'/g, "''");
+  }
+
   async *update(
     tag: IndexTag,
     results: RefreshIndexResults,
@@ -364,7 +368,7 @@ export class LanceDbIndex implements CodebaseIndex {
 
       for (const { path, cacheKey } of toDel) {
         await lanceTable.delete(
-          `cachekey = '${cacheKey}' AND path = '${path}'`,
+          `cachekey = '${cacheKey}' AND path = '${this.escapeSqlString(path)}'`,
         );
 
         accumulatedProgress += 1 / toDel.length / 3;
@@ -419,7 +423,9 @@ export class LanceDbIndex implements CodebaseIndex {
     const table = await db.openTable(tableName);
     let query = table.search(vector);
     if (directory) {
-      query = query.where(`path LIKE '${directory}%'`).limit(300);
+      query = query
+        .where(`path LIKE '${this.escapeSqlString(directory)}%'`)
+        .limit(300);
     } else {
       query = query.limit(n);
     }
