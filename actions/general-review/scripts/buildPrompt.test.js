@@ -42,14 +42,23 @@ test("annotates source lines across edits, markers, hunks and files", (t) => {
   ].join("\n");
   const prompt = build(t, diff);
   assert.ok(prompt.includes("9:9 |  context\n10:- | -old"));
-  assert.ok(prompt.includes("\\ No newline at end of file\n-:10 | +new\n-:11 | +extra"));
-  assert.ok(prompt.includes("@@ -99 +100 @@\n99:- | -gone\n-:100 | +replacement"));
+  assert.ok(
+    prompt.includes("\\ No newline at end of file\n-:10 | +new\n-:11 | +extra"),
+  );
+  assert.ok(
+    prompt.includes("@@ -99 +100 @@\n99:- | -gone\n-:100 | +replacement"),
+  );
   assert.ok(prompt.includes("+++ b/b.js\n@@ -0,0 +1 @@\n-:1 | +++counter"));
 });
 
 test("leaves binary metadata alone and stops at a hunk's declared length", (t) => {
-  const diff = "@@ -4 +4,0 @@\n-removed\n-extra\ndiff --git a/x b/x\nBinary files a/x and b/x differ";
-  assert.ok(build(t, diff).includes("4:- | -removed\n-extra\ndiff --git a/x b/x\nBinary files a/x and b/x differ"));
+  const diff =
+    "@@ -4 +4,0 @@\n-removed\n-extra\ndiff --git a/x b/x\nBinary files a/x and b/x differ";
+  assert.ok(
+    build(t, diff).includes(
+      "4:- | -removed\n-extra\ndiff --git a/x b/x\nBinary files a/x and b/x differ",
+    ),
+  );
 });
 
 test("a truncated hunk never numbers the next file's headers", (t) => {
@@ -62,7 +71,9 @@ test("a truncated hunk never numbers the next file's headers", (t) => {
     "@@ -3 +3 @@",
     " context",
   ].join("\r\n");
-  assert.ok(build(t, diff).includes("+++ b/x\r\n@@ -3 +3 @@\r\n3:3 |  context"));
+  assert.ok(
+    build(t, diff).includes("+++ b/x\r\n@@ -3 +3 @@\r\n3:3 |  context"),
+  );
 });
 
 test("older actions can still run the standalone prompt script", (t) => {
