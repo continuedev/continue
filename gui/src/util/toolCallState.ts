@@ -14,8 +14,9 @@ export function addToolCallDeltaToState(
   // If we have a current state and the delta has a different ID, ignore the delta
   if (
     currentState &&
+    currentCall?.id &&
     toolCallDelta.id &&
-    currentCall?.id !== toolCallDelta.id
+    currentCall.id !== toolCallDelta.id
   ) {
     return currentState;
   }
@@ -23,6 +24,7 @@ export function addToolCallDeltaToState(
   // These will/should not be partially streamed
   const callType = toolCallDelta.type ?? "function";
   const callId = currentCall?.id || toolCallDelta.id || "";
+  const toolCallIndex = toolCallDelta.index ?? currentState?.toolCallIndex;
 
   // These may be streamed in chunks
   const currentName = currentCall?.function.name ?? "";
@@ -56,6 +58,7 @@ export function addToolCallDeltaToState(
 
   return {
     status: "generating",
+    toolCallIndex,
     toolCall: {
       id: callId,
       type: callType,

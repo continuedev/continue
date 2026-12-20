@@ -207,6 +207,33 @@ describe("addToolCallDeltaToState", () => {
     expect(result.parsedArgs).toEqual({ query: "javascript" });
   });
 
+  it("should keep the tool call index across streamed fragments", () => {
+    const initialState = addToolCallDeltaToState(
+      {
+        id: "call123",
+        index: 1,
+        type: "function",
+        function: {
+          name: "searchFiles",
+          arguments: "",
+        },
+      },
+      undefined,
+    );
+
+    const result = addToolCallDeltaToState(
+      {
+        function: {
+          arguments: '{"query":"test"}',
+        },
+      },
+      initialState,
+    );
+
+    expect(result.toolCallIndex).toBe(1);
+    expect(result.toolCall.function.arguments).toBe('{"query":"test"}');
+  });
+
   it("should handle empty deltas gracefully", () => {
     const currentState: ToolCallState = {
       status: "generating",
