@@ -1,7 +1,31 @@
 const fs = require("fs");
 const path = require("path");
 
-function main() {
+// Work one hunk at a time so a partial hunk can't consume the next file's
+// headers. Git's "no newline" marker occupies a row but no source line.
+async function numberDiff(diff) {
+  const { patchCoordinates } = await import(
+    "@mattbusel/throng-review/coordinates"
+  );
+  return diff
+    .split(/(?=^(?:diff --git |@@ ))/m)
+    .map((part) => {
+      if (!part.startsWith("@@ ")) return part;
+      const coordinates = patchCoordinates(part);
+      return part
+        .split("\n")
+        .map((row, index) => {
+          if (index === 0 || row.startsWith("\\")) return row;
+          const { value, done } = coordinates.next();
+          if (done) return row;
+          return `${value.oldLine ?? "-"}:${value.newLine ?? "-"} | ${row}`;
+        })
+        .join("\n");
+    })
+    .join("");
+}
+
+async function main() {
   const prNumber = process.argv[2];
   if (!prNumber) {
     console.error(
@@ -43,6 +67,8 @@ function main() {
       : "No description provided";
   const diff = fs.readFileSync(prDiffPath, "utf8");
 
+  // Older action releases download and run this file standalone.
+  const numbered = process.argv[3] === "--line-numbers";
   const promptSections = [
     "You are reviewing a pull request. Please provide helpful, context-aware feedback.",
     "",
@@ -77,7 +103,12 @@ function main() {
     `PR Description: ${prBody}`,
     "",
     "Code Changes:",
-    diff.trimEnd(),
+    ...(numbered
+      ? [
+          "Rows use old:new | diff. Cite new lines for additions and context, old lines for deletions. A dash means that side has no line.",
+        ]
+      : []),
+    (numbered ? await numberDiff(diff) : diff).trimEnd(),
     "",
     "Your Review:",
     "Please provide constructive feedback on the code changes.",

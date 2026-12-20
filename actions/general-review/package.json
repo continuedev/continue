@@ -1,0 +1,10 @@
+{
+  "name": "continue-general-review",
+  "private": true,
+  "scripts": {
+    "test": "node --test scripts/*.test.js"
+  },
+  "dependencies": {
+    "@mattbusel/throng-review": "https://github.com/Mattbusel/throng/releases/download/review-npm-v0.2.1/mattbusel-throng-review-0.2.1.tgz"
+  }
+}
