@@ -515,9 +515,11 @@ export async function* filterEnglishLinesAtEnd(lines: LineStream) {
 export async function* filterLeadingNewline(lines: LineStream): LineStream {
   let firstLine = true;
   for await (const line of lines) {
-    if (firstLine && line.trim() === "") {
+    if (firstLine) {
       firstLine = false;
-      continue;
+      if (line.trim() === "") {
+        continue;
+      }
     }
     yield line;
   }

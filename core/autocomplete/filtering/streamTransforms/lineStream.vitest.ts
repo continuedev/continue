@@ -723,6 +723,24 @@ describe("lineStream", () => {
     });
   });
 
+  describe("filterLeadingNewline", () => {
+    it.each([
+      { input: [], expected: [] },
+      { input: ["", "a"], expected: ["a"] },
+      { input: [" \t", "a"], expected: ["a"] },
+      { input: ["a", "", "b"], expected: ["a", "", "b"] },
+      { input: ["", "", "a"], expected: ["", "a"] },
+      { input: ["a", " \t"], expected: ["a", " \t"] },
+    ])(
+      "filters only the first blank line in $input",
+      async ({ input, expected }) => {
+        const lines = await getLineGenerator(input);
+        const result = lineStream.filterLeadingNewline(lines);
+        expect(await getFilteredLines(result)).toEqual(expected);
+      },
+    );
+  });
+
   describe("fixCodeLlamaFirstLineIndentation", () => {
     it("should fix indentation of the first line", async () => {
       const linesGenerator = await getLineGenerator([
