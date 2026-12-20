@@ -30,6 +30,9 @@ export class CohereApi implements BaseLlmApi {
 
   constructor(protected config: CohereConfig) {
     this.apiBase = config.apiBase ?? this.apiBase;
+    if (!this.apiBase.endsWith("/")) {
+      this.apiBase += "/";
+    }
   }
 
   private _convertMessages(
@@ -180,7 +183,7 @@ export class CohereApi implements BaseLlmApi {
   }
 
   async embed(body: EmbeddingCreateParams): Promise<CreateEmbeddingResponse> {
-    const url = new URL("/embed", this.apiBase);
+    const url = new URL("embed", this.apiBase);
     const texts = typeof body.input === "string" ? [body.input] : body.input;
     const response = await customFetch(this.config.requestOptions)(url, {
       method: "POST",
