@@ -1,0 +1,98 @@
+---
+title: "CLōD"
+description: "Configure CLōD with Continue to access DeepSeek, Kimi, Qwen, GLM, Seed, and free tool-calling models through an OpenAI-compatible API"
+---
+
+[CLōD](https://clod.io) is an OpenAI-compatible API gateway providing access to frontier coding and reasoning models (including DeepSeek V4.1 Flash, Kimi K3.1 Pro, Seed 2.0 Code Preview, GLM 5.4, and MiniMax M4), plus 3 free tool-calling models (`clod/gemma-4-31b-it`, `clod/qwen3p5-9b`, and `clod/trinity-mini` — 50 requests/day and 200K tokens/day with no card required).
+
+<Info>
+  You can create an account and generate an API key at
+  [app.clod.io](https://app.clod.io). See the live model catalog and pricing at
+  [clod.io/docs](https://clod.io/docs).
+</Info>
+
+## Chat Model
+
+We recommend **`clod/deepseek-v4p1-flash`** (1M context window) for paid usage or **`clod/gemma-4-31b-it`** for the free tier.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: DeepSeek V4.1 Flash (CLōD)
+        provider: clod
+        model: clod/deepseek-v4p1-flash
+        apiKey: <YOUR_CLOD_API_KEY>
+        roles:
+          - chat
+          - edit
+          - apply
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "DeepSeek V4.1 Flash (CLōD)",
+          "provider": "clod",
+          "model": "clod/deepseek-v4p1-flash",
+          "apiKey": "<YOUR_CLOD_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Autocomplete Model
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: Qwen 3.5 9B (CLōD Free)
+        provider: clod
+        model: clod/qwen3p5-9b
+        apiKey: <YOUR_CLOD_API_KEY>
+        roles:
+          - autocomplete
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "tabAutocompleteModel": {
+        "title": "Qwen 3.5 9B (CLōD Free)",
+        "provider": "clod",
+        "model": "clod/qwen3p5-9b",
+        "apiKey": "<YOUR_CLOD_API_KEY>"
+      }
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Embeddings Model
+
+CLōD also serves `clod/bge-m3` (8,192 context window) for text embeddings:
+
+```yaml title="config.yaml"
+models:
+  - name: BGE-M3 (CLōD)
+    provider: clod
+    model: clod/bge-m3
+    apiKey: <YOUR_CLOD_API_KEY>
+    roles:
+      - embed
+```
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/Clod.ts)

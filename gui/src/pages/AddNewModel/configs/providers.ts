@@ -1250,6 +1250,26 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     ],
     apiKeyUrl: "https://cloud.siliconflow.cn/account/ak",
   },
+  clod: {
+    title: "CLōD",
+    provider: "clod",
+    description:
+      "CLōD is an OpenAI-compatible API gateway offering frontier coding models (DeepSeek, Kimi, Qwen, GLM, Seed) plus free tool-calling models.",
+    longDescription:
+      "To get started with CLōD, create an account and generate an API key at [app.clod.io](https://app.clod.io). Includes 3 free tool-calling models (50 req/day, 200K tokens/day, no card required).",
+    tags: [ModelProviderTags.RequiresApiKey, ModelProviderTags.OpenSource],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your CLōD API key",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://app.clod.io",
+  },
   tensorix: {
     title: "Tensorix",
     provider: "tensorix",
