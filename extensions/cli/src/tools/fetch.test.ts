@@ -112,6 +112,17 @@ describe("fetchTool", () => {
     );
   });
 
+  it("should restore console.error when the fetch throws", async () => {
+    const consoleErrorBeforeRun = console.error;
+    mockFetchUrlContentImpl.mockRejectedValue(new Error("Network error"));
+
+    await expect(fetchTool.run({ url: "https://example.com" })).rejects.toThrow(
+      "Error: Network error",
+    );
+
+    expect(console.error).toBe(consoleErrorBeforeRun);
+  });
+
   it("should call fetchUrlContentImpl with correct arguments", async () => {
     const mockContextItems: ContextItem[] = [
       {

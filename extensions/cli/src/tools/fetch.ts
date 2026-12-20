@@ -50,16 +50,13 @@ export const fetchTool: Tool = {
   run: async (args: { url: string }): Promise<string> => {
     const { url } = args;
 
+    const originalConsoleError = console.error;
     try {
       // Suppress console errors from JSDOM CSS parsing
-      const originalConsoleError = console.error;
       console.error = () => {};
 
       // Use the core fetchUrlContent implementation
       const contextItems = await fetchUrlContentImpl({ url }, { fetch });
-
-      // Restore console.error
-      console.error = originalConsoleError;
 
       if (contextItems.length === 0) {
         throw new ContinueError(
@@ -90,6 +87,8 @@ export const fetchTool: Tool = {
       throw new Error(
         `Error: ${error instanceof Error ? error.message : String(error)}`,
       );
+    } finally {
+      console.error = originalConsoleError;
     }
   },
 };
