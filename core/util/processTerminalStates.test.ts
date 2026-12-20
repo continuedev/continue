@@ -1,4 +1,5 @@
 import { ChildProcess } from "child_process";
+import { EventEmitter } from "node:events";
 import {
   clearAllBackgroundProcesses,
   getAllBackgroundedProcessIds,
@@ -21,15 +22,16 @@ const createMockProcess = (
   pid: number = 123,
   killed: boolean = false,
 ): jest.Mocked<ChildProcess> => {
-  const mockProcess = {
+  const mockProcess = Object.assign(new EventEmitter(), {
     pid,
     killed,
+    exitCode: killed ? 0 : null,
+    signalCode: null,
     kill: jest.fn(),
-  } as unknown as jest.Mocked<ChildProcess>;
+  }) as unknown as jest.Mocked<ChildProcess>;
 
-  // Make kill() update the killed property
   mockProcess.kill.mockImplementation(() => {
-    (mockProcess as any).killed = true;
+    Object.assign(mockProcess, { killed: true });
     return true;
   });
 
@@ -218,57 +220,61 @@ describe("processTerminalStates", () => {
       await expect(killTerminalProcess(toolCallId)).resolves.not.toThrow();
     });
 
-    test("should handle cancelling already killed process", async () => {
-      const toolCallId = "test-123";
-      const mockProcess = createMockProcess(123, true); // Already killed
+    test.each([true, false])(
+      "forgets an exited process without sending another signal (killed=%s)",
+      async (killed) => {
+        const child = createMockProcess();
+        Object.assign(child, { killed, exitCode: 0 });
+        markProcessAsRunning("finished", child);
 
-      markProcessAsRunning(toolCallId, mockProcess);
+        await killTerminalProcess("finished");
+        jest.advanceTimersByTime(5000);
 
-      await killTerminalProcess(toolCallId);
+        expect(child.kill).not.toHaveBeenCalled();
+        expect(isProcessRunning("finished")).toBe(false);
+      },
+    );
 
-      expect(mockProcess.kill).not.toHaveBeenCalled();
+    test("waits five seconds before escalating a signal", async () => {
+      const child = createMockProcess();
+      markProcessAsRunning("running", child);
+      await killTerminalProcess("running");
+
+      jest.advanceTimersByTime(4999);
+      expect(child.kill.mock.calls).toEqual([["SIGTERM"]]);
+      jest.advanceTimersByTime(1);
+      expect(child.kill.mock.calls).toEqual([["SIGTERM"], ["SIGKILL"]]);
     });
 
-    test("should send SIGKILL after timeout if process not killed", async () => {
-      const toolCallId = "test-123";
-      const mockProcess = createMockProcess();
+    test("does not escalate after a signal exit", async () => {
+      const child = createMockProcess();
+      markProcessAsRunning("exiting", child);
+      await killTerminalProcess("exiting");
 
-      // Mock kill to not actually set killed=true for SIGTERM
-      mockProcess.kill.mockImplementation((signal) => {
-        if (signal === "SIGKILL") {
-          (mockProcess as any).killed = true;
-        }
-        return true;
+      Object.assign(child, { signalCode: "SIGTERM" });
+      jest.advanceTimersByTime(5000);
+      expect(child.kill.mock.calls).toEqual([["SIGTERM"]]);
+    });
+
+    test("clears the timer when the child exits", async () => {
+      const child = createMockProcess();
+      markProcessAsRunning("done", child);
+      await killTerminalProcess("done");
+
+      child.emit("exit", 0, null);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test("tolerates exit between the final check and SIGKILL", async () => {
+      const child = createMockProcess();
+      markProcessAsRunning("racing", child);
+      await killTerminalProcess("racing");
+
+      child.kill.mockImplementationOnce(() => {
+        throw Object.assign(new Error("Process exited"), { code: "ESRCH" });
       });
-
-      markProcessAsRunning(toolCallId, mockProcess);
-
-      const cancelPromise = killTerminalProcess(toolCallId);
-
-      // Fast-forward time to trigger the timeout
-      jest.advanceTimersByTime(5000);
-
-      await cancelPromise;
-
-      expect(mockProcess.kill).toHaveBeenCalledWith("SIGTERM");
-      expect(mockProcess.kill).toHaveBeenCalledWith("SIGKILL");
-    });
-
-    test("should not send SIGKILL if process was already killed", async () => {
-      const toolCallId = "test-123";
-      const mockProcess = createMockProcess();
-
-      markProcessAsRunning(toolCallId, mockProcess);
-
-      const cancelPromise = killTerminalProcess(toolCallId);
-
-      // Fast-forward time to trigger the timeout
-      jest.advanceTimersByTime(5000);
-
-      await cancelPromise;
-
-      expect(mockProcess.kill).toHaveBeenCalledWith("SIGTERM");
-      expect(mockProcess.kill).toHaveBeenCalledTimes(1); // Only SIGTERM, no SIGKILL
+      expect(() => jest.advanceTimersByTime(5000)).not.toThrow();
+      expect(child.kill).toHaveBeenLastCalledWith("SIGKILL");
     });
   });
 
