@@ -96,20 +96,13 @@ class IPCMessengerBase<
   private _unfinishedLine: string | undefined = undefined;
 
   protected _handleData(data: Buffer) {
-    const d = data.toString();
-    const lines = d.split(/\r\n/).filter((line) => line.trim() !== "");
-    if (lines.length === 0) {
-      return;
-    }
-
-    if (this._unfinishedLine) {
-      lines[0] = this._unfinishedLine + lines[0];
-      this._unfinishedLine = undefined;
-    }
-    if (!d.endsWith("\r\n")) {
-      this._unfinishedLine = lines.pop();
-    }
-    lines.forEach((line) => this._handleLine(line));
+    const d = (this._unfinishedLine ?? "") + data.toString();
+    const lines = d.split(/\r?\n/);
+    const lastLine = lines.pop();
+    this._unfinishedLine = lastLine || undefined;
+    lines
+      .filter((line) => line.trim() !== "")
+      .forEach((line) => this._handleLine(line));
   }
 
   private _onErrorHandlers: ((message: Message, error: Error) => void)[] = [];
