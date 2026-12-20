@@ -9,7 +9,7 @@ import { parseEnvNumber } from "../util/truncateOutput.js";
 
 import { Tool } from "./types.js";
 
-const execPromise = util.promisify(child_process.exec);
+const execFilePromise = util.promisify(child_process.execFile);
 
 async function getGitignorePatterns() {
   const gitIgnorePath = await findUp(".gitignore");
@@ -28,7 +28,7 @@ async function getGitignorePatterns() {
 // procedure 1: search with ripgrep
 export async function checkIfRipgrepIsInstalled(): Promise<boolean> {
   try {
-    await execPromise("rg --version");
+    await execFilePromise("rg", ["--version"]);
     return true;
   } catch {
     return false;
@@ -40,19 +40,19 @@ async function searchWithRipgrep(
   searchPath: string,
   filePattern?: string,
 ) {
-  let command = `rg --line-number --with-filename --color never "${pattern}"`;
+  const args = ["--line-number", "--with-filename", "--color", "never"];
 
   if (filePattern) {
-    command += ` -g "${filePattern}"`;
+    args.push("-g", filePattern);
   }
 
   const ignorePatterns = await getGitignorePatterns();
   for (const ignorePattern of ignorePatterns) {
-    command += ` -g "!${ignorePattern}"`;
+    args.push("-g", `!${ignorePattern}`);
   }
 
-  command += ` "${searchPath}"`;
-  const { stdout, stderr } = await execPromise(command);
+  args.push("-e", pattern, "--", searchPath);
+  const { stdout, stderr } = await execFilePromise("rg", args);
   return { stdout, stderr };
 }
 
@@ -64,22 +64,52 @@ async function searchWithGrepOrFindstr(
 ) {
   const isWindows = process.platform === "win32";
   const ignorePatterns = await getGitignorePatterns();
-  let command: string;
   if (isWindows) {
     const fileSpec = filePattern ? filePattern : "*";
-    command = `findstr /S /N /P /R "${pattern}" "${fileSpec}"`; // findstr does not support ignoring patterns
-  } else {
-    let excludeArgs = "";
-    for (const ignorePattern of ignorePatterns) {
-      excludeArgs += ` --exclude="${ignorePattern}" --exclude-dir="${ignorePattern}"`; // use both exclude and exclude-dir because ignorePattern can be a file or directory
-    }
-    if (filePattern) {
-      command = `find . -type f -path "${filePattern}" -print0 | xargs -0 grep -nH -I${excludeArgs} "${pattern}"`;
-    } else {
-      command = `grep -R -n -H -I${excludeArgs} "${pattern}" .`;
-    }
+    const { stdout, stderr } = await execFilePromise(
+      "findstr",
+      ["/S", "/N", "/P", "/R", `/C:${pattern}`, fileSpec],
+      { cwd: searchPath },
+    );
+    return { stdout, stderr };
   }
-  return await execPromise(command, { cwd: searchPath });
+
+  const excludeArgs = ignorePatterns.flatMap((ignorePattern) => [
+    `--exclude=${ignorePattern}`,
+    `--exclude-dir=${ignorePattern}`,
+  ]);
+
+  if (filePattern) {
+    const { stdout, stderr } = await execFilePromise(
+      "find",
+      [
+        ".",
+        "-type",
+        "f",
+        "-path",
+        filePattern,
+        "-exec",
+        "grep",
+        "-nH",
+        "-I",
+        ...excludeArgs,
+        "-e",
+        pattern,
+        "--",
+        "{}",
+        "+",
+      ],
+      { cwd: searchPath },
+    );
+    return { stdout, stderr };
+  }
+
+  const { stdout, stderr } = await execFilePromise(
+    "grep",
+    ["-R", "-n", "-H", "-I", ...excludeArgs, "-e", pattern, "--", "."],
+    { cwd: searchPath },
+  );
+  return { stdout, stderr };
 }
 
 // Output truncation defaults

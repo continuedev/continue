@@ -1,95 +1,88 @@
-import * as nodeUtil from "util";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { vi } from "vitest";
+import { searchCodeTool } from "./searchCode.js";
 
-const execMock: any = vi.fn();
-(execMock as any)[(nodeUtil as any).promisify.custom] = (cmd: any) =>
-  new Promise((resolve, reject) => {
-    execMock(cmd, (err: any, stdout: any, stderr: any) => {
-      if (err) reject(err);
-      else resolve({ stdout, stderr });
-    });
-  });
+const execFileAsync = vi.hoisted(() => vi.fn());
 
-vi.mock("child_process", () => ({ exec: execMock }));
+vi.mock("child_process", async () => {
+  const { promisify } = await import("util");
+  return {
+    execFile: Object.assign(vi.fn(), { [promisify.custom]: execFileAsync }),
+  };
+});
+vi.mock("find-up", () => ({ findUp: async () => undefined }));
 
-// Since we want to test just the interface and not the internals,
-// let's create a simplified version of the run function to test the truncation logic
 describe("searchCodeTool", () => {
-  // We'll test the functionality without mocking the dependencies
-  // Instead, we'll focus on the core truncation logic by directly checking
-  // if truncation happens with large outputs
-
-  it("should include truncation message when output exceeds limit", () => {
-    // Create a large sample output (more than 100 lines)
-    const largeOutput = Array.from(
-      { length: 150 },
-      (_, i) => `file${i}.ts:${i}:const foo = 'bar';`,
-    ).join("\n");
-
-    // Check if the truncation logic is applied by the function
-    const truncatedOutput = `Search results for pattern "foo":\n\n${largeOutput.split("\n").slice(0, 100).join("\n")}\n\n[Results truncated: showing 100 of 150 matches]`;
-
-    // Verify the truncation message is included and only 100 lines are shown
-    const lines = truncatedOutput.split("\n");
-    const nonEmptyLines = lines.filter((line) => line.trim() !== "");
-
-    // Count the content lines (excluding header and truncation message)
-    const contentLines = nonEmptyLines.slice(1, -1);
-
-    // Check that we have exactly 100 content lines
-    expect(contentLines.length).toBe(100);
-
-    // Check that the truncation message is present
-    expect(truncatedOutput).toContain(
-      "[Results truncated: showing 100 of 150 matches]",
-    );
+  beforeEach(() => {
+    execFileAsync.mockReset().mockResolvedValue({ stdout: "", stderr: "" });
   });
 
-  it("should not include truncation message when output is within limit", () => {
-    // Create a sample output (less than 100 lines)
-    const smallOutput = Array.from(
-      { length: 50 },
-      (_, i) => `file${i}.ts:${i}:const foo = 'bar';`,
-    ).join("\n");
+  it.each([50, 150])("limits output for %i matches", async (count) => {
+    const lines = Array.from({ length: count }, (_, i) => `file.ts:${i}:foo`);
+    execFileAsync.mockResolvedValue({ stdout: lines.join("\n"), stderr: "" });
 
-    // Format the output as the function would
-    const output = `Search results for pattern "foo":\n\n${smallOutput}`;
+    const result = await searchCodeTool.run({ pattern: "foo", path: "." });
 
-    // Verify no truncation message is included
-    expect(output).not.toContain("[Results truncated:");
-
-    // Count the lines
-    const lines = output.split("\n");
-    const nonEmptyLines = lines.filter((line) => line.trim() !== "");
-
-    // Check that we have the expected number of lines (header + 50 content lines)
-    expect(nonEmptyLines.length).toBe(51);
-  });
-
-  describe("searchCodeTool line-length filtering", () => {
-    afterEach(() => {
-      vi.clearAllMocks();
-      vi.resetModules();
-    });
-
-    it("filters out lines longer than 1000 characters", async () => {
-      const childProc = await import("child_process");
-      const long = "a".repeat(1001);
-
-      vi.mocked(childProc.exec as any).mockImplementation((...args: any[]) => {
-        // exec callback signature: (error, stdout, stderr)
-        const cb = args[args.length - 1];
-        cb(null, `path/file.ts:1:${long}\npath/file.ts:2:match`, "");
-        return {} as any;
-      });
-
-      const { searchCodeTool } = await import("./searchCode.js");
-      const result = await searchCodeTool.run({ pattern: "match", path: "." });
-
-      expect(result).toContain("path/file.ts:2:match");
-      expect(result).not.toContain(long);
+    expect(result).toContain(lines.slice(0, 100).join("\n"));
+    if (count > 100) {
+      expect(result).not.toContain(lines[100]);
+      expect(result).toContain(
+        "[Results truncated: showing 100 of 150 matches]",
+      );
+    } else {
       expect(result).not.toContain("[Results truncated:");
+    }
+  });
+
+  it("filters out lines longer than 1000 characters", async () => {
+    const long = "a".repeat(1001);
+    execFileAsync.mockResolvedValue({
+      stdout: `path/file.ts:1:${long}\npath/file.ts:2:match`,
+      stderr: "",
     });
+
+    const result = await searchCodeTool.run({ pattern: "match", path: "." });
+
+    expect(result).toContain("path/file.ts:2:match");
+    expect(result).not.toContain(long);
+    expect(result).not.toContain("[Results truncated:");
+  });
+
+  it("passes the glob, quoted pattern and path as separate arguments", async () => {
+    const pattern = '-console.log("hello world")';
+    await searchCodeTool.run({ pattern, path: ".", file_pattern: "*.ts" });
+
+    expect(execFileAsync).toHaveBeenLastCalledWith("rg", [
+      "--line-number",
+      "--with-filename",
+      "--color",
+      "never",
+      "-g",
+      "*.ts",
+      "-e",
+      pattern,
+      "--",
+      ".",
+    ]);
+  });
+
+  it("passes a multiword pattern as one argument without ripgrep", async () => {
+    execFileAsync.mockRejectedValueOnce(new Error("rg not installed"));
+    const pattern = "-hello world";
+    await searchCodeTool.run({ pattern, path: "." });
+
+    if (process.platform === "win32") {
+      expect(execFileAsync).toHaveBeenLastCalledWith(
+        "findstr",
+        ["/S", "/N", "/P", "/R", `/C:${pattern}`, "*"],
+        { cwd: "." },
+      );
+    } else {
+      expect(execFileAsync).toHaveBeenLastCalledWith(
+        "grep",
+        ["-R", "-n", "-H", "-I", "-e", pattern, "--", "."],
+        { cwd: "." },
+      );
+    }
   });
 });
