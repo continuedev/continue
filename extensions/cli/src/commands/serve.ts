@@ -53,7 +53,7 @@ interface ServeOptions extends ExtendedCommandOptions {
   port?: string;
   host?: string;
   authToken?: string;
-  noAuth?: boolean;
+  auth?: boolean;
   /** Storage identifier for remote sync */
   id?: string;
 }
@@ -403,7 +403,9 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
   const server = app.listen(port, host, async () => {
     console.log(chalk.green(`Server started on http://${host}:${port}`));
     if (authToken) {
-      console.log(chalk.yellow(`Authentication token: ${authToken}`));
+      if (!options.authToken && !process.env.CONTINUE_SERVER_TOKEN) {
+        console.log(chalk.yellow(`Authentication token: ${authToken}`));
+      }
       console.log(
         chalk.dim(
           "Requests require header: 'Authorization: Bearer <token>' or 'x-continue-token: <token>'",

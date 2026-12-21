@@ -7,16 +7,18 @@ export function getServeHost(options: { host?: string }): string {
 }
 
 export function getServeAuthToken(options: {
-  noAuth?: boolean;
+  auth?: boolean;
   authToken?: string;
 }): string | null {
-  if (options.noAuth || process.env.CONTINUE_ALLOW_UNAUTHENTICATED === "true") {
+  if (
+    options.auth === false ||
+    process.env.CONTINUE_ALLOW_UNAUTHENTICATED === "true"
+  ) {
     return null;
   }
   return (
     options.authToken ||
     process.env.CONTINUE_SERVER_TOKEN ||
-    process.env.CONTINUE_API_KEY ||
     crypto.randomBytes(24).toString("hex")
   );
 }
@@ -26,8 +28,7 @@ export function createAuthMiddleware(authToken: string) {
     const authHeader = req.headers.authorization;
     const bearerToken = authHeader?.startsWith("Bearer ")
       ? authHeader.slice(7).trim()
-      : (req.headers["x-continue-token"] as string | undefined) ||
-        (req.query.token as string | undefined);
+      : req.headers["x-continue-token"];
 
     if (!bearerToken || bearerToken !== authToken) {
       return res.status(401).json({
