@@ -33,13 +33,11 @@ class Autocomplete {
                 codeEditor {
                     keyboard {
                         enterText("TEST_USER_MESSAGE_0")
+                        space()
                     }
-                    // Indexing can delay the first completion on a fresh project.
-                    for (attempt in 1..5) {
-                        keyboard { space() }
-                        wait(2.seconds)
-                        keyboard { tab() }
-                        if (text.contains("TEST_LLM_RESPONSE_0")) break
+                    wait(2.seconds)
+                    keyboard {
+                        tab()
                     }
                     assertTrue(text.contains("TEST_LLM_RESPONSE_0"))
                 }
