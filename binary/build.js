@@ -51,6 +51,31 @@ async function buildWithEsbuild() {
   await esbuild.build({
     entryPoints: ["src/index.ts"],
     bundle: true,
+    // pkg embeds Node 18.5, which lacks tracingChannel and global File.
+    // Core only needs the portable cache and HTML parser APIs.
+    plugins: [
+      {
+        name: "portable-core-imports",
+        setup(build) {
+          build.onResolve({ filter: /^(lru-cache|cheerio)$/ }, (args) => {
+            if (
+              !args.importer.startsWith(path.resolve("../core") + path.sep) ||
+              args.importer.includes(path.sep + "node_modules" + path.sep)
+            ) {
+              return;
+            }
+            const root = path.resolve("../core/node_modules", args.path);
+            const entry = require(path.join(root, "package.json")).exports["."];
+            return {
+              path: path.resolve(
+                root,
+                (entry.browser ?? entry.import.browser).default,
+              ),
+            };
+          });
+        },
+      },
+    ],
     outfile: esbuildOutputFile,
     external: [
       "esbuild",

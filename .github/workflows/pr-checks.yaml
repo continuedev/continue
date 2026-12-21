@@ -141,6 +141,8 @@ jobs:
           npx tsc --noEmit
 
   vscode-checks:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -157,7 +159,7 @@ jobs:
           component: vscode
           include-packages: false
         env:
-          GITHUB_TOKEN: ${{ secrets.CI_GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.CI_GITHUB_TOKEN || github.token }}
 
       - name: Type check and lint
         run: |
@@ -224,6 +226,8 @@ jobs:
           INCEPTION_API_KEY: ${{ secrets.INCEPTION_API_KEY }}
 
   vscode-get-test-file-matrix:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     outputs:
       test_file_matrix: ${{ steps.vscode-get-test-file-matrix.outputs.test_file_matrix }}
@@ -278,7 +282,7 @@ jobs:
           echo "EOF" >> $GITHUB_OUTPUT
         env:
           # https://github.com/microsoft/vscode-ripgrep/issues/9#issuecomment-643965333
-          GITHUB_TOKEN: ${{ secrets.CI_GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.CI_GITHUB_TOKEN || github.token }}
 
       - name: Debug Outputs
         run: |
@@ -309,6 +313,8 @@ jobs:
           path: extensions/vscode/build
 
   vscode-e2e-tests:
+    permissions:
+      contents: read
     name: ${{ matrix.test_file || 'unknown' }} (${{ matrix.command }})
     needs: [vscode-get-test-file-matrix, vscode-package-extension-linux]
     runs-on: ubuntu-latest
@@ -329,9 +335,11 @@ jobs:
           ssh_key: ${{ secrets.GH_ACTIONS_SSH_TEST_KEY_PEM }}
           ssh_host: ${{ secrets.GH_ACTIONS_SSH_TEST_DNS_NAME }}
           is_fork: ${{ github.event.pull_request.head.repo.fork == true || github.actor == 'dependabot[bot]' }}
-          github_token: ${{ secrets.CI_GITHUB_TOKEN }}
+          github_token: ${{ secrets.CI_GITHUB_TOKEN || github.token }}
 
   jetbrains-tests:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -351,7 +359,7 @@ jobs:
         uses: ./.github/actions/run-jetbrains-tests
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          ci-github-token: ${{ secrets.CI_GITHUB_TOKEN }}
+          ci-github-token: ${{ secrets.CI_GITHUB_TOKEN || github.token }}
 
   # GitHub does not have a way of requiring that all checks pass (you must manually select each job)
   # This action at least lets us manage the list of required tests via source control
