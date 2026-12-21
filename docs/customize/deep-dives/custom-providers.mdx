@@ -122,6 +122,8 @@ context:
 
 Provides a list of files and the call signatures of top-level classes, functions, and methods in those files. This helps the model better understand how a particular piece of code relates to the rest of the codebase.
 
+Indexed signatures that are identical to the entire file (ignoring surrounding whitespace) are omitted to keep the map compact. If no signatures remain, the file is still listed by its path.
+
 In the submenu that appears, you can select either `Entire codebase`, or specify a subfolder to generate the repostiory map from.
 
 This context provider is inpsired by [Aider's repository map](https://aider.chat/2023/10/22/repomap.html).
