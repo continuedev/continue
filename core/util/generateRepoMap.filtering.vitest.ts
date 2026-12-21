@@ -2,51 +2,41 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  jest,
-} from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { IDE, ILLM } from "..";
+import { CodeSnippetsCodebaseIndex } from "../indexing/CodeSnippetsIndex";
+import { walkDirs } from "../indexing/walkDir";
+import generateRepoMap from "./generateRepoMap";
+import { getRepoMapFilePath } from "./paths";
 
-jest.unstable_mockModule("../indexing/CodeSnippetsIndex", () => ({
-  CodeSnippetsCodebaseIndex: { getPathsAndSignatures: jest.fn() },
+vi.mock("../indexing/CodeSnippetsIndex", () => ({
+  CodeSnippetsCodebaseIndex: { getPathsAndSignatures: vi.fn() },
 }));
-jest.unstable_mockModule("../indexing/walkDir", () => ({
-  walkDirs: jest.fn(),
+vi.mock("../indexing/walkDir", () => ({
+  walkDirs: vi.fn(),
 }));
-jest.unstable_mockModule("../llm/countTokens", () => ({
-  pruneLinesFromTop: jest.fn(() => {
+vi.mock("../llm/countTokens", () => ({
+  pruneLinesFromTop: vi.fn(() => {
     throw new Error("These fixtures must fit without pruning");
   }),
 }));
-jest.unstable_mockModule("./paths", () => ({ getRepoMapFilePath: jest.fn() }));
-jest.unstable_mockModule("./uri", () => ({
+vi.mock("./paths", () => ({ getRepoMapFilePath: vi.fn() }));
+vi.mock("./uri", () => ({
   findUriInDirs: (uri: string) => ({
     relativePathOrBasename: uri.slice("file:///workspace/".length),
   }),
 }));
 
-const { CodeSnippetsCodebaseIndex } = await import(
-  "../indexing/CodeSnippetsIndex"
-);
-const { walkDirs } = await import("../indexing/walkDir");
-const { default: generateRepoMap } = await import("./generateRepoMap");
-const { getRepoMapFilePath } = await import("./paths");
-
 describe("generateRepoMap signature filtering", () => {
   let directory: string;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "continue-repo-map-"));
-    jest
-      .mocked(getRepoMapFilePath)
-      .mockReturnValue(path.join(directory, "repo-map.txt"));
+    vi.mocked(getRepoMapFilePath).mockReturnValue(
+      path.join(directory, "repo-map.txt"),
+    );
   });
 
   afterEach(() => {
@@ -59,19 +49,19 @@ describe("generateRepoMap signature filtering", () => {
     includeSignatures = true,
   ) {
     const uri = "file:///workspace/example.rs";
-    jest.mocked(walkDirs).mockResolvedValue([uri]);
-    jest
-      .mocked(CodeSnippetsCodebaseIndex.getPathsAndSignatures)
-      .mockResolvedValue({
-        groupedByUri: { [uri]: signatures },
-        hasMoreSnippets: false,
-        hasMoreUris: false,
-      });
+    vi.mocked(walkDirs).mockResolvedValue([uri]);
+    vi.mocked(
+      CodeSnippetsCodebaseIndex.getPathsAndSignatures,
+    ).mockResolvedValue({
+      groupedByUri: { [uri]: signatures },
+      hasMoreSnippets: false,
+      hasMoreUris: false,
+    });
     const ide = {
-      getWorkspaceDirs: jest
+      getWorkspaceDirs: vi
         .fn<IDE["getWorkspaceDirs"]>()
         .mockResolvedValue(["file:///workspace/"]),
-      readFile: jest.fn<IDE["readFile"]>().mockResolvedValue(fileContent),
+      readFile: vi.fn<IDE["readFile"]>().mockResolvedValue(fileContent),
     } as Pick<IDE, "getWorkspaceDirs" | "readFile">;
     const llm = {
       contextLength: 100_000,
