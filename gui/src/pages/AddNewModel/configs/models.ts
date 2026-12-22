@@ -3314,12 +3314,12 @@ export const models: { [key: string]: ModelPackage } = {
 
   // Malibu models
   malibuDeepSeekV41Flash: {
-    title: "DeepSeek V4.1 Flash",
+    title: "DeepSeek V4.1 Flash 1214",
     description: "Fast coding and reasoning model via Malibu",
     refUrl: "https://malibu.tech/console/keys/?ref=ghcontinue",
     params: {
-      title: "DeepSeek V4.1 Flash",
-      model: "deepseek/deepseek-v4.1-flash",
+      title: "DeepSeek V4.1 Flash 1214",
+      model: "deepseek-v4.1-flash-1214",
       contextLength: 131_072,
       apiKey: "",
     },
@@ -3328,12 +3328,12 @@ export const models: { [key: string]: ModelPackage } = {
     isOpenSource: false,
   },
   malibuDeepSeekV41FlashUncensored: {
-    title: "DeepSeek V4.1 Flash Uncensored",
-    description: "Uncensored DeepSeek V4.1 Flash via Malibu",
+    title: "DeepSeek V4.1 Flash 1214 Uncensored",
+    description: "Uncensored DeepSeek V4.1 Flash 1214 via Malibu",
     refUrl: "https://malibu.tech/console/keys/?ref=ghcontinue",
     params: {
-      title: "DeepSeek V4.1 Flash Uncensored",
-      model: "deepseek/deepseek-v4.1-flash-uncensored",
+      title: "DeepSeek V4.1 Flash 1214 Uncensored",
+      model: "deepseek-v4.1-flash-1214-uncensored",
       contextLength: 131_072,
       apiKey: "",
     },
@@ -3342,13 +3342,13 @@ export const models: { [key: string]: ModelPackage } = {
     isOpenSource: false,
   },
   malibuDeepSeekV41FlashUncensoredTee: {
-    title: "DeepSeek V4.1 Flash Uncensored (TEE)",
+    title: "DeepSeek V4.1 Flash 1214 Uncensored (TEE)",
     description:
       "Hardware-attested Intel TDX / NVIDIA TEE uncensored model via Malibu",
     refUrl: "https://malibu.tech/console/keys/?ref=ghcontinue",
     params: {
-      title: "DeepSeek V4.1 Flash Uncensored (TEE)",
-      model: "deepseek/deepseek-v4.1-flash-uncensored-tee",
+      title: "DeepSeek V4.1 Flash 1214 Uncensored (TEE)",
+      model: "deepseek-v4.1-flash-1214-uncensored-tee",
       contextLength: 131_072,
       apiKey: "",
     },
@@ -3362,7 +3362,7 @@ export const models: { [key: string]: ModelPackage } = {
     refUrl: "https://malibu.tech/console/keys/?ref=ghcontinue",
     params: {
       title: "GLM 5.3 Flash Uncensored",
-      model: "zai-org/glm-5.3-flash-uncensored",
+      model: "glm-5.3-flash-uncensored",
       contextLength: 200_000,
       apiKey: "",
     },

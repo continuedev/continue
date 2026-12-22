@@ -470,7 +470,7 @@ Select the \`GPT-4o\` model below to complete your provider configuration, but n
     title: "Malibu",
     provider: "malibu",
     description:
-      "OpenAI-compatible AI router serving 52+ uncensored, hardware-attested TEE, and frontier models",
+      "OpenAI-compatible AI router serving 50+ uncensored, hardware-attested TEE, and frontier models",
     longDescription:
       "Malibu provides unified OpenAI-compatible API access to uncensored, Intel TDX/NVIDIA TEE, and frontier models. Get an API key at [Malibu Console](https://malibu.tech/console/keys/?ref=ghcontinue).",
     icon: "malibu.png",
