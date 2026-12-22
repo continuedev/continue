@@ -57,6 +57,7 @@ const PROVIDER_HANDLES_TEMPLATING: string[] = [
   "cohere",
   "sagemaker",
   "mistral",
+  "malibu",
   "mimo",
   "sambanova",
   "vertexai",
