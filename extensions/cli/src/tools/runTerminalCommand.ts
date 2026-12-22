@@ -317,7 +317,7 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
       child.stdout.on("data", onStdout);
       child.stderr.on("data", onStderr);
 
-      child.on("close", (code) => {
+      child.on("close", (code, signal) => {
         if (isResolved) return;
         isResolved = true;
 
@@ -330,12 +330,6 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
           moveToBackground,
         );
 
-        // Only reject on non-zero exit code if there's also stderr
-        if (code !== 0 && stderr) {
-          reject(`Error (exit code ${code}): ${stderr}`);
-          return;
-        }
-
         // Track specific git operations only after successful execution
         if (code === 0) {
           if (isGitCommitCommand(command)) {
@@ -347,7 +341,8 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
 
         let output = stdout;
         if (stderr) {
-          output = stdout + `\nStderr: ${stderr}`;
+          output =
+            code !== 0 && !stdout ? stderr : stdout + `\nStderr: ${stderr}`;
         }
 
         const truncationResult = truncateOutputFromStart(output, {
@@ -357,6 +352,17 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
         const finalOutput = truncationResult.wasTruncated
           ? appendParallelLimitNote(truncationResult.output)
           : truncationResult.output;
+        // Keep the status outside the truncation budget so it cannot be lost.
+        if (code !== 0) {
+          const status = signal ? `signal ${signal}` : `exit code ${code}`;
+          if (stderr) {
+            reject(`Error (${status}): ${finalOutput}`);
+          } else {
+            // Some commands use nonzero exits for ordinary results (e.g. grep).
+            resolve(`${finalOutput}\nCommand finished with ${status}.`);
+          }
+          return;
+        }
         resolve(finalOutput);
       });
 
