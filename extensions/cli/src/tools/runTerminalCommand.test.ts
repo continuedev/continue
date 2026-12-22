@@ -25,6 +25,29 @@ describe("runTerminalCommandTool", () => {
       expect(result.trim()).toBe(expectedOutput);
     });
 
+    it("reports nonzero exits even when only stdout is written", async () => {
+      const command = isWindows
+        ? 'Write-Output "Order check finished."; exit 7'
+        : 'echo "Order check finished."; exit 7';
+      const result = await runTerminalCommandTool.run({ command });
+      expect(result).toContain("Order check finished.");
+      expect(result).toContain("exit code 7");
+    });
+
+    it("reports silent nonzero exits", async () => {
+      const result = await runTerminalCommandTool.run({ command: "exit 1" });
+      expect(result).toContain("exit code 1");
+    });
+
+    it("preserves stdout when rejecting a command with stderr", async () => {
+      const command = isWindows
+        ? 'Write-Output "first"; [Console]::Error.WriteLine("second"); exit 2'
+        : "echo first; echo second >&2; exit 2";
+      await expect(runTerminalCommandTool.run({ command })).rejects.toMatch(
+        /exit code 2[\s\S]*first[\s\S]*second/,
+      );
+    });
+
     it("should get current directory", async () => {
       let command: string;
 
