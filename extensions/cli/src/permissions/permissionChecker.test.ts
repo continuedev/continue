@@ -162,6 +162,17 @@ describe("Permission Checker", () => {
           }),
         ).toBe(true);
       });
+
+      it("should match Bash commands with newlines against wildcard patterns", () => {
+        expect(
+          matchesToolPattern("Bash", "Bash(touch*)", { command: "touch X\n" }),
+        ).toBe(true);
+        expect(
+          matchesToolPattern("Bash", "Bash(*touch*)", {
+            command: "echo a\ntouch X",
+          }),
+        ).toBe(true);
+      });
     });
   });
 
@@ -188,6 +199,12 @@ describe("Permission Checker", () => {
 
       const wildcardOnlyPatterns = { path: "*" };
       expect(matchesArguments(args, wildcardOnlyPatterns)).toBe(true);
+    });
+
+    it("should match wildcard argument patterns against values containing newlines", () => {
+      const args = { command: "touch X\n" };
+      const patterns = { command: "touch*" };
+      expect(matchesArguments(args, patterns)).toBe(true);
     });
 
     it("should require all patterns to match", () => {
