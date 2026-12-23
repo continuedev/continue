@@ -71,7 +71,7 @@ export function loadPermissionsYaml(): PermissionsYamlConfig | null {
  * Parses a pattern string into a ToolPermissionPolicy
  * Supports formats like:
  * - "Write" -> { tool: "Write", permission }
- * - "Write(pattern)" -> { tool: "Write", permission, argumentMatches: { file_path: "pattern" } }
+ * - "Write(pattern)" -> { tool: "Write", permission, argumentMatches: { filepath: "pattern" } }
  * - "Bash(npm install)" -> { tool: "Bash", permission, argumentMatches: { command: "npm install" } }
  */
 export function parseToolPattern(
@@ -94,16 +94,19 @@ export function parseToolPattern(
   if (args) {
     const trimmedArgs = args.trim();
     if (trimmedArgs) {
-      // Map tool names to their primary argument parameter
+      // Map tool names to the primary argument each tool schema declares in
+      // src/tools/*.ts: Write/Read take `filepath`, List takes `dirpath`,
+      // Diff takes `path`, and Search takes `pattern`.
       const toolArgMappings: Record<string, string> = {
-        Write: "file_path",
+        Write: "filepath",
         Edit: "file_path",
-        Read: "file_path",
-        List: "path",
-        Search: "query",
+        MultiEdit: "file_path",
+        Read: "filepath",
+        List: "dirpath",
+        Search: "pattern",
         Bash: "command",
         Fetch: "url",
-        Diff: "file_path",
+        Diff: "path",
       };
 
       const argKey = toolArgMappings[normalizedName] || "pattern";
