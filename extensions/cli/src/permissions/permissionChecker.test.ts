@@ -162,6 +162,22 @@ describe("Permission Checker", () => {
           }),
         ).toBe(true);
       });
+
+      it("should match Bash commands that contain trailing or embedded newlines", () => {
+        expect(
+          matchesToolPattern("Bash", "Bash(touch*)", {
+            command: "touch /tmp/canary.txt\n",
+          }),
+        ).toBe(true);
+        expect(
+          matchesToolPattern("Bash", "Bash(echo*)", {
+            command: "echo one\necho two",
+          }),
+        ).toBe(true);
+        expect(
+          matchesToolPattern("Bash", "Bash(touch)", { command: "touch\n" }),
+        ).toBe(false);
+      });
     });
   });
 
@@ -332,6 +348,21 @@ describe("Permission Checker", () => {
             flag: "--verbose", // exact match
           }),
         ).toBe(false);
+      });
+
+      it("should match glob patterns across newlines", () => {
+        expect(
+          matchesArguments(
+            { command: "npm install left-pad\n" },
+            { command: "npm install*" },
+          ),
+        ).toBe(true);
+        expect(
+          matchesArguments(
+            { command: "echo one\necho two" },
+            { command: "echo*" },
+          ),
+        ).toBe(true);
       });
 
       it("should convert non-string values to strings for pattern matching", () => {
@@ -515,6 +546,37 @@ describe("Permission Checker", () => {
       );
       expect(npmResult.permission).toBe("ask");
       expect(npmResult.matchedPolicy?.tool).toBe("Bash");
+    });
+
+    it("should apply Bash exclude and ask rules to commands with trailing newlines", () => {
+      const permissions: ToolPermissions = {
+        policies: [
+          { tool: "Bash(touch*)", permission: "exclude" },
+          { tool: "Bash(npm install*)", permission: "ask" },
+          { tool: "Bash", permission: "allow" },
+        ],
+      };
+
+      const touchResult = checkToolPermission(
+        { name: "Bash", arguments: { command: "touch /tmp/canary.txt\n" } },
+        permissions,
+      );
+      expect(touchResult.permission).toBe("exclude");
+      expect(touchResult.matchedPolicy?.tool).toBe("Bash(touch*)");
+
+      const npmResult = checkToolPermission(
+        { name: "Bash", arguments: { command: "npm install left-pad\n" } },
+        permissions,
+      );
+      expect(npmResult.permission).toBe("ask");
+      expect(npmResult.matchedPolicy?.tool).toBe("Bash(npm install*)");
+
+      const otherResult = checkToolPermission(
+        { name: "Bash", arguments: { command: "ls -la\n" } },
+        permissions,
+      );
+      expect(otherResult.permission).toBe("allow");
+      expect(otherResult.matchedPolicy?.tool).toBe("Bash");
     });
 
     it("should match argument patterns with glob patterns", () => {
