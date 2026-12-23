@@ -101,10 +101,14 @@ function reconstructNewFile(
 const REMOVAL_PERCENTAGE_THRESHOLD = 0.3;
 function shouldRejectDiff(diff: DiffLine[]): boolean {
   const numRemovals = diff.filter((line) => line.type === "old").length;
-  if (numRemovals / diff.length > REMOVAL_PERCENTAGE_THRESHOLD) {
-    return true;
+  const numKept = diff.filter((line) => line.type === "same").length;
+  const originalLineCount = numRemovals + numKept;
+  if (originalLineCount === 0) {
+    return false;
   }
-  return false;
+  // Measure removals against the original file's lines. Counting added lines
+  // in the denominator lets large rewrites dilute the ratio below the limit.
+  return numRemovals / originalLineCount > REMOVAL_PERCENTAGE_THRESHOLD;
 }
 
 function nodeSurroundedInLazyBlocks(
