@@ -3,9 +3,10 @@ import path from "node:path";
 
 // @ts-ignore no typings available
 import { diff as myersDiff } from "myers-diff";
-import { DiffLine } from "../..";
+import { DiffLine, ILLM } from "../..";
 import { myersDiff as continueMyersDiff } from "../../diff/myers";
 import { dedent } from "../../util";
+import { applyCodeBlock } from "./applyCodeBlock";
 import { deterministicApplyLazyEdit } from "./deterministic";
 
 const UNIFIED_DIFF_SYMBOLS = {
@@ -83,7 +84,104 @@ async function expectDiff(file: string) {
   );
 }
 
+function makeSourceLines(count: number): string[] {
+  return Array.from(
+    { length: count },
+    (_, i) => `const value${i + 1} = ${i + 1};`,
+  );
+}
+
+// 35 original lines removed and 55 added: added lines dilute the old
+// 35 / (35 + 65 + 55) removal ratio below the 30% threshold.
+function makeDilutedRewrite() {
+  const lines = makeSourceLines(100);
+  return {
+    oldFile: lines.join("\n"),
+    newLazyFile: [
+      ...lines.slice(0, 65),
+      ...Array.from(
+        { length: 55 },
+        (_, i) => `const added${i + 1} = ${i + 1};`,
+      ),
+    ].join("\n"),
+  };
+}
+
 describe("deterministicApplyLazyEdit(", () => {
+  test("rejects a destructive anchor-less rewrite whose additions dilute removals", async () => {
+    const { oldFile, newLazyFile } = makeDilutedRewrite();
+
+    const result = await deterministicApplyLazyEdit({
+      oldFile,
+      newLazyFile,
+      filename: "test.js",
+      onlyFullFileRewrite: true,
+    });
+
+    expect(result).toBeUndefined();
+  });
+
+  test("accepts a pure insertion without removals", async () => {
+    const lines = makeSourceLines(100);
+    const newLazyFile = [
+      ...lines.slice(0, 50),
+      ...Array.from(
+        { length: 10 },
+        (_, i) => `const inserted${i + 1} = ${i + 1};`,
+      ),
+      ...lines.slice(50),
+    ].join("\n");
+
+    const result = await deterministicApplyLazyEdit({
+      oldFile: lines.join("\n"),
+      newLazyFile,
+      filename: "test.js",
+      onlyFullFileRewrite: true,
+    });
+
+    expect(result).toBeDefined();
+    expect(result!.filter((line) => line.type === "old")).toHaveLength(0);
+    expect(result!.filter((line) => line.type === "new")).toHaveLength(10);
+  });
+
+  test("accepts an edit at the 30% removal boundary", async () => {
+    const lines = makeSourceLines(100);
+    const newLazyFile = [
+      ...lines.slice(0, 70),
+      ...Array.from(
+        { length: 30 },
+        (_, i) => `const replacement${i + 1} = ${i + 1};`,
+      ),
+    ].join("\n");
+
+    const result = await deterministicApplyLazyEdit({
+      oldFile: lines.join("\n"),
+      newLazyFile,
+      filename: "test.js",
+      onlyFullFileRewrite: true,
+    });
+
+    expect(result).toBeDefined();
+    expect(result!.filter((line) => line.type === "old")).toHaveLength(30);
+    expect(result!.filter((line) => line.type === "new")).toHaveLength(30);
+  });
+
+  test("accepts a genuine small fix", async () => {
+    const newFile = makeSourceLines(100);
+    newFile[49] = "const value50 = 50; // fixed";
+
+    const result = await deterministicApplyLazyEdit({
+      oldFile: makeSourceLines(100).join("\n"),
+      newLazyFile: newFile.join("\n"),
+      filename: "test.js",
+      onlyFullFileRewrite: true,
+    });
+
+    expect(result).toBeDefined();
+    expect(result!.filter((line) => line.type === "new")).toHaveLength(1);
+    expect(result!.filter((line) => line.type === "old")).toHaveLength(1);
+  });
+
   test("no changes", async () => {
     const file = dedent`
         function test() {
@@ -165,5 +263,18 @@ describe("deterministicApplyLazyEdit(", () => {
 
   test("should handle case where surrounding class is neglected, without lazy block surrounding", async () => {
     await expectDiff("calculator-only-method.js");
+  });
+
+  test("applyCodeBlock falls back instead of instant-applying a destructive anchor-less rewrite", async () => {
+    const { oldFile, newLazyFile } = makeDilutedRewrite();
+    const result = await applyCodeBlock(
+      oldFile,
+      newLazyFile,
+      "test.js",
+      {} as ILLM,
+      new AbortController(),
+    );
+
+    expect(result.isInstantApply).toBe(false);
   });
 });
