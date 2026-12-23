@@ -1,9 +1,39 @@
+import { checkToolPermission } from "./permissionChecker.js";
 import {
   parseToolPattern,
   yamlConfigToPolicies,
 } from "./permissionsYamlLoader.js";
 
 describe("permissionsYamlLoader", () => {
+  describe("tool argument mapping", () => {
+    it("applies Write, Read, List, Search and Diff rules to the arguments the tools declare", () => {
+      const config = {
+        exclude: [
+          "Write(secrets/**)",
+          "Read(secrets/**)",
+          "List(secrets)",
+          "Search(secret-token)",
+          "Diff(secrets/**)",
+        ],
+      };
+      const policies = yamlConfigToPolicies(config);
+      const cases: Array<[string, Record<string, any>]> = [
+        ["Write", { filepath: "secrets/key.txt", content: "x" }],
+        ["Read", { filepath: "secrets/key.txt" }],
+        ["List", { dirpath: "secrets" }],
+        ["Search", { pattern: "secret-token" }],
+        ["Diff", { path: "secrets/key.txt" }],
+      ];
+      for (const [name, args] of cases) {
+        expect(
+          checkToolPermission({ name, arguments: args }, { policies })
+            .permission,
+          name,
+        ).toBe("exclude");
+      }
+    });
+  });
+
   describe("yamlConfigToPolicies", () => {
     it("should convert YAML config to policies with proper order", () => {
       const config = {
@@ -106,7 +136,7 @@ describe("permissionsYamlLoader", () => {
         tool: "Write",
         permission: "exclude",
         argumentMatches: {
-          file_path: "**/*.ts",
+          filepath: "**/*.ts",
         },
       });
     });
@@ -130,7 +160,7 @@ describe("permissionsYamlLoader", () => {
           expected: {
             tool: "Read",
             permission: "allow",
-            argumentMatches: { file_path: "src/**/*.js" },
+            argumentMatches: { filepath: "src/**/*.js" },
           },
         },
         {
@@ -138,7 +168,7 @@ describe("permissionsYamlLoader", () => {
           expected: {
             tool: "List",
             permission: "allow",
-            argumentMatches: { path: "/home/user" },
+            argumentMatches: { dirpath: "/home/user" },
           },
         },
         {
@@ -146,7 +176,7 @@ describe("permissionsYamlLoader", () => {
           expected: {
             tool: "Search",
             permission: "allow",
-            argumentMatches: { query: "TODO" },
+            argumentMatches: { pattern: "TODO" },
           },
         },
         {
