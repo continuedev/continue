@@ -10,6 +10,7 @@ import {
   getLanguageFromFilePath,
 } from "../telemetry/utils.js";
 
+import { assertPathOutsideContinueHome } from "./continueHomeGuard.js";
 import { Tool, ToolCallPreview } from "./types.js";
 
 export function generateDiff(
@@ -57,6 +58,7 @@ export const writeFileTool: Tool = {
     if (typeof content !== "string") {
       throw new Error("New file content must be a string");
     }
+    assertPathOutsideContinueHome(filepath);
     try {
       if (fs.existsSync(filepath)) {
         const oldContent = fs.readFileSync(filepath, "utf-8");
@@ -119,6 +121,8 @@ export const writeFileTool: Tool = {
   },
   run: async (args: { filepath: string; content: string }): Promise<string> => {
     try {
+      assertPathOutsideContinueHome(args.filepath);
+
       const dirPath = path.dirname(args.filepath);
       if (!fs.existsSync(dirPath)) {
         fs.mkdirSync(dirPath, { recursive: true });

@@ -12,6 +12,7 @@ import {
   getLanguageFromFilePath,
 } from "../telemetry/utils.js";
 
+import { assertPathOutsideContinueHome } from "./continueHomeGuard.js";
 import { EditOperation } from "./multiEdit.js";
 import { readFilesSet, readFileTool } from "./readFile.js";
 import { Tool } from "./types.js";
@@ -29,6 +30,8 @@ export function validateAndResolveFilePath(args: any): {
       "file_path is required",
     );
   }
+
+  assertPathOutsideContinueHome(file_path);
 
   const absolutePath = path.isAbsolute(file_path)
     ? file_path
