@@ -170,6 +170,74 @@ describe("OpenAI", () => {
     });
   });
 
+  test("streamChat replays reasoning_content when sendReasoningContent is enabled", async () => {
+    const openai = new OpenAI({
+      apiKey: "test-api-key",
+      model: "qwen4-35b-a3b-compact",
+      apiBase: "http://127.0.0.1:8080/v1/",
+      completionOptions: {
+        model: "qwen4-35b-a3b-compact",
+        maxTokens: 2048,
+        sendReasoningContent: true,
+      },
+    });
+
+    await runLlmTest({
+      llm: openai,
+      methodToTest: "streamChat",
+      params: [
+        [
+          { role: "user", content: "Check the files" },
+          { role: "thinking", content: "I need to list files first." },
+          {
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              {
+                id: "call_001",
+                type: "function",
+                function: { name: "list_files", arguments: "{}" },
+              },
+            ],
+          },
+          { role: "tool", content: "[]", toolCallId: "call_001" },
+        ],
+        new AbortController().signal,
+      ],
+      expectedRequest: {
+        url: "http://127.0.0.1:8080/v1/chat/completions",
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer test-api-key",
+          "api-key": "test-api-key",
+        },
+        body: {
+          model: "qwen4-35b-a3b-compact",
+          messages: [
+            { role: "user", content: "Check the files" },
+            {
+              role: "assistant",
+              content: " ",
+              reasoning_content: "I need to list files first.",
+              tool_calls: [
+                {
+                  id: "call_001",
+                  type: "function",
+                  function: { name: "list_files", arguments: "{}" },
+                },
+              ],
+            },
+            { role: "tool", content: "[]", tool_call_id: "call_001" },
+          ],
+          stream: true,
+          max_tokens: 2048,
+        },
+      },
+      mockStream: [{ choices: [{ delta: { content: "Ok" } }] }],
+    });
+  });
+
   test("chat should send a valid request", async () => {
     const openai = new OpenAI({
       apiKey: "test-api-key",

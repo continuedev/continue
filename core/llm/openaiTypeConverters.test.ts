@@ -1,4 +1,8 @@
-import { toResponsesInput, isItemType } from "./openaiTypeConverters";
+import {
+  toChatBody,
+  toResponsesInput,
+  isItemType,
+} from "./openaiTypeConverters";
 import { ChatMessage } from "..";
 import type {
   EasyInputMessage,
@@ -845,6 +849,101 @@ describe("openaiTypeConverters", () => {
         const devMessages = getMessagesByRole(result, "developer");
         expect(devMessages.length).toBe(1);
       });
+    });
+  });
+
+  describe("toChatBody reasoning content", () => {
+    const toolLoopMessages: ChatMessage[] = [
+      { role: "user", content: "Check the files" },
+      { role: "thinking", content: "I need to list files first." },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "call_001",
+            type: "function",
+            function: { name: "list_files", arguments: "{}" },
+          },
+        ],
+      },
+      { role: "tool", content: "[]", toolCallId: "call_001" },
+    ];
+
+    it("adds reasoning_content from thinking messages when sendReasoningContent is true", () => {
+      const body = toChatBody(toolLoopMessages, {
+        model: "qwen4-35b-a3b-compact",
+        sendReasoningContent: true,
+      });
+      const assistant = body.messages.find(
+        (message) => message.role === "assistant",
+      ) as any;
+      expect(assistant.reasoning_content).toBe("I need to list files first.");
+      expect(assistant.tool_calls?.[0]?.function?.name).toBe("list_files");
+      expect(
+        body.messages.some((message) => (message as any).role === "thinking"),
+      ).toBe(false);
+    });
+
+    it("keeps dropping reasoning by default for other providers", () => {
+      const body = toChatBody(toolLoopMessages, {
+        model: "gpt-4o",
+      });
+      const assistant = body.messages.find(
+        (message) => message.role === "assistant",
+      ) as any;
+      expect(assistant.reasoning_content).toBeUndefined();
+    });
+
+    it("defaults reasoning_content to an empty string without thinking", () => {
+      const body = toChatBody(
+        [
+          { role: "user", content: "Hello" },
+          { role: "assistant", content: "Hi" },
+        ],
+        { model: "qwen4", sendReasoningContent: true },
+      );
+      const assistant = body.messages.find(
+        (message) => message.role === "assistant",
+      ) as any;
+      expect(assistant.reasoning_content).toBe("");
+    });
+
+    it("preserves reasoning_content for providers that always include it", () => {
+      const body = toChatBody(
+        toolLoopMessages,
+        { model: "deepseek-chat" },
+        { includeReasoningContentField: true },
+      );
+      const assistant = body.messages.find(
+        (message) => message.role === "assistant",
+      ) as any;
+      expect(assistant.reasoning_content).toBe("I need to list files first.");
+    });
+
+    it("lets an explicit model option override provider defaults", () => {
+      const body = toChatBody(
+        toolLoopMessages,
+        { model: "deepseek-chat", sendReasoningContent: false },
+        { includeReasoningContentField: true },
+      );
+      const assistant = body.messages.find(
+        (message) => message.role === "assistant",
+      ) as any;
+      expect(assistant.reasoning_content).toBeUndefined();
+    });
+
+    it("omits reasoning fields for Claude without signed reasoning details", () => {
+      const body = toChatBody(
+        toolLoopMessages,
+        { model: "claude-3-7-sonnet", sendReasoningContent: true },
+        { includeReasoningDetailsField: true },
+      );
+      const assistant = body.messages.find(
+        (message) => message.role === "assistant",
+      ) as any;
+      expect(assistant.reasoning_content).toBeUndefined();
+      expect(assistant.reasoning_details).toBeUndefined();
     });
   });
 });

@@ -58,22 +58,25 @@ function appendReasoningFieldsIfSupported(
 ) {
   const includeReasoning = !!providerFlags?.includeReasoningField;
   const includeReasoningDetails = !!providerFlags?.includeReasoningDetailsField;
-  const includeReasoningContent = !!providerFlags?.includeReasoningContentField;
+  // Per-model opt-in lets OpenAI-compatible providers replay reasoning_content.
+  // An explicit value overrides the provider's built-in default.
+  const includeReasoningContent =
+    options.sendReasoningContent ??
+    !!providerFlags?.includeReasoningContentField;
   if (!includeReasoning && !includeReasoningDetails && !includeReasoningContent)
     return;
 
   const hasThinkingContent = prevMessage && prevMessage.role === "thinking";
 
-  // DeepSeek Reasoner requires reasoning_content on every assistant message,
-  // even when no thinking message precedes it (e.g. resumed sessions).
-  // Default to empty string to avoid 400 "Missing reasoning_content field".
-  if (includeReasoningContent) {
-    msg.reasoning_content = hasThinkingContent
-      ? stripImages(prevMessage.content)
-      : "";
+  if (!hasThinkingContent) {
+    // DeepSeek Reasoner requires reasoning_content on every assistant message,
+    // even when no thinking message precedes it (e.g. resumed sessions).
+    // Default to empty string to avoid 400 "Missing reasoning_content field".
+    if (includeReasoningContent) {
+      msg.reasoning_content = "";
+    }
+    return;
   }
-
-  if (!hasThinkingContent) return;
 
   const reasoningDetailsValue =
     prevMessage.reasoning_details ||
@@ -98,6 +101,9 @@ function appendReasoningFieldsIfSupported(
     return;
   }
 
+  if (includeReasoningContent) {
+    msg.reasoning_content = stripImages(prevMessage.content);
+  }
   if (includeReasoningDetails && reasoningDetailsValue) {
     msg.reasoning_details = reasoningDetailsValue || [];
   }
