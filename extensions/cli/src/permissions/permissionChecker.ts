@@ -37,7 +37,7 @@ export function matchesToolPattern(
         const escaped = commandPattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
         // Convert * and ? to their regex equivalents
         const regexPattern = escaped.replace(/\*/g, ".*").replace(/\?/g, ".");
-        const regex = new RegExp(`^${regexPattern}$`);
+        const regex = new RegExp(`^${regexPattern}$`, "s");
         return regex.test(command);
       }
 
@@ -87,7 +87,7 @@ export function matchesArguments(
       const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
       // Convert * and ? to their regex equivalents
       const regexPattern = escaped.replace(/\*/g, ".*").replace(/\?/g, ".");
-      const regex = new RegExp(`^${regexPattern}$`);
+      const regex = new RegExp(`^${regexPattern}$`, "s");
 
       if (!regex.test(stringValue)) {
         return false;
