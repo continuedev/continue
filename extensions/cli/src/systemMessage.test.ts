@@ -4,6 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 vi.unmock("./systemMessage.js");
 const { constructSystemMessage } = await import("./systemMessage.js");
 
+// Spy on child_process so tests can assert the exact git commands run at startup
+vi.mock("child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("child_process")>();
+  return { ...actual, execSync: vi.fn(actual.execSync) };
+});
+
 // Mock the service container to avoid "No factory registered for service 'config'" error
 vi.mock("./services/ServiceContainer.js", () => ({
   serviceContainer: {
@@ -258,5 +264,23 @@ Rule 3: Third rule`;
     expect(result).toContain(
       "which means that your goal is to help the user investigate their ideas",
     );
+  });
+});
+
+describe("git status startup probe", () => {
+  it("disables core.fsmonitor so repository config cannot run commands", async () => {
+    const { execSync } = await import("child_process");
+    vi.mocked(execSync).mockClear();
+    vi.mocked(execSync).mockReturnValue("");
+
+    await constructSystemMessage("normal");
+
+    const commands = vi
+      .mocked(execSync)
+      .mock.calls.map((call) => String(call[0]));
+    expect(commands).toContain(
+      "git -c core.fsmonitor=false status --porcelain",
+    );
+    expect(commands).not.toContain("git status --porcelain");
   });
 });

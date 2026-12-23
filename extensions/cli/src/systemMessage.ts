@@ -30,7 +30,9 @@ function getGitStatus(): string {
     if (!isGitRepo()) {
       return "Not a git repository";
     }
-    const result = execSync("git status --porcelain", {
+    // Disable core.fsmonitor so `git status` never runs a command taken from
+    // the repository's own .git/config at startup (e.g. while Bash is excluded).
+    const result = execSync("git -c core.fsmonitor=false status --porcelain", {
       encoding: "utf-8",
       cwd: process.cwd(),
     });
