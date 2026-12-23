@@ -1214,6 +1214,8 @@ export interface BaseCompletionOptions {
   toolChoice?: ToolChoice;
   reasoning?: boolean;
   reasoningBudgetTokens?: number;
+  /** Send prior thinking content back as reasoning_content on assistant messages. */
+  sendReasoningContent?: boolean;
   promptCaching?: boolean;
 }
 

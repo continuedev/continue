@@ -193,6 +193,7 @@ Parameters that control the behavior of text generation and completion settings.
 - `useMmap`: For Ollama, this parameter allows the model to be mapped into memory. If disabled can enhance response time on low end devices but will slow down the stream.
 - `reasoning`: Enables thinking/reasoning for Anthropic Claude 3.7+ and some Ollama models.
 - `reasoningBudgetTokens`: Sets budget tokens for thinking/reasoning in Anthropic Claude 3.7+ models.
+- `sendReasoningContent`: Boolean to send prior thinking content back as `reasoning_content` on assistant messages for OpenAI-compatible providers that need it during tool calls. When no thinking block precedes an assistant message, an empty string is sent. Defaults to `false`. Currently applied by the core OpenAI-compatible provider.
 
 Example
 

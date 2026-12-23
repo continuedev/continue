@@ -310,6 +310,26 @@ describe("llmsFromModelConfig requestOptions merging", () => {
     });
   });
 
+  it("should pass sendReasoningContent through to model completion options", async () => {
+    const model: ModelConfig = {
+      name: "qwen-local",
+      provider: "openai",
+      model: "qwen4-35b-a3b-compact",
+      apiBase: "http://127.0.0.1:8080/v1",
+      defaultCompletionOptions: { sendReasoningContent: true },
+    };
+
+    const result = await llmsFromModelConfig({
+      model,
+      uniqueId: "test-id",
+      llmLogger: mockLLMLogger,
+      config: mockConfig,
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].completionOptions?.sendReasoningContent).toBe(true);
+  });
+
   it("should handle complex header merging scenarios", async () => {
     const model: ModelConfig = {
       name: "complex-headers",

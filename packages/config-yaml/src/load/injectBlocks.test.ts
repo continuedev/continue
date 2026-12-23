@@ -344,6 +344,7 @@ models:
     defaultCompletionOptions:
       temperature: 0.5
       stream: false
+      sendReasoningContent: true
 `;
 
     const blockId: PackageIdentifier = {
@@ -376,6 +377,7 @@ models:
     expect(model.model).toBe("llama3.1");
     expect(model.defaultCompletionOptions?.temperature).toBe(0.5);
     expect(model.defaultCompletionOptions?.stream).toBe(false);
+    expect(model.defaultCompletionOptions?.sendReasoningContent).toBe(true);
   });
 
   it("preserves non-input template variables", async () => {

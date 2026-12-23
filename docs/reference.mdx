@@ -110,6 +110,7 @@ The `models` section defines the language models used in your configuration. Mod
   - `stop`: An array of stop tokens that will terminate the completion.
   - `reasoning`: Boolean to enable thinking/reasoning for Anthropic Claude 3.7+ and some Ollama models.
   - `reasoningBudgetTokens`: Budget tokens for thinking/reasoning in Anthropic Claude 3.7+ models.
+  - `sendReasoningContent`: Boolean to send prior thinking content back as `reasoning_content` on assistant messages. When no thinking block precedes an assistant message, an empty string is sent. Enable this for OpenAI-compatible providers that need their own reasoning echoed across tool calls. Defaults to `false`. Currently applied by the core OpenAI-compatible provider.
   - `keepAlive`: For Ollama, the number of seconds to keep the model loaded after the last request (default: `1800`).
 
 - `requestOptions`: HTTP request options specific to the model.

@@ -85,6 +85,11 @@
           "title": "Reasoning Budget Tokens",
           "description": "Set budget tokens for thinking/reasoning in Anthropic Claude 3.7+ models",
           "type": "integer"
+        },
+        "sendReasoningContent": {
+          "title": "Send Reasoning Content",
+          "description": "Send prior thinking content back as reasoning_content on assistant messages for OpenAI-compatible providers that need it during tool calls",
+          "type": "boolean"
         }
       }
     },
