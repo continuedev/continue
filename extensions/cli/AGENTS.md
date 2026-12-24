@@ -23,10 +23,10 @@ This is a CLI tool for Continue Dev that provides an interactive AI-assisted dev
    - **TUI mode**: Terminal User Interface using Ink/React
    - **Standard mode**: Traditional readline-based chat interface
 
-2. **Authentication** (`src/auth/`): WorkOS-based authentication system
+2. **Authentication** (`src/auth/`): Hub auth has been removed; what is left keeps old call sites compiling
 
-   - `ensureAuth.ts`: Handles authentication flow
-   - `workos.ts`: WorkOS configuration and token management
+   - `authEnv.ts`: Path of the auth config file
+   - `workos.ts`: Auth config types and helpers (`AuthConfig` is always `null`)
 
 3. **Continue SDK Integration** (`src/continueSDK.ts`): Initializes the Continue SDK client with:
 
@@ -48,7 +48,7 @@ This is a CLI tool for Continue Dev that provides an interactive AI-assisted dev
    - Diff viewing
    - Exit tool (headless mode only)
 
-6. **MCP Integration** (`src/mcp.ts`): Model Context Protocol service for extended tool capabilities
+6. **MCP Integration** (`src/services/MCPService.ts`): Model Context Protocol service for extended tool capabilities
 
 7. **Hooks System** (`src/hooks/`): Event interception system for extending CLI behavior
    - `HookService.ts`: Service container integration, loads config and fires events
@@ -76,7 +76,7 @@ This is a CLI tool for Continue Dev that provides an interactive AI-assisted dev
 - Uses Vitest with TypeScript and ESM support
 - Configuration in `vitest.config.ts`
 - Tests should be written with `.test.ts` extension
-- No existing test files found - tests should be added when writing new functionality
+- Tests sit next to the code they cover (`src/**/*.test.ts`); add tests when writing new functionality
 - Run tests using `npm run test path/or/pattern`
 
 ### Build System
