@@ -1,0 +1,85 @@
+---
+title: "Sidehop"
+description: "Configure Sidehop with Continue to use DeepSeek, Kimi, GLM, Qwen, gpt-oss and other open models through one OpenAI-compatible API"
+---
+
+[Sidehop](https://sidehop.com) serves open models such as DeepSeek, Kimi, GLM, Qwen and gpt-oss through one OpenAI-compatible API, billed per token.
+
+<Info>
+  Create an account at [sidehop.com](https://sidehop.com/signup/) and get an API key from the
+  [dashboard](https://sidehop.com/dashboard/keys/).
+</Info>
+
+## Chat Model
+
+We recommend configuring **glm-5.3** as your chat model. It supports tool calling and streaming, so it works in Agent mode.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: GLM-5.3
+        provider: sidehop
+        model: glm-5.3
+        apiKey: <YOUR_SIDEHOP_API_KEY>
+        roles:
+          - chat
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "GLM-5.3",
+          "provider": "sidehop",
+          "model": "glm-5.3",
+          "apiKey": "<YOUR_SIDEHOP_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Models with tool calling
+
+These models support tool calling with streaming and a forced `tool_choice`, so they work in Agent mode. Models with `uncensored` or `abliterated` in the ID have refusals removed from the weights. Prices are USD per 1M tokens, from [sidehop.com/models](https://sidehop.com/models/).
+
+| Model ID | Lab | Context | Input | Output |
+| --- | --- | --- | --- | --- |
+| `deepseek-v4.1-flash-1214` | DeepSeek | 1M | $0.11 | $0.46 |
+| `kimi-k3.1-pro` | Moonshot AI | 1M | $0.60 | $3.00 |
+| `deepseek-v4.1-flash` | DeepSeek | 1M | $0.11 | $0.46 |
+| `deepseek-v4-pro` | DeepSeek | 1M | $0.75 | $1.50 |
+| `deepseek-v3.2` | DeepSeek | 160K | $0.14 | $0.21 |
+| `deepseek-v4.1-flash-1017` | DeepSeek | 1M | $0.07 | $0.28 |
+| `kimi-k3` | Moonshot AI | 1M | $0.90 | $4.50 |
+| `glm-5.3` | Z.ai | 1M | $0.35 | $1.40 |
+| `glm-5.3-flash` | Z.ai | 256K | $0.11 | $0.55 |
+| `minimax-m3.1-flash` | MiniMax | 1M | $0.11 | $0.43 |
+| `muse-ember-1.1` | Meta | 1M | $0.06 | $0.28 |
+| `mistral-5-flash` | Mistral AI | 1M | $0.05 | $0.14 |
+| `muse-glimmer-1.5` | Meta | 1M | $0.15 | $0.60 |
+| `gpt-oss-120b` | OpenAI | 128K | $0.10 | $0.40 |
+| `gpt-oss-20b` | OpenAI | 128K | $0.03 | $0.12 |
+| `qwen3.5-9b` | Alibaba | 256K | $0.09 | $0.14 |
+| `qwen3-235b-a22b-2507` | Alibaba | 128K | $0.07 | $0.35 |
+| `qwen4-35b-a3b` | Alibaba | 1M | $0.04 | $0.28 |
+| `gemma-4-31b` | Google | 256K | $0.05 | $0.15 |
+| `gemma-4-26b-a4b` | Google | 256K | $0.06 | $0.22 |
+| `deepseek-v4.1-flash-uncensored` | DeepSeek | 1M | $0.11 | $0.46 |
+| `glm-5.3-flash-uncensored` | Z.ai | 256K | $0.12 | $0.40 |
+| `abliterated-large-flash-v2` | Abliteration AI | 1M | $0.75 | $1.50 |
+| `abliterated-large-v2` | Abliteration AI | 1M | $1.85 | $3.10 |
+| `abliterated-large-flash` | Abliteration AI | 1M | $0.75 | $1.50 |
+| `deepseek-v4.1-flash-1017-uncensored` | DeepSeek | 1M | $0.20 | $0.82 |
+| `kimi-k3.1-pro-abliterated` | Moonshot AI | 1M | $1.10 | $5.50 |
+
+`GET https://api.sidehop.com/v1/models` returns the current list with prices and capabilities.
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/Sidehop.ts)

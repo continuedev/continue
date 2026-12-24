@@ -1250,6 +1250,26 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     ],
     apiKeyUrl: "https://cloud.siliconflow.cn/account/ak",
   },
+  sidehop: {
+    title: "Sidehop",
+    provider: "sidehop",
+    description:
+      "Sidehop serves open models such as DeepSeek, Kimi, GLM, Qwen and gpt-oss through one OpenAI-compatible API.",
+    longDescription:
+      "To get started with Sidehop, create an account at [sidehop.com](https://sidehop.com/signup/) and get an API key from the [dashboard](https://sidehop.com/dashboard/keys/).",
+    tags: [ModelProviderTags.RequiresApiKey, ModelProviderTags.OpenSource],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your Sidehop API key",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://sidehop.com/dashboard/keys/",
+  },
   tensorix: {
     title: "Tensorix",
     provider: "tensorix",
