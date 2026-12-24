@@ -1,0 +1,70 @@
+---
+title: "How to Configure Wireseal with Continue"
+sidebarTitle: "Wireseal"
+---
+
+<Info>
+  [Wireseal](https://wireseal.dev) is an open-source, zero-card verified free AI gateway that stacks recurring free tiers across multiple providers with automatic `402`/`429` failover (`wireseal/never-stop`), RAM-only `:redact` secret scrubbing, fail-closed `:zdr` routing, and Ed25519 cryptographic receipts.
+</Info>
+
+<Tip>
+  Create a free scoped API key at [wireseal.dev/keys](https://wireseal.dev/keys) or run `npx @wireseal/cli init --client continue` to generate your configuration automatically.
+</Tip>
+
+## Configuration
+
+Wireseal exposes a standard OpenAI-compatible API at `https://api.wireseal.dev/v1`. You can also append composable modifiers such as `:zdr`, `:redact`, `:compact`, `:fast`, or `:cache` to any model ID.
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: Wireseal Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: Wireseal Never-Stop (Auto Failover)
+      provider: openai
+      model: wireseal/never-stop:redact
+      apiBase: https://api.wireseal.dev/v1
+      apiKey: ${{ secrets.WIRESEAL_API_KEY }}
+      roles:
+        - chat
+        - edit
+        - apply
+
+    - name: Wireseal Fast ZDR
+      provider: openai
+      model: wireseal/fast:zdr
+      apiBase: https://api.wireseal.dev/v1
+      apiKey: ${{ secrets.WIRESEAL_API_KEY }}
+      roles:
+        - autocomplete
+  ```
+  </Tab>
+  <Tab title="JSON (Deprecated)">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "Wireseal Never-Stop",
+        "provider": "openai",
+        "model": "wireseal/never-stop:redact",
+        "apiBase": "https://api.wireseal.dev/v1",
+        "apiKey": "YOUR_WIRESEAL_API_KEY"
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## MCP Server (Optional)
+
+Wireseal also provides a Streamable HTTP MCP server at `https://api.wireseal.dev/mcp` (or local stdio bridge via `npx @wireseal/cli mcp`) for live model discovery, pool health inspection, and offline Ed25519 receipt verification.
+
+## Resources
+
+- [Wireseal Developer Docs](https://wireseal.dev/developers)
+- [Live Provider Observatory](https://wireseal.dev/observatory)
+- [GitHub Repository](https://github.com/arshiaxbt/wireseal)
