@@ -1,0 +1,74 @@
+---
+title: "How to Configure Jarbird with Continue"
+sidebarTitle: "Jarbird"
+---
+
+<Info>
+  [Jarbird](https://jarbird.com/) is an OpenRouter-compatible, cache-aware LLM API router (`https://jarbird.com/api/v1`) serving Claude (Opus 5.6, Sonnet 5.6), GPT, and Gemini models at 0% beta markup, capped at OpenRouter list prices.
+</Info>
+
+## Get an API Key
+
+1. Create an account at [jarbird.com/app/signup](https://jarbird.com/app/signup) (free starter credits are claimable in the dashboard within 7 days of signup; ongoing funding uses prepaid USDC/USDT top-ups with a `$1` minimum on Base, Polygon, or Arbitrum and 0% deposit fee).
+2. Create an API key (`jb_...`) in the dashboard.
+3. Check live model rates and admitted relay statuses keyless at [jarbird.com/compare/](https://jarbird.com/compare/).
+
+## Configuration
+
+Because Jarbird implements the OpenAI Chat Completions API (`/api/v1/chat/completions`), configure it in Continue using the built-in `openai` provider with `apiBase: https://jarbird.com/api/v1`:
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: Jarbird Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: Claude Sonnet 5.6 (Jarbird)
+      provider: openai
+      model: anthropic/claude-sonnet-5.6
+      apiBase: https://jarbird.com/api/v1
+      apiKey: ${{ secrets.JARBIRD_API_KEY }}
+      roles:
+        - chat
+        - edit
+        - apply
+
+    - name: Claude Opus 5.6 (Jarbird ZDR)
+      provider: openai
+      model: anthropic/claude-opus-5.6
+      apiBase: https://jarbird.com/api/v1
+      apiKey: ${{ secrets.JARBIRD_API_KEY }}
+      requestOptions:
+        extraBodyProperties:
+          provider:
+            zdr: true
+      roles:
+        - chat
+        - edit
+  ```
+  </Tab>
+  <Tab title="JSON (Deprecated)">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "Claude Sonnet 5.6 (Jarbird)",
+        "provider": "openai",
+        "model": "anthropic/claude-sonnet-5.6",
+        "apiBase": "https://jarbird.com/api/v1",
+        "apiKey": "YOUR_JARBIRD_API_KEY"
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## Notes & Privacy Boundaries
+
+- **Endpoint scope:** Jarbird serves synchronous OpenAI-compatible Chat Completions (`POST /api/v1/chat/completions`). It does not serve Anthropic `/v1/messages` or `/api/v1/responses`.
+- **Failover boundary:** Automatic relay failover applies **before streaming starts**.
+- **Relay privacy & ZDR:** Ordinary discount relays can observe and may log prompts and completions. For private repositories, secrets, or PII, pass `provider: { zdr: true }` via `requestOptions.extraBodyProperties` (routes off ordinary discount relays at OpenRouter list price) or use a direct vendor API. See [jarbird.com/safety/](https://jarbird.com/safety/).
+- **Prompt caching:** If your workflow relies on warm single-upstream prompt caches, compare break-even hit rates at [jarbird.com/pricing/prompt-caching/](https://jarbird.com/pricing/prompt-caching/).
