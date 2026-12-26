@@ -59,6 +59,7 @@ describe("normalizeRepoUrl", () => {
       "SSH://git@github.com:22/Owner/Repo.git",
       "SSH://git@github.com:owner/repo.git",
       "SSH://git@ssh.github.com:443/Owner/Repo.git/",
+      "SSH://git@ssh.github.com:owner/repo.git",
     ])("should normalize a GitHub SSH URL (%s)", (url) => {
       expect(normalizeRepoUrl(url)).toBe("https://github.com/owner/repo");
     });

@@ -45,7 +45,7 @@ export function normalizeRepoUrl(url: string): string {
       /^ssh:\/\/git@(?:ssh\.)?github\.com(?::\d+\/(?=[^/]+\/[^/?#]+)|\/)/i,
       "https://github.com/",
     )
-    .replace(/^ssh:\/\/git@github\.com:/i, "https://github.com/");
+    .replace(/^ssh:\/\/git@(?:ssh\.)?github\.com:/i, "https://github.com/");
 
   // Convert shorthand owner/repo to full URL
   if (
