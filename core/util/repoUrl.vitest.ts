@@ -20,6 +20,16 @@ describe("normalizeRepoUrl", () => {
         "https://github.com/owner/repo",
       );
     });
+
+    it.each([
+      "git@ssh.github.com:owner/repo.git",
+      "git@SSH.GITHUB.COM:Owner/Repo.git",
+    ])(
+      "should convert scp-like SSH to the alternate GitHub host (%s)",
+      (url) => {
+        expect(normalizeRepoUrl(url)).toBe("https://github.com/owner/repo");
+      },
+    );
   });
 
   describe("SSH protocol conversion", () => {
@@ -45,7 +55,11 @@ describe("normalizeRepoUrl", () => {
       "ssh://git@github.com:22/owner/repo.git",
       "ssh://git@github.com:443/owner/repo.git",
       "ssh://git@ssh.github.com:443/Owner/Repo.git/",
-    ])("should normalize a GitHub SSH URL with a port (%s)", (url) => {
+      "SSH://git@github.com/Owner/Repo.git",
+      "SSH://git@github.com:22/Owner/Repo.git",
+      "SSH://git@github.com:owner/repo.git",
+      "SSH://git@ssh.github.com:443/Owner/Repo.git/",
+    ])("should normalize a GitHub SSH URL (%s)", (url) => {
       expect(normalizeRepoUrl(url)).toBe("https://github.com/owner/repo");
     });
 
