@@ -20,6 +20,16 @@ describe("normalizeRepoUrl", () => {
         "https://github.com/owner/repo",
       );
     });
+
+    it.each([
+      "git@ssh.github.com:owner/repo.git",
+      "git@SSH.GITHUB.COM:Owner/Repo.git",
+    ])(
+      "should convert scp-like SSH to the alternate GitHub host (%s)",
+      (url) => {
+        expect(normalizeRepoUrl(url)).toBe("https://github.com/owner/repo");
+      },
+    );
   });
 
   describe("SSH protocol conversion", () => {
@@ -39,6 +49,31 @@ describe("normalizeRepoUrl", () => {
       expect(normalizeRepoUrl("ssh://git@github.com/owner/repo")).toBe(
         "https://github.com/owner/repo",
       );
+    });
+
+    it.each([
+      "ssh://git@github.com:22/owner/repo.git",
+      "ssh://git@github.com:443/owner/repo.git",
+      "ssh://git@ssh.github.com:443/Owner/Repo.git/",
+      "SSH://git@github.com/Owner/Repo.git",
+      "SSH://git@github.com:22/Owner/Repo.git",
+      "SSH://git@github.com:owner/repo.git",
+      "SSH://git@ssh.github.com:443/Owner/Repo.git/",
+      "SSH://git@ssh.github.com:owner/repo.git",
+    ])("should normalize a GitHub SSH URL (%s)", (url) => {
+      expect(normalizeRepoUrl(url)).toBe("https://github.com/owner/repo");
+    });
+
+    it("should keep a numeric owner in the legacy colon format", () => {
+      expect(normalizeRepoUrl("ssh://git@github.com:123/repo.git")).toBe(
+        "https://github.com/123/repo",
+      );
+    });
+
+    it("should leave other SSH hosts with ports on their original host", () => {
+      expect(
+        normalizeRepoUrl("ssh://git@github.com.example:22/owner/repo.git"),
+      ).toBe("ssh://git@github.com.example:22/owner/repo");
     });
   });
 
