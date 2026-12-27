@@ -41,6 +41,27 @@ function looksGenerated(value: string): boolean {
 const NAME_WORDS =
   "api[_-]?key|apikey|secret|token|passw(?:or)?d|passwd|pwd|credentials?|private[_-]?key|access[_-]?key|auth[_-]?token|client[_-]?secret";
 
+/**
+ * Query parameters that carry a signature, a session or a one-time code and
+ * whose name has none of NAME_WORDS (`env-secret-assignment` takes those, so
+ * one value is never reported by both rules).
+ */
+const QUERY_NAMES =
+  "sig|signature|x-amz-signature|x-goog-signature|key|code|auth|jwt|sessionid|sid";
+
+/** A character a query value can hold, as written in prose, markdown or JSON. */
+const QUERY_CHAR = String.raw`[^\s&#"'\x60<>)\]},;\\]`;
+
+/** The value as the server reads it: `%2B` and `%3D` back to `+` and `=`. */
+function percentDecoded(value: string): string {
+  if (!value.includes("%")) return value;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export const CONTEXTUAL_RULES: readonly SecretRule[] = [
   {
     id: "connection-string-password",
@@ -91,6 +112,40 @@ export const CONTEXTUAL_RULES: readonly SecretRule[] = [
       looksGenerated(value) && plausibleAssignedSecret(value, context),
     skipPaths: TEST_AND_EXAMPLE_PATHS,
     origin: "own (masker ASSIGN, scrubEnvironment names)",
+  },
+  {
+    id: "query-credential",
+    kind: "query-credential",
+    description:
+      "URL query parameter that carries a signature, a session or a code (?sig=, &X-Amz-Signature=, ?key=)",
+    class: "contextual",
+    confidence: "medium",
+    // A parameter starts after `?`, `&`, `;` or the `&` that JSON writes as an
+    // escape. The value stops at the next parameter, the fragment, a quote and
+    // the punctuation that closes a URL in prose, markdown or JSON; it never
+    // ends in the punctuation that ends a sentence.
+    regex: new RegExp(
+      String.raw`(?:[?&;]|&amp;|\\u0026)(?:${QUERY_NAMES})=(${QUERY_CHAR}{15,}(?![.!?:*])${QUERY_CHAR})`,
+      "gi",
+    ),
+    group: 1,
+    entropy: 3.5,
+    keywords: ["sig", "key=", "code=", "auth=", "jwt=", "sessionid=", "sid="],
+    // The shape tests read the decoded value: an encoded signature would
+    // otherwise look like a `%NAME%` reference, and encoded JSON would not look
+    // like code. A base64url value has `-` and `_` and is not a slug.
+    validate: (value, context) => {
+      const decoded = percentDecoded(value);
+      return (
+        looksGenerated(decoded) &&
+        plausibleAssignedSecret(decoded, context, { wordSlugsOnly: true })
+      );
+    },
+    // `key`, `code` and `sid` also name documents and pages: text that is used
+    // again keeps its links until the false-positive rate is measured.
+    recordsOnly: true,
+    skipPaths: TEST_AND_EXAMPLE_PATHS,
+    origin: "own (X16i)",
   },
   {
     id: "generic-secret",

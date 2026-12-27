@@ -68,15 +68,35 @@ export function looksLikeCodeOrReference(value: string): boolean {
   );
 }
 
+/** A slug of 3+ parts: `release-notes-2026`. */
+const SLUG = /^[A-Za-z0-9]+(?:[-._][A-Za-z0-9]+){2,}$/;
+/** A part a person writes: one case (`rc1`, `EU`), Capitalized or camelCase. */
+const WORD_PART = /^(?:[a-z0-9]+|[A-Z0-9]+|[a-z]*(?:[A-Z][a-z]+)+\d*)$/;
+
+export interface ShapeOptions {
+  /**
+   * Call a value a slug only when each part is a word. For places where a
+   * base64url value is expected: it has `-` and `_` and mixes cases.
+   */
+  wordSlugsOnly?: boolean;
+}
+
 /** A name, not a secret: dotted identifier, camelCase, snake_case words, version, UUID. */
-export function looksLikeIdentifierOrId(value: string): boolean {
+export function looksLikeIdentifierOrId(
+  value: string,
+  options: ShapeOptions = {},
+): boolean {
+  const slug =
+    SLUG.test(value) &&
+    (!options.wordSlugsOnly ||
+      value.split(/[-._]/).every((part) => WORD_PART.test(part)));
   return (
     DOTTED_IDENTIFIER.test(value) ||
     CAMEL.test(value) ||
     WORD_ONLY.test(value) ||
     VERSION.test(value) ||
     UUID.test(value) ||
-    /^[A-Za-z0-9]+(?:[-._][A-Za-z0-9]+){2,}$/.test(value) // slug of 3+ parts
+    slug
   );
 }
 
@@ -89,10 +109,14 @@ const STRONG_NAME_MIN_CLASSES = 3;
  * Whether `value`, found after `name`, has the shape of a generated secret.
  * `name` is the text before the value (the variable name and delimiter).
  */
-export function plausibleAssignedSecret(value: string, name = ""): boolean {
+export function plausibleAssignedSecret(
+  value: string,
+  name = "",
+  options: ShapeOptions = {},
+): boolean {
   if (looksLikeCodeOrReference(value)) return false;
   if (looksLikePath(value) || value.includes("://")) return false;
-  if (looksLikeIdentifierOrId(value)) return false;
+  if (looksLikeIdentifierOrId(value, options)) return false;
   if (isHexDigest(value) && DIGEST_NAME.test(name)) return false;
   if (STRONG_NAME.test(name)) {
     return (

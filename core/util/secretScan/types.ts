@@ -66,6 +66,11 @@ export interface SecretRule {
   outboundAction?: SecretAction;
   /** Files (by path) where the rule does not run: tests, fixtures, examples. */
   skipPaths?: readonly RegExp[];
+  /**
+   * The rule runs on records (logs, the audit trail, exports, file scans), not
+   * on text that is used again: plan files, loop progress and dropped files.
+   */
+  recordsOnly?: boolean;
   /** Where the rule came from (a gitleaks rule id, or `own`). */
   origin: string;
 }

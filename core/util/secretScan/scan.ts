@@ -30,6 +30,15 @@ export const DEFAULT_RULES: readonly SecretRule[] = [
   ...CONTEXTUAL_RULES,
 ];
 
+/**
+ * The rules for text that is used again rather than only kept as a record
+ * (`SecretRule.recordsOnly`): a wrong guess there breaks the text or refuses a
+ * file.
+ */
+export const REUSED_TEXT_RULES: readonly SecretRule[] = DEFAULT_RULES.filter(
+  (rule) => !rule.recordsOnly,
+);
+
 export const DEFAULT_ALLOW_MARKER = "secretscan:allow";
 
 const RANK: Record<SecretConfidence, number> = { high: 3, medium: 2, low: 1 };

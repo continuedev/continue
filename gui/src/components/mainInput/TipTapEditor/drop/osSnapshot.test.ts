@@ -205,6 +205,18 @@ describe("readSnapshot", () => {
     );
   });
 
+  it("attaches a file whose links carry ids under key, code or sid", async () => {
+    const id = "0AsaDhyyXNaFSdDJ2VUxtVGVWN1Yza1loU1RPVVU3OFE";
+    const file = textFile(
+      "notes.md",
+      `https://docs.example.org/spreadsheet/ccc?key=${id}&usp=sharing\n` +
+        `GET /cb?code=q7RmZ2xK9pLw4TnB6vHc8JdF3sYg5aUe\n`,
+    );
+    expect(await readSnapshot(file)).toEqual(
+      expect.objectContaining({ ok: true }),
+    );
+  });
+
   it("does not call ordinary code a secret", async () => {
     const code = [
       "import os",

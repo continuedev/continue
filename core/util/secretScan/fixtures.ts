@@ -221,6 +221,13 @@ export function secretCases(seed = 1): SecretCase[] {
       false,
       (v) => `const mySecretValue = "${v}";`,
     ),
+    mk(
+      "query-credential",
+      rnd(LOWER_HEX, 64),
+      false,
+      (v) =>
+        `GET https://bucket.internal/a.bin?X-Amz-Expires=300&X-Amz-Signature=${v}`,
+    ),
   ];
 }
 
