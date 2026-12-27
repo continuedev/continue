@@ -223,6 +223,16 @@ class IdeProtocolClient(
                         respond(null)
                     }
 
+                    // A LightVirtualFile is not on disk; `name` gives its language
+                    "openUntitledDocument" -> {
+                        val params = gsonService.gson.fromJson(
+                            dataElement.toString(),
+                            ShowVirtualFileParams::class.java
+                        )
+                        ide.showVirtualFile(params.name, params.content)
+                        respond(null)
+                    }
+
                     "showLines" -> {
                         val params = gsonService.gson.fromJson(
                             dataElement.toString(),

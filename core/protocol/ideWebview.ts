@@ -52,6 +52,14 @@ export type ToIdeFromWebviewProtocol = ToIdeFromWebviewOrCoreProtocol & {
   focusEditor: [undefined, void];
   toggleFullScreen: [{ newWindow?: boolean } | undefined, void];
   insertAtCursor: [{ text: string }, void];
+  /**
+   * Show text as a document that is not a file. VS Code opens an untitled
+   * document in `languageId`; JetBrains reads the language from `name`.
+   */
+  openUntitledDocument: [
+    { content: string; languageId: string; name: string },
+    void,
+  ];
   /** `html`, when set, is written beside the text as formatted text. */
   copyText: [{ text: string; html?: string }, void];
   "jetbrains/isOSREnabled": [undefined, boolean];

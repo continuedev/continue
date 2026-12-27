@@ -39,6 +39,8 @@ export interface VerticalDiffHandlerOptions {
     failed?: boolean,
     /** With "closed": some of the diff was accepted and the rest rejected */
     partlyRejected?: boolean,
+    /** With "closed": fileContent is the file with the edit kept */
+    fileWritten?: boolean,
   ) => void;
   streamId?: string;
 }
@@ -248,6 +250,8 @@ export class VerticalDiffHandler implements vscode.Disposable {
       !!outcome.rejected,
       this.failed,
       !!outcome.partlyRejected,
+      // Kept blocks stay in the file when the rest is rejected
+      !this.failed && (accept || !!outcome.partlyRejected),
     );
 
     this.cancelled = true;
@@ -446,6 +450,7 @@ export class VerticalDiffHandler implements vscode.Disposable {
         status === "closed" && this.rejectedBlock && !this.acceptedBlock,
         false,
         status === "closed" && this.rejectedBlock && this.acceptedBlock,
+        status === "closed" && this.acceptedBlock,
       );
     }
   }

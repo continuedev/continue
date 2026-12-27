@@ -302,6 +302,7 @@ export class VerticalDiffManager {
           rejected,
           failed,
           partlyRejected,
+          fileWritten,
         ) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
@@ -313,6 +314,7 @@ export class VerticalDiffManager {
             ...(rejected ? { rejected } : {}),
             ...(failed ? { failed } : {}),
             ...(partlyRejected ? { partlyRejected } : {}),
+            ...(fileWritten ? { fileWritten } : {}),
           }),
         streamId,
       },
@@ -408,6 +410,7 @@ export class VerticalDiffManager {
           rejected,
           failed,
           partlyRejected,
+          fileWritten,
         ) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
@@ -419,6 +422,7 @@ export class VerticalDiffManager {
             ...(rejected ? { rejected } : {}),
             ...(failed ? { failed } : {}),
             ...(partlyRejected ? { partlyRejected } : {}),
+            ...(fileWritten ? { fileWritten } : {}),
           }),
         streamId,
       },
@@ -562,6 +566,7 @@ export class VerticalDiffManager {
           rejected,
           failed,
           partlyRejected,
+          fileWritten,
         ) =>
           streamId &&
           void this.webviewProtocol.request("updateApplyState", {
@@ -574,6 +579,7 @@ export class VerticalDiffManager {
             ...(rejected ? { rejected } : {}),
             ...(failed ? { failed } : {}),
             ...(partlyRejected ? { partlyRejected } : {}),
+            ...(fileWritten ? { fileWritten } : {}),
           }),
         streamId,
       },

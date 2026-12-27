@@ -79,6 +79,9 @@ describe("processDiff says when the person rejected the diff", () => {
       "updateApplyState",
       expect.objectContaining({ status: "closed", rejected: true }),
     );
+    for (const call of (f.sidebar.webviewProtocol.request as any).mock.calls) {
+      expect(call[1].fileWritten).toBeUndefined();
+    }
   });
 
   it("an accept does neither", async () => {
@@ -94,5 +97,6 @@ describe("processDiff says when the person rejected the diff", () => {
     )[1];
     expect(closed.status).toBe("closed");
     expect(closed.rejected).toBeUndefined();
+    expect(closed.fileWritten).toBe(true);
   });
 });

@@ -34,6 +34,7 @@ class MessageTypes {
             "getGitRootPath",
             "getFileStats",
             "insertAtCursor",
+            "openUntitledDocument",
             "applyToFile",
             "showToast",
             "openUrl",
