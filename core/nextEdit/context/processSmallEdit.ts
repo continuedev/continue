@@ -9,10 +9,9 @@ import type { BeforeAfterDiff } from "./diffFormatting";
 import { createDiff, DiffFormatType } from "./diffFormatting";
 import { processNextEditData } from "./processNextEditData";
 
-// core.ts の EditAggregator コールバックから `void processSmallEdit(...)` で呼ばれる fire-and-forget で、
-// 同期例外を集約経路に伝播させないため async 境界を意図的に維持する。
-/* eslint-disable @typescript-eslint/require-await -- fire-and-forget 呼び出しの同期例外分離のため async を維持 */
-export const processSmallEdit = async (
+// core.ts の EditAggregator コールバックから呼ばれる fire-and-forget である。
+// 同期例外は呼び出し側で捕捉するため、ここでは async 境界を作らない。
+export const processSmallEdit = (
   beforeAfterdiff: BeforeAfterDiff,
   cursorPosBeforeEdit: Position,
   cursorPosAfterPrevEdit: Position,
@@ -41,6 +40,7 @@ export const processSmallEdit = async (
     );
   }
 
+  // processNextEditData 側で失敗を捕捉済みの fire-and-forget。
   void processNextEditData({
     filePath: beforeAfterdiff.filePath,
     beforeContent: beforeAfterdiff.beforeContent,
@@ -55,4 +55,3 @@ export const processSmallEdit = async (
     workspaceDir: currentData.workspaceDir,
   });
 };
-/* eslint-enable @typescript-eslint/require-await */

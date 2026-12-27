@@ -887,18 +887,12 @@ export class Core {
         (uri) => !isColocatedRulesFile(uri),
       );
 
-      if (colocatedRulesUris) {
+      if (colocatedRulesUris.length > 0) {
         const rulesCache = CodebaseRulesCache.getInstance();
-        void Promise.all(
-          // CodebaseRulesCache.remove は同期メソッドなので、Promise.all の要素を
-          // Promise に揃えるために async 矢印で包む（await-thenable 対策）
-          // eslint-disable-next-line @typescript-eslint/require-await -- Promise.all の要素を Promise に揃えるための意図的な async で、本体に await は持たせられない
-          colocatedRulesUris.map(async (uri) => {
-            rulesCache.remove(uri);
-          }),
-        ).then(() => {
-          void this.configHandler.reloadConfig("Codebase rule file deleted");
-        });
+        for (const uri of colocatedRulesUris) {
+          rulesCache.remove(uri);
+        }
+        void this.configHandler.reloadConfig("Codebase rule file deleted");
       }
 
       // If it's a local config being deleted, we want to reload all configs so it disappears from the list
@@ -985,14 +979,18 @@ export class Core {
           cursorPosBeforeEdit: Position,
           cursorPosAfterPrevEdit: Position,
         ) => {
-          void processSmallEdit(
-            beforeAfterdiff,
-            cursorPosBeforeEdit,
-            cursorPosAfterPrevEdit,
-            data.configHandler,
-            data.getDefsFromLspFunction,
-            this.ide,
-          );
+          try {
+            processSmallEdit(
+              beforeAfterdiff,
+              cursorPosBeforeEdit,
+              cursorPosAfterPrevEdit,
+              data.configHandler,
+              data.getDefsFromLspFunction,
+              this.ide,
+            );
+          } catch (error) {
+            console.error("Failed to process small edit:", error);
+          }
         },
       );
 
