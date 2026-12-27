@@ -217,6 +217,7 @@ export function policyDenialContent(
 ): string {
   if (
     source === "shell-hint" ||
+    source === "web-secret" ||
     (denialMessage?.includes("The command was not run") ?? false)
   ) {
     return denialMessage ?? "";
@@ -1015,7 +1016,7 @@ async function decideToolApproval(
           approved: false,
           denialReason: "policy",
           denialMessage: verdict.reason,
-          ...(verdict.source === "shell-hint"
+          ...(verdict.source === "shell-hint" || verdict.source === "web-secret"
             ? { denialSource: verdict.source }
             : {}),
         };

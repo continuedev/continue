@@ -228,6 +228,7 @@ const CORE_TO_CLI: Record<string, string> = {
 /** Built-in rules and the areas they act in. */
 const BUILTIN_AREAS: Record<BuiltinRuleId, PolicyArea[]> = {
   "protect-secrets": ["context", "tools", "edits"],
+  "protect-web-queries": ["tools"],
   "protect-config": ["tools", "edits"],
   "protect-network-paths": ["context", "tools"],
   "refuse-dangerous-commands": ["tools"],

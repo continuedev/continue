@@ -55,6 +55,8 @@ export type DecisionSource =
   | "safety-floor"
   | "tainted-session"
   | "secret-egress"
+  // A search query or URL with a secret in it, which is not sent
+  | "web-secret"
   | "shell-hint"
   | "permissive"
   | "idgaf"

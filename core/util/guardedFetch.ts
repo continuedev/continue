@@ -162,6 +162,12 @@ export interface GuardedFetchOptions {
    * (ROADMAP B56).
    */
   allowRedirectHost?: (host: string) => boolean;
+  /**
+   * The `protect-web-queries` check is off: a redirect may keep the kinds of
+   * secret the start URL was already sent with. One the server adds is still
+   * refused.
+   */
+  allowSecretInUrl?: boolean;
 }
 
 type Init = Record<string, unknown> & {
@@ -247,6 +253,7 @@ function checkLocation(
   next: URL,
   visited: Set<string>,
   from: { host: string; hops: number; cookieHops: number },
+  sentKinds: readonly string[],
 ): void {
   if (next.protocol !== "http:" && next.protocol !== "https:") {
     throw new FetchRefusedError(
@@ -258,7 +265,7 @@ function checkLocation(
       `Refused to follow a redirect to a URL with a user name or password in it (${next.host})`,
     );
   }
-  const kinds = secretKindsInUrl(next);
+  const kinds = secretKindsInUrl(next).filter((k) => !sentKinds.includes(k));
   if (kinds.length) {
     throw new FetchRefusedError(
       `Refused to follow a redirect to a URL that contains what looks like a credential (${kinds.join(", ")})`,
@@ -332,6 +339,7 @@ export async function fetchWithGuardedRedirects(
   // Redirects that set a cookie: this fetch keeps none (TODO(WB39): the
   // per-fetch host-only jar, IS-1, changes what counts here)
   let cookieHops = 0;
+  const sentKinds = options.allowSecretInUrl ? secretKindsInUrl(start) : [];
   for (let hop = 0; ; hop++) {
     let resp: any;
     try {
@@ -378,11 +386,12 @@ export async function fetchWithGuardedRedirects(
     }
 
     const next = new URL(location, current);
-    checkLocation(next, visited, {
-      host: current.host,
-      hops: hop + 1,
-      cookieHops,
-    });
+    checkLocation(
+      next,
+      visited,
+      { host: current.host, hops: hop + 1, cookieHops },
+      sentKinds,
+    );
     if (
       options.allowRedirectHost &&
       !options.allowRedirectHost(next.hostname)

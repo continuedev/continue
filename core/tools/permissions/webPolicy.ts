@@ -2,7 +2,9 @@ import type { ToolPolicy } from "@continuedev/terminal-security";
 import {
   cloudMetadataReason,
   cloudMetadataRefusal,
+  fetchUrlSecretRefusal,
   secretKindsInUrl,
+  searchQuerySecretRefusal,
 } from "../../util/fetchUrlSafety";
 import { hostTrusted } from "./askProtections";
 import { normalizeHost } from "./destinations";
@@ -714,6 +716,14 @@ function unsafeUrlsOn(input: EvaluateInput): boolean {
   return builtinRuleOn(input.approval, "refuse-unsafe-urls");
 }
 
+/** Why this call's query or URL is not sent, while `protect-web-queries` is on. */
+function webSecretRefusalOf(input: EvaluateInput): string | undefined {
+  if (!builtinRuleOn(input.approval, "protect-web-queries")) return undefined;
+  return SEARCH_TOOL_NAMES.has(input.toolName)
+    ? searchQuerySecretRefusal(input.toolName, input.parsedArgs.query)
+    : fetchUrlSecretRefusal(input.toolName, input.parsedArgs.url);
+}
+
 /** The source a Web decision is shown with, by the step that decided. */
 function sourceOf(
   decision: WebDecision,
@@ -773,6 +783,16 @@ export function applyWebArea(
 ): ToolPolicyResult {
   if (!isWebToolName(input.toolName) || !input.tool) return result;
   if (input.basePolicy === "disabled") return result;
+  const secret = webSecretRefusalOf(input);
+  if (secret) {
+    const { protection: _p, rule: _r, ...rest } = result;
+    return {
+      ...rest,
+      policy: "disabled",
+      source: "web-secret",
+      reason: secret,
+    };
+  }
   const web = effectiveWebLevel(input.approval?.levels, input.web);
   // A caller that sends no levels and no web context: only the hard checks,
   // so a caller from before the Web area sees nothing else change

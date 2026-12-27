@@ -4,6 +4,7 @@ import {
   secretValuesFromEnv,
   shannonEntropy,
 } from "./secretScan";
+import { envCredentialsIn } from "./secretScan/queryEnvValues";
 import { classifyHost } from "./networkAddress";
 import { isPublicTld } from "./publicTlds";
 import {
@@ -42,17 +43,79 @@ function decoded(value: string): string {
   }
 }
 
+/** A percent-encoded key is still the key. */
+function bothSpellings(sent: string): string {
+  return `${sent}\n${decoded(sent)}`;
+}
+
+/**
+ * Rule kinds of secret-shaped values in text that is about to be sent to
+ * another server. The kinds never hold the value. The `secretscan:allow`
+ * marker is for files and does not apply: the model writes this text, so it
+ * could write the marker too.
+ */
+export function secretKindsInText(
+  sent: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string[] {
+  const text = bothSpellings(sent);
+  const known = knownValueMatcher(secretValuesFromEnv(env));
+  const kinds = scanText(text, "outbound", { known, allowMarker: "" }).map(
+    (f) =>
+      f.kind === "known-value" ? "a secret from your environment" : f.kind,
+  );
+  return [...new Set(kinds)];
+}
+
 /** Rule kinds of secret-shaped values in the part of the URL a server receives. */
 export function secretKindsInUrl(
   url: URL,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string[] {
-  const sent = `${url.pathname}${url.search}`;
-  // Scan both spellings: a percent-encoded key is still the key
-  const text = `${sent}\n${decoded(sent)}`;
-  const known = knownValueMatcher(secretValuesFromEnv(env));
-  const kinds = scanText(text, "outbound", { known }).map((f) => f.kind);
-  return [...new Set(kinds)];
+  return secretKindsInText(`${url.pathname}${url.search}`, env);
+}
+
+/**
+ * Why a web search query the model wrote is not sent, or undefined. The text
+ * is read by the person and the model: it names the tool and the kind of
+ * secret, never the value, and says what to change.
+ */
+export function searchQuerySecretRefusal(
+  toolName: string,
+  query: unknown,
+): string | undefined {
+  if (typeof query !== "string") return undefined;
+  const text = bothSpellings(query);
+  // Key shapes, and the environment's values under the narrower rule for prose
+  const names = envCredentialsIn(text, process.env);
+  const kinds = [
+    ...new Set(
+      scanText(text, "outbound", { allowMarker: "" }).map((f) => f.kind),
+    ),
+    ...names.map((n) => `the value of the environment variable ${n}`),
+  ];
+  if (!kinds.length) return undefined;
+  const ordinary = names.length
+    ? " If that value is an ordinary word and not a secret, tell the person: they can turn off the Never send a secret in a web search or URL switch."
+    : "";
+  return `Refused: the query given to ${toolName} contains what looks like a credential (${kinds.join(", ")}). It was not sent. Remove the credential from the query and describe what you are looking for without its value.${ordinary}`;
+}
+
+/** The same for the URL given to a fetch tool, its query string included. */
+export function fetchUrlSecretRefusal(
+  toolName: string,
+  rawUrl: unknown,
+): string | undefined {
+  if (typeof rawUrl !== "string") return undefined;
+  let url: URL;
+  try {
+    url = new URL(rawUrl.trim());
+  } catch {
+    return undefined;
+  }
+  const kinds = secretKindsInUrl(url);
+  if (!kinds.length) return undefined;
+  return `Refused: the URL given to ${toolName} contains what looks like a credential (${kinds.join(", ")}). It was not fetched. Remove the credential from the URL's path and query string, or use a page that does not need it.`;
 }
 
 /** Throws, without quoting the value, when the URL carries a secret. */
