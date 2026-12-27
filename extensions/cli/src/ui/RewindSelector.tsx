@@ -25,6 +25,12 @@ export interface RewindSelectorProps {
     confirmChanged: boolean,
   ) => void;
   onRedo: (confirmChanged: boolean) => void;
+  /**
+   * "Fork from before this prompt": carry on in a new session that holds the
+   * conversation before this entry. The choice is offered only when `canFork` says so.
+   */
+  onFork?: (entry: RewindEntry) => void;
+  canFork?: (entry: RewindEntry) => boolean;
   onExit: () => void;
   /** The agent is working: nothing may change under it */
   busy?: boolean;
@@ -32,6 +38,17 @@ export interface RewindSelectorProps {
   /** Rows of the list shown at once */
   pageSize?: number;
 }
+
+/** A choice of the actions phase: a rewind mode, or the fork. */
+type RewindAction = RewindMode | "fork";
+
+export const FORK_LABEL =
+  "Fork from before this prompt: carry on in a new session (this one and the files stay as they are)";
+
+const ACTION_LABELS: Record<RewindAction, string> = {
+  ...MODE_LABELS,
+  fork: FORK_LABEL,
+};
 
 type Phase =
   | { kind: "list" }
@@ -66,8 +83,9 @@ function Changed({ items, cwd }: { items: RewindItem[]; cwd: string }) {
 
 /**
  * `/rewind`: pick a prompt, then restore the files the agent wrote since,
- * rewind the conversation to before it, or both. `r` redoes the last rewind.
- * Keyboard only.
+ * rewind the conversation to before it, or both, or fork the conversation
+ * from before it into a new session. `r` redoes the last rewind. Keyboard
+ * only.
  */
 export function RewindSelector({
   entries,
@@ -75,6 +93,8 @@ export function RewindSelector({
   redoPreview,
   onRewind,
   onRedo,
+  onFork,
+  canFork,
   onExit,
   busy = false,
   cwd = process.cwd(),
@@ -85,8 +105,11 @@ export function RewindSelector({
   const [action, setAction] = useState(0);
   const redoItems = useMemo(() => redoPreview(), [redoPreview]);
 
-  const modes =
+  const modes: RewindAction[] =
     phase.kind === "actions" ? availableModes(phase.entry, phase.items) : [];
+  if (phase.kind === "actions" && onFork && canFork?.(phase.entry)) {
+    modes.push("fork");
+  }
 
   /** Run now, or ask first when a file changed outside the agent. */
   const guarded = (items: RewindItem[], run: (confirm: boolean) => void) => {
@@ -97,9 +120,14 @@ export function RewindSelector({
     }
   };
 
-  const choose = (mode: RewindMode) => {
+  const choose = (mode: RewindAction) => {
     if (phase.kind !== "actions") return;
     const { entry, items } = phase;
+    // No file is restored, so there is nothing to confirm
+    if (mode === "fork") {
+      onFork?.(entry);
+      return;
+    }
     if (mode === "conversation") {
       onRewind(entry, mode, false);
       return;
@@ -134,7 +162,7 @@ export function RewindSelector({
       } else if (key.downArrow || input === "j") {
         setAction((a) => Math.min(modes.length - 1, a + 1));
       } else if (key.return && modes[action]) choose(modes[action]);
-      else if (/^[1-3]$/.test(input) && modes[Number(input) - 1]) {
+      else if (/^[1-4]$/.test(input) && modes[Number(input) - 1]) {
         choose(modes[Number(input) - 1]);
       }
       return;
@@ -198,14 +226,17 @@ export function RewindSelector({
           {modes.map((mode, i) => (
             <Text key={mode} color={i === action ? "blue" : undefined}>
               {i === action ? "➤ " : "  "}
-              {i + 1}. {MODE_LABELS[mode]}
+              {i + 1}. {ACTION_LABELS[mode]}
             </Text>
           ))}
         </Box>
         <Box marginTop={1}>
           <Text color="gray">{NOT_COVERED_NOTE}</Text>
         </Box>
-        <Text color="gray">↑/↓ or 1-3 to choose · Enter to run · Esc back</Text>
+        <Text color="gray">
+          ↑/↓ or {modes.length > 1 ? `1-${modes.length}` : "1"} to choose ·
+          Enter to run · Esc back
+        </Text>
       </Box>
     );
   }
