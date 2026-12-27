@@ -2833,6 +2833,12 @@ export interface ToolExtras {
    */
   allowSecretFiles?: boolean;
   /**
+   * Set when the caller knows whether the protect-web-queries check is off for
+   * this run: true sends a search query or URL without scanning it. Absent
+   * leaves it to the switch in permissions.yaml.
+   */
+  allowSecretQueries?: boolean;
+  /**
    * What run_terminal_command does when a command's output looks like a
    * runaway, from the Tools policy level ("stop" or "keep-running").
    */

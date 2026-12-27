@@ -60,6 +60,21 @@ export function secretFilesAllowed(): boolean {
   }
 }
 
+/**
+ * Whether the protect-web-queries check is off for this run (`--auto` and
+ * `--policy` included), or undefined to leave it to permissions.yaml.
+ */
+export function secretQueriesAllowed(): boolean | undefined {
+  try {
+    const mode = services.toolPermissions.getCurrentMode();
+    return approvalExtras(mode).builtin?.["protect-web-queries"] === false
+      ? true
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** True when `child` is `parent` or inside it. Case-insensitive on Windows, as the file system is. */
 function isInside(parent: string, child: string): boolean {
   const rel = path.relative(parent, child);

@@ -90,6 +90,8 @@ export interface UrlFetchOptions {
    * tool asks for approval first; a person who types one meant it).
    */
   guardRedirects?: boolean;
+  /** The `protect-web-queries` check is off: a model's URL is not scanned. */
+  allowSecretInUrl?: boolean;
   /** For the favicon lookup, which does not go through `fetchFn`. */
   requestOptions?: RequestOptions;
   /** Byte ceiling for the body after decoding. Default: the person's config, else 2 MiB. */
@@ -133,7 +135,7 @@ export async function getUrlContextItems(
     // Before any network call, and for typed and model-chosen URLs alike
     assertFetchableScheme(startUrl);
     assertNoUserinfo(startUrl);
-    if (byModel) assertNoSecretInUrl(startUrl);
+    if (byModel && !options.allowSecretInUrl) assertNoSecretInUrl(startUrl);
   } catch (e) {
     throw toOutcomeError(e, ctx);
   }
@@ -149,6 +151,7 @@ export async function getUrlContextItems(
     deadlineMs,
     guard: {
       classify: classifyFetchTarget,
+      allowSecretInUrl: options.allowSecretInUrl,
       ...(options.allowRedirectHost
         ? { allowRedirectHost: options.allowRedirectHost }
         : {}),

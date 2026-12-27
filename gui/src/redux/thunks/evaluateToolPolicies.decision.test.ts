@@ -109,6 +109,19 @@ describe("decision chip data", () => {
     });
   });
 
+  it("lists a call refused for a secret without the call's own text", async () => {
+    const { actions } = await run({
+      policy: OFF,
+      source: "web-secret",
+      reason: "Refused: it holds a credential.",
+      displayValue: "search ghp_value",
+    });
+    const [b] = named(actions, "addBlockedCall");
+    expect(b.payload.summary).toBe("run_terminal_command");
+    expect(b.payload.parsedArgs).toEqual({});
+    expect(JSON.stringify(b.payload)).not.toContain("ghp_value");
+  });
+
   it("records the reviewer's refusal with its category", async () => {
     const { actions } = await run(
       { policy: ASK },

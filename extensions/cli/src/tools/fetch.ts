@@ -13,6 +13,7 @@ import {
 } from "../util/truncateOutput.js";
 
 import { Tool } from "./types.js";
+import { secretQueriesAllowed } from "./workspaceBoundary.js";
 
 // Output truncation defaults
 const DEFAULT_FETCH_MAX_CHARS = 20000;
@@ -140,7 +141,10 @@ export async function fetchWithOutcome(args: {
     let cut = 0;
     const contextItems = await fetchUrlContentImpl(
       { url },
-      { fetch: guardedToolFetch(loadedConfig()) } as ToolExtras,
+      {
+        fetch: guardedToolFetch(loadedConfig()),
+        allowSecretQueries: secretQueriesAllowed(),
+      } as ToolExtras,
       (page) => {
         const { output, wasTruncated } = truncateOutputFromEnd(page, maxChars);
         if (!wasTruncated) return page;

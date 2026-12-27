@@ -13,9 +13,12 @@ import {
 import { getWebConfig } from "../../util/webConfig";
 import { outcomeItem, WebOutcomeError } from "../../util/web/fetchOutcome";
 import type { BrowserTail } from "../../util/web/outcomes";
+import { fetchUrlSecretRefusal } from "../../util/fetchUrlSafety";
+import { refusedOutcome } from "../../util/web/outcomes";
 import { getStringArg } from "../parseArgs";
 import { hostTrusted } from "../permissions/askProtections";
 import { isUserPublishedHost } from "../permissions/publishHosts";
+import { builtinSwitchOff } from "../permissions/secretSwitch";
 import { readUserTrustedDomains } from "../permissions/userTrustedDomains";
 
 const DEFAULT_FETCH_URL_CHAR_LIMIT = 20000;
@@ -31,6 +34,20 @@ export const fetchUrlContentImpl = async (
   cutPage?: (content: string) => string,
 ): Promise<ContextItem[]> => {
   const url = getStringArg(args, "url");
+
+  // The last check before anything is sent; the permission layer refuses the
+  // same call earlier when it runs (webPolicy.ts)
+  const checked = webSecretsChecked(extras.allowSecretQueries);
+  const refusal = checked
+    ? fetchUrlSecretRefusal(extras.tool?.function.name ?? "Fetch", url)
+    : undefined;
+  if (refusal) {
+    // The origin only: the item is kept with the session and shows its URL
+    const { origin } = new URL(url.trim());
+    return [
+      outcomeItem(refusedOutcome({ message: refusal }), undefined, origin),
+    ];
+  }
 
   // TODO(WB42): the repeat guard answers a repeated call from the session's
   // record (and refuses the third with `repeat`) before anything is fetched.
@@ -53,6 +70,7 @@ export const fetchUrlContentImpl = async (
   try {
     contextItems = await getUrlContextItems(url, extras.fetch, {
       guardRedirects: true,
+      allowSecretInUrl: !checked,
       callId: extras.toolCallId,
       browser: browserTail(extras.config?.tools),
       ...(confined
@@ -143,6 +161,15 @@ export function browserTail(
   return found.kind === "configured"
     ? { kind: "configured", server: found.server }
     : { kind: "none" };
+}
+
+/**
+ * Whether the `protect-web-queries` check scans what the model sends. The
+ * caller's own answer for this run wins (the CLI's flags); without one the
+ * switch in permissions.yaml decides, and absent means on.
+ */
+export function webSecretsChecked(allowSecretQueries?: boolean): boolean {
+  return !(allowSecretQueries ?? builtinSwitchOff("protect-web-queries"));
 }
 
 /** The item's own name once the title is inside the markers. */
