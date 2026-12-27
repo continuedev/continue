@@ -121,7 +121,7 @@ jobs:
 
       - name: Check code formatting with Prettier
         run: |
-          node --test scripts/ci/format.test.mjs scripts/ci/doctor-dev.test.mjs scripts/util/openWeightModelCards.test.mjs
+          node --test scripts/ci/format.test.mjs scripts/ci/doctor-dev.test.mjs scripts/util/openWeightModelCards.test.mjs scripts/ci/dependabot-config.test.mjs
           node scripts/ci/format.mjs --check
 
   core-checks:

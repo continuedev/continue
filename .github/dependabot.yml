@@ -21,9 +21,12 @@ updates:
       - "/packages/openai-adapters"
       - "/packages/terminal-security"
     schedule:
-      interval: weekly
-      day: monday
-    open-pull-requests-limit: 10
+      interval: monthly
+    open-pull-requests-limit: 3
+    # A release must be this many days old before Dependabot proposes it (version updates).
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     labels:
       - dependencies
     ignore:
@@ -81,9 +84,19 @@ updates:
       - dependency-name: sqlite3
         update-types: ["version-update:semver-major"]
     groups:
+      # The Vercel AI SDK core (`ai`) and its providers (`@ai-sdk/*`) are released as a set and a
+      # major of one needs the matching major of the others, so every update level, majors
+      # included, arrives in one PR. Listed first; npm-minor-patch excludes the same patterns.
+      ai-sdk:
+        patterns:
+          - "ai"
+          - "@ai-sdk/*"
       # Minor/patch bumps are batched into one PR per directory; majors stay
       # individual so they can be reviewed (and reverted) on their own.
       npm-minor-patch:
+        exclude-patterns:
+          - "ai"
+          - "@ai-sdk/*"
         update-types:
           - minor
           - patch
@@ -95,6 +108,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # github-actions supports `default-days` only, not the semver-* cooldown keys.
+    cooldown:
+      default-days: 7
     labels:
       - dependencies
     groups:
@@ -107,8 +123,11 @@ updates:
   - package-ecosystem: cargo
     directory: "/sync"
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     labels:
       - dependencies
     groups:
@@ -117,11 +136,14 @@ updates:
           - minor
           - patch
 
+  # Version updates are off for gradle, docker and pip: `open-pull-requests-limit: 0` stops
+  # version-update PRs, while security updates have their own fixed limit and still arrive.
+  # The entries stay so that labels (and a later re-enable) need only the limit changed.
   - package-ecosystem: gradle
     directory: "/extensions/intellij"
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    open-pull-requests-limit: 0
     labels:
       - dependencies
 
@@ -129,6 +151,7 @@ updates:
     directory: "/manual-testing-sandbox"
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
     labels:
       - dependencies
 
@@ -136,5 +159,6 @@ updates:
     directory: "/manual-testing-sandbox"
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
     labels:
       - dependencies
