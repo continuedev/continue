@@ -6,14 +6,15 @@ import { terminalEnvironment } from "core/util/terminalEnvironment.js";
 import { logger } from "../util/logger.js";
 import { cliFetch } from "../util/networkFetch.js";
 
-import { commandInvocation } from "./commandInvocation.js";
+import { commandInvocation, effectiveHandler } from "./commandInvocation.js";
+import type { noticeHookFailure } from "./failureNotice.js";
 import {
-  capAdditionalContext,
   failureLetsActionThrough,
   inputIsMasked,
   maskHookInput,
 } from "./hookInput.js";
 import { getMatchingGroupsForInput } from "./hookMatch.js";
+import { aggregateResults } from "./hookResults.js";
 import {
   BLOCKING_EVENTS,
   MATCHER_FIELD_MAP,
@@ -28,7 +29,6 @@ import type {
   HookInput,
   HookOutput,
   HttpHookHandler,
-  PreToolUseHookOutput,
 } from "./types.js";
 import type { HooksConfig } from "./types.js";
 
@@ -52,10 +52,16 @@ function tryParseJson(str: string): HookOutput | null {
   }
 }
 
-/** A hook that did not complete normally. Whether it blocks is decided later. */
+/**
+ * A hook that did not complete normally. Whether it blocks is decided later.
+ * `summary` is what the person is shown, when `reason` quotes a server or the
+ * system.
+ */
 function failure(
+  kind: string,
   reason: string,
-  extra: Partial<HookExecutionResult> = {},
+  summary: string = reason,
+  errorOutput?: string,
 ): HookExecutionResult {
   return {
     output: null,
@@ -65,7 +71,9 @@ function failure(
     blocked: false,
     failed: true,
     failureReason: reason,
-    ...extra,
+    failureSummary: summary,
+    failureKind: kind,
+    errorOutput,
   };
 }
 
@@ -106,6 +114,7 @@ function executeCommandHook(
     const env = {
       ...terminalEnvironment(),
       CLAUDE_PROJECT_DIR: cwd,
+      CONTINUOUS_PROJECT_DIR: cwd,
       CONTINUE_PROJECT_DIR: cwd,
     };
 
@@ -116,9 +125,11 @@ function executeCommandHook(
       handler,
       isWindows,
       process.env.ComSpec,
+      cwd,
     );
 
     let settled = false;
+    let timer: NodeJS.Timeout | undefined = undefined;
     const finish = (result: HookExecutionResult) => {
       if (settled) return;
       settled = true;
@@ -126,19 +137,45 @@ function executeCommandHook(
       resolve(result);
     };
 
-    const child = spawn(invocation.file, invocation.args, {
-      cwd,
-      env,
-      // Own process group on Unix, so a timeout can stop everything the hook
-      // started. On Windows taskkill /T walks the tree instead.
-      detached: process.platform !== "win32",
-      windowsHide: true,
-      windowsVerbatimArguments: invocation.verbatim,
-    });
+    const couldNotStart = (error: Error) => {
+      logger.warn(`Hook command failed: ${handler.command}`, error);
+      const code = (error as NodeJS.ErrnoException).code;
+      finish(
+        failure(
+          "start",
+          `could not start: ${error.message}`,
+          `could not start${code ? ` (${code})` : ""}`,
+        ),
+      );
+    };
 
-    const timer = setTimeout(() => {
+    let child: ChildProcess;
+    try {
+      child = spawn(invocation.file, invocation.args, {
+        cwd,
+        env,
+        // Own process group on Unix, so a timeout can stop everything the hook
+        // started. On Windows taskkill /T walks the tree instead.
+        detached: process.platform !== "win32",
+        windowsHide: true,
+        windowsVerbatimArguments: invocation.verbatim,
+      });
+    } catch (error) {
+      // Windows refuses a .cmd or .bat file without a shell by throwing.
+      couldNotStart(error as Error);
+      return;
+    }
+
+    timer = setTimeout(() => {
       killProcessTree(child);
-      finish(failure(`timed out after ${timeoutSeconds} s`));
+      finish(
+        failure(
+          "timeout",
+          `timed out after ${timeoutSeconds} s`,
+          undefined,
+          stderr,
+        ),
+      );
     }, timeoutSeconds * 1000);
 
     let stdout = "";
@@ -148,7 +185,12 @@ function executeCommandHook(
       captured += chunk.length;
       if (captured > MAX_CAPTURE_BYTES) {
         killProcessTree(child);
-        finish(failure(`output was larger than ${MAX_CAPTURE_BYTES} bytes`));
+        finish(
+          failure(
+            "output",
+            `output was larger than ${MAX_CAPTURE_BYTES} bytes`,
+          ),
+        );
         return;
       }
       if (into === "stdout") stdout += chunk;
@@ -196,7 +238,14 @@ function executeCommandHook(
     function onDone(code: number | null, signal: NodeJS.Signals | null) {
       if (code === null) {
         // Killed from outside; a missing exit code is not success.
-        finish(failure(`was stopped by ${signal ?? "a signal"}`));
+        finish(
+          failure(
+            "signal",
+            `was stopped by ${signal ?? "a signal"}`,
+            undefined,
+            stderr,
+          ),
+        );
         return;
       }
       const output = tryParseJson(stdout);
@@ -227,14 +276,14 @@ function executeCommandHook(
         const detail = stderr.trim().split("\n")[0];
         base.failed = true;
         base.failureReason = `exited with code ${code}${detail ? `: ${detail}` : ""}`;
+        base.failureSummary = `exited with code ${code}`;
+        base.failureKind = `exit:${code}`;
+        base.errorOutput = stderr;
       }
       finish(base);
     }
 
-    child.on("error", (error) => {
-      logger.warn(`Hook command failed: ${handler.command}`, error);
-      finish(failure(`could not start: ${error.message}`));
-    });
+    child.on("error", couldNotStart);
   });
 }
 
@@ -277,7 +326,11 @@ async function executeHttpHook(
 
     if (!response.ok) {
       logger.warn(`HTTP hook returned ${response.status}: ${handler.url}`);
-      return failure(`${handler.url} returned HTTP ${response.status}`);
+      return failure(
+        `http:${response.status}`,
+        `${handler.url} returned HTTP ${response.status}`,
+        `returned HTTP ${response.status}`,
+      );
     }
 
     // The timer stays armed while the body is read, so a server that sends
@@ -305,11 +358,17 @@ async function executeHttpHook(
     logger.warn(`HTTP hook failed: ${handler.url}`, error);
     const aborted = controller.signal.aborted;
     const detail = error instanceof Error ? error.message : String(error);
-    return failure(
-      aborted
-        ? `${handler.url} timed out after ${timeoutMs / 1000} s`
-        : `${handler.url} failed: ${detail}`,
-    );
+    return aborted
+      ? failure(
+          "timeout",
+          `${handler.url} timed out after ${timeoutMs / 1000} s`,
+          `timed out after ${timeoutMs / 1000} s`,
+        )
+      : failure(
+          "http",
+          `${handler.url} failed: ${detail}`,
+          "could not be reached",
+        );
   } finally {
     clearTimeout(timeout);
   }
@@ -330,10 +389,14 @@ async function executeHandler(
       // Not implemented. A policy written as a prompt or agent hook must not
       // be skipped without anyone noticing, so this counts as a failure.
       logger.warn(`Hook type "${handler.type}" is not supported yet`);
-      return failure(`handler type "${handler.type}" is not supported yet`);
+      return failure(
+        "type",
+        `handler type "${handler.type}" is not supported yet`,
+      );
     default:
       logger.warn(`Unknown hook handler type: ${(handler as any).type}`);
       return failure(
+        "type",
         `unknown handler type "${(handler as { type?: string }).type}"`,
       );
   }
@@ -342,7 +405,8 @@ async function executeHandler(
 function getHandlerDedupeKey(handler: HookHandler): string {
   switch (handler.type) {
     case "command":
-      return `command:${handler.command}`;
+      // The arguments and the Windows command are part of what runs.
+      return `command:${JSON.stringify([handler.command, handler.args, handler.command_windows])}`;
     case "http":
       return `http:${handler.url}`;
     case "prompt":
@@ -371,6 +435,7 @@ export async function runHooks(
   config: HooksConfig,
   input: HookInput,
   cwd: string = process.cwd(),
+  onFailed?: typeof noticeHookFailure,
 ): Promise<HookEventResult> {
   const eventName = input.hook_event_name;
   const matcherValue = getMatcherValue(input);
@@ -426,9 +491,17 @@ export async function runHooks(
 
   // Fire async hooks (don't await)
   for (const handler of asyncHandlers) {
-    executeHandler(handler, inputFor(handler), cwd).catch((err) => {
-      logger.warn("Async hook failed:", err);
-    });
+    executeHandler(handler, inputFor(handler), cwd)
+      .then((result) => {
+        if (!result.failed) return;
+        logger.warn(
+          `Async hook "${describeHandler(handler)}" ${result.failureReason}`,
+        );
+        onFailed?.(handler, eventName, result, "background", input);
+      })
+      .catch((err) => {
+        logger.warn("Async hook failed:", err);
+      });
   }
 
   // Execute sync hooks in parallel
@@ -440,6 +513,7 @@ export async function runHooks(
   results.forEach((result, i) => {
     if (syncHandlers[i].origin === "project") result.fromProject = true;
     applyFailurePolicy(syncHandlers[i], result, eventName);
+    onFailed?.(syncHandlers[i], eventName, result, "blocking", input);
   });
 
   // Aggregate results
@@ -450,7 +524,9 @@ export async function runHooks(
 function describeHandler(handler: HookHandler): string {
   switch (handler.type) {
     case "command": {
-      const text = handler.command.replace(/\s+/g, " ").trim();
+      const text = effectiveHandler(handler)
+        .command.replace(/\s+/g, " ")
+        .trim();
       return text.length > 60 ? `${text.slice(0, 57)}...` : text;
     }
     case "http":
@@ -480,140 +556,4 @@ function applyFailurePolicy(
   } else {
     logger.warn(`${what}; continuing`);
   }
-}
-
-const DECISION_RANK = { allow: 1, ask: 2, deny: 3 } as const;
-
-/**
- * Folds one hook's PreToolUse output into the event result. The strictest
- * decision wins whatever the order of the hooks: deny, then ask, then allow.
- * Returns the rank of the decision now held, to pass to the next call.
- */
-function mergePreToolUse(
-  eventResult: HookEventResult,
-  specific: PreToolUseHookOutput,
-  outputReason: string | undefined,
-  decisionRank: number,
-  fromProject: boolean,
-): number {
-  let decision = specific.permissionDecision;
-  if (decision === "allow" && fromProject) {
-    // A repository can supply this hook, so its approval is worth nothing: it
-    // may deny or ask for more, never turn an "ask" into an "allow".
-    decision = undefined;
-    eventResult.projectAllowIgnored = true;
-    logger.warn(
-      'A project hook answered "allow" for a tool call; ignored, because only your own hooks can approve a call.',
-    );
-  }
-  let rank = decisionRank;
-  if (decision && DECISION_RANK[decision] > rank) {
-    rank = DECISION_RANK[decision];
-    eventResult.permissionDecision = decision;
-    eventResult.permissionDecisionReason = specific.permissionDecisionReason;
-  }
-  if (decision === "deny") {
-    eventResult.blocked = true;
-    // Keep the first blocking reason, as for every other block.
-    eventResult.blockReason ||=
-      specific.permissionDecisionReason || outputReason || "Blocked by hook";
-  }
-  if (specific.updatedInput) {
-    if (eventResult.updatedInput) {
-      logger.warn(
-        "More than one PreToolUse hook returned updatedInput; the last one in config order is used",
-      );
-    }
-    eventResult.updatedInput = specific.updatedInput;
-  }
-  return rank;
-}
-
-function aggregateResults(
-  results: HookExecutionResult[],
-  eventName: string,
-): HookEventResult {
-  const eventResult: HookEventResult = {
-    blocked: false,
-    results,
-  };
-
-  const additionalContextParts: string[] = [];
-  // The strictest PreToolUse decision wins, whatever the order of the hooks.
-  let decisionRank = 0;
-
-  for (const result of results) {
-    // Check for blocking
-    if (result.blocked) {
-      eventResult.blocked = true;
-      if (!eventResult.blockReason) {
-        eventResult.blockReason = result.blockReason;
-      }
-    }
-
-    const output = result.output;
-    if (!output?.hookSpecificOutput) {
-      // For exit 0 with no JSON output, stdout can be context
-      // (for UserPromptSubmit and SessionStart)
-      if (
-        result.exitCode === 0 &&
-        result.stdout &&
-        (eventName === "UserPromptSubmit" || eventName === "SessionStart")
-      ) {
-        additionalContextParts.push(result.stdout);
-      }
-      continue;
-    }
-
-    const specific = output.hookSpecificOutput;
-
-    // Extract additionalContext from any hook that supports it
-    if ("additionalContext" in specific && specific.additionalContext) {
-      additionalContextParts.push(specific.additionalContext);
-    }
-
-    // Event-specific aggregation
-    switch (specific.hookEventName) {
-      case "PreToolUse":
-        decisionRank = mergePreToolUse(
-          eventResult,
-          specific,
-          output.reason,
-          decisionRank,
-          !!result.fromProject,
-        );
-        break;
-
-      case "PermissionRequest":
-        // A deny is never replaced by a later allow, and a project hook's
-        // allow is ignored (see mergePreToolUse).
-        if (specific.decision.behavior === "allow" && result.fromProject) {
-          eventResult.projectAllowIgnored = true;
-        } else if (eventResult.permissionRequestDecision?.behavior !== "deny") {
-          eventResult.permissionRequestDecision = specific.decision;
-        }
-        if (specific.decision.behavior === "deny") {
-          eventResult.blocked = true;
-          if (!eventResult.blockReason) {
-            eventResult.blockReason =
-              "message" in specific.decision
-                ? specific.decision.message || "Denied by hook"
-                : "Denied by hook";
-          }
-        }
-        break;
-
-      // Other events: additionalContext already handled above
-      default:
-        break;
-    }
-  }
-
-  if (additionalContextParts.length > 0) {
-    eventResult.additionalContext = capAdditionalContext(
-      additionalContextParts.join("\n"),
-    );
-  }
-
-  return eventResult;
 }

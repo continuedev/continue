@@ -2,13 +2,13 @@
 title: "Project Hooks and Trust"
 ---
 
-Hooks are commands the CLI runs around tool calls. Hooks in your own settings file (`~/.continuous/settings.json`) always run. Hooks in Claude Code's user settings (`~/.claude/settings.json`) run only when you opt in, see [Hooks from Claude Code's settings](#hooks-from-claude-codes-settings). Hooks that come with a repository (`.claude`, `.continue` or `.continuous` `settings.json` and `settings.local.json` in the project) run only after you trust them with `continuous hooks`, or for one run with `--trust-project-hooks`.
+Hooks are commands the CLI runs around tool calls; [Hooks](/cli/hooks) lists the events, exit codes and fields. Hooks in your own settings file (`~/.continuous/settings.json`) always run. Hooks in Claude Code's user settings (`~/.claude/settings.json`) run only when you opt in, see [Hooks from Claude Code's settings](#hooks-from-claude-codes-settings). Hooks that come with a repository (`.claude`, `.continue` or `.continuous` `settings.json` and `settings.local.json` in the project) run only after you trust them with `continuous hooks`, or for one run with `--trust-project-hooks`.
 
 ## What trust covers
 
-Trust is recorded in `trusted-hooks.json` in the global config folder, with a fingerprint of the project's hook definitions. Any change to a command, matcher, timeout, `onError` or `onFailure` asks again.
+Trust is recorded in `trusted-hooks.json` in the global config folder, with a fingerprint of the project's hook definitions. Any change to a command, `args`, `command_windows`, matcher, timeout, `onError` or `onFailure` asks again.
 
-When a command runs a script inside the workspace, the fingerprint also includes the content of that script, so editing `scripts/pre.sh` after you trusted `./scripts/pre.sh` asks again. The script is looked for in the program and the first few words after it, in each part of a `&&`, `||`, `;` or `|` chain: `./x.sh`, `bash x.sh`, `node x.js`, `python x.py`, `pwsh -File x.ps1`, `npx tsx x.ts`, with `$CLAUDE_PROJECT_DIR` expanded. `continuous hooks` lists the script files it found. This is best effort: files that a script imports or sources, scripts outside the workspace and paths built at run time are not covered.
+When a command runs a script inside the workspace, the fingerprint also includes the content of that script, so editing `scripts/pre.sh` after you trusted `./scripts/pre.sh` asks again. The script is looked for in the program and the first few words after it, in each part of a `&&`, `||`, `;` or `|` chain: `./x.sh`, `bash x.sh`, `node x.js`, `python x.py`, `pwsh -File x.ps1`, `npx tsx x.ts`, with `$CLAUDE_PROJECT_DIR` and `$CONTINUOUS_PROJECT_DIR` expanded. `continuous hooks` lists the script files it found. This is best effort: files that a script imports or sources, scripts outside the workspace and paths built at run time are not covered.
 
 ## Seeing what runs
 
@@ -72,7 +72,7 @@ Two settings let a failed hook through, and they mean the same thing:
 | `"onError": "block"` | `"onFailure": "block"` | a failure blocks the action |
 | `"onError": "allow"` | `"onFailure": "continue"` | a failure lets the action go ahead |
 
-If a hook sets both, the stricter one applies, and a value that is not understood blocks. **The default differs from Claude Code**: with neither set, a failed hook blocks here, and the Claude Code hooks page ([code.claude.com/docs/en/hooks](https://code.claude.com/docs/en/hooks), read 2026-11-11) says the action goes ahead there unless `onFailure` is `"block"` (Claude Code v2.1.295 or later). A file shared between the two tools therefore fails closed here without changing anything, and a hook you want to fail open must say so in one of these two spellings. On events that cannot stop anything (`Stop`, `SessionStart`, `SessionEnd`, `Notification`, `PreCompact`) a failure is only logged.
+If a hook sets both, the stricter one applies, and a value that is not understood blocks. **The default differs from Claude Code**: with neither set, a failed hook blocks here, and the Claude Code hooks page ([code.claude.com/docs/en/hooks](https://code.claude.com/docs/en/hooks), read 2026-11-11) says the action goes ahead there unless `onFailure` is `"block"` (Claude Code v2.1.295 or later). A file shared between the two tools therefore fails closed here without changing anything, and a hook you want to fail open must say so in one of these two spellings. On events that cannot stop anything (`Stop`, `SessionStart`, `SessionEnd`, `Notification`, `PreCompact`) a failure blocks nothing. On every event you get a [failure notice](/cli/hooks#failure-notices).
 
 ## Running a program without a shell
 
@@ -99,7 +99,7 @@ An empty list is the exec form too. Without `args` the command goes through the 
 
 Every event also carries `timestamp` (ISO 8601, UTC) and, once a model is chosen, `model`. `transcript_path` is empty: there is no transcript file. Some things are logged and not obeyed yet: a `PreCompact` hook that blocks, and `additionalContext` from a `Stop` hook. A `PermissionRequest` hook can deny a call but its `allow` does not skip the question, because the question may be one a rule insisted on. `SessionEnd` does not run on a signal or a crash.
 
-Not covered yet: an `if` filter, `prompt_id`, `agent_id` and the other optional input fields, and hooks in the IDE extensions. Hooks are a guardrail, not a boundary. Every tool call in the terminal agent, MCP tools and the search and list tools included, fires `PreToolUse` and `PostToolUse`; hooks do not exist in the IDE extensions.
+`PostToolUse`, `PostToolUseFailure`, `SubagentStart` and `SubagentStop` run too; see [Hooks](/cli/hooks#events). Not covered yet: an `if` filter, `prompt_id`, `agent_id` and the other optional input fields, and hooks in the IDE extensions. Hooks are a guardrail, not a boundary. Every tool call in the terminal agent, MCP tools and the search and list tools included, fires `PreToolUse` and `PostToolUse`; hooks do not exist in the IDE extensions.
 
 ## A Stop hook that asks to continue
 

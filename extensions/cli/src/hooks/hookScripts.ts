@@ -61,7 +61,7 @@ function splitSegments(command: string): string[][] {
 /** `$CLAUDE_PROJECT_DIR`, `${CONTINUE_PROJECT_DIR}` and `%CLAUDE_PROJECT_DIR%` become the folder. */
 function expandProjectDir(word: string, cwd: string): string {
   return word.replace(
-    /\$\{?(?:CLAUDE|CONTINUE)_PROJECT_DIR\}?|%(?:CLAUDE|CONTINUE)_PROJECT_DIR%/g,
+    /\$\{?(?:CLAUDE|CONTINUOUS|CONTINUE)_PROJECT_DIR\}?|%(?:CLAUDE|CONTINUOUS|CONTINUE)_PROJECT_DIR%/g,
     cwd,
   );
 }

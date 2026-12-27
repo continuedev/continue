@@ -233,6 +233,7 @@
               "cli/ci",
               "cli/export",
               "cli/notifications",
+              "cli/hooks",
               "guides/acp",
               "guides/instinct",
               "guides/running-continue-without-internet",

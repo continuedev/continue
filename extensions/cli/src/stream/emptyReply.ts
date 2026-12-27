@@ -23,11 +23,14 @@ export interface EmptyReplyState {
  * of 10, 2026-12-20).
  */
 export function repliedToToolResult(history: readonly TurnItem[]): boolean {
-  const last = history[history.length - 1];
+  // A `system` item is a notice for the person (a failed hook, say) that can
+  // be added mid-turn. The model is not sent it, so it changes nothing here.
+  const sent = history.filter((item) => item.message.role !== "system");
+  const last = sent[sent.length - 1];
   const calls = (item: TurnItem | undefined) =>
     item?.message.role === "assistant" &&
     (item.toolCallStates?.length ?? 0) > 0;
-  if (last?.message.role === "user") return calls(history[history.length - 2]);
+  if (last?.message.role === "user") return calls(sent[sent.length - 2]);
   return calls(last);
 }
 
