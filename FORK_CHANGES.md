@@ -1129,6 +1129,8 @@ core/util/nameOrder.ts
 core/util/nameOrder.vitest.ts
 core/util/treeSitter.vitest.ts
 core/util/tts.vitest.ts
+core/util/windowsShell.ts
+core/util/windowsShell.vitest.ts
 core/vendor/modules/@huggingface/tokenizers/dist/tokenizers.cjs
 core/vendor/modules/@huggingface/tokenizers/LICENSE
 core/vendor/modules/@huggingface/tokenizers/package.json

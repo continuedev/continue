@@ -4,9 +4,12 @@
 import type { ChildProcess } from "child_process";
 import { vi, type Mocked } from "vitest";
 import {
+  appendBackgroundOutput,
   clearAllBackgroundProcesses,
+  completeBackgroundProcess,
   getAllBackgroundedProcessIds,
   getAllRunningProcessIds,
+  getBackgroundProcess,
   getRunningProcess,
   isProcessBackgrounded,
   isProcessRunning,
@@ -95,6 +98,100 @@ describe("processTerminalStates", () => {
     // Should not throw an error
     removeBackgroundedProcess(toolCallId);
     expect(isProcessBackgrounded(toolCallId)).toBe(false);
+  });
+
+  test("markProcessAsBackgrounded carries over the foreground output", () => {
+    const toolCallId = "test-123";
+    const mockProcess = createMockProcess();
+    markProcessAsRunning(toolCallId, mockProcess, undefined, "done so far");
+
+    markProcessAsBackgrounded(toolCallId);
+
+    const background = getBackgroundProcess(toolCallId);
+    expect(background?.output).toBe("done so far");
+    expect(background?.childProc).toBe(mockProcess);
+    expect(isProcessRunning(toolCallId)).toBe(false);
+  });
+
+  test("markProcessAsBackgrounded keeps an existing background entry", () => {
+    const toolCallId = "test-123";
+    markProcessAsBackgrounded(toolCallId);
+    appendBackgroundOutput(toolCallId, "kept");
+
+    markProcessAsBackgrounded(toolCallId);
+
+    expect(getBackgroundProcess(toolCallId)?.output).toBe("kept");
+  });
+
+  test("appendBackgroundOutput accumulates output after backgrounding", () => {
+    const toolCallId = "test-123";
+    markProcessAsBackgrounded(toolCallId);
+
+    appendBackgroundOutput(toolCallId, "first\n");
+    appendBackgroundOutput(toolCallId, "second\n");
+
+    expect(getBackgroundProcess(toolCallId)?.output).toBe("first\nsecond\n");
+  });
+
+  test("appendBackgroundOutput drops the head beyond the retention cap", () => {
+    const toolCallId = "test-123";
+    markProcessAsBackgrounded(toolCallId);
+    const chunk = "x".repeat(5_000);
+
+    for (let i = 0; i < 3; i++) {
+      appendBackgroundOutput(toolCallId, chunk);
+    }
+
+    const background = getBackgroundProcess(toolCallId);
+    // 保持上限は MAX_BACKGROUND_OUTPUT_BYTES の 8_192
+    expect(
+      Buffer.byteLength(background?.output ?? "", "utf8"),
+    ).toBeLessThanOrEqual(8_192);
+    expect(background?.droppedFrontBytes).toBeGreaterThan(0);
+    // 切り捨ては先頭側で、末尾は残る
+    expect(background?.output.endsWith("x".repeat(5_000))).toBe(true);
+  });
+
+  test("appendBackgroundOutput ignores an untracked toolCallId", () => {
+    expect(() => appendBackgroundOutput("non-existent", "text")).not.toThrow();
+    expect(getBackgroundProcess("non-existent")).toBeUndefined();
+  });
+
+  test("completeBackgroundProcess records completion and starts retention", () => {
+    const toolCallId = "test-123";
+    markProcessAsBackgrounded(toolCallId);
+
+    completeBackgroundProcess(toolCallId, {
+      succeeded: true,
+      status: "実行完了",
+      reason: "完了",
+    });
+
+    const background = getBackgroundProcess(toolCallId);
+    expect(background?.completion?.status).toBe("実行完了");
+    expect(background?.endedAt).toBeTypeOf("number");
+  });
+
+  test("completeBackgroundProcess sweeps entries past the retention period", () => {
+    vi.useFakeTimers();
+    try {
+      const agedToolCallId = "aged-123";
+      const freshToolCallId = "fresh-456";
+      markProcessAsBackgrounded(agedToolCallId);
+      completeBackgroundProcess(agedToolCallId);
+      expect(getBackgroundProcess(agedToolCallId)?.endedAt).toBeTypeOf(
+        "number",
+      );
+
+      // 保持期間 30分を過たせ、次の登録時に sweep させる
+      vi.advanceTimersByTime(31 * 60 * 1000);
+      markProcessAsBackgrounded(freshToolCallId);
+
+      expect(getBackgroundProcess(agedToolCallId)).toBeUndefined();
+      expect(getBackgroundProcess(freshToolCallId)).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("should handle multiple processes", () => {

@@ -3,6 +3,7 @@ import type { ToolPolicy } from "@continuedev/terminal-security";
 import { evaluateTerminalCommandSecurity } from "@continuedev/terminal-security";
 import os from "os";
 import type { Tool } from "../..";
+import { getWindowsShellLabel } from "../../util/windowsShell";
 import { BUILT_IN_GROUP_NAME, BuiltInToolNames } from "../builtIn";
 
 /**
@@ -13,7 +14,8 @@ function getPreferredShell(): string {
   const platform = os.platform();
 
   if (platform === "win32") {
-    return "pwsh.exe";
+    // 実 spawn と同じ解決結果を返す（説明文が実環境と乖離しないため）
+    return getWindowsShellLabel();
   } else if (platform === "darwin") {
     return process.env.SHELL || "/bin/zsh";
   } else {
@@ -69,12 +71,11 @@ export const runTerminalCommandTool: Tool = {
         //maxOutputBytes: {
         //  type: "number",
         //  description:
-        //    "返り値出力の最大バイト数(デフォルト65536)。超過時は末尾を保持し先頭を切り捨てます。",
+        //    "返り値出力の最大バイト数(デフォルト8192)。超過時は末尾を保持し先頭を切り捨てます。",
         //},
         waitForCompletion: {
           type: "boolean",
-          description:
-            "完了まで待機(デフォルトはtrue)。falseはバックグラウンド実行します。",
+          description: "完了まで待機(デフォルトはfalse)。",
         },
       },
     },

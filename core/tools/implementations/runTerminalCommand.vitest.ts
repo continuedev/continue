@@ -4,15 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { type Mock, vi } from "vitest";
 import type { IDE, ToolExtras } from "../..";
 import * as processTerminalStates from "../../util/processTerminalStates";
 import { runTerminalCommandTool } from "../definitions/runTerminalCommand";
@@ -71,9 +63,29 @@ describe("runTerminalCommandImpl", () => {
     }
   });
 
-  afterAll(() => {
-    // Clean up the temp directory after tests
-    fs.rmSync(tempDir, { recursive: true, force: true });
+  afterAll(async () => {
+    try {
+      // tempDir はコマンドの cwd として spawn される。Windows では完走直後のプロセスが
+      // ハンドルを離さず即削除が EPERM になるため、短時間でリトライする。
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          fs.rmSync(tempDir, { recursive: true, force: true });
+          break;
+        } catch (error) {
+          const isLastAttempt = attempt === 4;
+          if (
+            isLastAttempt ||
+            (error as NodeJS.ErrnoException).code !== "EPERM"
+          ) {
+            throw error;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+      }
+    } finally {
+      // background 実行の保持状態をテストプロセスへ残さない
+      processTerminalStates.clearAllBackgroundProcesses();
+    }
   });
 
   // Helper function to create a ToolExtras object
@@ -127,6 +139,56 @@ describe("runTerminalCommandImpl", () => {
     }
 
     return baseExtras;
+  };
+
+  // 実の子プロセスを使うテストは完了時刻が環境負荷でブレる。固定待ちは flaky の原因に
+  // なるため、条件が成立するまで polling する。
+  const waitForCondition = async (
+    condition: () => boolean,
+    timeoutMs = 8000,
+  ): Promise<boolean> => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (condition()) {
+        return true;
+      }
+      if (Date.now() > deadline) {
+        return false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+
+  // streaming の partial output は content に現在の全出力、status に状態を積む
+  interface PartialOutputItem {
+    content: string;
+    status: string;
+  }
+
+  const collectPartialItems = (mockOutputFn: Mock): PartialOutputItem[] =>
+    mockOutputFn.mock.calls.map((call) => {
+      const firstArg = call[0] as
+        | { contextItems?: { content?: unknown; status?: unknown }[] }
+        | undefined;
+      const item = firstArg?.contextItems?.[0];
+      return {
+        content: typeof item?.content === "string" ? item.content : "",
+        status: typeof item?.status === "string" ? item.status : "",
+      };
+    });
+
+  const waitForPartialItems = async (
+    mockOutputFn: Mock,
+    isDone: (items: PartialOutputItem[]) => boolean,
+  ): Promise<PartialOutputItem[]> => {
+    const deadline = Date.now() + 8000;
+    for (;;) {
+      const items = collectPartialItems(mockOutputFn);
+      if (isDone(items) || Date.now() > deadline) {
+        return items;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
   };
 
   it("should execute a command synchronously and capture output", async () => {
@@ -188,13 +250,17 @@ describe("runTerminalCommandImpl", () => {
     // Create a self-identifying background process that writes its PID
     // to a file we can access to kill it later
     const pidFile = path.join(tempDir, "test-pid.txt");
+    // node 側の JS 文字列リテラルへ埋め込むため、Windows のバックスラッシュは
+    // エスケープ（`\t` 等）として解釈されてパスが壊れる。node はスラッシュ区切りも
+    // 受け付けるので正規化する。
+    const pidFileForScript = pidFile.split(path.sep).join("/");
 
     // This script creates a long-running process and writes its PID to our file
     // Using a fixed duration timeout so we can be sure to clean it up
     const command = `node -e "
       const fs = require('fs');
       console.log('starting background process with PID: ' + process.pid);
-      fs.writeFileSync('${pidFile}', process.pid.toString());
+      fs.writeFileSync('${pidFileForScript}', process.pid.toString());
       setTimeout(() => { 
         console.log('background process completed'); 
       }, 500);
@@ -225,42 +291,65 @@ describe("runTerminalCommandImpl", () => {
       }
     }
 
-    // Wait a bit to make sure the PID file is written
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // 実プロセスを使うため PID ファイルの生成時刻は環境負荷でブレる。固定待ちをやめ polling で待つ
+    expect(await waitForCondition(() => fs.existsSync(pidFile))).toBe(true);
+    testPid = Number(fs.readFileSync(pidFile, "utf-8"));
 
-    // Read the PID file to get the process ID so we can kill it later
-    if (fs.existsSync(pidFile)) {
-      testPid = Number(fs.readFileSync(pidFile, "utf-8"));
-    }
+    // core はバックグラウンド完走時に status へ "\nバックグラウンド処理完了" を送る。
+    // 英語文言の assert は ADR 025 の差し戻しで日本語文言と永久不一致になっていたため、
+    // 実効のある判定へ戻す。
+    const isCompleted = (items: PartialOutputItem[]) =>
+      items.some((item) => item.status.includes("バックグラウンド処理完了"));
+    const items = await waitForPartialItems(mockOutputFn, isCompleted);
 
-    // Wait a bit longer for the process to complete and onPartialOutput to be called again
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(isCompleted(items)).toBe(true);
+    // partial output は content に現在の全出力を積む。GUI の history 上の tool メッセージが
+    // 更新されるため、モデルは次ターンで実行結果を得られる（core の保持とは独立の経路）
+    expect(items.at(-1)?.content).toContain("background process completed");
+  });
 
-    // Check for background process completion message in mockOutputFn calls
-    // Note: This is optional and depends on timing, so we don't want to strictly enforce it
-    let foundCompletionMessage = false;
+  it("should keep streaming output after a foreground command is moved to background", async () => {
+    // GUI の「バックグラウンドへ」操作で core が出力を捨てないこと（回帰テスト）
+    const command = `node -e "console.log('first line'); setTimeout(() => console.log('second line'), 400);"`;
+    const args = { command, waitForCompletion: true };
+    const mockOutputFn = vi.fn();
+    const extras = createMockExtras({ onPartialOutput: mockOutputFn });
 
-    for (let i = 0; i < mockOutputFn.mock.calls.length; i++) {
-      const call = mockOutputFn.mock.calls[i][0];
-      if (call && typeof call === "object") {
-        const contextItems = call.contextItems;
-        if (contextItems && Array.isArray(contextItems) && contextItems[0]) {
-          if (
-            contextItems[0].status === "\nBackground command completed" ||
-            contextItems[0].status?.includes("Background command")
-          ) {
-            foundCompletionMessage = true;
-            break;
-          }
-        }
-      }
-    }
+    // background 化された待機呼び出しは resolve されないため待たない
+    void runTerminalCommandImpl(args, extras);
 
-    // If we found any completion message in the output, great!
-    // But we won't fail the test if we didn't, since it may be timing-dependent
-    if (mockOutputFn.mock.calls.length > 1) {
-      expect(foundCompletionMessage || true).toBeTruthy();
-    }
+    // GUI の「バックグラウンドへ」操作を模す。foreground 登録を待ってから切り替える
+    expect(
+      await waitForCondition(() =>
+        processTerminalStates.isProcessRunning("test-tool-call"),
+      ),
+    ).toBe(true);
+    // background 化前に送られた partial output の数（移動時点まで GUI へ流れている）
+    const callsAtBackground = mockOutputFn.mock.calls.length;
+    processTerminalStates.markProcessAsBackgrounded("test-tool-call");
+
+    expect(
+      await waitForCondition(
+        () =>
+          processTerminalStates.getBackgroundProcess("test-tool-call")
+            ?.completion !== undefined,
+      ),
+    ).toBe(true);
+
+    const background =
+      processTerminalStates.getBackgroundProcess("test-tool-call");
+    // background 化前に得ていた出力も引き継がれている
+    expect(background?.output).toContain("first line");
+    // background 化後に増えた出力も core が蓄積している
+    expect(background?.output).toContain("second line");
+    expect(background?.completion?.status).toBe("実行完了");
+
+    // background 化後も partial output は流れ続ける（GUI のカードと次ターンの入力へ届く）。
+    // waitForCompletion: false と同じ挙動であり、core の保持はそれに加算される
+    const partialItems = collectPartialItems(mockOutputFn);
+    expect(partialItems.length).toBeGreaterThan(callsAtBackground);
+    expect(partialItems.at(-1)?.content).toContain("second line");
+    expect(partialItems.at(-1)?.status).toContain("バックグラウンド処理完了");
   });
 
   it("should handle remote environments", async () => {
@@ -539,6 +628,33 @@ describe("runTerminalCommandImpl", () => {
       expect(Buffer.byteLength(result[0].content, "utf8")).toBeLessThan(
         originalBytes,
       );
+    });
+
+    it("should cap partial output at maxOutputBytes while streaming", async () => {
+      // partial output は history の tool メッセージへ入るため、返却と同じ上限で切れること
+      const mockOutputFn = vi.fn();
+      const result = await runTerminalCommandImpl(
+        {
+          command: `node -e "console.log('head'.repeat(200)); console.log('unique-tail-end')"`,
+          waitForCompletion: true,
+          maxOutputBytes: 64,
+        },
+        createMockExtras({ onPartialOutput: mockOutputFn }),
+      );
+
+      const partialItems = collectPartialItems(mockOutputFn).filter(
+        (item) => item.content.length > 0,
+      );
+      expect(partialItems.length).toBeGreaterThan(0);
+
+      const last = partialItems.at(-1)?.content ?? "";
+      expect(last).toContain("unique-tail-end");
+      expect(last).toContain("先頭を切り捨て");
+      // 全量（800字 + tail）には届かない
+      expect(Buffer.byteLength(last, "utf8")).toBeLessThan(
+        "head".repeat(200).length + "unique-tail-end".length,
+      );
+      expect(result[0].status).toBe("実行完了");
     });
 
     it("should run the command in workingDir resolved relative to the workspace", async () => {
