@@ -63,6 +63,7 @@ object WebviewIdeGate {
         "getPinnedFiles",
         "openUrl",
         "insertAtCursor",
+        "openUntitledDocument",
         "acceptDiff",
         "rejectDiff",
         "applyToFile",

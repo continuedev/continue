@@ -174,6 +174,10 @@ export async function processDiff(
       toolCallId,
       autoFormattingDiff, // Include autoformatting diff
       ...(outcome ?? (action === "reject" ? { rejected: true } : {})),
+      // A reject that follows an accepted block leaves that block written
+      ...(action !== "reject" || outcome?.partlyRejected
+        ? { fileWritten: true }
+        : {}),
     });
   } else {
     // Save the file even if no streamId

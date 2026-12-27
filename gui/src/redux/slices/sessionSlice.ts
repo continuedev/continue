@@ -1926,6 +1926,11 @@ export const sessionSlice = createSlice({
         if (payload.status) applyState.failed = payload.failed;
         // Kept: the diff's second close may not carry it
         if (payload.partlyRejected) applyState.partlyRejected = true;
+        applyState.createsFile = payload.createsFile ?? applyState.createsFile;
+        // The last close decides: an earlier one does not vouch for it
+        if (payload.status === "closed") {
+          applyState.fileWritten = payload.fileWritten;
+        }
       }
 
       if (payload.status === "done") {

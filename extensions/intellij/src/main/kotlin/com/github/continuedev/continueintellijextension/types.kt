@@ -299,7 +299,10 @@ data class ApplyState(
     // With status "closed": the person rejected the diff (core ApplyState.rejected)
     val rejected: Boolean? = null,
     // With status "closed": the apply stopped with an error, not an accept (core ApplyState.failed)
-    val failed: Boolean? = null
+    val failed: Boolean? = null,
+    val createsFile: Boolean? = null,
+    // With "closed": fileContent is the file as the edit left it
+    val fileWritten: Boolean? = null
 )
 
 data class HighlightedCodePayload(

@@ -73,18 +73,20 @@ export class ApplyManager {
       text: originalFileContent,
     };
 
+    const isNewFile = pendingFilepathForEditor(stamp.uri) !== undefined;
+
     await this.webviewProtocol.request("updateApplyState", {
       streamId,
       status: "streaming",
       fileContent: text,
       originalFileContent,
       toolCallId,
+      ...(isNewFile ? { createsFile: true } : {}),
     });
 
     this.throwIfStale(editor, stamp);
 
     const hasExistingDocument = !!originalFileContent.trim();
-    const isNewFile = pendingFilepathForEditor(stamp.uri) !== undefined;
     if (!hasExistingDocument && !isNewFile) {
       await this.handleEmptyDocument(editor, text, streamId, toolCallId);
     } else if (isSearchAndReplace || isNewFile) {
@@ -201,7 +203,7 @@ export class ApplyManager {
     toolCallId?: string,
   ) {
     let live = editor;
-    await retryOnStaleEditor(
+    const fileWritten = await retryOnStaleEditor(
       () =>
         live.edit((builder) => builder.insert(new vscode.Position(0, 0), text)),
       async () => {
@@ -218,6 +220,7 @@ export class ApplyManager {
       status: "closed",
       numDiffs: 0,
       fileContent: text,
+      fileWritten,
       toolCallId,
     });
   }

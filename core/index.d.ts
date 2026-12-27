@@ -3483,6 +3483,11 @@ export interface ApplyState {
   filepath?: string;
   fileContent?: string;
   originalFileContent?: string;
+  /**
+   * The edit is of a file that did not exist: its empty originalFileContent
+   * is not that of an empty file. Sent with the first update only.
+   */
+  createsFile?: boolean;
   toolCallId?: string;
   autoFormattingDiff?: string;
   /** With status "closed": the person rejected the diff, so the file is as it was. */
@@ -3498,6 +3503,13 @@ export interface ApplyState {
    * the rest, so the file holds only some of the edit.
    */
   partlyRejected?: boolean;
+  /**
+   * With status "closed": the edit went into the file, and fileContent is the
+   * file as written, which holds only the accepted part of an edit that was
+   * partly rejected. A close without it (failed, discarded or rejected) says
+   * nothing about fileContent, which may still be the text that was asked for.
+   */
+  fileWritten?: boolean;
 }
 
 export type StreamDiffLinesType = "edit" | "apply";
