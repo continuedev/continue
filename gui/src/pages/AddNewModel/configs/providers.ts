@@ -1270,6 +1270,26 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     packages: [{ ...models.AUTODETECT }],
     apiKeyUrl: "https://app.tensorix.ai",
   },
+  api429: {
+    title: "API429",
+    provider: "api429",
+    description:
+      "API429 is a multi-model OpenAI-compatible AI API gateway with access to Claude, GPT, Gemini, DeepSeek, Grok, and other models.",
+    longDescription:
+      "To get started with API429, create an account and obtain an API key at [client.api429.com](https://client.api429.com). See the model catalog at [api429.com/en/models](https://api429.com/en/models).",
+    tags: [ModelProviderTags.RequiresApiKey],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your API429 API key",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://client.api429.com",
+  },
   venice: {
     title: "Venice",
     provider: "venice",

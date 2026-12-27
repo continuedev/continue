@@ -1,0 +1,89 @@
+---
+title: "API429"
+description: "Configure API429 with Continue to access Claude, GPT, Gemini, DeepSeek, Grok, and other models through a single OpenAI-compatible API gateway"
+---
+
+[API429](https://api429.com) is an independent multi-model AI API gateway providing OpenAI-compatible access (`https://gateway.api429.com/v1`) to Claude, GPT, Gemini, DeepSeek, Grok, and other model families with pay-as-you-go per-token billing.
+
+<Info>
+  You can create an account and obtain an API key at
+  [client.api429.com](https://client.api429.com). Browse exact model IDs and current rates at
+  [api429.com/en/models](https://api429.com/en/models).
+</Info>
+
+## Chat Model
+
+We recommend configuring **claude-sonnet-5-6** or **gpt-6.2-sol** as your chat model.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: Claude Sonnet 5.6 (API429)
+        provider: api429
+        model: claude-sonnet-5-6
+        apiKey: <YOUR_API429_API_KEY>
+        roles:
+          - chat
+          - edit
+          - apply
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "Claude Sonnet 5.6 (API429)",
+          "provider": "api429",
+          "model": "claude-sonnet-5-6",
+          "apiKey": "<YOUR_API429_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Fast / Autocomplete Model
+
+For low-latency tasks, you can configure **gemini-3.8-flash** or **deepseek-v4.1-flash**.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: Gemini 3.8 Flash (API429)
+        provider: api429
+        model: gemini-3.8-flash
+        apiKey: <YOUR_API429_API_KEY>
+        roles:
+          - chat
+          - autocomplete
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "Gemini 3.8 Flash (API429)",
+          "provider": "api429",
+          "model": "gemini-3.8-flash",
+          "apiKey": "<YOUR_API429_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/Api429.ts)
