@@ -44,6 +44,29 @@ export function generatePolicyRule(toolName: string, toolArgs: any): string {
 const ONCE = "Press Continue to allow this one call.";
 
 /**
+ * Why the rule for this exact command would not match it when read back. A
+ * cause is named only when the command has it.
+ */
+function unmatchedReason(command: string): string {
+  const { parts, hasFileRedirect } = parseCommand(command);
+  // No allow rule covers these, run alone or in a chain
+  if (hasFileRedirect || /\$\(|`|<\(|>\(/.test(command)) {
+    return `This command uses a redirect, substitution or backticks, and an allow rule never covers those. ${ONCE}`;
+  }
+  // The editor's "Always allow" refuses a chain the same way (core suggest.ts)
+  if (parts.length > 1) {
+    const chain =
+      "This command chains several commands (&&, ;, |, & or a new line), and each one is matched on its own, so a rule for the whole line would never apply.";
+    // The sides of a pipe cannot be run apart
+    const unquoted = command.replace(/'[^']*'|"(?:\\.|[^"\\])*"|\\./g, "");
+    return /(?<!\|)\|(?!\|)/.test(unquoted)
+      ? `${chain} ${ONCE}`
+      : `${chain} Run them one at a time to allow each.`;
+  }
+  return `The rule this would save would not match this command when it is read back, so it would be saved and then ask again. ${ONCE}`;
+}
+
+/**
  * Why "always allow" is not offered for this call: the rule it would save
  * would allow more than the call, or could never apply, so it would be saved
  * and then ask again. Undefined when the rule works. Asked of the matcher and
@@ -66,10 +89,7 @@ export function deadRuleReason(
     !matchesToolPattern(toolName, rule, toolArgs) ||
     !allowCoversCommand(command, command)
   ) {
-    // The editor's "Always allow" refuses a chain the same way (core suggest.ts)
-    return parseCommand(command).parts.length > 1
-      ? "This command chains several commands (&&, ;, |, & or a new line), and each one is matched on its own, so a rule for the whole line would never apply. Run them one at a time to allow each."
-      : "This command uses a redirect, substitution or unusual quoting, so an allow rule would never apply to it.";
+    return unmatchedReason(command);
   }
   try {
     parseToolPattern(rule, "allow");

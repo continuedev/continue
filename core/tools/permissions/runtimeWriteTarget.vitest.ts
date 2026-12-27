@@ -580,3 +580,9 @@ describe("the word read does not hide an assignment, the read builtin does", () 
     }
   });
 });
+
+describe("a redirect with no space before it", () => {
+  it.each(["echo x>$d", "echo x>>$HOME/notes.txt"])("is read: %s", (c) => {
+    expect(runtimeWriteTarget(c, "bash")).toBeDefined();
+  });
+});

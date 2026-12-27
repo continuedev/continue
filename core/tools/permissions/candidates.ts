@@ -343,6 +343,8 @@ type Reading = {
   read: Map<string, number>;
   /** Commands seen past the depth that is followed, keyed as in `read` */
   deeper: Set<string>;
+  /** Each script read, as its parts in order with known variables replaced */
+  scripts: string[][];
 };
 
 /** Charge text read against the limits; false once they are passed. */
@@ -457,8 +459,11 @@ function addCommand(
   if (!fits(cap, command.length)) return;
   const parts = parseCommand(command).parts;
   const vars: Record<string, string> = {};
+  const script: string[] = [];
+  cap.scripts.push(script);
 
   for (const p of parts) {
+    script.push(p.includes("$") ? expandKnown(p, vars) : p);
     addPart(p, depth, cap, shell);
     const assign = assignmentOf(p) ?? printfAssignment(p);
     if (assign) vars[assign[0]] = expandKnown(assign[1], vars);
@@ -532,6 +537,13 @@ export interface CommandCandidateSet {
   /** The first words of the suffixes `list` does not write out */
   heads: string[];
   /**
+   * The command and every script found in it, each as its own parts in the
+   * order they run, quotes kept. For a reader that needs what was typed (a
+   * redirect, a `cd` before a write), which `list` rewrites or splits up.
+   * Not all of them when `tooLarge` is set.
+   */
+  scripts: string[][];
+  /**
    * True when the command could not be expanded in full. A later part may be
    * missing, so a deny, ask, effect or protected-path check must fail closed
    * instead of treating the gap as "no match".
@@ -600,6 +612,7 @@ function readCandidates(command: string, shell?: ShellKind): Reading {
     chars: 0,
     read: new Map(),
     deeper: new Set(),
+    scripts: [],
   };
   if (tooNestedToRead(command)) {
     cap.tooLarge = cap.truncated = true;
@@ -640,6 +653,7 @@ export function commandCandidateSet(
   return {
     list: written.list,
     heads: written.heads,
+    scripts: read.scripts,
     truncated: read.truncated || tooLarge,
     tooLarge,
   };
