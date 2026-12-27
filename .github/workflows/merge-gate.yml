@@ -107,8 +107,12 @@ jobs:
   pr-checks:
     needs: changes
     if: needs.changes.outputs.draft != 'true' && needs.changes.outputs.code == 'true'
+    # The called workflow's last job and CI38 check ask for read access; GitHub rejects the call
+    # when the caller grants less, even though those jobs are skipped here.
     permissions:
       contents: read
+      actions: read
+      checks: read
     uses: ./.github/workflows/pr-checks.yaml
     secrets: inherit
     with:
@@ -125,8 +129,12 @@ jobs:
   cli-pr-checks:
     needs: changes
     if: needs.changes.outputs.draft != 'true' && needs.changes.outputs.code == 'true' && needs.changes.outputs.cli == 'true'
+    # The called workflow's last job and CI38 check ask for read access; GitHub rejects the call
+    # when the caller grants less, even though those jobs are skipped here.
     permissions:
       contents: read
+      actions: read
+      checks: read
     uses: ./.github/workflows/cli-pr-checks.yml
     secrets: inherit
     with:
