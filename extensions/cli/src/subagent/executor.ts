@@ -31,6 +31,7 @@ import { getCurrentSession, getSessionUsage } from "../session.js";
 import { streamChatResponse } from "../stream/streamChatResponse.js";
 import type { StreamCallbacks } from "../stream/streamChatResponse.types.js";
 import type { ToolCallPreview, ToolPermissionPrompt } from "../tools/types.js";
+import { withOwnWrittenFiles } from "../tools/writtenFiles.js";
 import { escapeEvents } from "../util/cli.js";
 import { logger } from "../util/logger.js";
 
@@ -216,7 +217,8 @@ export function executeSubAgent(
         toolCalls: [],
       };
     }
-    return runSubAgent(options, agentId);
+    // Its context starts empty, and the parent never sees what it writes
+    return withOwnWrittenFiles(() => runSubAgent(options, agentId));
   });
   subagentRuns = run.catch(() => undefined);
   return run;

@@ -5,6 +5,8 @@ import path from "path";
 import type { ChatHistoryItem } from "core/index.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { fileSeenState, markFileAsWritten } from "../tools/readFile.js";
+
 import { promptHash, promptLabel } from "./model.js";
 import {
   applyRedo,
@@ -137,6 +139,16 @@ describe("buildRewindEntries", () => {
 });
 
 describe("applyRewind and applyRedo", () => {
+  it("cutting the conversation drops the written-file record", () => {
+    const { history } = setup();
+    const c = path.join(fs.realpathSync(work), "c.txt");
+    fs.writeFileSync(c, "c\n");
+    markFileAsWritten(c, "c\n");
+    const entries = buildRewindEntries(history, store.turns());
+    applyRewind(store, history, entries[1], "conversation");
+    expect(fileSeenState(c)).toBe("no");
+  });
+
   function setup() {
     const a = path.join(work, "a.txt");
     const b = path.join(work, "b.txt");

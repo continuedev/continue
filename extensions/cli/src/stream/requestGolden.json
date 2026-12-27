@@ -1,8 +1,8 @@
 {
-  "cli-agent": "34736c293ebd8635f01bb1ec28698e42340ef863d0cb4ceda1b6133bd58f21ff",
-  "cli-agent-plain": "81a20e53787bf17446ef5adecc50fa05490e7f2fa4af1f01eea21528b26e8562",
-  "cli-plan": "de252afa821fe2d92710204054be1f1452f9ded4a4c77fd5adbe2f83fa20da75",
-  "cli-subagent": "c620dad75ffa70d40f6520a42ceeca23d6624887f1ce68cf97e77ea59e8e86f9",
-  "cli-compaction": "96b5349bd4f911df89257e49fbb1c5b8ac8d96c8651c119fb860ca319dc2a2bc",
-  "cli-resume": "546b5dbfd5994fe6b3b0cc2028e6a576260fd908a4b2fdf0e8fec9927c2c5758"
+  "cli-agent": "b50dd0afb0971e9d9f74164cb69324d3f197df95e6e5118d78455d88aa8ed4e2",
+  "cli-agent-plain": "3e0128ed052f7af3dd9c0eefc98be20a714314d3ff2940d3a90d5df3d3c2b163",
+  "cli-plan": "f6f129033e367a173bb2a03261fbfeee7ac668bea1be6ca8b5bd87440fd93d0d",
+  "cli-subagent": "257a7bef633b585fabfeea17e6ba8fa8afe13b0446cbbb7ba8d097f6857424f3",
+  "cli-compaction": "ef533b674ad25f1fb184275e5b71995715427cf03475f5a95caa7e33c207d8c5",
+  "cli-resume": "e4ca70b9fe678ed7847d28465692063949ee1606005bc07638850de1c8dcf790"
 }

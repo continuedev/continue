@@ -1,3 +1,7 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem } from "core/index.js";
@@ -6,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { compactChatHistory, compactionSpan } from "./compaction.js";
 import { streamChatResponse } from "./stream/streamChatResponse.js";
+import { fileSeenState, markFileAsWritten } from "./tools/readFile.js";
 
 vi.mock("./stream/streamChatResponse.js", () => ({
   streamChatResponse: vi.fn(),
@@ -95,5 +100,27 @@ describe("CLI compaction summarises everything since the checkpoint", () => {
     expect(prompts[0]).toContain("<previous_summary>\nOLD-1 summary");
     expect(result.compactionContent).toContain("OLD-1");
     expect(result.compactionContent).toContain("TOPIC-7");
+  });
+});
+
+describe("compaction and the written-file record", () => {
+  it("drops it: the content the agent wrote may be summarised away", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "compact-written-"));
+    const file = path.join(fs.realpathSync(dir), "a.txt");
+    fs.writeFileSync(file, "one\n");
+    markFileAsWritten(file, "one\n");
+    echo([]);
+
+    await compactChatHistory(
+      convertToUnifiedHistory([
+        { role: "user", content: "write TOPIC-1" },
+        { role: "assistant", content: "done" },
+      ]),
+      model,
+      {} as BaseLlmApi,
+    );
+
+    expect(fileSeenState(file)).toBe("no");
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

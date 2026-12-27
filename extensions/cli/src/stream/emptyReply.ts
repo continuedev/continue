@@ -85,6 +85,8 @@ export function retryEmptyReply(
     content: string;
     toolCalls: number;
     finishReason?: string;
+    /** Already shown to the person, and says more than finish_reason does */
+    stopDetail?: string;
     history: readonly TurnItem[];
     /** A compaction request or a Loop run: the Loop driver has its own nudge. */
     skip: boolean;
@@ -107,8 +109,9 @@ export function retryEmptyReply(
     });
     return true;
   }
-  // An output-limit stop has its own notice (noteTruncation); say nothing more
-  if (!isOutputLimitStop(input.finishReason)) {
+  // An output-limit stop has its own notice (noteTruncation), and a stop
+  // with a detail has been said; say nothing more
+  if (!input.stopDetail && !isOutputLimitStop(input.finishReason)) {
     input.onStatusMessage?.(emptyReplyMessage(input.finishReason));
   }
   return false;

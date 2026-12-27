@@ -162,6 +162,7 @@ import {
   toChatBody,
   toCompleteBody,
   toFimBody,
+  usageFromCompletionUsage,
 } from "./openaiTypeConverters.js";
 import { reasoningLogFields } from "./reasoningLog.js";
 import { fitRequestMaxTokens } from "./requestBudget.js";
@@ -1628,6 +1629,7 @@ export abstract class BaseLLM implements ILLM {
     // The reply's finish_reason arrives on a chunk before the usage chunk;
     // it goes onto the usage so an empty reply can say why it stopped
     let finishReason: string | undefined;
+    let stopDetail: string | undefined;
     const toolCalls = new ReplyToolCalls();
     // `finally`: a cancelled or dropped stream is where calls get cut off
     try {
@@ -1638,6 +1640,7 @@ export abstract class BaseLLM implements ILLM {
         }
         const reason = chunk.choices?.[0]?.finish_reason;
         if (reason) finishReason = reason;
+        stopDetail = (chunk as any).stopDetail ?? stopDetail;
         const promptProgress = promptProgressOf(chunk);
         if (promptProgress) {
           yield { role: "assistant", content: "", promptProgress };
@@ -1657,9 +1660,22 @@ export abstract class BaseLLM implements ILLM {
           ) {
             chatChunk.usage = withResponseInfo(chatChunk.usage, {
               stopReason: finishReason,
+              stopDetail,
             });
           }
           yield chatChunk;
+        }
+        // The adapter explained a stop on a chunk with no token counts: the
+        // account goes on its own message, which has no usage
+        if (
+          (chunk as any).stopDetail &&
+          !usageFromCompletionUsage((chunk as any).usage)
+        ) {
+          yield {
+            role: "assistant",
+            content: "",
+            response: { stopReason: finishReason, stopDetail },
+          };
         }
         if (
           (chunk as any).citations &&
@@ -1693,7 +1709,15 @@ export abstract class BaseLLM implements ILLM {
         msg.usage = withServerTimings(msg.usage, timings);
       }
       if (msg.role === "assistant" && msg.usage && finishReason) {
-        msg.usage = withResponseInfo(msg.usage, { stopReason: finishReason });
+        msg.usage = withResponseInfo(msg.usage, {
+          stopReason: finishReason,
+          stopDetail: (response as any).stopDetail,
+        });
+      } else if (msg.role === "assistant" && (response as any).stopDetail) {
+        msg.response = {
+          stopReason: finishReason,
+          stopDetail: (response as any).stopDetail,
+        };
       }
       yield msg;
     }

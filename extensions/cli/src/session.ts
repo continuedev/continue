@@ -37,6 +37,7 @@ import { DEFAULT_SESSION_TITLE } from "./constants/session.js";
 import { env } from "./env.js";
 import { noteResumedSession } from "./permissions/idgafNotices.js";
 import { resetCliToolListHold } from "./tools/toolListHold.js";
+import { forgetWrittenFiles } from "./tools/writtenFiles.js";
 import { logger } from "./util/logger.js";
 import { userNotice } from "./util/userNotice.js";
 
@@ -163,6 +164,9 @@ class SessionManager {
 
   setSession(session: Session): void {
     closeWebPages(this.currentSession, session);
+    if (this.currentSession?.sessionId !== session.sessionId) {
+      forgetWrittenFiles();
+    }
     // A loop saved mid-run comes back stopped, so a resumed session never
     // starts work by itself (core/util/loopMode.ts restoreLoop).
     if (session.loop !== undefined) {
@@ -1041,6 +1045,8 @@ export function restoreTrashedSessionById(
  */
 export function loadSessionById(sessionId: string): Session | null {
   resetCliToolListHold();
+  // /resume shows this conversation in place of the one that wrote the files
+  forgetWrittenFiles();
   try {
     const result = historyManager.loadWithStatus(sessionId);
     if (result.damaged) userNotice(damagedSessionNotice(result.damaged));
@@ -1158,6 +1164,8 @@ export const BEFORE_EDIT_SUFFIX = " (before edit)";
 export function keepCopyBeforeEdit(
   history: ChatHistoryItem[],
 ): Session | undefined {
+  // The edit cuts the conversation, and with it what was written after
+  forgetWrittenFiles();
   try {
     const current = SessionManager.getInstance().getCurrentSession();
     const parent: Session = { ...current, history };

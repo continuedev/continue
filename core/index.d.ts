@@ -1499,6 +1499,11 @@ export interface Usage {
   response?: {
     /** Why generation stopped: `tool_use`, `end_turn`, `max_tokens`, ... */
     stopReason?: string;
+    /**
+     * What happened and what to do about it, when the provider stopped the
+     * reply for a reason its stop reason does not say (Gemini's filters)
+     */
+    stopDetail?: string;
     /** The provider's own timing for the request (Bedrock `metrics.latencyMs`). */
     latencyMs?: number;
     /** An ID that identifies this call in the provider's logs and billing. */
@@ -1667,6 +1672,11 @@ export interface AssistantChatMessage {
   content: MessageContent;
   toolCalls?: ToolCallDelta[];
   usage?: Usage;
+  /**
+   * What the provider said about a stop it sent no token counts for. It is
+   * `usage.response` without a usage, so that no counts have to be made up.
+   */
+  response?: Usage["response"];
   /**
    * Set only on the progress updates a local server sends while it reads a
    * long prompt; such a message has no content and is not part of the reply.

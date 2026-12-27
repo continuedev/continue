@@ -8,6 +8,9 @@ import { parseEnvNumber } from "../util/truncateOutput.js";
 import { formatToolArgument } from "./formatters.js";
 import { Tool, ToolRunContext } from "./types.js";
 import { secretFilesAllowed } from "./workspaceBoundary.js";
+import { writtenFileState } from "./writtenFiles.js";
+
+export { markFileAsWritten } from "./writtenFiles.js";
 
 // Output truncation defaults
 const DEFAULT_READ_FILE_MAX_CHARS = 100000; // ~25k tokens
@@ -31,6 +34,12 @@ function getReadFileMaxLines(): number {
 export const readFilesSet = new Set<string>();
 export function markFileAsRead(filePath: string) {
   readFilesSet.add(filePath);
+}
+
+/** Whether an edit may go ahead: the file was read, or written by the agent. */
+export function fileSeenState(resolvedPath: string): "seen" | "changed" | "no" {
+  if (readFilesSet.has(resolvedPath)) return "seen";
+  return writtenFileState(resolvedPath);
 }
 
 export const readFileTool: Tool = {

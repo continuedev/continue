@@ -143,3 +143,22 @@ describe("retryEmptyReply", () => {
     expect(onStatusMessage).not.toHaveBeenCalled();
   });
 });
+
+describe("an empty reply whose stop was explained", () => {
+  it("is not followed by the advice to ask again", () => {
+    const onStatusMessage = vi.fn();
+    retryEmptyReply(
+      { retried: false },
+      {
+        content: "",
+        toolCalls: 0,
+        finishReason: "content_filter",
+        stopDetail: "Gemini held the reply back.",
+        history: [user],
+        skip: false,
+        onStatusMessage,
+      },
+    );
+    expect(onStatusMessage).not.toHaveBeenCalled();
+  });
+});
