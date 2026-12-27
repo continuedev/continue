@@ -1,7 +1,11 @@
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
 import { QuestionMarkCircleIcon } from "@heroicons/react/24/outline";
 import type { LoopQuestion } from "core";
-import { LOOP_LIMITS } from "core/util/loopMode";
+import {
+  heldCallTooLong,
+  LOOP_GRANT_SENTENCE,
+  LOOP_LIMITS,
+} from "core/util/loopMode";
 import { answeredDecisions, type PlanDecision } from "core/util/planFile";
 import { createContext, useContext, useEffect, useState } from "react";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
@@ -73,6 +77,8 @@ export function LoopQuestionRow({
   };
   const hasOptions =
     question.kind !== "approval" && (question.options?.length ?? 0) > 1;
+  // Only the start of the call is kept: it cannot be allowed from here
+  const tooLong = !!question.approval?.detailCut;
 
   return (
     <li data-testid={`loop-question-${question.id}`} className={ROW}>
@@ -88,26 +94,68 @@ export function LoopQuestionRow({
           Assumed: {question.assumption}
         </div>
       )}
+      {/* The whole held call, when the question had to cut it: it scrolls
+          inside its own box, so the row stays short */}
+      {question.kind === "approval" && question.approval?.detail && (
+        <div aria-hidden className="mt-1 text-2xs text-description-muted">
+          {tooLong ? "The start of the call:" : "The whole call:"}
+        </div>
+      )}
+      {question.kind === "approval" && question.approval?.detail && (
+        <pre
+          data-testid="loop-held-call"
+          tabIndex={0}
+          aria-label={
+            tooLong
+              ? "The start of the call that waits for your approval"
+              : "The whole call that waits for your approval"
+          }
+          className="m-0 mt-1 max-h-40 shrink-0 overflow-y-auto rounded border border-solid border-border bg-input px-1 py-0.5 font-mono text-2xs break-all whitespace-pre-wrap text-foreground"
+        >
+          {maskCommandForDisplay(question.approval.detail)}
+        </pre>
+      )}
       <div data-testid="question-controls" className={CONTROLS}>
         {question.kind === "approval" ? (
-          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1">
-            <button
-              type="button"
-              data-testid="loop-approve"
-              className={buttonClass}
-              onClick={() => void answer({ text: "", approve: true })}
-            >
-              Allow once
-            </button>
-            <button
-              type="button"
-              data-testid="loop-deny"
-              className={buttonClass}
-              onClick={() => void answer({ text, approve: false })}
-            >
-              Don't allow
-            </button>
-          </div>
+          <>
+            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1">
+              {!tooLong && (
+                <button
+                  type="button"
+                  data-testid="loop-approve"
+                  className={buttonClass}
+                  onClick={() => void answer({ text: "", approve: true })}
+                >
+                  Allow once
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="loop-deny"
+                className={buttonClass}
+                onClick={() => void answer({ text, approve: false })}
+              >
+                Don't allow
+              </button>
+            </div>
+            {tooLong ? (
+              <div
+                data-testid="loop-held-too-long"
+                className="mt-0.5 text-2xs break-words text-description"
+              >
+                {heldCallTooLong(question.approval?.check)}
+              </div>
+            ) : (
+              question.approval?.scope && (
+                <div
+                  data-testid="loop-grant-scope"
+                  className="mt-0.5 text-2xs break-words text-description"
+                >
+                  {LOOP_GRANT_SENTENCE[question.approval.scope]}
+                </div>
+              )
+            )}
+          </>
         ) : (
           <>
             {hasOptions ? (

@@ -514,3 +514,9 @@ export const NO_MATCHER_EVENTS: HookEventName[] = [
  * all hooks together. Longer text is cut and a notice says so.
  */
 export const MAX_ADDITIONAL_CONTEXT_CHARS = 10_000;
+
+/**
+ * Starts the reason a prompt is held without any hook having run, so the
+ * person is not told that a hook blocked it.
+ */
+export const HOOKS_NOT_RUN = "The hooks were not run.";

@@ -523,6 +523,8 @@ export const LOOP_LIMITS = {
   maxNotes: 12,
   /** The tail of a check's output that is kept and shown */
   maxCheckOutput: 2000,
+  /** The whole text of a held call that is kept for the inbox to show */
+  maxHeldDetailLength: 20_000,
 } as const;
 
 /**
@@ -609,6 +611,136 @@ export function describeHeldCall(name: string, args: unknown): string {
   if (typeof a.command === "string") return a.command;
   const json = JSON.stringify(a);
   return json && json !== "{}" ? `${name} ${json}` : name;
+}
+
+/** Characters of a held call its question shows before it says there is more. */
+export const HELD_SUMMARY_LENGTH = 300;
+
+/**
+ * Where the rest of a held call that its question cut can be read:
+ * - "unseen": nowhere, and Allow still covers all of it (no detail is kept);
+ * - "below": in the box under the question, in full;
+ * - "too-long": nowhere, and the call cannot be allowed from the inbox.
+ */
+export type HeldCallRest = "unseen" | "below" | "too-long";
+
+/**
+ * The mark is stored in the question, which is also quoted where no box
+ * follows it (the model's prompts), so it says nothing about where to read.
+ */
+const HELD_CUT_MARK: Record<HeldCallRest, string> = {
+  unseen: "more characters not shown; Allow covers the whole call",
+  below: "more characters",
+  "too-long": "more characters; too long to show in full",
+};
+
+/**
+ * What a held call's question shows of it. A text that was cut says so and
+ * says by how much: without the mark a long command reads as if it ended at
+ * the cut.
+ */
+export function heldCallSummary(
+  text: string,
+  max: number = HELD_SUMMARY_LENGTH,
+  rest: HeldCallRest = "unseen",
+): string {
+  if (text.length <= max) return text;
+  const hidden = (text.length - max).toLocaleString("en-US");
+  return `${text.slice(0, max)}… [${hidden} ${HELD_CUT_MARK[rest]}]`;
+}
+
+/**
+ * A held call for its approval question, from its whole text as the person
+ * may read it (secrets already masked): the short `summary` for the question,
+ * and, when the summary is cut, the whole text as `detail` for the inbox to
+ * show in full. A text over LOOP_LIMITS.maxHeldDetailLength is kept up to
+ * that length and marked `detailCut`: nobody can read all of it, so it
+ * cannot be allowed from the inbox (answerLoop).
+ */
+export function heldCallText(text: string): {
+  summary: string;
+  detail?: string;
+  detailCut?: true;
+} {
+  if (text.length <= HELD_SUMMARY_LENGTH) return { summary: text };
+  const cap = LOOP_LIMITS.maxHeldDetailLength;
+  if (text.length <= cap) {
+    return {
+      summary: heldCallSummary(text, HELD_SUMMARY_LENGTH, "below"),
+      detail: text,
+    };
+  }
+  return {
+    summary: heldCallSummary(text, HELD_SUMMARY_LENGTH, "too-long"),
+    detail: text.slice(0, cap),
+    detailCut: true,
+  };
+}
+
+/** What an "Allow once" grant is keyed on; see loopGrantKey. */
+export type LoopGrantScope = "command" | "file" | "call";
+
+/** The shape of the key loopGrantKey makes for these arguments. */
+export function loopGrantScope(args: unknown): LoopGrantScope {
+  const a = (args ?? {}) as Record<string, unknown>;
+  if (typeof a.command === "string" && a.command.trim()) return "command";
+  for (const key of ["filepath", "file_path", "path"]) {
+    const value = a[key];
+    if (typeof value === "string" && value.trim()) return "file";
+  }
+  return "call";
+}
+
+/**
+ * What "Allow once" covers, said under the buttons. A file grant is keyed on
+ * the tool and the path, not the content, is used once and belongs to the
+ * loop, not to the item that asked.
+ */
+export const LOOP_GRANT_SENTENCE: Record<LoopGrantScope, string> = {
+  command: "Allow once runs exactly this command, once.",
+  file: "Allow once covers this tool's next call on this file by this loop, whatever it writes.",
+  call: "Allow once runs this call with exactly these arguments, once.",
+};
+
+const HELD_CAP_TEXT = `${LOOP_LIMITS.maxHeldDetailLength.toLocaleString("en-US")} characters`;
+
+/**
+ * Why a held call whose text was cut at the cap has no "Allow once". A loop
+ * check is the plan's command, not a call the item chose, so what to change is
+ * the check.
+ */
+export function heldCallTooLong(check?: boolean): string {
+  return check
+    ? `This check command is longer than ${HELD_CAP_TEXT}, too long to show in full, so it cannot be allowed here. Choose "Don't allow", then shorten the item's check in the plan, such as by moving its commands into a script file.`
+    : `This call is longer than ${HELD_CAP_TEXT}, too long to show in full, so it cannot be allowed here. Choose "Don't allow": the item can then do the same with a shorter call, such as a script file it writes first.`;
+}
+
+/** The answer for "Don't allow", with no words, on a call nobody could read. */
+const HELD_TOO_LONG_DENIED = `Not allowed: the call was longer than ${HELD_CAP_TEXT}, too long to show in full. A shorter call that does the same, such as running a script file you write first, can be asked for.`;
+
+/** The recorded output of a check refused because nobody could read it. */
+const HELD_TOO_LONG_CHECK_REFUSED = `Not allowed: the command is longer than ${HELD_CAP_TEXT}, too long to show in full. Shorten the item's check in the plan, such as by moving its commands into a script file.`;
+
+/** An approval once answered: nothing shows its `detail` again, so it is dropped. */
+function withoutDetail(
+  approval: LoopQuestion["approval"],
+): LoopQuestion["approval"] {
+  if (!approval) return approval;
+  const { detail: _detail, ...kept } = approval;
+  return kept;
+}
+
+/** An approval as it is stored: its detail never longer than the cap. */
+function boundedApproval(
+  approval: LoopQuestion["approval"],
+): LoopQuestion["approval"] {
+  const cap = LOOP_LIMITS.maxHeldDetailLength;
+  if (!approval?.detail || approval.detail.length <= cap) return approval;
+  return {
+    ...approval,
+    detail: approval.detail.slice(0, cap),
+    detailCut: true,
+  };
 }
 
 /** What the model sees when a re-plan turn tries a call that would ask. */
@@ -2656,7 +2788,7 @@ function refuseWithoutAsking(
     decidedAlone: true,
     answerId: "self",
     autoAnswer: { text, by: "system", source },
-    ...(input.approval ? { approval: input.approval } : {}),
+    ...(input.approval ? { approval: withoutDetail(input.approval) } : {}),
   };
   const kept =
     loop.questions.length < LOOP_LIMITS.maxQuestions
@@ -2741,7 +2873,7 @@ export function holdQuestion(
     return refuseWithoutAsking(loop, {
       itemId: input.itemId,
       question,
-      approval: input.approval,
+      approval: boundedApproval(input.approval),
       now,
     });
   }
@@ -2801,7 +2933,7 @@ export function holdQuestion(
     ...(questionOptions(input.options)
       ? { options: questionOptions(input.options) }
       : {}),
-    ...(input.approval ? { approval: input.approval } : {}),
+    ...(input.approval ? { approval: boundedApproval(input.approval) } : {}),
     askedAt: iso(now),
   };
   return {
@@ -2853,7 +2985,9 @@ function answerText(
     return `Keep the assumption: ${question.assumption}`;
   }
   if (question?.kind === "approval" && input.approve !== undefined) {
-    return input.approve ? "Allowed." : "Not allowed.";
+    if (input.approve) return "Allowed.";
+    const { detailCut, check } = question.approval ?? {};
+    return detailCut && !check ? HELD_TOO_LONG_DENIED : "Not allowed.";
   }
   return "";
 }
@@ -2929,6 +3063,11 @@ export function answerLoop(
   if (question?.answerId) {
     return { ok: false, error: `${question.id} is already answered` };
   }
+  // A grant covers only what was shown: a call nobody could read in full
+  // is not allowed from here
+  if (input.approve && question?.approval?.detailCut) {
+    return { ok: false, error: heldCallTooLong(question.approval.check) };
+  }
   const text = answerText(question, input);
   if (!text) return { ok: false, error: "The answer is empty" };
   if (text.length > LOOP_LIMITS.maxAnswerLength) {
@@ -2966,7 +3105,13 @@ export function answerLoop(
     ...loop,
     answers: [...loop.answers, answer],
     questions: loop.questions.map((q) =>
-      q.id === question?.id ? { ...q, answerId: answer.id } : q,
+      q.id !== question?.id
+        ? q
+        : {
+            ...q,
+            answerId: answer.id,
+            ...(q.approval ? { approval: withoutDetail(q.approval) } : {}),
+          },
     ),
   };
   if (itemId && itemChange) next = withItem(next, itemId, itemChange);
@@ -2976,7 +3121,9 @@ export function answerLoop(
       {
         status: "refused",
         command: question?.approval?.summary ?? "",
-        output: "Not allowed.",
+        output: question?.approval?.detailCut
+          ? HELD_TOO_LONG_CHECK_REFUSED
+          : "Not allowed.",
       },
       now,
       itemId,
@@ -4046,6 +4193,11 @@ export function approvalHeldResult(
 ): string {
   if (question.decidedAlone) {
     return `This call was not run, and nobody was asked: Questions is Delegate, so a call that would need approval is refused. Do not report "waiting", and do not try to reach the same result another way; do what you can without it and say so in your summary.`;
+  }
+  // What "Don't allow" will mean for a call nobody can read; a check is the
+  // plan's command, and the model did not choose it
+  if (question.approval?.detailCut && !question.approval.check) {
+    return `This call needs the person's approval, so it was not run. It is held as question ${question.id} in their inbox. It is longer than ${HELD_CAP_TEXT}, too long to show in full, so they cannot allow it as it is. Do not try to reach the same result another way until they answer; if they do not allow it, a shorter call that does the same can be asked for, such as running a script file you write first. Do what you can without it, then call ${names.finishItem} with outcome "waiting"; the item will run again once they answer.`;
   }
   return `This call needs the person's approval, so it was not run. It is held as question ${question.id} in their inbox. Do not try to reach the same result another way. Do what you can without it, then call ${names.finishItem} with outcome "waiting"; the item will run again once they answer.`;
 }

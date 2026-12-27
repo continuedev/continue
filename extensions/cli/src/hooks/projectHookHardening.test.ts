@@ -101,6 +101,35 @@ describe("trust follows the script file", () => {
     expect(trustedNow()).toBe(true);
   });
 
+  it("leaves out files the command writes its output to", () => {
+    for (const rel of ["x.js", "out.log", "err.log", "in.sh"]) {
+      write(path.join(project, "s", rel), "");
+    }
+    const found = (command: string) =>
+      findWorkspaceScripts(command, project).map((f) =>
+        path.relative(project, f).split(path.sep).join("/"),
+      );
+    for (const command of [
+      "node s/x.js > s/out.log",
+      "node s/x.js >> s/out.log",
+      "node s/x.js >>s/out.log",
+      "node s/x.js>s/out.log",
+      'node s/x.js > "s/out.log" 2> s/err.log',
+      "node s/x.js 2>>s/err.log 2>&1",
+      "node s/x.js &> s/out.log",
+      "node >s/out.log s/x.js",
+      "node s/x.js | tee -a s/out.log",
+      "node s/x.js | /usr/bin/tee s/out.log s/err.log",
+    ]) {
+      expect(found(command), command).toEqual(["s/x.js"]);
+    }
+    // What is read on stdin is still run.
+    expect(found("bash < s/in.sh")).toEqual(["s/in.sh"]);
+    expect(found("bash <s/in.sh")).toEqual(["s/in.sh"]);
+    // A quoted ">" is text, not a redirection.
+    expect(found('node s/x.js ">" s/out.log')).toEqual(["s/x.js", "s/out.log"]);
+  });
+
   it("finds the common ways of running a script", () => {
     for (const rel of ["x.js", "x.py", "x.sh", "x.ps1", "x.ts"]) {
       write(path.join(project, "s", rel), "");

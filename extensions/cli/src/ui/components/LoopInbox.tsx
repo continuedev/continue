@@ -44,6 +44,7 @@ import {
   runLoopControl,
   type LoopControlAction,
 } from "./loopControls.js";
+import { LoopQuestionBody } from "./LoopQuestionBody.js";
 import { useTaskPlan } from "./TaskProgressStrip.js";
 
 /** The session's loop, re-rendering when it changes. */
@@ -205,7 +206,10 @@ function inboxActions(loop: LoopState): InboxAction[] {
   const actions: InboxAction[] = [];
   for (const question of loop.questions.filter((q) => !q.answerId)) {
     if (question.kind === "approval") {
-      actions.push({ kind: "approve", question, approve: true });
+      // A call too long to show in full cannot be allowed from here
+      if (!question.approval?.detailCut) {
+        actions.push({ kind: "approve", question, approve: true });
+      }
       actions.push({ kind: "approve", question, approve: false });
     } else if (question.kind === "assumption") {
       actions.push({ kind: "confirm", question });
@@ -474,13 +478,7 @@ export const LoopInbox: React.FC<{
                   <Text color="dim">[{KIND_LABEL[q.kind]}]</Text>
                   {item ? <Text color="dim"> {item}</Text> : null}
                 </Text>
-                <Text>{q.question}</Text>
-                {q.assumption && (
-                  <Text color="dim">Assumed: {q.assumption}</Text>
-                )}
-                {q.options && q.options.length > 0 && (
-                  <Text color="dim">Choices: {q.options.join(" | ")}</Text>
-                )}
+                <LoopQuestionBody question={q} />
               </Box>
             );
           })
