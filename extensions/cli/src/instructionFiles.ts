@@ -4,6 +4,7 @@ import * as path from "path";
 import {
   guardInstructionFile,
   type InstructionFileNotice,
+  SUPPORTED_AGENT_FILES,
 } from "core/config/markdown/instructionFiles.js";
 
 import { env } from "./env.js";
@@ -14,7 +15,7 @@ import { env } from "./env.js";
  * rules directories. Listed here so the system message can be cached per
  * session and rebuilt only when one of them changes.
  */
-export const AGENT_FILES = ["AGENTS.md", "AGENT.md", "CLAUDE.md", "CODEX.md"];
+export const AGENT_FILES = SUPPORTED_AGENT_FILES;
 
 export function rulesDirs(cwd: string = process.cwd()): string[] {
   return [

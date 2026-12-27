@@ -23,6 +23,17 @@
 import { HIDDEN_CHARACTERS } from "../../util/hiddenCharacters";
 import { scanText } from "../../util/secretScan";
 
+/**
+ * The agent files read at the root of a workspace (the IDE) or the working
+ * directory (the CLI): the first that exists, in this order.
+ */
+export const SUPPORTED_AGENT_FILES = [
+  "AGENTS.md",
+  "AGENT.md",
+  "CLAUDE.md",
+  "CODEX.md",
+];
+
 /** Most bytes (UTF-8) of one instruction file that are loaded. */
 export const INSTRUCTION_FILE_CAP_BYTES = 32 * 1024;
 

@@ -149,3 +149,17 @@ describe("emptyStopDetail", () => {
     ).toBeUndefined();
   });
 });
+
+describe("a stop the provider explained", () => {
+  it("is what is shown, even after a partial reply", () => {
+    for (const content of ["", "par"]) {
+      expect(
+        emptyStopDetail({
+          history: [user, { message: { role: "assistant", content } }],
+          stopReason: "content_filter",
+          stopDetail: "Gemini held the reply back.",
+        }),
+      ).toBe("Gemini held the reply back.");
+    }
+  });
+});

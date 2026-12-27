@@ -16,6 +16,7 @@ import {
   getLanguageFromFilePath,
 } from "../telemetry/utils.js";
 
+import { markFileAsWritten } from "./readFile.js";
 import { Tool, ToolCallPreview } from "./types.js";
 import {
   checkWorkspaceWrite,
@@ -160,6 +161,7 @@ ${JSON.stringify({ filepath: "docs/todo.md", content: CREATE_FILE_EXAMPLE_CONTEN
       checkpointBeforeWrite(args.filepath);
       writeFileAtomicSync(args.filepath, args.content);
       checkpointAfterWrite(args.filepath, args.content);
+      markFileAsWritten(args.filepath, args.content);
 
       // Track lines of code changes if file existed before
       if (oldContent) {

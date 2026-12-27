@@ -470,6 +470,7 @@ export const streamNormalInput = createAsyncThunk<
     // The reply's stop reason, from the usage on its last chunk: it tells a
     // tool call cut off at the output limit from one that arrived incomplete
     let lastStopReason: string | undefined;
+    let lastStopDetail: string | undefined;
     let lastUsage: { promptTokens?: number; completionTokens?: number } = {};
     // The activity line's clock for this request (util/streamActivity.ts)
     dispatch(
@@ -701,11 +702,14 @@ export const streamNormalInput = createAsyncThunk<
         // size so the cache button can say what throwing the cache away costs,
         // and check that a cache that should have been warm was read.
         for (const message of next.value) {
-          if (
-            message.role === "assistant" &&
-            message.usage?.response?.stopReason
-          ) {
-            lastStopReason = message.usage.response.stopReason;
+          // Without token counts the account comes on the message itself
+          const response =
+            message.role === "assistant"
+              ? (message.usage?.response ?? message.response)
+              : undefined;
+          if (response?.stopReason) {
+            lastStopReason = response.stopReason;
+            lastStopDetail = response.stopDetail;
           }
           if (message.role === "assistant" && message.usage) {
             lastUsage = message.usage;
@@ -956,6 +960,7 @@ export const streamNormalInput = createAsyncThunk<
     const detail = emptyStopDetail({
       history: getState().session.history,
       stopReason: lastStopReason,
+      stopDetail: lastStopDetail,
       maxTokens: budget.maxTokens,
       askedMaxTokens: budget.asked,
       contextLength: selectedChatModel.contextLength,
