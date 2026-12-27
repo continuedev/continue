@@ -4,10 +4,9 @@
  * file under `~/.claude/projects` is opened for reading and never written.
  * Output carries counts, rule ids, paths and fingerprints, never a value.
  */
-import fs from "node:fs";
 import path from "node:path";
 
-import { isLooselyShared } from "../privateFiles";
+import { checkSharing, type SharingCheck } from "../privateFiles";
 
 import { countByRule } from "./scan";
 import type { ScanReport } from "./scanFiles";
@@ -29,15 +28,34 @@ export function historyRoots(opts: {
   return roots;
 }
 
-/** Files group- or world-accessible (POSIX); a Windows run reports none. */
-export function looseFiles(files: readonly string[]): string[] {
-  return files.filter((f) => {
-    try {
-      return isLooselyShared(fs.statSync(f).mode);
-    } catch {
-      return false;
-    }
-  });
+/** Files other accounts can reach: by mode bits (POSIX) or by ACL (Windows). */
+export function looseFiles(files: readonly string[]): SharingCheck {
+  return checkSharing(files);
+}
+
+/** Says that some files were not checked, and how to look at them by hand. */
+export function uncheckedFilesLine(
+  unchecked: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const folders = [...new Set(unchecked.map((f) => path.dirname(f)))];
+  const more = folders.length > 5 ? ", ..." : "";
+  const shown = folders.slice(0, 5);
+  const head = `${unchecked.length} file(s) in ${folders.length} folder(s) could not be checked for access by other accounts`;
+  return platform === "win32"
+    ? `${head} (reading the access list failed or timed out). Look at them yourself: ${shown.map((d) => `icacls "${path.join(d, "*")}"`).join(", ")}${more}`
+    : `${head} (their permissions could not be read). Look at them yourself: ${shown.map((d) => `ls -l "${d}"`).join(", ")}${more}`;
+}
+
+/** What to do about a loosely shared file, for the platform's own tool. */
+export function looseFilesLine(
+  loose: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const names = `${loose.slice(0, 5).join(", ")}${loose.length > 5 ? ", ..." : ""}`;
+  return platform === "win32"
+    ? `${loose.length} file(s) open to other accounts on this machine (for each, run: icacls "<file>" /inheritance:r /grant:r "<your account>:F"; if icacls "<file>" still lists another account, also run: icacls "<file>" /remove:g "<that account>"): ${names}`
+    : `${loose.length} file(s) readable by group or others (chmod 600 them): ${names}`;
 }
 
 export const ROTATION_GUIDANCE = [
@@ -48,7 +66,7 @@ export const ROTATION_GUIDANCE = [
 
 export function formatHistorySummary(
   report: ScanReport,
-  loose: readonly string[],
+  sharing: SharingCheck,
 ): string[] {
   const out: string[] = [];
   const counts = countByRule(report.findings as never);
@@ -58,10 +76,9 @@ export function formatHistorySummary(
   out.push(
     `History: ${report.findings.length} finding(s) in ${report.filesScanned} file(s)${rules.length ? ` (${rules.join(", ")})` : ""}.`,
   );
-  if (loose.length) {
-    out.push(
-      `${loose.length} file(s) readable by group or others (chmod 600 them): ${loose.slice(0, 5).join(", ")}${loose.length > 5 ? ", ..." : ""}`,
-    );
+  if (sharing.loose.length) out.push(looseFilesLine(sharing.loose));
+  if (sharing.unchecked.length) {
+    out.push(uncheckedFilesLine(sharing.unchecked));
   }
   if (report.findings.length) out.push(...ROTATION_GUIDANCE);
   return out;

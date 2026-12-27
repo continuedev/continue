@@ -1,8 +1,8 @@
 import crypto from "crypto";
-import fs from "fs";
 import path from "path";
 
 import chalk from "chalk";
+import { ensureGlobalSubdir } from "core/util/privateFiles.js";
 import { scrubForDisk } from "core/util/secretScan/scrubForDisk.js";
 import winston from "winston";
 
@@ -15,14 +15,8 @@ const SESSION_ID = crypto.randomBytes(4).toString("hex");
 
 // Get log directory
 function getLogDir(): string {
-  const logDir = path.join(env.continueHome, "logs");
-
-  // Create directory if it doesn't exist
-  if (!fs.existsSync(logDir)) {
-    fs.mkdirSync(logDir, { recursive: true });
-  }
-
-  return logDir;
+  // Often the first thing to create the global folder, so it is made private
+  return ensureGlobalSubdir(env.continueHome, "logs");
 }
 
 // Get current log file path

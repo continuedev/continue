@@ -24,6 +24,7 @@ import historyManager, {
   type TrashSessionResult,
 } from "core/util/history.js";
 import { restoreLoop } from "core/util/loopMode.js";
+import { ensureGlobalSubdir } from "core/util/privateFiles.js";
 import {
   groupSessionsByWorkspace,
   isCaseInsensitivePlatform,
@@ -89,14 +90,7 @@ function getSessionDir(): string {
   }
 
   // ~/.continuous, or CONTINUOUS_GLOBAL_DIR / CONTINUE_GLOBAL_DIR
-  const sessionDir = path.join(env.continueHome, "sessions");
-
-  // Create directory if it doesn't exist
-  if (!fs.existsSync(sessionDir)) {
-    fs.mkdirSync(sessionDir, { recursive: true });
-  }
-
-  return sessionDir;
+  return ensureGlobalSubdir(env.continueHome, "sessions");
 }
 
 /**

@@ -73,6 +73,15 @@ describe("formatProgressBlock", () => {
     expect(block).toContain("- next: 2");
   });
 
+  it("keeps a link whose query string holds a session id", () => {
+    const link = "https://h.internal/p?sid=q7RmZ2xK9pLw4TnB6vHc8JdF3sYg5aUe";
+    const block = formatProgressBlock({
+      item: item({ summary: `reproduced at ${link}` }),
+      now: NOW,
+    });
+    expect(block).toContain(link);
+  });
+
   it("scrubs secrets", () => {
     const secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
     const block = formatProgressBlock({
