@@ -41,3 +41,13 @@ describe("scrubForDisk", () => {
     expect(scrubDeep(v).n).toBe(3);
   });
 });
+
+describe("a wrong checksum does not stop an outbound rewrite (X16n)", () => {
+  // shared by the hook input mask and the shadow reviewer
+  it("replaces the token in a JSON-shaped value", () => {
+    const { github } = canary();
+    const out = scrubDeep({ prompt: `use ${github} now` }, "outbound");
+    expect(out.prompt).not.toContain(github);
+    expect(out.prompt).toContain("[REDACTED:github-token:");
+  });
+});

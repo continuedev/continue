@@ -11,6 +11,7 @@
  * Test support: imported by `secretScan.vitest.ts` and the CLI test, not by
  * product code.
  */
+import { crc32Suffix } from "./checksum";
 
 /** Deterministic PRNG (mulberry32), so a failure reproduces. */
 export function seeded(seed: number): () => number {
@@ -32,6 +33,16 @@ export const B64 = `${ALNUM}+/`;
 export const UPPER_B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const DIGITS = "0123456789";
+
+/**
+ * `prefix` and 36 characters as GitHub issues them: the last six of
+ * `body` are replaced by the checksum of the thirty before them, so the scanner
+ * reports the token with high confidence. No real credential is involved.
+ */
+export function withValidChecksum(prefix: string, body: string): string {
+  const entropy = body.slice(0, -6);
+  return `${prefix}${entropy}${crc32Suffix(entropy)}`;
+}
 
 export function randomFrom(
   rng: () => number,
@@ -95,7 +106,7 @@ export function secretCases(seed = 1): SecretCase[] {
       true,
       (v) => `aws_secret_access_key = ${v}`,
     ),
-    mk("github-pat", j("gh", "p_", rnd(ALNUM, 36))),
+    mk("github-pat", withValidChecksum(j("gh", "p_"), rnd(ALNUM, 36))),
     mk("github-fine-grained-pat", j("github", "_pat_", rnd(ALNUM + "_", 82))),
     mk("github-oauth", j("gh", "o_", rnd(ALNUM, 36))),
     mk("github-app-token", j("gh", "s_", rnd(ALNUM, 36))),

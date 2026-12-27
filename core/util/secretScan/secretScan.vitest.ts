@@ -6,12 +6,19 @@ import { inspect } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  base62Encode,
+  crc32,
+  crc32Suffix,
+  hasValidCrc32Suffix,
+} from "./checksum";
+import {
   scannerBenignCorpus,
   B64,
   ALNUM,
   randomFrom,
   secretCases,
   seeded,
+  withValidChecksum,
 } from "./fixtures";
 import {
   DEFAULT_RULES,
@@ -609,6 +616,106 @@ describe(".env and credential-file context (X16k)", () => {
     expect(scanText(text, "outbound", { salt: SALT, path: ".env" })).toEqual(
       [],
     );
+  });
+});
+
+describe("checksums in the formats that carry one (X16n)", () => {
+  const CHECKED = ["github-pat"];
+  /** The same token with its last character changed, so the checksum is wrong. */
+  const broken = (token: string) =>
+    token.slice(0, -1) + (token.endsWith("0") ? "1" : "0");
+  const only = (text: string, profile: "at-rest" | "outbound") => {
+    const found = scanText(text, profile, { salt: SALT });
+    expect(found).toHaveLength(1);
+    return found[0];
+  };
+
+  it("computes CRC-32 and base 62 as the published vectors say", () => {
+    expect(crc32("123456789").toString(16)).toBe("cbf43926");
+    expect(crc32("")).toBe(0);
+    expect(base62Encode(0, 6)).toBe("000000");
+    expect(base62Encode(61)).toBe("z");
+    expect(base62Encode(62)).toBe("10");
+    expect(base62Encode(0xffffffff, 6)).toBe("4gfFC3");
+    // the example token in the base62-token notes on GitHub's format
+    const entropy = ["zQWBuTSOoRi4A9s", "pHcVY5ncnsDkxkJ"].join("");
+    expect(crc32Suffix(entropy)).toBe("0mLq17");
+    expect(hasValidCrc32Suffix(`${entropy}0mLq17`)).toBe(true);
+    expect(hasValidCrc32Suffix(`${entropy}0mLq18`)).toBe(false);
+    expect(hasValidCrc32Suffix("0mLq17")).toBe(false);
+  });
+
+  for (const id of CHECKED) {
+    it(`${id}: a right checksum is high and redacted under both profiles`, () => {
+      const c = cases.find((x) => x.ruleId === id)!;
+      for (const profile of ["at-rest", "outbound"] as const) {
+        const f = only(c.wrap(c.value), profile);
+        expect(f).toMatchObject({
+          ruleId: id,
+          confidence: "high",
+          action: "redact",
+        });
+      }
+    });
+
+    it(`${id}: a wrong checksum is medium, and still redacted under both profiles`, () => {
+      const c = cases.find((x) => x.ruleId === id)!;
+      const fake = broken(c.value);
+      const text = c.wrap(fake);
+      const atRest = only(text, "at-rest");
+      expect(atRest).toMatchObject({
+        ruleId: id,
+        confidence: "medium",
+        action: "redact",
+      });
+      expect(redact(text, [atRest])).not.toContain(fake);
+      const outbound = only(text, "outbound");
+      expect(outbound).toMatchObject({
+        ruleId: id,
+        confidence: "medium",
+        action: "redact",
+      });
+      expect(text.slice(outbound.start, outbound.end)).toBe(fake);
+      expect(redact(text, [outbound])).not.toContain(fake);
+    });
+  }
+
+  it("does not down-rank a prefix that has no independent checksum vector", () => {
+    const r = seeded(21);
+    for (const tail of ["o_", "u_", "s_"]) {
+      const token = ["gh", tail, randomFrom(r, ALNUM, 36)].join("");
+      expect(only(token, "outbound"), tail).toMatchObject({
+        confidence: "high",
+        action: "redact",
+      });
+    }
+    const npm = ["np", "m_", randomFrom(r, ALNUM, 36)].join("");
+    expect(only(npm, "outbound")).toMatchObject({
+      ruleId: "npm-access-token",
+      confidence: "high",
+      action: "redact",
+    });
+  });
+
+  it("leaves the formats with no published checksum as they were", () => {
+    for (const id of ["github-fine-grained-pat", "github-refresh-token"]) {
+      const c = cases.find((x) => x.ruleId === id)!;
+      expect(only(c.wrap(c.value), "outbound")).toMatchObject({
+        ruleId: id,
+        confidence: "high",
+        action: "redact",
+      });
+    }
+  });
+
+  it("still redacts a wrong-checksum token outbound when it is one of this machine's own values", () => {
+    const fake = broken(cases.find((x) => x.ruleId === "github-pat")!.value);
+    const known = knownValueMatcher([fake]);
+    const text = `token=${fake}`;
+    const found = scanText(text, "outbound", { salt: SALT, known });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ class: "known", action: "redact" });
+    expect(redact(text, found)).not.toContain(fake);
   });
 });
 
