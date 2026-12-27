@@ -1,14 +1,21 @@
 import path from "path";
 
+import {
+  maskCommandForDisplay,
+  maskNamedForDisplay,
+} from "core/tools/permissions/displayMask.js";
 import { refusalText } from "core/tools/refusalText.js";
 import {
   approvalHeldResult,
   consumeLoopGrant,
+  describeHeldCall,
   endRunAtQuestionCap,
+  heldCallText,
   holdQuestion,
   LOOP_REPEAT_LIMIT,
   loopCallKey,
   loopGrantKey,
+  loopGrantScope,
   repeatCount,
   repeatedCallResult,
   replanHoldResult,
@@ -48,16 +55,30 @@ export type LoopHoldResult =
   | { approved: true }
   | { approved: false; denialReason: "loop"; denialMessage: string };
 
-/** A one-line description of a call for its approval question. */
-export function loopCallSummary(call: CallLike): string {
+/**
+ * The whole of a call as the person may read it, secrets masked: the tool and
+ * what its grant is keyed on (the command, or the file), and for any other
+ * call every argument, because the grant then covers exactly those.
+ */
+export function loopCallText(call: CallLike): string {
   const args = call.arguments ?? {};
-  for (const key of ["command", "filepath", "file_path", "path", "url"]) {
+  for (const key of ["command", "filepath", "file_path", "path"]) {
     const value = args[key];
     if (typeof value === "string" && value.trim()) {
-      return `${call.name}: ${value.trim()}`.slice(0, 300);
+      return maskCommandForDisplay(`${call.name}: ${value.trim()}`);
     }
   }
-  return call.name;
+  return maskCommandForDisplay(
+    describeHeldCall(call.name, maskNamedForDisplay(args)),
+  );
+}
+
+/**
+ * A short description of a call for its approval question: a long one is cut,
+ * and says so and by how much.
+ */
+export function loopCallSummary(call: CallLike): string {
+  return heldCallText(loopCallText(call)).summary;
 }
 
 /**
@@ -102,14 +123,22 @@ export function holdLoopCall(
     return { approved: true };
   }
 
-  const summary = loopCallSummary(call);
+  // The question shows the start of a long call; the inbox shows all of it
+  const shown = heldCallText(loopCallText(call));
+  const { summary } = shown;
   const held = holdQuestion(
     loop,
     {
       itemId: current.itemId,
       question: `Allow this call? ${summary}${reason ? ` (${reason})` : ""}`,
       kind: "approval",
-      approval: { toolName: call.name, summary, grantKey: key },
+      approval: {
+        toolName: call.name,
+        grantKey: key,
+        scope: loopGrantScope(call.arguments),
+        ...(current.kind === "check" ? { check: true } : {}),
+        ...shown,
+      },
       toolNames: CLI_LOOP_TOOL_NAMES,
     },
     now,

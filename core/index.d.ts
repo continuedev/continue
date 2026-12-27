@@ -818,7 +818,22 @@ export interface LoopQuestion {
   /** Two to four choices the agent offered, its default first */
   options?: string[];
   /** The held tool call (kind approval) */
-  approval?: { toolName: string; summary: string; grantKey: string };
+  approval?: {
+    toolName: string;
+    summary: string;
+    grantKey: string;
+    /**
+     * The whole held call as the person may read it (secrets masked), kept
+     * when `summary` is cut; at most LOOP_LIMITS.maxHeldDetailLength characters
+     */
+    detail?: string;
+    /** `detail` is only the start of the call: it cannot be allowed from the inbox */
+    detailCut?: boolean;
+    /** The call is the item's check (TaskItem.check), not one the item chose */
+    check?: boolean;
+    /** What "Allow once" is keyed on (loopGrantScope): the command, the file, or every argument */
+    scope?: "command" | "file" | "call";
+  };
   /** The item ran out of its own budget (limit policy Suggest): which limit, and the figures */
   overBudget?: {
     which: "turns" | "tokens" | "minutes" | "usd";
