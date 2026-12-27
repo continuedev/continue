@@ -10,6 +10,29 @@
 
   Also can truncate the output to a specified number of characters
 */
+export const GREP_SEARCH_TIMEOUT_MS = 5000;
+export const GREP_SEARCH_TIMEOUT_MARKER = "__GREP_SEARCH_TIMEOUT__";
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function hasGrepSearchTimeoutMarker(content: string): boolean {
+  return new RegExp(`^${escapeRegExp(GREP_SEARCH_TIMEOUT_MARKER)}$`, "m").test(
+    content,
+  );
+}
+
+export function stripGrepSearchTimeoutMarker(content: string): string {
+  return content
+    .replace(
+      new RegExp(`^${escapeRegExp(GREP_SEARCH_TIMEOUT_MARKER)}$`, "gm"),
+      "",
+    )
+    .replace(/\n{2,}/g, "\n")
+    .trim();
+}
+
 export function formatGrepSearchResults(
   results: string,
   maxChars?: number,

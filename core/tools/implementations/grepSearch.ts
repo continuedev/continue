@@ -2,7 +2,12 @@
 import type { ToolImpl } from ".";
 import type { ContextItem } from "../..";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
-import { formatGrepSearchResults } from "../../util/grepSearch";
+import {
+  GREP_SEARCH_TIMEOUT_MS,
+  formatGrepSearchResults,
+  hasGrepSearchTimeoutMarker,
+  stripGrepSearchTimeoutMarker,
+} from "../../util/grepSearch";
 import { resolveInputPath } from "../../util/pathResolver";
 import { prepareQueryForRipgrep } from "../../util/regexValidator";
 import { getStringArg } from "../parseArgs";
@@ -80,8 +85,22 @@ export const grepSearchImpl: ToolImpl = async (args, extras) => {
     );
   }
 
+  const timeoutSeconds = GREP_SEARCH_TIMEOUT_MS / 1000;
+  const searchTimeoutWarning: ContextItem[] = [
+    {
+      name: "検索タイムアウト警告",
+      description: "",
+      content: `grep検索は${timeoutSeconds}秒で打ち切られました。結果は完全ではなく、一致が存在しないとは限りません。`,
+    },
+  ];
+
+  const searchTimedOut = hasGrepSearchTimeoutMarker(results);
+  const formattedResults = searchTimedOut
+    ? stripGrepSearchTimeoutMarker(results)
+    : results;
+
   const { formatted, numResults, truncated } = formatGrepSearchResults(
-    results,
+    formattedResults,
     DEFAULT_GREP_SEARCH_CHAR_LIMIT,
   );
 
@@ -100,8 +119,11 @@ export const grepSearchImpl: ToolImpl = async (args, extras) => {
       {
         name: "検索結果",
         description: "Grep検索の結果",
-        content: "検索の結果、一致する項目が見つかりませんでした",
+        content: searchTimedOut
+          ? `検索は${timeoutSeconds}秒で打ち切られました。`
+          : "検索の結果、一致する項目が見つかりませんでした",
       },
+      ...(searchTimedOut ? searchTimeoutWarning : []),
       ...queryWarning,
     ];
   }
@@ -138,5 +160,9 @@ export const grepSearchImpl: ToolImpl = async (args, extras) => {
       content: `上記の検索結果は${truncationReasons.join("および")}のため切り詰められました`,
     });
   }
-  return [...contextItems, ...queryWarning];
+  return [
+    ...contextItems,
+    ...(searchTimedOut ? searchTimeoutWarning : []),
+    ...queryWarning,
+  ];
 };

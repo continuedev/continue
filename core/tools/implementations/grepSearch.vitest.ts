@@ -3,6 +3,7 @@
 import { expect, test, vi } from "vitest";
 import type { ToolExtras } from "../..";
 import { ContinueErrorReason } from "../../util/errors";
+import { GREP_SEARCH_TIMEOUT_MARKER } from "../../util/grepSearch";
 import { grepSearchImpl } from "./grepSearch";
 
 function makeExtras(
@@ -115,4 +116,34 @@ test("grepSearchImpl splits ripgrep -l file paths when requested", async () => {
   expect(results).toHaveLength(2);
   expect(results.map((item) => item.uri?.value)).toEqual(["a.ts", "b.ts"]);
   expect(results.map((item) => item.content)).toEqual(["a.ts", "b.ts"]);
+});
+
+test("grepSearchImpl warns when a timed out search has no partial results", async () => {
+  const { extras } = makeExtras(
+    async () => true,
+    undefined,
+    GREP_SEARCH_TIMEOUT_MARKER,
+  );
+
+  const results = await grepSearchImpl({ query: "foo" }, extras);
+
+  expect(results[0].content).toContain("検索は5秒で打ち切られました。");
+  expect(results.some((item) => item.name === "検索タイムアウト警告")).toBe(
+    true,
+  );
+});
+
+test("grepSearchImpl keeps partial results when a search times out", async () => {
+  const { extras } = makeExtras(
+    async () => true,
+    undefined,
+    `./a.ts\n./b.ts\n${GREP_SEARCH_TIMEOUT_MARKER}`,
+  );
+
+  const results = await grepSearchImpl({ query: "foo" }, extras);
+
+  expect(results[0].content).toBe("./a.ts\n./b.ts");
+  expect(results.some((item) => item.name === "検索タイムアウト警告")).toBe(
+    true,
+  );
 });
