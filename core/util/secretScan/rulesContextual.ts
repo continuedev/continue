@@ -23,7 +23,40 @@ export const TEST_AND_EXAMPLE_PATHS: readonly RegExp[] = [
   /\.(?:test|spec|vitest|e2e|stories)\.[cm]?[jt]sx?$/i,
   /(?:^|[._-])(?:test|tests|spec|fixture|fixtures|mock|example|sample)\.[a-z]+$/i,
   /\.(?:example|sample|template|dist)$/i,
+  // config/example.env, infra/example.tfvars: the third pattern does not look
+  // past a slash. Only secret-file extensions, so src/test.ts is still scanned.
+  /(?:^|\/)(?:test|tests|spec|fixture|fixtures|mock|example|sample)\.(?:env|tfvars)$/i,
 ];
+
+/**
+ * Files that exist to hold secrets: dotenv files and the credential files of
+ * common tools. Matched against the forward-slashed path. A name-based finding
+ * in one of them weighs more (X16k): see `isSecretFilePath`.
+ */
+export const SECRET_FILE_PATHS: readonly RegExp[] = [
+  // .env, .env.production, .env.local.backup
+  /(?:^|\/)\.env(?:\.[A-Za-z0-9_-]+)*$/i,
+  // prod.env, conf/app.env
+  /(?:^|\/)[^/]+\.env$/i,
+  /(?:^|\/)\.envrc$/i,
+  /(?:^|\/)\.aws\/credentials$/i,
+  /(?:^|\/)\.docker\/config\.json$/i,
+  /(?:^|\/)(?:\.git-credentials|[._]netrc|\.npmrc|\.pypirc|\.pgpass)$/i,
+  /(?:^|\/)credentials\.json$/i,
+  /(?:^|\/)secrets\.(?:json|ya?ml|toml)$/i,
+  /\.tfvars$/i,
+];
+
+/**
+ * Whether `path` is a `.env` or credential file. False for a test, fixture or
+ * example path (`.env.example`, `tests/.env`): those hold samples, and the
+ * name-based rules do not run there at all.
+ */
+export function isSecretFilePath(path: string): boolean {
+  const p = path.split(String.fromCharCode(92)).join("/");
+  if (TEST_AND_EXAMPLE_PATHS.some((re) => re.test(p))) return false;
+  return SECRET_FILE_PATHS.some((re) => re.test(p));
+}
 
 const NOT_A_VALUE =
   /^(?:\$|\{\{|<|%|process\.|os\.|env\.|config\.|self\.|this\.|args\.|settings\.|secrets\.|getenv|\.{0,2}\/)/i;
@@ -108,8 +141,12 @@ export const CONTEXTUAL_RULES: readonly SecretRule[] = [
     keywords: ["key", "secret", "token", "passw", "pwd", "credential", "auth"],
     // looksGenerated drops the obvious non-values; plausibleAssignedSecret then
     // applies the X11a shape tests (code, paths, ids, length and entropy by name).
-    validate: (value, context) =>
-      looksGenerated(value) && plausibleAssignedSecret(value, context),
+    // In a .env or credential file a weak name is judged like a strong one (X16k).
+    validate: (value, context, where) =>
+      looksGenerated(value) &&
+      plausibleAssignedSecret(value, context, {
+        secretFile: where?.secretFile,
+      }),
     skipPaths: TEST_AND_EXAMPLE_PATHS,
     origin: "own (masker ASSIGN, scrubEnvironment names)",
   },

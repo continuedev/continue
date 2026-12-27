@@ -56,9 +56,14 @@ export interface SecretRule {
   /**
    * A structural check after the regex and the entropy gate. `context` is the
    * text of the match before the value (the name and delimiter), for rules
-   * that decide by name and shape together.
+   * that decide by name and shape together. `where.secretFile` is true when the
+   * scanned path is a `.env` or credential file (`isSecretFilePath`).
    */
-  validate?: (value: string, context: string) => boolean;
+  validate?: (
+    value: string,
+    context: string,
+    where?: { secretFile: boolean },
+  ) => boolean;
   /**
    * Findings of this rule under the outbound profile carry this action. The
    * default is `redact`; `warn` reports the value and leaves it in the text.
@@ -100,7 +105,12 @@ export interface ScanOptions {
   known?: KnownValueMatcher;
   /** Rules to use instead of `DEFAULT_RULES`. */
   rules?: readonly SecretRule[];
-  /** Path of the file being scanned, for rules that skip test and fixture paths. */
+  /**
+   * Path of the file being scanned. Rules that guess by name skip test, fixture
+   * and example paths; in a `.env` or credential file (`isSecretFilePath`) a
+   * contextual or entropy finding is one confidence step higher and a short
+   * value next to a weak name is kept. With no path nothing changes.
+   */
   path?: string;
   /** Skip lines that contain this marker. Default `secretscan:allow`; "" disables it. */
   allowMarker?: string;

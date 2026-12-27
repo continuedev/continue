@@ -53,6 +53,29 @@ describe("env-secret-assignment: false-positive categories (X11a)", () => {
     expect(at("conf/prod.env")).toBe(1);
   });
 
+  it("weighs the same assignment higher in a .env or credential file (X16k)", () => {
+    const text = `SERVICE_ACCESS_TOKEN=${rnd(ALNUM, 24)}`;
+    const at = (path?: string) =>
+      scanText(text, "at-rest", { salt: SALT, path }).map((f) => f.confidence);
+    expect(at()).toEqual(["medium"]);
+    expect(at("src/config/loader.ts")).toEqual(["medium"]);
+    expect(at("conf/prod.env")).toEqual(["high"]);
+    expect(at(`conf${BS}prod.env`)).toEqual(["high"]);
+    expect(at(".env.production")).toEqual(["high"]);
+    expect(at(`docs${BS}examples${BS}a.env`)).toEqual([]);
+    expect(at(".env.example")).toEqual([]);
+  });
+
+  it("keeps every false-positive shape out of a .env file too", () => {
+    for (const line of falsePositiveShapes(rnd, uuid)) {
+      const found = scanText(line, "at-rest", { salt: SALT, path: ".env" });
+      expect(
+        found.map((f) => f.ruleId),
+        line,
+      ).toEqual([]);
+    }
+  });
+
   it("does not skip a provider key in a test path", () => {
     const text = `x = AKIA${rnd(AWS_ALPHABET, 16)}`;
     expect(

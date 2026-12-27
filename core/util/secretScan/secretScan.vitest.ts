@@ -23,6 +23,7 @@ import {
   type SecretFinding,
 } from "./index";
 import { collectMachineSecrets } from "./machineSecrets";
+import { isSecretFilePath } from "./rulesContextual";
 
 const SALT = "test-salt";
 const cases = secretCases();
@@ -446,6 +447,167 @@ describe("false positives", () => {
     expect(outbound).toEqual([]);
     expect((atRest.length / lines) * 1000).toBeLessThanOrEqual(
       AT_REST_BUDGET_PER_1000_LINES,
+    );
+  });
+});
+
+describe(".env and credential-file context (X16k)", () => {
+  const BS = String.fromCharCode(92);
+  const r = seeded(16);
+  const rnd = (n: number) => randomFrom(r, ALNUM, n);
+  const win = (p: string) => p.split("/").join(BS);
+  const SECRET_FILES = [
+    ".env",
+    "conf/prod.env",
+    ".env.production",
+    "apps/web/.env.local",
+    ".envrc",
+    "/home/dev/.aws/credentials",
+    "/home/dev/.git-credentials",
+    "/home/dev/.netrc",
+    "C:/Users/dev/_netrc",
+    ".npmrc",
+    "/home/dev/.pypirc",
+    "/home/dev/.pgpass",
+    "deploy/credentials.json",
+    "deploy/secrets.yaml",
+    "deploy/secrets.yml",
+    "config/secrets.toml",
+    "config/secrets.json",
+    "infra/prod.tfvars",
+    "/home/dev/.docker/config.json",
+  ];
+  const OTHER_FILES = [
+    "src/config/loader.ts",
+    "src/environment.ts",
+    "docs/env.md",
+    "src/aws/credentials.ts",
+    "docker/config.json",
+    "config.json",
+    "src/secrets.ts",
+    "notes/netrc.txt",
+  ];
+  const SAMPLE_FILES = [
+    ".env.example",
+    ".env.sample",
+    ".env.template",
+    "example.env",
+    "config/example.env",
+    "deploy/sample.env",
+    "docker/test.env",
+    "example.tfvars",
+    "infra/example.tfvars",
+    "tests/.env",
+    "docs/examples/a.env",
+    "fixtures/credentials.json",
+  ];
+  const at = (text: string, path?: string) =>
+    scanText(text, "at-rest", { salt: SALT, path });
+
+  it("recognises dotenv and credential files, with either slash", () => {
+    for (const p of SECRET_FILES) {
+      expect(isSecretFilePath(p), p).toBe(true);
+      expect(isSecretFilePath(win(p)), win(p)).toBe(true);
+    }
+    for (const p of [...OTHER_FILES, ...SAMPLE_FILES]) {
+      expect(isSecretFilePath(p), p).toBe(false);
+      expect(isSecretFilePath(win(p)), win(p)).toBe(false);
+    }
+  });
+
+  it("raises a name-based finding one step in such a file and nowhere else", () => {
+    const text = `SERVICE_ACCESS_TOKEN=${rnd(24)}`;
+    const confidence = (path?: string) =>
+      at(text, path).map((f) => [f.ruleId, f.confidence]);
+    const medium = [["env-secret-assignment", "medium"]];
+    const high = [["env-secret-assignment", "high"]];
+    expect(confidence()).toEqual(medium);
+    for (const p of OTHER_FILES) {
+      expect(confidence(p), p).toEqual(medium);
+      expect(confidence(win(p)), win(p)).toEqual(medium);
+    }
+    for (const p of SECRET_FILES) {
+      expect(confidence(p), p).toEqual(high);
+      expect(confidence(win(p)), win(p)).toEqual(high);
+    }
+  });
+
+  it("raises generic-secret from low to medium", () => {
+    const c = cases.find((x) => x.ruleId === "generic-secret")!;
+    const text = c.wrap(c.value);
+    const confidence = (path?: string) =>
+      at(text, path).find((f) => f.ruleId === "generic-secret")?.confidence;
+    expect(confidence()).toBe("low");
+    expect(confidence("src/settings.ts")).toBe("low");
+    expect(confidence("deploy/secrets.yaml")).toBe("medium");
+    expect(confidence(`deploy${BS}secrets.yaml`)).toBe("medium");
+  });
+
+  it("keeps a short mixed-class value next to a weak name only in such a file", () => {
+    const text = `API_KEY=aB3${rnd(8)}`;
+    expect(ruleIds(at(text))).toEqual([]);
+    expect(ruleIds(at(text, "src/a.ts"))).toEqual([]);
+    expect(ruleIds(at(text, ".env"))).toEqual(["env-secret-assignment"]);
+    expect(ruleIds(at(text, `conf${BS}prod.env`))).toEqual([
+      "env-secret-assignment",
+    ]);
+  });
+
+  it("still skips sample, example and test copies of those files", () => {
+    const text = `SERVICE_ACCESS_TOKEN=${rnd(24)}\nAPI_KEY=aB3${rnd(8)}`;
+    for (const p of SAMPLE_FILES) expect(at(text, p), p).toEqual([]);
+  });
+
+  it("still runs the name-based rules on a source file named after test or example", () => {
+    const text = `SERVICE_ACCESS_TOKEN=${rnd(24)}`;
+    for (const p of ["src/test.ts", "src/example.py"]) {
+      expect(ruleIds(at(text, p)), p).toEqual(["env-secret-assignment"]);
+    }
+  });
+
+  it("raises a Bearer token and a URL password too, though neither reads a name", () => {
+    const lines = {
+      "bearer-token": `AUTH=Bearer ${rnd(27)}`,
+      "connection-string-password":
+        "DATABASE_URL=postgres://app:hunter2@db/prod",
+    };
+    for (const [ruleId, line] of Object.entries(lines)) {
+      const confidence = (path: string) =>
+        at(line, path).find((f) => f.ruleId === ruleId)?.confidence;
+      expect(confidence("src/app.ts"), ruleId).toBe("medium");
+      expect(confidence(".env"), ruleId).toBe("high");
+    }
+  });
+
+  it("leaves a structural rule at its own confidence everywhere", () => {
+    const text = `AWS_ACCESS_KEY_ID=AKIA${randomFrom(r, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", 16)}`;
+    for (const p of [undefined, "src/a.ts", ".env", "tests/.env"]) {
+      const found = at(text, p).filter((f) => f.class === "structural");
+      expect(
+        found.map((f) => f.confidence),
+        String(p),
+      ).toEqual(["high"]);
+    }
+  });
+
+  it("still rejects placeholders, paths and variable references inside .env", () => {
+    const DOLLAR = "$";
+    const lines = [
+      "PRIVATE_KEY_PATH=/etc/ssl/private/server.pem",
+      `PASSWORD=${DOLLAR}{DB_PASSWORD}`,
+      `API_TOKEN=${DOLLAR}SERVICE_TOKEN_VALUE`,
+      "API_KEY=your-api-key-here",
+      "SECRET_KEY=changeme",
+      "AUTH_TOKEN_URL=https://login.example.com/oauth/token",
+      "API_KEY_VERSION=v2.14.0",
+    ];
+    for (const line of lines) expect(at(line, ".env"), line).toEqual([]);
+  });
+
+  it("does not run a name-based rule outbound because of the path", () => {
+    const text = `SERVICE_ACCESS_TOKEN=${rnd(24)}\nAPI_KEY=aB3${rnd(8)}`;
+    expect(scanText(text, "outbound", { salt: SALT, path: ".env" })).toEqual(
+      [],
     );
   });
 });

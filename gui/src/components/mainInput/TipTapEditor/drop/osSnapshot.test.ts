@@ -228,6 +228,25 @@ describe("readSnapshot", () => {
     expect((await readSnapshot(textFile("main.py", code))).ok).toBe(true);
   });
 
+  it("weighs a name-based guess higher in a credential file than in a note", async () => {
+    // Built at run time: 32 and 11 characters, no fixed secret in the source.
+    const long = Array.from({ length: 32 }, (_, i) =>
+      "kQ7mZp2RxW9tLb4NvC6yHs1DgF8jUa3E".charAt((i * 7) % 32),
+    ).join("");
+    const quoted = `mySecretHolder = "${long}"\n`;
+    const short = `API_KEY=aB3${long.slice(0, 8)}\n`;
+    for (const text of [quoted, short]) {
+      expect((await readSnapshot(textFile("notes.txt", text))).ok).toBe(true);
+      for (const name of ["secrets.toml", "infra/prod.tfvars", ".npmrc"]) {
+        const result = await readSnapshot(textFile(name, text), name);
+        expect(result, name).toEqual(
+          expect.objectContaining({ ok: false, reason: "secret-content" }),
+        );
+        expect(JSON.stringify(result)).not.toContain(long.slice(0, 8));
+      }
+    }
+  });
+
   it("makes the label one clean line", () => {
     expect(displayName("a‮`b`\nc.txt")).toBe("a b c.txt");
   });

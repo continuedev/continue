@@ -79,6 +79,11 @@ export interface ShapeOptions {
    * base64url value is expected: it has `-` and `_` and mixes cases.
    */
   wordSlugsOnly?: boolean;
+  /**
+   * The text is a `.env` or credential file: every assigned name is judged
+   * like a password, secret or token name.
+   */
+  secretFile?: boolean;
 }
 
 /** A name, not a secret: dotted identifier, camelCase, snake_case words, version, UUID. */
@@ -108,6 +113,10 @@ const STRONG_NAME_MIN_CLASSES = 3;
 /**
  * Whether `value`, found after `name`, has the shape of a generated secret.
  * `name` is the text before the value (the variable name and delimiter).
+ * `options.secretFile` says the text is a `.env` or credential file: there every
+ * assigned name is judged like a password, secret or token name, because the
+ * file itself says what its values are. The shape tests that reject code,
+ * paths, URLs, identifiers and digests apply first either way.
  */
 export function plausibleAssignedSecret(
   value: string,
@@ -118,7 +127,7 @@ export function plausibleAssignedSecret(
   if (looksLikePath(value) || value.includes("://")) return false;
   if (looksLikeIdentifierOrId(value, options)) return false;
   if (isHexDigest(value) && DIGEST_NAME.test(name)) return false;
-  if (STRONG_NAME.test(name)) {
+  if (options.secretFile || STRONG_NAME.test(name)) {
     return (
       value.length >= WEAK_NAME_MIN_LENGTH ||
       characterClasses(value) >= STRONG_NAME_MIN_CLASSES

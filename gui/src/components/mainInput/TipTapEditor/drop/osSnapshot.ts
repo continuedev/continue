@@ -133,8 +133,11 @@ export function isSecretName(path: string): boolean {
 
 /**
  * The kinds of secret the shared scanner finds in `text` (the at-rest rule
- * set for text that is used again, without its low-confidence entropy rule).
- * Kinds only: never values.
+ * set for text that is used again, without its low-confidence findings).
+ * Kinds only: never values. The scanner raises a name-based finding one step
+ * in a credential file that the name check above lets through (`secrets.yaml`,
+ * `credentials.json`, `.npmrc`, `*.tfvars`), so the entropy rule does count
+ * there.
  */
 export function secretKindsIn(text: string, name: string): string[] {
   const findings = scanText(text, "at-rest", {
