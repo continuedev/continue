@@ -128,6 +128,14 @@ describe("PermissionsSection", () => {
     expect(row.textContent).toContain("came with the workspace");
   });
 
+  it("does not call an opt-in rule that is off by default switched off", async () => {
+    await setup();
+    const builtins = screen.getByTestId("builtins");
+    expect(screen.queryByTestId("builtin-off-check-shell-commands")).toBeNull();
+    const [, on, of] = builtins.textContent!.match(/(\d+) of (\d+) built-in/)!;
+    expect(on).toBe(of);
+  });
+
   it("says how many built-in protections apply, links to them, and shows the fixed decision order", async () => {
     await setup();
     // The rules are listed once, in Protections; the area counts its own

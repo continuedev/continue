@@ -79,6 +79,7 @@ import {
   spendTurnBudget,
 } from "../permissions/askCountdown.js";
 import type { AskWhy } from "../permissions/askWhy.js";
+import { removalsOfCliCall } from "../permissions/cliRemovals.js";
 import { noteCliToolResult } from "../permissions/cliTaint.js";
 import {
   evaluateWithCoreRules,
@@ -823,6 +824,28 @@ function noCheckIsOn(mode: "normal" | "plan" | "auto" | undefined): boolean {
   }
 }
 
+/** The prompt's line about removed protections; nothing when it cannot be worked out. */
+function removesFor(
+  mode: "normal" | "plan" | "auto" | undefined,
+  toolCall: PreprocessedToolCall,
+) {
+  try {
+    const removes = removalsOfCliCall(
+      {
+        name: toolCall.name,
+        arguments: toolCall.arguments,
+        readonly: toolCall.tool?.readonly,
+        mcp: !!toolCall.tool?.mcpServer,
+      },
+      mode,
+    );
+    return removes ? { removes } : {};
+  } catch (e) {
+    logger.debug(`Could not list the removed protections: ${e}`);
+    return {};
+  }
+}
+
 /**
  * True when the CLI's own ask and exclude lists are not read for this call
  * (apply-rules off, or the call's area at IDGAF); never throws.
@@ -989,8 +1012,8 @@ async function decideToolApproval(
   permission = permissionAfterHook(permission, hookDecision);
 
   // What the prompt tells the person: why it asks and where that was decided
-  const whyAsked = (verdict?: CoreVerdict) =>
-    explainAsk({
+  const whyAsked = (verdict?: CoreVerdict) => ({
+    ...explainAsk({
       toolName: toolCall.name,
       args: toolCall.arguments,
       tool: toolCall.tool,
@@ -999,7 +1022,9 @@ async function decideToolApproval(
       hookAsked: hookDecision === "ask",
       webLevelAsked,
       builtin: approvalExtras(mode).builtin,
-    });
+    }),
+    ...removesFor(mode, toolCall),
+  });
 
   // Then the rules in config.yaml (deny, protected paths, ask, allow) and the
   // reviewer may tighten the result, and an allow rule may loosen an "ask",

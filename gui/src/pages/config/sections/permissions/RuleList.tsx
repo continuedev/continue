@@ -4,6 +4,7 @@ import type {
   AreaReport,
   EffectiveRule,
 } from "core/tools/permissions/effectiveRules";
+import { PRESET_FREE_RULES } from "core/tools/permissions/policy";
 import type { RuleDecision } from "core/tools/permissions/rules";
 import { RuleUseNote } from "./AuditOverviewPanel";
 import {
@@ -177,12 +178,15 @@ export function BuiltinList({
   onOpen: () => void;
 }) {
   if (builtins.length === 0) return null;
-  const off = builtins.filter((b) => !b.on);
+  // A rule no preset sets is off by default or by choice: not a loosening, so
+  // it is neither warned about nor counted while it is off
+  const counted = builtins.filter((b) => b.on || !PRESET_FREE_RULES.has(b.id));
+  const off = counted.filter((b) => !b.on);
   return (
     <section aria-label="Built-in rules" data-testid="builtins">
       <h5 className="my-1 text-xs font-semibold">Built-in rules</h5>
       <p className="m-0 text-2xs text-description-muted">
-        {builtins.length - off.length} of {builtins.length} built-in rules that
+        {counted.length - off.length} of {counted.length} built-in rules that
         apply to this area are on.{" "}
         <button
           type="button"

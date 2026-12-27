@@ -30,6 +30,11 @@ export interface AskWhy {
   ruleStopsAsk: boolean;
   /** Why the prompt does not offer "always allow" (protectedTarget.ts) */
   noAlways?: string;
+  /**
+   * What the levels and switches remove for this call (core's removals.ts):
+   * the line the prompt shows, and the whole list behind its detail key.
+   */
+  removes?: { note: string; lines: string[] };
 }
 
 /**

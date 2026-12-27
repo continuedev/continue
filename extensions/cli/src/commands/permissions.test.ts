@@ -86,8 +86,8 @@ describe("continuous permissions list", () => {
   it("lists the built-in rules with their switch, what they ask about and exemptions", () => {
     const { text } = run("list");
     expect(text).toContain("Built-in rules (switch: builtin.<id>");
-    expect(text).toContain("ask-destructive-commands [on]");
-    expect(text).toContain("ask-dependency-change [on]");
+    expect(text).toContain("ask-destructive-commands [on, default]");
+    expect(text).toContain("ask-dependency-change [on, default]");
     expect(text).toContain("Turning this off is a loosening");
     expect(text).not.toContain("exempts ask-dependency-change:");
     fs.appendFileSync(
@@ -98,6 +98,45 @@ describe("continuous permissions list", () => {
     expect(after).toContain(
       "exempts ask-dependency-change: runTerminalCommand(npm install lodash)",
     );
+  });
+
+  it("says of each ask rule whether it is on and where that was set", () => {
+    fs.appendFileSync(
+      path.join(dir, "permissions.yaml"),
+      "builtin:\n  ask-large-change: off\n  ask-unknown-host: on\n",
+    );
+    const { text } = run("list", [], { area: "edits" });
+    const tools = run("list", [], { area: "tools" }).text;
+    expect(
+      [...text.split("\n"), ...tools.split("\n")].filter((l) =>
+        /^ {4}ask-(destructive|large|dependency|unknown)/.test(l),
+      ),
+    ).toEqual([
+      "    ask-large-change [off - loosened, set in your permissions.yaml] Ask before a large change",
+      "    ask-dependency-change [on, default] Ask before changing dependencies",
+      "    ask-destructive-commands [on, default] Ask before destroying work",
+      "    ask-dependency-change [on, default] Ask before changing dependencies",
+      "    ask-unknown-host [on, set in your permissions.yaml] Ask before contacting an unlisted host",
+    ]);
+    expect(text).toContain("a workspace file cannot switch them");
+    // Off unless turned on: not a loosening
+    expect(tools).toContain("check-shell-commands [off, default]");
+  });
+
+  it("lists what the levels and switches remove", () => {
+    fs.appendFileSync(
+      path.join(dir, "permissions.yaml"),
+      "builtin:\n  ask-large-change: off\n",
+    );
+    const { text } = run("list");
+    const start = text.indexOf("What your levels and switches remove");
+    expect(start).toBeGreaterThan(-1);
+    expect(text.slice(start).split("\n").slice(0, 4)).toEqual([
+      "What your levels and switches remove",
+      "  Context use (Permissive), Tool use (Permissive): calls that no rule or safety check stops run without asking you.",
+      "  Safety checks switched off (1): Ask before a large change.",
+      "  Sandbox: no level or preset skips a question because a command is sandboxed. That skip is not built.",
+    ]);
   });
 
   it("defaults to list, and filters by area", () => {
