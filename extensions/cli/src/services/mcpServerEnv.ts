@@ -50,13 +50,23 @@ function namesKeptBack(
   own: string[] | undefined,
   key: (name: string) => string,
 ): string[] {
+  // Beside the server's own CA bundle, `cn`'s folder of certificates is not
+  // handed on, as in the editor; the server gets it back by naming it
+  const besideBundle = [server.requestOptions?.caBundlePath ?? []]
+    .flat()
+    .some((entry) => entry)
+    ? ["SSL_CERT_DIR"]
+    : [];
   if (server.envDefaults === false) {
     return [...DEFAULT_ENV_PASSTHROUGH, ...(own ?? [])];
   }
-  if (!own) return [];
+  if (!own) return besideBundle;
   // The built-in list has both spellings of the proxy names
   const listed = new Set(own.map(key));
-  return DEFAULT_ENV_PASSTHROUGH.filter((name) => !listed.has(key(name)));
+  return [
+    ...DEFAULT_ENV_PASSTHROUGH.filter((name) => !listed.has(key(name))),
+    ...besideBundle,
+  ];
 }
 
 export function mcpServerEnvironment(

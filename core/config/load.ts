@@ -531,19 +531,39 @@ async function intermediateToFinalConfig({
   const mcpManager = MCPManagerSingleton.getInstance();
 
   {
-    const mcpOptions: InternalMcpOptions[] = (
-      config.experimental?.modelContextProtocolServers ?? []
-    ).map((server, index) => ({
-      id: `continue-mcp-server-${index + 1}`,
-      name: `MCP Server`,
-      requestOptions: mergeConfigYamlRequestOptions(
-        server.transport.type !== "stdio"
-          ? server.transport.requestOptions
-          : undefined,
-        config.requestOptions,
-      ),
-      ...server.transport,
-    }));
+    const jsonServers = config.experimental?.modelContextProtocolServers ?? [];
+    // A list of CA bundles is for model connections: a local server takes one
+    // file, and is given the first rather than refused over the global setting
+    const globalBundles = [config.requestOptions?.caBundlePath ?? []]
+      .flat()
+      .filter((entry) => entry);
+    const severalBundles = globalBundles.length > 1;
+    const stdioGlobalOptions = severalBundles
+      ? { ...config.requestOptions, caBundlePath: globalBundles[0] }
+      : config.requestOptions;
+    if (
+      severalBundles &&
+      jsonServers.some((server) => server.transport.type === "stdio")
+    ) {
+      errors.push({
+        fatal: false,
+        message: `config.json: requestOptions.caBundlePath lists ${globalBundles.length} files and a local MCP server takes one, so local MCP servers are given only the first, ${globalBundles[0]}. To give them all of the certificates, put them in one PEM file and name that file in requestOptions.caBundlePath.`,
+      });
+    }
+    const mcpOptions: InternalMcpOptions[] = jsonServers.map(
+      (server, index) => ({
+        id: `continue-mcp-server-${index + 1}`,
+        name: `MCP Server`,
+        requestOptions:
+          server.transport.type === "stdio"
+            ? stdioGlobalOptions
+            : mergeConfigYamlRequestOptions(
+                server.transport.requestOptions,
+                config.requestOptions,
+              ),
+        ...server.transport,
+      }),
+    );
     const { errors: jsonMcpErrors, mcpServers } = await loadJsonMcpConfigs(
       ide,
       true,

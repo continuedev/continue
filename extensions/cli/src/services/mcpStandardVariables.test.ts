@@ -23,6 +23,7 @@ const HOST: Record<string, string> = {
   HTTP_PROXY: "http://proxy.example:3128",
   HTTPS_PROXY: "http://someone:pw@proxy.example:3128",
   SSL_CERT_FILE: "/etc/ca.pem",
+  SSL_CERT_DIR: "/etc/ssl/certs",
   UV_CACHE_DIR: "/cache/uv",
   MY_PLAIN_VAR: "plain",
 };
@@ -111,6 +112,21 @@ describe("the standard variables of a local server in cn", () => {
     const got = started();
     expect(got.HTTP_PROXY).toBeUndefined();
     expect(got.SSL_CERT_FILE).toBeUndefined();
+  });
+
+  it("leave out SSL_CERT_DIR beside the server's own CA bundle, unless it names it", () => {
+    const bundle = path.resolve("corp.pem");
+    const requestOptions = { caBundlePath: bundle };
+    expect(started().SSL_CERT_DIR).toBe(HOST.SSL_CERT_DIR);
+    const got = started({ requestOptions });
+    expect(got.SSL_CERT_FILE).toBe(bundle);
+    expect(got.SSL_CERT_DIR).toBeUndefined();
+    expect(
+      started({ requestOptions, envPassthrough: ["SSL_CERT_DIR"] })
+        .SSL_CERT_DIR,
+    ).toBe(HOST.SSL_CERT_DIR);
+    ownConfig(["mcpEnvPassthrough: [SSL_CERT_DIR]"]);
+    expect(started({ requestOptions }).SSL_CERT_DIR).toBeUndefined();
   });
 
   it("include a listed name cn would withhold, for a server of your own config only", () => {
