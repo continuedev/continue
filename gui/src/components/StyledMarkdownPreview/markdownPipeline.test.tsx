@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
+import { vi } from "vitest";
 import { annotateCodeNodes } from "./markdownPlugins";
 import { remarkTables } from "./utils/remarkTables";
 
@@ -102,4 +103,42 @@ test("StyledMarkdownPreview renders aligned markdown tables as tables", () => {
   expect(html).toContain('<td style="text-align:right">1,024</td>');
   // テーブルが未解析のままテキストとして出力されていないこと
   expect(html).not.toContain("| ---: |");
+});
+
+/*
+  段ごとの console.log はストリーミング描画でトークン単位に大量発生するため、
+  正常系ではログを出さない。解析失敗時の console.error だけを許容する。
+*/
+test("remarkTables logs nothing while rendering tables", () => {
+  const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+  const source = [
+    "前置の段落",
+    "",
+    "| A | B |",
+    "| --- | --- |",
+    "| 1 | 2 |",
+    "",
+    "| 右寄せ | 中央寄せ |",
+    "| ---: | :---: |",
+    "| 1 | 2 |",
+  ].join("\n");
+
+  const html = renderToStaticMarkup(
+    <Markdown
+      remarkPlugins={[
+        remarkTables,
+        [remarkMath, { singleDollarTextMath: true }],
+        annotateCodeNodes,
+      ]}
+      rehypePlugins={[rehypeKatex]}
+      skipHtml
+    >
+      {source}
+    </Markdown>,
+  );
+
+  expect(html.match(/<table/g)?.length).toBe(2);
+  expect(logSpy).not.toHaveBeenCalled();
+  logSpy.mockRestore();
 });
