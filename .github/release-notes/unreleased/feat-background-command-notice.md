@@ -8,7 +8,7 @@
 ## Behaviour changes
 
 - Command ids carry a short tag of the window (`cmd-3-k3f`), and `read_command_output` and `stop_command` only find commands of their own chat, also when no id is given.
-- When the terminal's limit of 5 background jobs is reached, the refusal lists which jobs are running.
+- When the terminal's limit of 5 background jobs is reached and the agent asks to start another command in the background, the refusal lists which jobs are running.
 
 ## Fixes
 

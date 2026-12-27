@@ -114,7 +114,10 @@ function atRequestBoundary(history: readonly ChatHistoryItem[]): boolean {
  * The history with one report added for the endings it has not told, or
  * undefined when there is nothing to tell (or this is not a boundary). The
  * report goes before the person's message that is about to be sent, else at
- * the end. The input is not changed.
+ * the end. A compaction summary is a user item too, but requests start at it
+ * (sentHistory.ts), so a report before it would never be sent: after a
+ * history that ends in one, the report goes at the end. The input is not
+ * changed.
  */
 export function withJobReports(
   history: readonly ChatHistoryItem[],
@@ -133,7 +136,9 @@ export function withJobReports(
   const item = createHistoryItem(reportMessage(reports) as never, []);
   const last = history.at(-1);
   const at =
-    last?.message.role === "user" && !isBoundaryReport(last.message)
+    last?.message.role === "user" &&
+    !isBoundaryReport(last.message) &&
+    last.conversationSummary === undefined
       ? history.length - 1
       : history.length;
   return [...history.slice(0, at), item, ...history.slice(at)];

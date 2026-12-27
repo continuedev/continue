@@ -2,6 +2,7 @@ import type { ChatHistoryItem } from "core/index.js";
 import { isBoundaryReport } from "core/util/boundaryReports.js";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { summaryItem } from "../compaction.js";
 import {
   BackgroundJob,
   BackgroundJobService,
@@ -9,6 +10,7 @@ import {
 import { ChatHistoryService } from "../services/ChatHistoryService.js";
 
 import { endedCommandOfJob, withJobReports } from "./backgroundReports.js";
+import { checkpointIndex } from "./checkpoint.js";
 
 const user = (content: string): ChatHistoryItem =>
   ({ message: { role: "user", content }, contextItems: [] }) as ChatHistoryItem;
@@ -137,6 +139,39 @@ describe("withJobReports", () => {
       false,
     ]);
     expect(after[2].message.content).toBe("and now?");
+  });
+
+  it.each([false, true])(
+    "goes after a compaction summary the history ends in, where it is sent (idle %s)",
+    (idle) => {
+      const job = endedJob();
+      const before = [user("go"), toolRound("done"), summaryItem("summary", 3)];
+      const after = withJobReports(before, opts(idle))!;
+      const reportAt = after.findIndex((h) =>
+        isBoundaryReport(h.message as never),
+      );
+      expect(reportAt).toBeGreaterThan(checkpointIndex(after));
+      expect(after.slice(0, 3)).toEqual(before);
+      const sent = after.slice(checkpointIndex(after));
+      expect(sent.map((h) => String(h.message.content)).join("\n")).toContain(
+        job.id,
+      );
+    },
+  );
+
+  it("goes between a compaction summary and the person's message after it", () => {
+    endedJob();
+    const after = withJobReports(
+      [user("go"), summaryItem("summary", 1), user("and now?")],
+      opts(),
+    )!;
+    expect(after.map((h) => isBoundaryReport(h.message as never))).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(checkpointIndex(after)).toBe(1);
   });
 
   it("tells each ending once, then nothing", () => {
