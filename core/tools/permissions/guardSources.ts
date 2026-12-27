@@ -13,6 +13,7 @@ const SOURCE_KIND: Record<DecisionSource, "guard" | "ordinary"> = {
   "safety-floor": "guard",
   "tainted-session": "guard",
   "secret-egress": "guard",
+  "web-secret": "guard",
   "shell-hint": "guard",
   "plan-mode": "guard",
   "deny-rule": "ordinary",
