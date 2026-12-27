@@ -61,8 +61,9 @@ OpenAI API compatible providers include
 - [vLLM](https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html)
 - [BerriAI/litellm](https://github.com/BerriAI/litellm)
 - [Tetrate Agent Router Service](https://router.tetrate.ai)
+- [GreenPT](https://docs.greenpt.ai/models) (EU) — set `apiBase` to `https://api.greenpt.ai/v1/` and `model` to `deepseek-v4.1-flash-1214` or `glm-5.4`. Use a GreenPT API key with access to the selected model.
 
-If you are using an OpenAI API compatible providers, you can change the `apiBase` like this:
+For an OpenAI-compatible provider, set `apiBase` to the provider's API URL:
 
 <Tabs>
   <Tab title="YAML">
