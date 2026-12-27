@@ -7,6 +7,8 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { safeStderr } from "../init.js";
+
 import {
   type SkippedClaudeHooks,
   getClaudeUserSettingsPath,
@@ -102,7 +104,7 @@ export function noticeSkippedClaudeHooks(
   skipped: SkippedClaudeHooks | undefined,
   cwd: string,
   homeDir?: string,
-  write: (text: string) => void = (text) => process.stderr.write(text),
+  write: (text: string) => void = safeStderr,
 ): boolean {
   if (!skipped?.settingUnset || claudeNoticeShown) return false;
   const globalDir = getGlobalDir(cwd, homeDir);

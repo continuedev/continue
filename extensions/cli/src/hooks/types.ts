@@ -73,6 +73,11 @@ export interface CommandHookHandler extends HookHandlerBase {
   /** Shell command to execute, or with `args` the program to start */
   command: string;
   /**
+   * Used instead of `command` on Windows, in either form, for a hook that
+   * needs another script or program there. Not a Claude Code field.
+   */
+  command_windows?: string;
+  /**
    * Exec form: when set (even to an empty list), `command` is a program that
    * is started directly with these arguments and no shell, so nothing in an
    * argument is split, expanded or quoted again. On Windows the program must
@@ -435,6 +440,12 @@ export interface HookExecutionResult {
   failed?: boolean;
   /** Why the hook failed, for the log and for the model */
   failureReason?: string;
+  /** The reason without anything the hook or a server wrote, for the person */
+  failureSummary?: string;
+  /** Which kind of failure it was; a notice is shown once per hook and kind */
+  failureKind?: string;
+  /** What a failed command hook wrote to stderr, unmasked */
+  errorOutput?: string;
   /** Set when the hook came from the project's settings (see `origin`) */
   fromProject?: boolean;
 }
