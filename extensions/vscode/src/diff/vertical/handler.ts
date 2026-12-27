@@ -203,6 +203,18 @@ export class VerticalDiffHandler implements vscode.Disposable {
   }
 
   /**
+   * Every block was rejected one at a time and none is left: the clear that
+   * follows the last block keeps nothing, though it is called as an accept.
+   */
+  private get nothingKept(): boolean {
+    return (
+      this.rejectedBlock &&
+      !this.acceptedBlock &&
+      !this.editorToVerticalDiffCodeLens.get(this.fileUri)?.length
+    );
+  }
+
+  /**
    * `rejectedByPerson`: the person rejected the diff, which the chat reports
    * to the model. A clear that makes room for a new diff, or follows an
    * error, is not a rejection. `discarded`: the file was a draft that is now
@@ -222,11 +234,17 @@ export class VerticalDiffHandler implements vscode.Disposable {
     // that is not reported as leaving the file unchanged.
     this.rejectedCleanly =
       rejectedByPerson && !accept && this.deletionBuffer.length === 0;
-    this.clearing = this.resolveDiff(accept, outcome);
+    // Read before the code lenses are cleared
+    const written = (accept && !this.nothingKept) || !!outcome.partlyRejected;
+    this.clearing = this.resolveDiff(accept, outcome, written);
     return this.clearing;
   }
 
-  private async resolveDiff(accept: boolean, outcome: CloseOutcome) {
+  private async resolveDiff(
+    accept: boolean,
+    outcome: CloseOutcome,
+    written: boolean,
+  ) {
     vscode.commands.executeCommand(
       "setContext",
       "continuous.streamingDiff",
@@ -251,7 +269,7 @@ export class VerticalDiffHandler implements vscode.Disposable {
       this.failed,
       !!outcome.partlyRejected,
       // Kept blocks stay in the file when the rest is rejected
-      !this.failed && (accept || !!outcome.partlyRejected),
+      !this.failed && written,
     );
 
     this.cancelled = true;

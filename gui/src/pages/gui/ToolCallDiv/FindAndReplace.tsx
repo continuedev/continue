@@ -194,17 +194,28 @@ export function FindAndReplaceDisplay({
     toolCallState?.status === "errored" ||
     toolCallState?.status === "canceled" ||
     (applyState?.status === "closed" && applyState.fileWritten !== true);
-  const patchFile =
-    !notWritten &&
-    typeof editingFileContents === "string" &&
-    typeof diffResult.after === "string" &&
-    diffResult.after !== editingFileContents
+  // Once the diff closed written, the editor's own account of the file is
+  // the patch: the arguments hold the whole edit, and the file only the
+  // blocks the person kept. JetBrains does not say when some were rejected.
+  const written =
+    applyState?.status === "closed" &&
+    typeof applyState.originalFileContent === "string" &&
+    typeof applyState.fileContent === "string"
       ? {
-          fileUri,
-          relativePath: relativeFilePath,
-          before: editingFileContents,
-          after: diffResult.after,
+          before: applyState.originalFileContent,
+          after: applyState.fileContent,
         }
+      : undefined;
+  const asked =
+    !applyState?.partlyRejected &&
+    typeof editingFileContents === "string" &&
+    typeof diffResult.after === "string"
+      ? { before: editingFileContents, after: diffResult.after }
+      : undefined;
+  const change = written ?? asked;
+  const patchFile =
+    !notWritten && change && change.before !== change.after
+      ? { fileUri, relativePath: relativeFilePath, ...change }
       : undefined;
 
   const statusIcon = useMemo(() => {

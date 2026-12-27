@@ -12,6 +12,9 @@ vi.mock("./decorations", () => {
   class Manager {
     ranges = [];
     clear() {}
+    deleteRangeStartingAt() {}
+    deleteRangesStartingAt() {}
+    shiftDownAfterLine() {}
   }
   return {
     AddedLineDecorationManager: Manager,
@@ -82,6 +85,52 @@ describe("VerticalDiffHandler.clear says whether the file was written", () => {
       written: true,
     });
   });
+
+  // manager.ts clears as an accept after the last block, whatever it was
+  it.each([
+    { accept: false, written: false },
+    { accept: true, written: true },
+  ])(
+    "the clear after the last block (accepted: $accept) says written: $written",
+    async ({ accept, written }) => {
+      const onStatusUpdate = vi.fn();
+      const editor = {
+        document: {
+          uri: { toString: () => "file:///w/a.ts" },
+          getText: () => "x",
+        },
+        setDecorations: () => {},
+      };
+      const handler = new VerticalDiffHandler(
+        0,
+        0,
+        editor as any,
+        new Map(),
+        () => {},
+        () => {},
+        { onStatusUpdate },
+      );
+      vi.spyOn(handler as any, "deleteRangeLines").mockResolvedValue(undefined);
+      vi.spyOn(handler as any, "shiftCodeLensObjects").mockImplementation(
+        () => {},
+      );
+
+      await handler.acceptRejectBlock(accept, 0, 0, 0);
+      await handler.clear(true);
+
+      const closes = onStatusUpdate.mock.calls.map(
+        ([status, , , rejected, , , fileWritten]) => ({
+          status,
+          rejected,
+          fileWritten,
+        }),
+      );
+      expect(closes).toEqual([
+        { status: "closed", rejected: !accept, fileWritten: written },
+        { status: "closed", rejected: false, fileWritten: written },
+      ]);
+    },
+  );
 
   it("not written when the diff failed", async () => {
     const failed = (handler: any) => (handler.failed = true);

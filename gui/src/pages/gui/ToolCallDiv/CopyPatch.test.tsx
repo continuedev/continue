@@ -401,6 +401,65 @@ describe("Copy as patch", () => {
     expect(patchButton()).toBeNull();
   });
 
+  // The card's arguments hold the whole edit: the file holds what was kept.
+  // JetBrains sends no partlyRejected, only the file as it was written
+  it.each([{ partlyRejected: true }, {}])(
+    "copies only the accepted part of a find-and-replace edit (%o)",
+    async (said) => {
+      const before =
+        "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n";
+      const { user, store } = await renderWithProviders(
+        <FindAndReplaceDisplay
+          {...replace}
+          editingFileContents={before}
+          newFileContents={undefined}
+          edits={[
+            { old_string: "one", new_string: "1" },
+            { old_string: "ten", new_string: "10" },
+          ]}
+        />,
+        { mockIdeMessenger: messenger() },
+      );
+      await act(async () => {
+        store.dispatch(
+          updateApplyState({
+            ...applied,
+            ...said,
+            status: "closed",
+            numDiffs: 0,
+            originalFileContent: before,
+            fileContent: before.replace("one", "1"),
+            fileWritten: true,
+          }),
+        );
+      });
+      await user.click(patchButton()!);
+      await screen.findByRole("button", { name: "Copied" });
+      expect(await navigator.clipboard.readText()).toBe(
+        "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,4 +1,4 @@\n-one\n+1\n two\n three\n four\n",
+      );
+    },
+  );
+
+  it("offers no find-and-replace patch of a partly rejected edit whose file is not known", async () => {
+    const { store } = await renderWithProviders(
+      <FindAndReplaceDisplay {...replace} />,
+      { mockIdeMessenger: messenger() },
+    );
+    await act(async () => {
+      store.dispatch(
+        updateApplyState({
+          streamId: "s",
+          toolCallId: "call-1",
+          status: "closed",
+          partlyRejected: true,
+          fileWritten: true,
+        }),
+      );
+    });
+    expect(patchButton()).toBeNull();
+  });
+
   it("offers no new-file patch for a rejected create call", async () => {
     await renderWithProviders(
       <FunctionSpecificToolCallDiv
