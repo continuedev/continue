@@ -1,10 +1,9 @@
 import { isLocalApiBase } from "core/llm/localServers";
 import { PROVIDER_TOOL_SUPPORT } from "core/llm/toolSupport";
 import {
-  bedrockRegionalPriceFactor,
-  findBedrockPricing,
+  bedrockExpectedModelId,
+  findBedrockListPricing,
   findModelPricing,
-  findNovaPricing,
   openAIPriceFor,
 } from "core/llm/utils/calculateRequestCost";
 import {
@@ -39,7 +38,7 @@ export const FACT_HEADINGS = {
 } as const;
 
 export const CONTEXT_UNKNOWN = "not published";
-export const PRICE_UNKNOWN = "no price known";
+export const PRICE_UNKNOWN = "unspecified";
 /** A server on this machine or network: nobody bills its tokens. */
 export const PRICE_OWN_SERVER = "not billed per token";
 
@@ -50,6 +49,10 @@ export interface FactsTarget {
   localServer?: boolean;
   /** The address in the form, when there is one. */
   apiBase?: string;
+  /** Bedrock's "Cross-region inference" choice; it decides which rate applies. */
+  crossRegionInference?: string;
+  /** Bedrock's region: in GovCloud "auto" sends a `us-gov.` ID. */
+  region?: string;
 }
 
 const PER_M = 1_000_000;
@@ -85,11 +88,15 @@ function ratesFor(
     return openAIPriceFor(model);
   }
   if (provider === "bedrock" || provider === "bedrock-mantle") {
-    // The setup saves the ID as listed, so that is the ID requests send
-    const row = findNovaPricing(model) ?? findBedrockPricing(model);
-    if (!row) return findModelPricing(model, undefined, model) ?? undefined;
-    const factor = bedrockRegionalPriceFactor(model, true);
-    return { input: row.input * factor, output: row.output * factor };
+    // Priced as the ID a request would carry: an in-region or geographic one
+    // takes the regional premium, a `global.` one does not
+    const sent = bedrockExpectedModelId({
+      provider,
+      model,
+      crossRegionInference: target.crossRegionInference,
+      region: target.region,
+    });
+    return (sent && findBedrockListPricing(sent)) || undefined;
   }
   return undefined;
 }

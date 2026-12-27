@@ -96,8 +96,6 @@ const KNOWN_UNPRICED: Record<string, keyof typeof REASONS> = {
   "zai.glm-5.4": "noMatchingRow",
   "openai.gpt-5.6-cyber": "openAiNoRow",
   "openai.gpt-6-cyber": "openAiNoRow",
-  "openai.gpt-6.2-astra": "openAiNoRow",
-  "openai.gpt-6.2-sol": "openAiNoRow",
   "openai.gpt-daybreak-blue-6-luna": "openAiNoRow",
   "openai.gpt-daybreak-blue-6-sol": "openAiNoRow",
 };

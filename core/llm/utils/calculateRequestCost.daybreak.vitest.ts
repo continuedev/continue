@@ -6,22 +6,23 @@ const DAYBREAK = "openai.gpt-daybreak-blue-5.6-sol";
 const price = (model: string, usage: object, provider = "bedrock-mantle") =>
   calculateRequestCost(provider, model, usage as any, { community: false });
 
-// AWS model card for Daybreak Blue: GPT-5.6 Sol, Standard tier, in-region
+// AWS Price List for Daybreak Blue: GPT-5.6 Sol, the `standard` (regional) rows
+// of offer AmazonBedrockFoundationModels 20261222182239, read 2026-12-25
 describe("Daybreak Blue pricing", () => {
-  it("short context: $4.40 in, $22 out", () => {
+  it("short context: $5.50 in, $33 out", () => {
     const r = price(DAYBREAK, {
       promptTokens: MTOK / 10,
       completionTokens: MTOK / 10,
     });
-    expect(r?.cost).toBeCloseTo(0.44 + 2.2, 6);
+    expect(r?.cost).toBeCloseTo(0.55 + 3.3, 6);
   });
 
-  it("long context: every token of the request at $8.80 in, $33 out", () => {
+  it("long context: every token of the request at $11 in, $49.50 out", () => {
     const r = price(DAYBREAK, {
       promptTokens: 300_000,
       completionTokens: 10_000,
     });
-    expect(r?.cost).toBeCloseTo(0.3 * 8.8 + 0.01 * 33, 6);
+    expect(r?.cost).toBeCloseTo(0.3 * 11 + 0.01 * 49.5, 6);
   });
 
   it("the limit is 272K: exactly 272K is still short", () => {
@@ -30,8 +31,8 @@ describe("Daybreak Blue pricing", () => {
       promptTokens: 272_001,
       completionTokens: 0,
     });
-    expect(at?.cost).toBeCloseTo(0.272 * 4.4, 6);
-    expect(over?.cost).toBeCloseTo(0.272001 * 8.8, 6);
+    expect(at?.cost).toBeCloseTo(0.272 * 5.5, 6);
+    expect(over?.cost).toBeCloseTo(0.272001 * 11, 6);
   });
 
   it("cache reads and writes count toward the tier and use its rates", () => {
@@ -41,10 +42,10 @@ describe("Daybreak Blue pricing", () => {
       promptTokensDetails: { cachedTokens: 250_000, cacheWriteTokens: 30_000 },
     });
     // 281,000 whole prompt: long tier. 1k input, 30k written, 250k read.
-    expect(r?.cost).toBeCloseTo(0.001 * 8.8 + 0.03 * 11 + 0.25 * 0.88, 6);
+    expect(r?.cost).toBeCloseTo(0.001 * 11 + 0.03 * 13.75 + 0.25 * 1.1, 6);
   });
 
-  it("short-context cache rates: write $5.50, read $0.44", () => {
+  it("short-context cache rates: write $6.875, read $0.55", () => {
     const r = price(DAYBREAK, {
       promptTokens: 0,
       completionTokens: 0,
@@ -53,7 +54,7 @@ describe("Daybreak Blue pricing", () => {
         cacheWriteTokens: MTOK / 10,
       },
     });
-    expect(r?.cost).toBeCloseTo(0.1 * 0.44 + 0.1 * 5.5, 6);
+    expect(r?.cost).toBeCloseTo(0.1 * 0.55 + 0.1 * 6.875, 6);
   });
 
   it("the geographic profile is not charged the 10% again", () => {
@@ -62,7 +63,7 @@ describe("Daybreak Blue pricing", () => {
       { promptTokens: MTOK / 10, completionTokens: 0 },
       "bedrock",
     );
-    expect(r?.cost).toBeCloseTo(0.44, 6);
+    expect(r?.cost).toBeCloseTo(0.55, 6);
   });
 
   it("names where the price came from", () => {
