@@ -6,14 +6,15 @@
  * now on by default.
  * No network: names resolve through a stub, and the HTTP client is mocked.
  */
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
 import { fetchUrlContentTool } from "core/tools/definitions/fetchUrlContent.js";
 import { evaluateToolPolicyWithRules } from "core/tools/permissions/evaluate.js";
 import { DEFAULT_POLICY_LEVELS } from "core/tools/permissions/policy.js";
 import { setHostResolver } from "core/util/networkAddress.js";
 import { applyWebConfig, resetWebConfigForTests } from "core/util/webConfig.js";
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
 import {
   afterAll,
   afterEach,
