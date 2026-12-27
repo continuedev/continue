@@ -9,6 +9,7 @@ import {
   capText,
   describeArguments,
 } from "../../../util/toolCallArguments";
+import { RecoveryList } from "./RecoveredBadge";
 
 const linkButton =
   "min-h-6 min-w-6 cursor-pointer border-none bg-transparent px-1 py-0 text-2xs text-description underline [font-family:inherit] hover:brightness-125";
@@ -153,6 +154,9 @@ export function ToolCallArgumentsPanel({
             {copied ? ARGUMENTS_TEXT.copied : ARGUMENTS_TEXT.copy}
           </button>
         </div>
+      )}
+      {!!toolCallState.recoveries?.length && (
+        <RecoveryList recoveries={toolCallState.recoveries} />
       )}
       {note && (
         <p

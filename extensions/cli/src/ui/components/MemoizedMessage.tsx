@@ -1,3 +1,4 @@
+import { recoveryLine } from "core/tools/callRecovery.js";
 import { Box, Text } from "ink";
 import React, { memo } from "react";
 
@@ -152,6 +153,14 @@ export const MemoizedMessage = memo<MemoizedMessageProps>(
                     </Text>
                   </Box>
                 </Box>
+
+                {!!toolState.recoveries?.length && (
+                  <Box marginLeft={2}>
+                    <Text dimColor wrap="truncate-end">
+                      {recoveryLine(toolState.recoveries)}
+                    </Text>
+                  </Box>
+                )}
 
                 {isErrored ? (
                   <Box marginLeft={2}>

@@ -1854,6 +1854,20 @@ export interface ToolArgRepair {
   to: unknown;
 }
 
+/** One thing the product changed about a call before running it. */
+export interface ToolCallRecovery {
+  kind:
+    | "text-call"
+    | "tool-name"
+    | "json"
+    | "argument-type"
+    | "argument-shape"
+    | "hook";
+  /** Display text, masked and clipped (core/tools/callRecovery.ts) */
+  before: string;
+  after: string;
+}
+
 // Will exist only on "assistant" messages with tool calls
 interface ToolCallState {
   toolCallId: string;
@@ -1867,6 +1881,8 @@ interface ToolCallState {
   parsedArgs: any;
   /** What was changed in the arguments to fit the tool's schema, when anything was */
   argRepairs?: ToolArgRepair[];
+  /** What was repaired or reinterpreted before the call ran, when anything was */
+  recoveries?: ToolCallRecovery[];
   processedArgs?: Record<string, any>; // Added in preprocesing step
   /**
    * The argument text as the model sent it, kept when the history's copy was

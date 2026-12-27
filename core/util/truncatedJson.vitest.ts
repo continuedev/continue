@@ -2,7 +2,9 @@ import { describe, expect, test } from "vitest";
 import {
   incompleteToolCallResult,
   interruptedToolCallResult,
+  invalidArgumentsResult,
   isTruncatedJson,
+  losslessJsonObject,
   stoppedForLength,
   truncatedToolCallResult,
 } from "./truncatedJson.js";
@@ -103,6 +105,43 @@ describe("interruptedToolCallResult", () => {
     );
     expect(interruptedToolCallResult("create_new_file", 2)).toContain(
       "This is the 2nd call in a row cut off this way. Stop and tell the person",
+    );
+  });
+});
+
+describe("losslessJsonObject", () => {
+  test("repairs only what has one reading", () => {
+    expect(losslessJsonObject('{"a":[1,2,],"b":"x,}",}')).toEqual({
+      a: [1, 2],
+      b: "x,}",
+    });
+    expect(losslessJsonObject('{"a":"1\n\t2"}')).toEqual({ a: "1\n\t2" });
+  });
+
+  test.each([
+    '{"a":1,"b":True}',
+    '{"a":1}{"b":2}',
+    '{"a":1,,}',
+    "{,}",
+    '{"a":[,]}',
+    '{"a":"nee',
+    '{"a":1,',
+    "[1,2,]",
+  ])("reads nothing from %s", (text) => {
+    expect(losslessJsonObject(text)).toBeUndefined();
+  });
+});
+
+describe("invalidArgumentsResult", () => {
+  test("says what to change, then another shape, then to stop", () => {
+    expect(invalidArgumentsResult("grep_search")).toContain(
+      "true, false and null in lower case",
+    );
+    expect(invalidArgumentsResult("multi_edit", 2)).toContain(
+      "Send one edit per multi_edit call",
+    );
+    expect(invalidArgumentsResult("multi_edit", 3)).toContain(
+      "Stop calling multi_edit",
     );
   });
 });

@@ -62,6 +62,7 @@ import {
   auditStepsOf,
   stuckNoteForHistory,
 } from "./stuckNotes.js";
+import { keepRecoveries } from "./toolCallRecoveries.js";
 
 interface HandleToolCallsOptions {
   toolCalls: ToolCall[];
@@ -436,6 +437,9 @@ export async function handleToolCalls(
 
   repeatEndsTurn ||= noteInvalidRound(errorChatEntries, toRun);
 
+  const recordCtx = { useService, chatHistorySvc, chatHistory };
+  keepRecoveries(preprocessedCalls, recordCtx);
+
   // Add any preprocessing errors to the toolCallStates on the assistant message
   // (NOT as separate history items, which would cause duplicate tool_result messages)
   errorChatEntries.forEach((errorEntry) => {
@@ -484,6 +488,9 @@ export async function handleToolCalls(
     },
   );
 
+  // A hook's rewrite was recorded while running
+  if (!useService) keepRecoveries(preprocessedCalls, recordCtx);
+
   // A subagent keeps its own history and turns the service off, so the results
   // written to the service never reached it: it saw every call as unanswered.
   if (!useService) {
@@ -499,16 +506,8 @@ export async function handleToolCalls(
   }
 
   recordRunOutcomes(chatHistoryEntries, toRun);
-  noteRepeatedResults(chatHistoryEntries, toRun, {
-    useService,
-    chatHistorySvc,
-    chatHistory,
-  });
-  noteStuckRound(chatHistoryEntries, {
-    useService,
-    chatHistorySvc,
-    chatHistory,
-  });
+  noteRepeatedResults(chatHistoryEntries, toRun, recordCtx);
+  noteStuckRound(chatHistoryEntries, recordCtx);
   if (repeatEndsTurn) {
     logger.debug("Repeat guard reached; ending the turn");
     return true;

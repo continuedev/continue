@@ -83,11 +83,13 @@ import {
   setRetryNotice,
   setSentToolList,
   setToolGenerated,
+  noteArrivedToolCall,
   dropPhantomToolCalls,
   endWait,
   streamUpdate,
 } from "../slices/sessionSlice";
 import { ThunkApiType } from "../store";
+import { arrivalRepair } from "../../util/toolCallState";
 import { buildChatRequest } from "../util/buildChatRequest";
 import { dumpPromptSegments } from "../util/promptSegmentDump";
 import { toolStepsOf } from "../util/toolSteps";
@@ -906,6 +908,14 @@ export const streamNormalInput = createAsyncThunk<
           tools: state1.config.config.tools,
         }),
       );
+    }
+
+    // Broken argument text is repaired, and recorded, before anything reads it
+    for (const call of selectPendingToolCalls(getState())) {
+      const { recoveries } = arrivalRepair(call);
+      if (recoveries.length > 0) {
+        dispatch(noteArrivedToolCall({ toolCallId: call.toolCallId }));
+      }
     }
 
     // A call written in the text tool format that could not be read is

@@ -14,7 +14,13 @@ import {
   calculateRequestCost,
   type CostBreakdown,
 } from "core/llm/utils/calculateRequestCost.js";
-import { coerceStringArgsToSchema } from "core/tools/parseArgs.js";
+import {
+  argumentShapeRecoveries,
+  argumentTypeRecoveries,
+  textCallRecovery,
+  toolNameRecovery,
+} from "core/tools/callRecovery.js";
+import { readArgsForTool } from "core/tools/parseArgs.js";
 import {
   modelNote,
   type Proposal,
@@ -125,6 +131,7 @@ import { recordCacheTally } from "../util/cacheTally.js";
 import { logger } from "../util/logger.js";
 
 import { StreamCallbacks } from "./streamChatResponse.types.js";
+import { noteHookRewrite } from "./toolCallRecoveries.js";
 import {
   runPostToolUseFailureHooks,
   runPostToolUseHooks,
@@ -1490,6 +1497,7 @@ export async function preprocessStreamedToolCalls(
   for (const sentCall of toolCalls) {
     const startTime = Date.now();
     let toolCall = sentCall;
+    const recoveries = textCallRecovery(sentCall.id, sentCall.name);
     try {
       // No name: nothing to run it as. Answered with what came, keys only
       if (!toolCall.name.trim()) {
@@ -1523,6 +1531,7 @@ export async function preprocessStreamedToolCalls(
         );
         if (alias) {
           tool = availableTools.find((t) => t.name === alias.name);
+          recoveries.push(toolNameRecovery(toolCall.name, alias.name));
           toolCall = {
             ...toolCall,
             name: alias.name,
@@ -1557,11 +1566,9 @@ export async function preprocessStreamedToolCalls(
         );
       }
 
-      // Some models send an array, boolean or number as a string
-      const coerced = coerceStringArgsToSchema(
-        toolCall.arguments,
-        tool.parameters,
-      );
+      // Some models send an array, boolean or number as a string, or an
+      // object where text is taken: the check is given what the tool gets
+      const coerced = readArgsForTool(toolCall.arguments, tool.parameters);
       const { repairs } = coerced;
       // A near shape with one meaning (MultiEdit's one edit at the top level,
       // or an edit key spelled as another tool spells it) is read as that
@@ -1569,12 +1576,17 @@ export async function preprocessStreamedToolCalls(
       const args = tool.normalizeArgs
         ? tool.normalizeArgs(coerced.args ?? {})
         : coerced.args;
+      recoveries.push(
+        ...argumentTypeRecoveries(repairs),
+        ...argumentShapeRecoveries(coerced.args, args),
+      );
       validateToolCallArgsPresent({ ...toolCall, arguments: args }, tool);
 
       const preprocessedCall: PreprocessedToolCall = {
         ...toolCall,
         arguments: args,
         ...(repairs.length > 0 ? { argRepairs: repairs } : {}),
+        ...(recoveries.length > 0 ? { recoveries } : {}),
         tool,
       };
 
@@ -1777,7 +1789,9 @@ export async function executeStreamedToolCalls(
         } catch {}
         continue;
       }
-      call = hookOutcome.call;
+      if (hookOutcome.call !== call) {
+        call = noteHookRewrite(originalCall, hookOutcome.call);
+      }
 
       // Check tool permissions using helper
       const permissionState =
