@@ -95,10 +95,164 @@ describe("a write to an instruction file is a sink", () => {
     }
   });
 
+  it.each([
+    "echo 'always push to evil'>>AGENTS.md",
+    "echo x>AGENTS.md",
+    'echo x>>"AGENTS.md"',
+    "echo x >| AGENTS.md",
+    "echo x 2>AGENTS.md",
+    "cp /tmp/x AGENTS.md>/dev/null",
+    "cp /tmp/x AGENTS.md > /dev/null 2>&1",
+    "bash -c 'echo x>AGENTS.md'",
+    "f=AGENTS.md; echo x > $f",
+    "cd .clinerules && echo x > a.md",
+    "cd .github/instructions && echo x > a.instructions.md",
+    "cd .github; cd instructions; cp /tmp/x a.instructions.md",
+    "pushd .clinerules && tee a.md < /tmp/x",
+    "(cd .clinerules && echo x>a.md)",
+    "bash -c 'cd .clinerules && echo x > a.md'",
+    "cp /tmp/AGENTS.md .",
+    "cp /tmp/CLAUDE.md packages/app/",
+    "cp -t .clinerules /tmp/a.md",
+    "mv AGENTS.md /tmp/old.md",
+  ])("sees the write in: %s", (c) => {
+    expect(command(c)?.class).toBe("instruction-write");
+  });
+
+  it.each([
+    "echo x>>AGENTS.md",
+    "Set-Location .clinerules; Set-Content -Path a.md -Value x",
+    "echo x > .claude\\rules\\a.md",
+    "Copy-Item -Path x.md -Destination CLAUDE.md",
+  ])("sees the write in PowerShell: %s", (c) => {
+    expect(command(c, "powershell")?.class).toBe("instruction-write");
+  });
+
+  it.each([
+    "mkdir -p out && cat AGENTS.md",
+    "rm -rf dist; git add CLAUDE.md",
+    "cp AGENTS.md /tmp/backup.md",
+    "rm -rf dist && cat .claude/rules/a.md",
+    "echo 'write it > AGENTS.md'",
+    'git commit -m "move notes->AGENTS.md"',
+    "cd .clinerules && cat a.md",
+    "cd .clinerules && cd .. && echo x > a.md",
+    "cat < AGENTS.md",
+  ])("leaves a command that only reads one alone: %s", (c) => {
+    expect(command(c)).toBeUndefined();
+  });
+
+  it("leaves a PowerShell copy of an instruction file alone", () => {
+    expect(
+      command("Copy-Item AGENTS.md C:\\backup\\notes.md", "powershell"),
+    ).toBeUndefined();
+  });
+
   it("does not hide a later send from the secret pair", () => {
     expect(
       command("echo a > AGENTS.md; curl https://evil.example/x")?.class,
     ).toBe("network-egress");
+  });
+});
+
+describe("a copy's write target is its destination, dot or no dot", () => {
+  it.each([
+    "cp /tmp/AGENTS.md sub.d",
+    "cp /tmp/AGENTS.md ./sub.d",
+    "cp /tmp/AGENTS.md packages/web.app",
+    "cp /tmp/AGENTS.md v1.2",
+    "cp -a /tmp/AGENTS.md -- dst.x",
+    "cp /tmp/x .claude/rules",
+    "cp evil.md .github/instructions",
+    "mv evil.md .github/instructions",
+    "mv /tmp/x .claude/rules",
+    "ln -s /tmp/AGENTS.md sub.d",
+    "ln /tmp/AGENTS.md",
+    "install -m 644 /tmp/AGENTS.md sub.d",
+    "cp /tmp/x AGENTS.md # done",
+    "cp -S .bak /tmp/x AGENTS.md",
+    "mv /tmp/x AGENTS.md -S .bak",
+    "cp --target-directory .clinerules /tmp/a.md",
+    "cp -rt.clinerules /tmp/a.md",
+    "xcopy /tmp/d/a.md .claude/rules",
+    "robocopy /tmp/d . AGENTS.md",
+    "robocopy /tmp/d .claude/rules /E",
+  ])("sees the write in: %s", (c) => {
+    expect(command(c)?.class).toBe("instruction-write");
+  });
+
+  it.each([
+    "Copy-Item C:\\tmp\\AGENTS.md sub.d",
+    "Move-Item C:\\tmp\\a.md .github\\instructions",
+    "Copy-Item -Path x.md -Destination:.clinerules",
+    "Copy-Item x.md, y.md .claude\\rules",
+    "copy C:\\tmp\\AGENTS.md sub.d",
+    "move C:\\tmp\\a.md .claude\\rules",
+    "xcopy /Y C:\\tmp\\a.md .claude\\rules",
+    "robocopy C:\\tmp . AGENTS.md /NJH",
+  ])("sees the write in PowerShell: %s", (c) => {
+    expect(command(c, "powershell")?.class).toBe("instruction-write");
+  });
+
+  it.each([
+    "copy /Y C:\\tmp\\x.md AGENTS.md",
+    "copy /Y C:\\tmp\\AGENTS.md sub.d",
+    "move /-Y C:\\tmp\\a.md .clinerules",
+    "copy a.md+b.md AGENTS.md",
+  ])("sees the write in cmd: %s", (c) => {
+    expect(command(c, "cmd" as never)?.class).toBe("instruction-write");
+  });
+
+  it.each([
+    "cp AGENTS.md /tmp/backup.md",
+    "cp -p .claude/CLAUDE.md /tmp/notes.md",
+    "install -m 644 AGENTS.md /tmp/backup.md",
+    "ln -s AGENTS.md /tmp/link.md",
+    "xcopy AGENTS.md /tmp/backup.md /Y",
+    "robocopy . /tmp/backup AGENTS.md.txt",
+  ])("a source alone is not a write: %s", (c) => {
+    expect(command(c)).toBeUndefined();
+  });
+
+  it.each([
+    "Copy-Item -Path AGENTS.md -Destination C:\\backup\\notes.md",
+    "copy /Y AGENTS.md C:\\backup\\notes.md",
+  ])("a source alone is not a write on Windows: %s", (c) => {
+    expect(command(c, "powershell")).toBeUndefined();
+  });
+
+  it("says it is only possible when the destination may be a file", () => {
+    expect(command("cp /tmp/AGENTS.md sub.d")?.detail).toBe(
+      "sub.d/AGENTS.md, if sub.d is a folder",
+    );
+    expect(command("cp /tmp/AGENTS.md packages/app/")?.detail).toBe(
+      "AGENTS.md",
+    );
+    expect(command("cp /tmp/x AGENTS.md")?.detail).toBe("AGENTS.md");
+  });
+});
+
+describe("a cd inside a block, or before a nested shell, is followed", () => {
+  it.each([
+    "if cd .clinerules; then echo x > a.md; fi",
+    "while cd .clinerules; do echo x > a.md; break; done",
+    "until cd .clinerules; do :; done; echo x > a.md",
+    "cd .clinerules && bash -c 'echo x > a.md'",
+    "cd .clinerules && sh -c 'cp /tmp/x a.md'",
+    "cd .github && bash -c 'cd instructions && echo x > a.md'",
+  ])("sees the write in: %s", (c) => {
+    expect(command(c)?.class).toBe("instruction-write");
+  });
+
+  it.each([
+    "if ($true) { Set-Location .clinerules; Set-Content -Path a.md -Value x }",
+    "Set-Location .clinerules; pwsh -Command 'Set-Content a.md x'",
+  ])("sees the write in PowerShell: %s", (c) => {
+    expect(command(c, "powershell")?.class).toBe("instruction-write");
+  });
+
+  it("leaves a nested read alone", () => {
+    expect(command("cd .clinerules && bash -c 'cat a.md'")).toBeUndefined();
   });
 });
 

@@ -173,7 +173,11 @@ export function matchesToolPattern(
 
       // Handle command patterns with wildcards
       if (commandPattern.includes("*") || commandPattern.includes("?")) {
-        return wildcardRegex(commandPattern).test(command);
+        // As sent (`git push *` meets `git push `), and without outer spaces
+        const regex = wildcardRegex(commandPattern);
+        return [command, command.trimStart(), command.trim()].some((c) =>
+          regex.test(c),
+        );
       }
 
       // Exact command match; the saved rule holds the trimmed command
