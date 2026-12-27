@@ -52,6 +52,20 @@ function runCommand(command, cwd, packageName) {
 
 // Helper function to build a package (install + build)
 async function buildPackage(packageName, cleanNodeModules = false) {
+  return buildPackageWithCommand(
+    packageName,
+    npmInstallCmd,
+    "npm run build",
+    cleanNodeModules,
+  );
+}
+
+async function buildPackageWithCommand(
+  packageName,
+  installCommand,
+  buildCommand,
+  cleanNodeModules = false,
+) {
   const packagePath = path.join(__dirname, "..", "packages", packageName);
 
   if (!fs.existsSync(packagePath)) {
@@ -66,9 +80,9 @@ async function buildPackage(packageName, cleanNodeModules = false) {
     }
   }
 
-  await runCommand(npmInstallCmd, packagePath, `${packageName} (install)`);
+  await runCommand(installCommand, packagePath, `${packageName} (install)`);
 
-  return runCommand("npm run build", packagePath, `${packageName} (build)`);
+  return runCommand(buildCommand, packagePath, `${packageName} (build)`);
 }
 
 async function buildPackagesInParallel(packages, cleanNodeModules = false) {
@@ -90,6 +104,13 @@ async function main() {
 
     // Phase 3: Build packages that depend on other local packages
     await buildPackagesInParallel(["openai-adapters"]);
+
+    // Continue SDK TypeScript runtime uses a portable build script and must not run npm lifecycle scripts.
+    await buildPackageWithCommand(
+      "continue-sdk/typescript",
+      "npm install --ignore-scripts",
+      "npm run build:portable",
+    );
 
     console.log("🎉 All packages built successfully!");
   } catch (error) {

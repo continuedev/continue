@@ -58,6 +58,12 @@ npm link @continuedev/core
 npm run package
 popd
 
+echo "Installing CLI extension dependencies..."
+pushd extensions/cli
+npm install --ignore-scripts
+npm run build
+popd
+
 #echo "Installing binary dependencies..."
 #pushd binary
 #npm install

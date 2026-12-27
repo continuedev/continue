@@ -87,6 +87,11 @@ npm run package
 
 Pop-Location
 
+Write-Output "`nInstalling CLI extension dependencies..."
+Push-Location extensions/cli
+npm install --ignore-scripts
+npm run build
+Pop-Location
 
 #Write-Output "`nInstalling binary dependencies..." -ForegroundColor White
 #Push-Location binary
