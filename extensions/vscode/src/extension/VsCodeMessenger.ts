@@ -24,6 +24,7 @@ import { VerticalDiffManager } from "../diff/vertical/manager";
 import { addCurrentSelectionToEdit } from "../quickEdit/AddCurrentSelection";
 import EditDecorationManager from "../quickEdit/EditDecorationManager";
 import { handleLLMError } from "../util/errorHandling";
+import { notifyPerson } from "../util/hostNotifications";
 import { showTutorial } from "../util/tutorial";
 import { getExtensionUri } from "../util/vscode";
 import {
@@ -448,6 +449,9 @@ export class VsCodeMessenger {
     });
     this.onWebviewOrCore("showToast", (msg) => {
       this.ide.showToast(...msg.data);
+    });
+    this.onWebviewOrCore("attention/notify", (msg) => {
+      notifyPerson(msg.data);
     });
     this.onWebviewOrCore("saveFile", async (msg) => {
       return await ide.saveFile(msg.data.filepath);

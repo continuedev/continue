@@ -14,6 +14,7 @@ import {
 } from "../";
 import type { InstructionFilesState } from "../config/markdown/instructionFiles";
 import type { EditNotAppliedReason } from "../edit/editFailure";
+import type { AttentionKind } from "../util/attention";
 
 export type ToIdeFromWebviewProtocol = ToIdeFromWebviewOrCoreProtocol & {
   /**
@@ -85,6 +86,8 @@ export type ToWebviewFromIdeProtocol = ToWebviewFromIdeOrCoreProtocol & {
   setInactive: [undefined, void];
   newSessionWithPrompt: [{ prompt: string }, void];
   userInput: [{ input: string }, void];
+  /** "Show" on an `attention/notify` notification: go to what is waiting. */
+  focusWaitingPrompt: [{ sessionId: string; kind: AttentionKind }, void];
   focusContinueInput: [undefined, void];
   focusContinueInputWithoutClear: [undefined, void];
   focusContinueInputWithNewSession: [undefined, void];

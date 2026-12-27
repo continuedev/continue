@@ -54,6 +54,7 @@ object WebviewIdeGate {
         "openFile",
         "runCommand",
         "showToast",
+        "attention/notify",
         "closeSidebar",
         "getSearchResults",
         "getFileResults",

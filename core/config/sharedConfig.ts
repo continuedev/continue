@@ -40,6 +40,7 @@ export const sharedConfigSchema = z
     keepThinkingExpanded: z.boolean(),
     showMessageTimes: z.boolean(),
     notifyOnApproval: z.boolean(),
+    notifyWhenWaiting: z.boolean(),
     inlineMath: z.boolean(),
     permissionsIntroDismissed: z.boolean(),
 
@@ -187,6 +188,9 @@ export function modifyAnyConfigWithSharedConfig<
   }
   if (sharedConfig.notifyOnApproval !== undefined) {
     configCopy.ui.notifyOnApproval = sharedConfig.notifyOnApproval;
+  }
+  if (sharedConfig.notifyWhenWaiting !== undefined) {
+    configCopy.ui.notifyWhenWaiting = sharedConfig.notifyWhenWaiting;
   }
   if (sharedConfig.inlineMath !== undefined) {
     configCopy.ui.inlineMath = sharedConfig.inlineMath;
