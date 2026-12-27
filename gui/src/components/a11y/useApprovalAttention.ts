@@ -25,8 +25,11 @@ function isPanelVisible(): boolean {
  */
 export function useApprovalAttention() {
   const ideMessenger = useContext(IdeMessengerContext);
+  // `ui.notifyWhenWaiting` takes this notice's place: one notice per call
   const enabled = useAppSelector(
-    (s) => s.config.config.ui?.notifyOnApproval ?? NOTIFY_ON_APPROVAL_DEFAULT,
+    (s) =>
+      (s.config.config.ui?.notifyOnApproval ?? NOTIFY_ON_APPROVAL_DEFAULT) &&
+      !s.config.config.ui?.notifyWhenWaiting,
   );
   const pending = useAppSelector(selectPendingToolCalls);
   const sessionId = useAppSelector((s) => s.session.id);

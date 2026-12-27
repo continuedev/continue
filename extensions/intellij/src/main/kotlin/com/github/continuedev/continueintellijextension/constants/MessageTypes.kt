@@ -36,6 +36,7 @@ class MessageTypes {
             "insertAtCursor",
             "applyToFile",
             "showToast",
+            "attention/notify",
             "openUrl",
             "isWorkspaceRemote",
             "readSecrets",

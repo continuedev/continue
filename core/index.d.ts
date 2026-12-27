@@ -3361,6 +3361,12 @@ export interface ContinueUIConfig {
   showMessageTimes?: boolean;
   /** Show a notice in the IDE window when a tool call waits for approval and the chat panel is hidden. Default true. */
   notifyOnApproval?: boolean;
+  /**
+   * Editor notifications when the chat is hidden or the window unfocused:
+   * something has waited 30 s on the person, or a long turn or a loop ended.
+   * Takes the place of `notifyOnApproval`'s notice. Default false.
+   */
+  notifyWhenWaiting?: boolean;
   /** Read `$…$` in a reply as a formula. `\(…\)` and `$$…$$` are formulas either way. Default true. */
   inlineMath?: boolean;
 }

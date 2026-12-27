@@ -9,6 +9,7 @@ import {
   webviewBootstrapScript,
   webviewContentSecurityPolicy,
 } from "./util/webviewCsp";
+import { presenceChanged } from "./util/hostNotifications";
 import { VsCodeWebviewProtocol } from "./webviewProtocol";
 
 import type { FileEdit } from "core";
@@ -35,6 +36,8 @@ export class ContinueGUIWebviewViewProvider
       this.extensionContext,
       webviewView,
     );
+    // For the notifications that are only for a chat nobody sees
+    webviewView.onDidChangeVisibility?.(() => presenceChanged());
   }
 
   private _webview?: vscode.Webview;

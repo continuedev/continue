@@ -25,6 +25,7 @@ import {
 import { registerUnavailableModelNotice } from "../autocomplete/unavailableModelNotice";
 import {
   focusGUI,
+  isChatVisible,
   registerAllCommands,
   waitForSidebarReady,
 } from "../commands";
@@ -37,6 +38,7 @@ import { registerAllPromptFilesCompletionProviders } from "../lang-server/prompt
 import EditDecorationManager from "../quickEdit/EditDecorationManager";
 import { QuickEdit } from "../quickEdit/QuickEditQuickPick";
 import { UriEventHandler } from "../stubs/uriHandler";
+import { registerHostNotifications } from "../util/hostNotifications";
 import { handleProfileDeepLink } from "../util/profileDeepLink";
 import { Battery } from "../util/battery";
 import { FileSearch } from "../util/FileSearch";
@@ -277,6 +279,20 @@ export class VsCodeExtension {
       ),
     );
     resolveWebviewProtocol(this.sidebar.webviewProtocol);
+
+    // `ui.notifyWhenWaiting`: the chat reports what waits, this tells the person
+    context.subscriptions.push(
+      registerHostNotifications({
+        isChatVisible: () => isChatVisible(this.sidebar),
+        reveal: ({ sessionId, kind }) => {
+          focusGUI();
+          void this.sidebar.webviewProtocol.request("focusWaitingPrompt", {
+            sessionId,
+            kind,
+          });
+        },
+      }),
+    );
 
     const inProcessMessenger = new InProcessMessenger<
       ToCoreProtocol,

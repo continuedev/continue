@@ -54,6 +54,7 @@
                   "ide-extensions/agent/permissions-page",
                   "ide-extensions/agent/model-setup",
                   "ide-extensions/agent/stop-and-resume",
+                  "ide-extensions/agent/waiting-notifications",
                   "ide-extensions/agent/accessibility",
                   "ide-extensions/agent/how-to-customize",
                   "ide-extensions/agent/context-selection"
