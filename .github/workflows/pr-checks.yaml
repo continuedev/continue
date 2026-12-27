@@ -240,7 +240,8 @@ jobs:
   # permission decisions for each shell. The core suite runs its files one after another, so they
   # run here, one job for each shell, beside core-checks and not inside its time limit.
   core-limits-corpus:
-    if: inputs.run_core != 'false'
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_core != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:

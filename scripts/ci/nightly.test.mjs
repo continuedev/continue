@@ -241,6 +241,51 @@ test("a failing main-moved check cannot turn the nightly red", () => {
   }
 });
 
+/** Every job of a workflow: its id and the lines of its header, down to `steps:`. */
+function jobsOf(file) {
+  const url = new URL(`../../.github/workflows/${file}`, import.meta.url);
+  const lines = fs.readFileSync(url, "utf8").split(/\r?\n/);
+  const from = lines.indexOf("jobs:");
+  assert.ok(from >= 0, `${file} has no jobs`);
+  const jobs = [];
+  for (const line of lines.slice(from + 1)) {
+    const id = /^ {2}([\w-]+):\s*$/.exec(line)?.[1];
+    if (id) jobs.push({ id, head: [], open: true });
+    else if (/^ {4}steps:\s*$/.test(line)) jobs.at(-1).open = false;
+    else if (jobs.at(-1)?.open) jobs.at(-1).head.push(line);
+  }
+  return jobs;
+}
+
+// A job main added after CI38 was written merged cleanly without the skip, and ran its three
+// 40-minute legs on every scheduled run of an unchanged main.
+test("a scheduled run of an unchanged main skips every suite job", () => {
+  const SKIP = "needs.main-moved.outputs.skip != 'true'";
+  for (const [file, judge] of WORKFLOWS) {
+    const jobs = jobsOf(file);
+    const gated = new Set();
+    const pending = [];
+    for (const { id, head } of jobs) {
+      if (id === "main-moved" || id === "track-rerun") continue;
+      const text = head.join("\n");
+      const cond = /^ {4}if: (.*)$/m.exec(text)?.[1] ?? "";
+      const needs = /^ {4}needs: ([\w-]+)$/m.exec(text)?.[1];
+      if (needs === "main-moved" && cond.includes(SKIP)) gated.add(id);
+      else pending.push({ id, cond, needs });
+    }
+    // A job that runs only when a gated job succeeded is skipped with it.
+    for (const { id, cond, needs } of pending) {
+      const follows =
+        gated.has(needs) && cond.includes(`needs.${needs}.result == 'success'`);
+      assert.ok(
+        follows || (id === judge && cond.includes(SKIP)),
+        `${file}: ${id}`,
+      );
+    }
+    assert.ok(gated.size > 0, file);
+  }
+});
+
 test("only alls-green can fail the last job", () => {
   for (const [file, jobId] of WORKFLOWS) {
     const steps = stepsOf(file, jobId);
