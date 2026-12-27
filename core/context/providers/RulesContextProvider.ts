@@ -43,7 +43,7 @@ class RulesContextProvider extends BaseContextProvider {
     return undefined;
   }
 
-  async getContextItems(
+  getContextItems(
     query: string,
     extras: ContextProviderExtras,
   ): Promise<ContextItem[]> {
@@ -51,27 +51,27 @@ class RulesContextProvider extends BaseContextProvider {
       (candidate) => this.getIdFromRule(candidate) === query,
     );
     if (!rule) {
-      return [];
+      return Promise.resolve([]);
     }
 
-    return [
+    return Promise.resolve([
       {
         name: this.getNameFromRule(rule),
         content: rule.rule,
         description: this.getDescriptionFromRule(rule),
         uri: this.getUriFromRule(rule),
       },
-    ];
+    ]);
   }
 
-  async loadSubmenuItems(
-    args: LoadSubmenuItemsArgs,
-  ): Promise<ContextSubmenuItem[]> {
-    return args.config.rules.map((rule) => ({
-      id: this.getIdFromRule(rule),
-      description: this.getDescriptionFromRule(rule),
-      title: this.getNameFromRule(rule),
-    }));
+  loadSubmenuItems(args: LoadSubmenuItemsArgs): Promise<ContextSubmenuItem[]> {
+    return Promise.resolve(
+      args.config.rules.map((rule) => ({
+        id: this.getIdFromRule(rule),
+        description: this.getDescriptionFromRule(rule),
+        title: this.getNameFromRule(rule),
+      })),
+    );
   }
 }
 

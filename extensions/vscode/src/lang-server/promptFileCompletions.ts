@@ -129,7 +129,7 @@ class YamlKeysCompletionItemProvider implements vscode.CompletionItemProvider {
     },
   ];
 
-  async provideCompletionItems(
+  provideCompletionItems(
     document: vscode.TextDocument,
     position: vscode.Position,
     _token: vscode.CancellationToken,

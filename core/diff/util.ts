@@ -134,6 +134,9 @@ export async function* streamLines(
   }
 }
 
+// 同期配列を AsyncGenerator に変換するヘルパーで、呼び出し側は for await を使うため
+// async generator の契約上 async は外せない（本体に await は無い）。
+// eslint-disable-next-line @typescript-eslint/require-await -- AsyncGenerator 契約のため async を維持、await は意味を持たない
 export async function* generateLines<T>(lines: T[]): AsyncGenerator<T> {
   for (const line of lines) {
     yield line;

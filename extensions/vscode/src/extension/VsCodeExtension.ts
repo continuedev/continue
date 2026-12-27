@@ -157,7 +157,7 @@ export class VsCodeExtension {
 
     selectionManager.registerListener(
       "typing",
-      async (e, state) => {
+      (e, state) => {
         const timeSinceLastDocChange =
           Date.now() - state.lastDocumentChangeTime;
         if (
@@ -433,32 +433,32 @@ export class VsCodeExtension {
       if (editInfo) this.core.invoke("files/smallEdit", editInfo);
     });
 
-    vscode.workspace.onDidSaveTextDocument(async (event) => {
+    vscode.workspace.onDidSaveTextDocument((event) => {
       this.core.invoke("files/changed", {
         uris: [event.uri.toString()],
       });
     });
 
-    vscode.workspace.onDidDeleteFiles(async (event) => {
+    vscode.workspace.onDidDeleteFiles((event) => {
       this.core.invoke("files/deleted", {
         uris: event.files.map((uri) => uri.toString()),
       });
     });
 
-    vscode.workspace.onDidCloseTextDocument(async (event) => {
+    vscode.workspace.onDidCloseTextDocument((event) => {
       clearDocumentContentCache(event.uri.toString());
       this.core.invoke("files/closed", {
         uris: [event.uri.toString()],
       });
     });
 
-    vscode.workspace.onDidCreateFiles(async (event) => {
+    vscode.workspace.onDidCreateFiles((event) => {
       this.core.invoke("files/created", {
         uris: event.files.map((uri) => uri.toString()),
       });
     });
 
-    vscode.workspace.onDidChangeWorkspaceFolders(async (event) => {
+    vscode.workspace.onDidChangeWorkspaceFolders((event) => {
       const dirs = vscode.workspace.workspaceFolders?.map(
         (folder) => folder.uri,
       );
@@ -486,7 +486,7 @@ export class VsCodeExtension {
     // });
 
     // When GitHub sign-in status changes, reload config
-    vscode.authentication.onDidChangeSessions(async (e) => {
+    vscode.authentication.onDidChangeSessions((e) => {
       if (e.provider.id === "github") {
         void this.configHandler.reloadConfig("Github sign-in status changed");
       }

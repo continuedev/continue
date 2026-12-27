@@ -116,7 +116,7 @@ export function killProcessTree(
   }
 }
 
-export async function killTerminalProcess(toolCallId: string): Promise<void> {
+export function killTerminalProcess(toolCallId: string): Promise<void> {
   const processInfo = processTerminalForegroundStates.get(toolCallId);
   if (processInfo && !processInfo.process.killed) {
     const { process } = processInfo;
@@ -132,6 +132,7 @@ export async function killTerminalProcess(toolCallId: string): Promise<void> {
 
     processTerminalForegroundStates.delete(toolCallId);
   }
+  return Promise.resolve();
 }
 
 // Function to cancel multiple terminal commands at once

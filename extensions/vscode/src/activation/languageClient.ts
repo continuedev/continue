@@ -18,7 +18,7 @@ import { getExtensionUri } from "../util/vscode";
 
 let client: LanguageClient | undefined;
 
-export async function startLanguageClient(context: ExtensionContext) {
+export function startLanguageClient(context: ExtensionContext) {
   client = startPythonLanguageServer(context);
   void client.start();
 }

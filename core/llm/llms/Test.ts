@@ -21,6 +21,7 @@ class TestLLM extends BaseLLM {
     return undefined;
   }
 
+  // eslint-disable-next-line @typescript-eslint/require-await -- AsyncGenerator 契約のため async を維持、await は意味を持たない
   protected async *_streamComplete(
     prompt: string,
     _signal: AbortSignal,
@@ -37,6 +38,7 @@ class TestLLM extends BaseLLM {
     }
   }
 
+  // eslint-disable-next-line @typescript-eslint/require-await -- AsyncGenerator 契約のため async を維持、await は意味を持たない
   protected async *_streamChat(
     _messages: ChatMessage[],
     _signal: AbortSignal,

@@ -125,13 +125,15 @@ export class RecentlyEditedTracker {
       .join("\n");
   }
 
-  public async getRecentlyEditedRanges(): Promise<RecentlyEditedRange[]> {
-    return this.recentlyEditedRanges.map((entry) => {
-      return {
-        ...entry,
-        filepath: entry.uri.toString(),
-      };
-    });
+  public getRecentlyEditedRanges(): Promise<RecentlyEditedRange[]> {
+    return Promise.resolve(
+      this.recentlyEditedRanges.map((entry) => {
+        return {
+          ...entry,
+          filepath: entry.uri.toString(),
+        };
+      }),
+    );
   }
 
   public async getRecentlyEditedDocuments(): Promise<

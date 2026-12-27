@@ -90,7 +90,7 @@ export class AutocompleteLruCache {
    * @param prefix - The prefix to search for
    * @returns The completion string with prefix removed, or undefined if no match
    */
-  async get(prefix: string): Promise<string | undefined> {
+  get(prefix: string): Promise<string | undefined> {
     const truncatedPrefix = truncateSqliteLikePattern(prefix);
     let bestMatch: { key: string; entry: CacheEntry } | null = null;
 
@@ -110,12 +110,14 @@ export class AutocompleteLruCache {
       bestMatch.entry.timestamp = Date.now();
       this.dirty.add(bestMatch.key);
 
-      return bestMatch.entry.value.slice(
-        truncatedPrefix.length - bestMatch.key.length,
+      return Promise.resolve(
+        bestMatch.entry.value.slice(
+          truncatedPrefix.length - bestMatch.key.length,
+        ),
       );
     }
 
-    return undefined;
+    return Promise.resolve(undefined);
   }
 
   /**

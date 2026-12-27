@@ -589,7 +589,7 @@ export const SubmenuContextProvidersProvider = ({
 
   useWebviewListener(
     "refreshSubmenuItems",
-    async (data) => {
+    (data) => {
       void loadSubmenuItems(data.providers);
     },
     [loadSubmenuItems],

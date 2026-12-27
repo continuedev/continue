@@ -484,6 +484,9 @@ export class EditAggregator {
     return clustersToFinalize;
   }
 
+  // 呼び出し側（findSuitableCluster）は `void this.finalizeCluster(...)` の fire-and-forget で、
+  // 同期例外を編集処理経路に伝播させないため async 境界を意図的に維持する。
+  // eslint-disable-next-line @typescript-eslint/require-await -- fire-and-forget 呼び出しの同期例外分離のため async を維持
   private async finalizeCluster(
     filePath: string,
     cluster: ClusterState,

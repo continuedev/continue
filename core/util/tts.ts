@@ -108,7 +108,8 @@ export class TTS {
     });
   }
 
-  static async setup() {
+  static setup(): Promise<void> {
     TTS.os = os.platform();
+    return Promise.resolve();
   }
 }

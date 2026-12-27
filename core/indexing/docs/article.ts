@@ -121,7 +121,7 @@ function chunkArticle(article: Article, maxChunkSize: number): Chunk[] {
   return chunks;
 }
 
-export async function htmlPageToArticleWithChunks(
+export function htmlPageToArticleWithChunks(
   page: PageData,
   maxChunkSize: number,
 ): Promise<ArticleWithChunks | undefined> {
@@ -137,7 +137,7 @@ export async function htmlPageToArticleWithChunks(
     if (!readability) {
       console.error("Docs indexing: Error getting readability for URL", url);
 
-      return undefined;
+      return Promise.resolve(undefined);
     }
 
     const title = readability.title || subpath;
@@ -172,13 +172,14 @@ export async function htmlPageToArticleWithChunks(
       title: title,
       article_components,
     };
-    return {
+    return Promise.resolve({
       article,
       chunks: chunkArticle(article, maxChunkSize),
-    };
+    });
   } catch (err) {
     console.error("Error converting URL to article components", err);
   }
+  return Promise.resolve(undefined);
 }
 
 export async function markdownPageToArticleWithChunks(

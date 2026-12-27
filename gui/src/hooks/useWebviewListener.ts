@@ -6,7 +6,12 @@ import { IdeMessengerContext } from "../context/IdeMessenger";
 
 export function useWebviewListener<T extends keyof ToWebviewProtocol>(
   messageType: T,
-  handler: (data: ToWebviewProtocol[T][0]) => Promise<ToWebviewProtocol[T][1]>,
+  // handleEvent が await して respond に渡すため、同期戻り値も許容する
+  // （core の IMessenger#on の handler 型と同じ形）。async を強制すると
+  // await を含まない handler を生むことになる。
+  handler: (
+    data: ToWebviewProtocol[T][0],
+  ) => ToWebviewProtocol[T][1] | Promise<ToWebviewProtocol[T][1]>,
   _dependencies?: unknown[],
   skip?: boolean,
 ) {

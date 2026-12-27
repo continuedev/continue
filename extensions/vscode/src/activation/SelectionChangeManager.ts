@@ -29,10 +29,12 @@ interface StateSnapshot {
   cursorPosition?: vscode.Position;
 }
 
+// 呼び出し側は `await handler(...)` で受け取るため、同期戻り値も許容する
+// （async を強制すると await を含まない handler を生むことになる）。
 type SelectionChangeHandler = (
   e: vscode.TextEditorSelectionChangeEvent,
   state: StateSnapshot,
-) => Promise<boolean>;
+) => boolean | Promise<boolean>;
 
 interface HandlerRegistration {
   id: string;

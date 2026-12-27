@@ -4,11 +4,11 @@ import type { ContinueConfig, IDE } from "core";
 import type { QuickPickItem } from "vscode";
 import { window } from "vscode";
 
-export async function getContextProviderItems({
+export function getContextProviderItems({
   contextProviders,
 }: ContinueConfig): Promise<QuickPickItem[]> {
   if (!contextProviders) {
-    return [];
+    return Promise.resolve([]);
   }
 
   const quickPickItems = contextProviders
@@ -20,7 +20,7 @@ export async function getContextProviderItems({
       };
     });
 
-  return quickPickItems;
+  return Promise.resolve(quickPickItems);
 }
 
 export async function getContextProvidersString(
@@ -79,7 +79,7 @@ export async function getContextProviderQuickPickVal(
   quickPick.show();
 
   const val = await new Promise<string>((resolve) => {
-    quickPick.onDidAccept(async () => {
+    quickPick.onDidAccept(() => {
       const selectedItems = Array.from(quickPick.selectedItems);
       getContextProvidersString(selectedItems, config, ide)
         .then(resolve)

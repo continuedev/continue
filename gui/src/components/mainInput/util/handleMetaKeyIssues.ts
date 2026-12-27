@@ -99,10 +99,12 @@ export const handlePasteOperation = async (editor: Editor) => {
   }
 };
 
-export const handleUndoOperation = async (editor: Editor) => {
+export const handleUndoOperation = (editor: Editor): Promise<void> => {
   editor.commands.undo();
+  return Promise.resolve();
 };
 
-export const handleRedoOperation = async (editor: Editor) => {
+export const handleRedoOperation = (editor: Editor): Promise<void> => {
   editor.commands.redo();
+  return Promise.resolve();
 };

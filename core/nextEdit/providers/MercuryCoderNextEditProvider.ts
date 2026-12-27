@@ -64,7 +64,7 @@ export class MercuryCoderProvider extends BaseNextEditModelProvider {
     };
   }
 
-  async generatePrompts(context: ModelSpecificContext): Promise<Prompt[]> {
+  generatePrompts(context: ModelSpecificContext): Promise<Prompt[]> {
     const promptCtx = this.buildPromptContext(context);
 
     const templateVars = {
@@ -83,7 +83,7 @@ export class MercuryCoderProvider extends BaseNextEditModelProvider {
 
     const userPromptContent = this.templateRenderer.render(templateVars);
 
-    return [
+    return Promise.resolve([
       {
         role: "system",
         content: this.getSystemPrompt(),
@@ -92,7 +92,7 @@ export class MercuryCoderProvider extends BaseNextEditModelProvider {
         role: "user",
         content: userPromptContent,
       },
-    ];
+    ]);
   }
 
   buildPromptMetadata(context: ModelSpecificContext): PromptMetadata {

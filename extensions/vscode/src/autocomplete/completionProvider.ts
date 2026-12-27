@@ -34,7 +34,7 @@ import {
 export class ContinueCompletionProvider
   implements vscode.InlineCompletionItemProvider
 {
-  private async onError(e: unknown) {
+  private onError(e: unknown) {
     let message = "Continue autocompleteエラー";
     if (e instanceof Error) {
       message += `: ${e.message}`;
@@ -92,7 +92,7 @@ export class ContinueCompletionProvider
       this.ide,
       getAutocompleteModel,
       (e: unknown) => {
-        void this.onError(e);
+        this.onError(e);
       },
       getDefinitionsFromLsp,
     );
@@ -104,7 +104,7 @@ export class ContinueCompletionProvider
       this.ide,
       getAutocompleteModel,
       (e: unknown) => {
-        void this.onError(e);
+        this.onError(e);
       },
       getDefinitionsFromLsp,
       "fineTuned",

@@ -20,6 +20,7 @@ class MockLLM extends BaseLLM {
     this.chatStreams = options.requestOptions?.extraBodyProperties?.chatStream;
   }
 
+  // eslint-disable-next-line @typescript-eslint/require-await -- AsyncGenerator 契約のため async を維持、await は意味を持たない
   protected async *_streamComplete(
     _prompt: string,
     _signal: AbortSignal,
@@ -28,6 +29,7 @@ class MockLLM extends BaseLLM {
     yield this.completion;
   }
 
+  // eslint-disable-next-line @typescript-eslint/require-await -- AsyncGenerator 契約のため async を維持、await は意味を持たない
   protected async *_streamChat(
     messages: ChatMessage[],
     _signal: AbortSignal,

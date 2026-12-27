@@ -44,12 +44,12 @@ class NonWorkerAsyncEncoder implements AsyncEncoder {
     // no-op: worker pool を持たないため、閉じる対象がない
   }
 
-  async encode(text: string): Promise<number[]> {
-    return this.encoding.encode(text);
+  encode(text: string): Promise<number[]> {
+    return Promise.resolve(this.encoding.encode(text));
   }
 
-  async decode(tokens: number[]): Promise<string> {
-    return this.encoding.decode(tokens);
+  decode(tokens: number[]): Promise<string> {
+    return Promise.resolve(this.encoding.decode(tokens));
   }
 }
 

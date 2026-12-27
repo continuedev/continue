@@ -91,7 +91,7 @@ export function getRangeInFileWithContents(
   return null;
 }
 
-export async function addHighlightedCodeToContext(
+export function addHighlightedCodeToContext(
   webviewProtocol: VsCodeWebviewProtocol | undefined,
 ) {
   // the passed argument below was set to true in https://github.com/continuedev/continue/pull/6711

@@ -519,6 +519,9 @@ export abstract class BaseLLM implements ILLM {
     return `<${msg.role}>\n${contentToShow}\n\n`;
   }
 
+  // async generator の契約（AsyncGenerator 戻り値）上 async は外せない。本体は未実装の
+  // 例外送出のみで await を持てないため例外とする。
+  // eslint-disable-next-line @typescript-eslint/require-await -- AsyncGenerator 契約のため async を維持、await は意味を持たない
   protected async *_streamFim(
     _prefix: string,
     _suffix: string,
@@ -1384,6 +1387,7 @@ export abstract class BaseLLM implements ILLM {
     );
   }
 
+  // eslint-disable-next-line @typescript-eslint/require-await -- AsyncGenerator 契約のため async を維持、await は意味を持たない
   protected async *_streamComplete(
     _prompt: string,
     _signal: AbortSignal,
@@ -1426,7 +1430,7 @@ export abstract class BaseLLM implements ILLM {
     return completion;
   }
 
-  protected async _embed(_chunks: string[]): Promise<number[][]> {
+  protected _embed(_chunks: string[]): Promise<number[][]> {
     throw new Error(
       `プロバイダータイプ ${this.providerName} では埋め込みはサポートされていません`,
     );

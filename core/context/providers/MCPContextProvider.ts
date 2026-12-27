@@ -78,8 +78,10 @@ class MCPContextProvider extends BaseContextProvider {
     const resourceuri = this.insertInputToUriTemplate(uri, extras.fullInput);
     const { contents } = await connection.getResource(resourceuri);
 
-    return Promise.all(
-      contents.map(async (resource) => {
+    // map は同期で全要素を生成するため Promise.all は不要で、結果だけを Promise で包む。
+    // 本体の throw は async 関数 getContextItems の rejection になる（従来と同じ）。
+    return Promise.resolve(
+      contents.map((resource) => {
         if (!("text" in resource) || typeof resource.text !== "string") {
           throw new Error(
             "Continue は現在 MCP からのテキストリソースのみをサポートしています",
@@ -98,18 +100,18 @@ class MCPContextProvider extends BaseContextProvider {
     );
   }
 
-  async loadSubmenuItems(
-    _args: LoadSubmenuItemsArgs,
-  ): Promise<ContextSubmenuItem[]> {
-    return (
-      this.options as unknown as MCPContextProviderOptions
-    ).submenuItems.map((item) => ({
-      ...item,
-      id: JSON.stringify({
-        mcpId: (this.options as unknown as MCPContextProviderOptions).mcpId,
-        uri: item.id,
-      }),
-    }));
+  loadSubmenuItems(_args: LoadSubmenuItemsArgs): Promise<ContextSubmenuItem[]> {
+    return Promise.resolve(
+      (this.options as unknown as MCPContextProviderOptions).submenuItems.map(
+        (item) => ({
+          ...item,
+          id: JSON.stringify({
+            mcpId: (this.options as unknown as MCPContextProviderOptions).mcpId,
+            uri: item.id,
+          }),
+        }),
+      ),
+    );
   }
 }
 

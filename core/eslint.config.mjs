@@ -81,15 +81,19 @@ export default defineConfig(
       // recommended-type-checked のうち未採用だった群。2026-12-26 実測で違反 0 件
       // (`no-array-delete` / `no-duplicate-type-constituents` / `no-implied-eval` /
       // `only-throw-error` / `restrict-plus-operands`)、`prefer-promise-reject-errors` は
-      // 1 件（`util/tts.ts` の reject が文字列）。`require-await` は同一計測で 428 件
-      // (core 235 / gui 132 / vscode 61) にのぼり、await 除去は microtask の段数を変えるため
-      // あなた様の判断待ちとし、ここでは有効化しない。
+      // 1 件（`util/tts.ts` の reject が文字列）。
       "@typescript-eslint/no-array-delete": "error",
       "@typescript-eslint/no-duplicate-type-constituents": "error",
       "@typescript-eslint/no-implied-eval": "error",
       "@typescript-eslint/only-throw-error": "error",
       "@typescript-eslint/prefer-promise-reject-errors": "error",
       "@typescript-eslint/restrict-plus-operands": "error",
+      // async なのに await を含まない関数を指摘する。2026-12-27 実測 237 件（うち 158 件は
+      // テスト由来）。ルールの suggestion は `async` 除去と同時に戻り値注釈を `Promise<T>` → `T`
+      // へ書き換える（2026-12-26 実測で 552 型エラー）ため適用せず、本番は
+      // 「async 除去 + 戻り値を `Promise.resolve()`」で注釈＝型契約を保つ定型で是正する。
+      // 実装は return 式が thenable 型なら await ありと見なすため、`Promise.resolve(v)` は違反にならない。
+      "@typescript-eslint/require-await": "error",
 
       // 未使用の変数・引数・catch 引数・型パラメータを検出する。
       // `_` 接頭辞は「意図的な未使用」（デバッグ計測、interface 契約のプレースホルダ、
@@ -155,6 +159,20 @@ export default defineConfig(
       // 1 件がテスト由来）。
       "max-lines-per-function": "off",
       "max-nested-callbacks": "off",
+      // テストのスタブ関数は mock 対象の interface 契約に合わせて async を付ける
+      // （async を外すと mock の型契約が変わる）。読みやすさの基準には寄与しないため off。
+      "@typescript-eslint/require-await": "off",
+    },
+  },
+  {
+    files: ["**/__mocks__/**", "**/*TestMocks*"],
+    plugins: {
+      "@typescript-eslint": tseslint.plugin,
+    },
+    rules: {
+      // mock 実装は実体の interface 契約（戻り値が Promise）を満たすためだけ async を持つ。
+      // 実体側の型契約を mock 側から外す意味はないため off。
+      "@typescript-eslint/require-await": "off",
     },
   },
   {

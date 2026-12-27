@@ -271,7 +271,7 @@ export class VsCodeIdeUtils {
     if (accept) {
       acceptSuggestionCommand(key);
     } else {
-      void rejectSuggestionCommand(key);
+      rejectSuggestionCommand(key);
     }
   }
 
@@ -505,9 +505,7 @@ export class VsCodeIdeUtils {
     }
   }
 
-  private async _getRepo(
-    forDirectory: vscode.Uri,
-  ): Promise<Repository | undefined> {
+  private _getRepo(forDirectory: vscode.Uri): Promise<Repository | undefined> {
     // Use the native git extension to get the branch name
     const extension =
       vscode.extensions.getExtension<GitExtension>("vscode.git");
@@ -516,16 +514,16 @@ export class VsCodeIdeUtils {
       !extension.isActive ||
       typeof vscode.workspace.workspaceFolders === "undefined"
     ) {
-      return undefined;
+      return Promise.resolve(undefined);
     }
 
     try {
       const git = extension.exports.getAPI(1);
-      return git.getRepository(forDirectory) ?? undefined;
+      return Promise.resolve(git.getRepository(forDirectory) ?? undefined);
     } catch (e) {
       this._repoWasNone = true;
       console.warn("Git not found: ", e);
-      return undefined;
+      return Promise.resolve(undefined);
     }
   }
 

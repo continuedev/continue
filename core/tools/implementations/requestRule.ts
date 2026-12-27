@@ -3,7 +3,7 @@ import type { ToolImpl } from ".";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
 import { getStringArg } from "../parseArgs";
 
-export const requestRuleImpl: ToolImpl = async (args, extras) => {
+export const requestRuleImpl: ToolImpl = (args, extras) => {
   const name = getStringArg(args, "name");
 
   // Find the rule by name in the config
@@ -16,7 +16,7 @@ export const requestRuleImpl: ToolImpl = async (args, extras) => {
     );
   }
 
-  return [
+  return Promise.resolve([
     {
       name: rule.name ?? "",
       description: rule.description ?? "",
@@ -26,5 +26,5 @@ export const requestRuleImpl: ToolImpl = async (args, extras) => {
         value: rule.sourceFile,
       },
     },
-  ];
+  ]);
 };

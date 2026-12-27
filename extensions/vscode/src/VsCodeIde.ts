@@ -306,8 +306,10 @@ class VsCodeIde implements IDE {
     return this.ideUtils.getAvailableThreads();
   }
 
-  async getWorkspaceDirs(): Promise<string[]> {
-    return this.ideUtils.getWorkspaceDirectories().map((uri) => uri.toString());
+  getWorkspaceDirs(): Promise<string[]> {
+    return Promise.resolve(
+      this.ideUtils.getWorkspaceDirectories().map((uri) => uri.toString()),
+    );
   }
 
   async writeFile(fileUri: string, contents: string): Promise<void> {
@@ -333,15 +335,16 @@ class VsCodeIde implements IDE {
     await vscode.workspace.fs.createDirectory(vscode.Uri.parse(dirUri));
   }
 
-  async showVirtualFile(title: string, contents: string): Promise<void> {
+  showVirtualFile(title: string, contents: string): Promise<void> {
     this.ideUtils.showVirtualFile(title, contents);
+    return Promise.resolve();
   }
 
   async openFile(fileUri: string): Promise<void> {
     await this.ideUtils.openFile(vscode.Uri.parse(fileUri));
   }
 
-  async showLines(
+  showLines(
     fileUri: string,
     startLine: number,
     endLine: number,
@@ -361,9 +364,10 @@ class VsCodeIde implements IDE {
       .catch((err) => {
         console.error(`showLinesでファイルを開けませんでした: ${fileUri}`, err);
       });
+    return Promise.resolve();
   }
 
-  async runCommand(
+  runCommand(
     command: string,
     options: TerminalOptions = { reuseTerminal: true },
   ): Promise<void> {
@@ -381,6 +385,7 @@ class VsCodeIde implements IDE {
     terminal ??= vscode.window.createTerminal(options?.terminalName);
     terminal.show();
     terminal.sendText(command, false);
+    return Promise.resolve();
   }
 
   async saveFile(fileUri: string): Promise<void> {
@@ -446,27 +451,31 @@ class VsCodeIde implements IDE {
     return externalUri.toString(true);
   }
 
-  async getOpenFiles(): Promise<string[]> {
-    return this.ideUtils.getOpenFiles().map((uri) => uri.toString());
+  getOpenFiles(): Promise<string[]> {
+    return Promise.resolve(
+      this.ideUtils.getOpenFiles().map((uri) => uri.toString()),
+    );
   }
 
-  async getCurrentFile() {
+  getCurrentFile() {
     if (!vscode.window.activeTextEditor) {
-      return undefined;
+      return Promise.resolve(undefined);
     }
-    return {
+    return Promise.resolve({
       isUntitled: vscode.window.activeTextEditor.document.isUntitled,
       path: vscode.window.activeTextEditor.document.uri.toString(),
       contents: vscode.window.activeTextEditor.document.getText(),
-    };
+    });
   }
 
-  async getPinnedFiles(): Promise<string[]> {
+  getPinnedFiles(): Promise<string[]> {
     const tabArray = vscode.window.tabGroups.all[0].tabs;
 
-    return tabArray
-      .filter((t) => t.isPinned)
-      .map((t) => (t.input as vscode.TabInputText).uri.toString());
+    return Promise.resolve(
+      tabArray
+        .filter((t) => t.isPinned)
+        .map((t) => (t.input as vscode.TabInputText).uri.toString()),
+    );
   }
 
   async runRipgrepQuery(
@@ -729,26 +738,28 @@ class VsCodeIde implements IDE {
     return allResults.join("\n");
   }
 
-  async getProblems(fileUri?: string): Promise<Problem[]> {
+  getProblems(fileUri?: string): Promise<Problem[]> {
     const uri = fileUri
       ? vscode.Uri.parse(fileUri)
       : vscode.window.activeTextEditor?.document.uri;
     if (!uri) {
-      return [];
+      return Promise.resolve([]);
     }
-    return vscode.languages.getDiagnostics(uri).map((d) => {
-      return {
-        filepath: uri.toString(),
-        range: {
-          start: {
-            line: d.range.start.line,
-            character: d.range.start.character,
+    return Promise.resolve(
+      vscode.languages.getDiagnostics(uri).map((d) => {
+        return {
+          filepath: uri.toString(),
+          range: {
+            start: {
+              line: d.range.start.line,
+              character: d.range.start.character,
+            },
+            end: { line: d.range.end.line, character: d.range.end.character },
           },
-          end: { line: d.range.end.line, character: d.range.end.character },
-        },
-        message: d.message,
-      };
-    });
+          message: d.message,
+        };
+      }),
+    );
   }
 
   async subprocess(command: string, cwd?: string): Promise<[string, string]> {
@@ -801,9 +812,9 @@ class VsCodeIde implements IDE {
     return ideSettings;
   }
 
-  async getIdeSettings(): Promise<IdeSettings> {
+  getIdeSettings(): Promise<IdeSettings> {
     const ideSettings = this.getIdeSettingsSync();
-    return ideSettings;
+    return Promise.resolve(ideSettings);
   }
 }
 

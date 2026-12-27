@@ -58,7 +58,7 @@ function ParallelListeners() {
   const [initialSessionId] = useState(sessionId || lastSessionId);
 
   const handleConfigUpdate = useCallback(
-    async (isInitial: boolean, result: FromCoreProtocol["configUpdate"][0]) => {
+    (isInitial: boolean, result: FromCoreProtocol["configUpdate"][0]) => {
       const { result: configResult, profileId, profiles } = result;
       if (isInitial && hasDoneInitialConfigLoadRef.current) {
         return;
@@ -139,7 +139,7 @@ function ParallelListeners() {
         undefined,
       );
       if (result.status === "success") {
-        await handleConfigUpdateRef.current(true, result.content);
+        handleConfigUpdateRef.current(true, result.content);
       }
       dispatch(setConfigLoading(false));
       if (initialSessionId) {
@@ -180,11 +180,11 @@ function ParallelListeners() {
 
   useWebviewListener(
     "configUpdate",
-    async (update) => {
+    (update) => {
       if (!update) {
         return;
       }
-      await handleConfigUpdate(false, update);
+      handleConfigUpdate(false, update);
     },
     [handleConfigUpdate],
   );
@@ -233,7 +233,7 @@ function ParallelListeners() {
   // IDE event listeners
   useWebviewListener(
     "getWebviewHistoryLength",
-    async () => {
+    () => {
       return history.length;
     },
     [history],
@@ -241,25 +241,25 @@ function ParallelListeners() {
 
   useWebviewListener(
     "getCurrentSessionId",
-    async () => {
+    () => {
       return sessionId;
     },
     [sessionId],
   );
 
-  useWebviewListener("setInactive", async () => {
+  useWebviewListener("setInactive", () => {
     void dispatch(cancelStream());
   });
 
-  useWebviewListener("setTTSActive", async (status) => {
+  useWebviewListener("setTTSActive", (status) => {
     dispatch(setTTSActive(status));
   });
 
-  useWebviewListener("toggleHistorySidebar", async () => {
+  useWebviewListener("toggleHistorySidebar", () => {
     toggleHistorySidebar();
   });
 
-  useWebviewListener("addContextItem", async (data) => {
+  useWebviewListener("addContextItem", (data) => {
     dispatch(
       addContextItemsAtIndex({
         index: data.historyIndex,
@@ -268,13 +268,13 @@ function ParallelListeners() {
     );
   });
 
-  useWebviewListener("indexing/statusUpdate", async (data) => {
+  useWebviewListener("indexing/statusUpdate", (data) => {
     dispatch(updateIndexingStatus(data));
   });
 
   useWebviewListener(
     "updateApplyState",
-    async (state) => {
+    (state) => {
       void dispatch(handleApplyStateUpdate(state));
     },
     [],

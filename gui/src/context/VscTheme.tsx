@@ -170,7 +170,7 @@ export const VscThemeProvider = ({
     initialVscThemeContext.theme,
   );
 
-  useWebviewListener("setTheme", async (data) => {
+  useWebviewListener("setTheme", (data) => {
     window.fullColorTheme = data.theme;
     setTheme(constructTheme(data.theme));
   });

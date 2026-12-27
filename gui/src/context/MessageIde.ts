@@ -137,11 +137,11 @@ export class MessageIde implements IDE {
     return this.request("getDiff", { includeUnstaged });
   }
 
-  async getClipboardContent(): Promise<{ text: string; copiedAt: string }> {
-    return {
+  getClipboardContent(): Promise<{ text: string; copiedAt: string }> {
+    return Promise.resolve({
       text: "",
       copiedAt: new Date().toISOString(),
-    };
+    });
   }
 
   async getTerminalContents() {

@@ -16,13 +16,13 @@ class OSContextProvider extends BaseContextProvider {
     type: "normal",
   };
 
-  async getContextItems(
+  getContextItems(
     _query: string,
     _extras: ContextProviderExtras,
   ): Promise<ContextItem[]> {
     const cpu = os.arch();
     const platform = os.platform();
-    return [
+    return Promise.resolve([
       {
         description: "OSとCPU",
         content: `${
@@ -30,7 +30,7 @@ class OSContextProvider extends BaseContextProvider {
         } 上で ${cpu}を使用して動作しています。`,
         name: "OS",
       },
-    ];
+    ]);
   }
 }
 

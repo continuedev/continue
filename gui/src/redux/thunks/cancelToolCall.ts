@@ -16,7 +16,7 @@ export const cancelToolCallThunk = createAsyncThunk<
   void,
   { toolCallId: string },
   ThunkApiType
->("chat/cancelToolCall", async ({ toolCallId }, { dispatch, getState }) => {
+>("chat/cancelToolCall", ({ toolCallId }, { dispatch, getState }) => {
   const state = getState();
   const continueAfterToolRejection =
     state.config.config.ui?.continueAfterToolRejection;

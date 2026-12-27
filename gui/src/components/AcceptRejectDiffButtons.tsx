@@ -24,7 +24,7 @@ export default function AcceptRejectAllButtons({
   );
   const ideMessenger = use(IdeMessengerContext);
   const dispatch = useAppDispatch();
-  async function handleAcceptOrReject(status: AcceptOrRejectOutcome) {
+  function handleAcceptOrReject(status: AcceptOrRejectOutcome) {
     // For reject operations, cancel all tool calls associated with pending apply states
     if (status === "rejectDiff") {
       for (const applyState of pendingApplyStates) {
@@ -63,7 +63,7 @@ export default function AcceptRejectAllButtons({
         <button
           className="text-foreground flex cursor-pointer flex-row flex-wrap justify-center gap-1 border-none bg-transparent p-0 opacity-80 hover:opacity-100 hover:brightness-125"
           onClick={() => {
-            void handleAcceptOrReject("rejectDiff");
+            handleAcceptOrReject("rejectDiff");
           }}
           data-testid="edit-reject-button"
         >
@@ -81,7 +81,7 @@ export default function AcceptRejectAllButtons({
         <button
           className="text-foreground flex cursor-pointer flex-row flex-wrap justify-center gap-1 border-none bg-transparent p-0 opacity-80 hover:opacity-100 hover:brightness-125"
           onClick={() => {
-            void handleAcceptOrReject("acceptDiff");
+            handleAcceptOrReject("acceptDiff");
           }}
           data-testid="edit-accept-button"
         >

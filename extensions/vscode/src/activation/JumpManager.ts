@@ -349,10 +349,10 @@ export class JumpManager {
     this._jumpDecorationVisible = false;
   }
 
-  private async registerKeyListeners(
+  private registerKeyListeners(
     editor: vscode.TextEditor,
     jumpPosition: vscode.Position,
-  ) {
+  ): Promise<void> {
     const acceptJumpCommand = vscode.commands.registerCommand(
       "continue.acceptJump",
       async () => {
@@ -418,6 +418,7 @@ export class JumpManager {
       rejectJumpCommand,
       selectionChangeListener,
     );
+    return Promise.resolve();
   }
 
   isJumpInProgress(): boolean {
@@ -449,7 +450,7 @@ export class JumpManager {
 
     manager.registerListener(
       "jumpManager",
-      async (e, state) => {
+      (e, state) => {
         if (state.jumpInProgress || state.jumpJustAccepted) {
           console.debug(
             "JumpManager: jump in progress or just accepted, preserving chain",

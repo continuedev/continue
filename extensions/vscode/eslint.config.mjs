@@ -91,6 +91,10 @@ export default defineConfig(
       "@typescript-eslint/only-throw-error": "error",
       "@typescript-eslint/prefer-promise-reject-errors": "error",
       "@typescript-eslint/restrict-plus-operands": "error",
+      // async なのに await を含まない関数を指摘する。2026-12-27 実測 61 件（11 件はテスト由来）。
+      // ルールの suggestion は `async` 除去と同時に戻り値注釈を `Promise<T>` → `T` へ書き換える
+      // ため適用せず、本番は「async 除去 + 戻り値を `Promise.resolve()`」で型契約を保つ定型で是正する。
+      "@typescript-eslint/require-await": "error",
 
       // 未使用の変数・引数・catch 引数・型パラメータを検出する。
       // `_` 接頭辞は「意図的な未使用」（VS Code API 契約で必要なプレースホルダ、
@@ -156,6 +160,9 @@ export default defineConfig(
       // （2026-12-26 実測で `max-lines-per-function` 2 件、`max-nested-callbacks` 2 件がテスト由来）。
       "max-lines-per-function": "off",
       "max-nested-callbacks": "off",
+      // テストのスタブ関数は mock 対象の interface 契約に合わせて async を付ける
+      // （async を外すと mock の型契約が変わる）。読みやすさの基準には寄与しないため off。
+      "@typescript-eslint/require-await": "off",
     },
   },
   {

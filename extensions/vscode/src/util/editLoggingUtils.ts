@@ -64,7 +64,7 @@ export const getBeforeCursorPos = (range: Range, activePos: Position) => {
   }
 };
 
-const getWorkspaceDirUri = async (event: vscode.TextDocumentChangeEvent) => {
+const getWorkspaceDirUri = (event: vscode.TextDocumentChangeEvent) => {
   const workspaceFolder = vscode.workspace.getWorkspaceFolder(
     event.document.uri,
   );
@@ -92,7 +92,7 @@ export const handleTextDocumentChange = async (
   if (event.contentChanges.length === 0) return;
 
   // Ensure that logging will only happen in the open-source continue repo
-  const workspaceDirUri = await getWorkspaceDirUri(event);
+  const workspaceDirUri = getWorkspaceDirUri(event);
   if (!workspaceDirUri) return;
 
   // Get the pre-edit content from our cache BEFORE updating it

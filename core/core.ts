@@ -311,7 +311,7 @@ export class Core {
     });
 
     // History
-    on("history/list", async (msg) => {
+    on("history/list", (msg) => {
       const sessions = historyManager.list(msg.data);
       const limit = msg.data?.limit ?? 100;
       return sessions.slice(0, limit);
@@ -511,7 +511,7 @@ export class Core {
     });
 
     // Context providers
-    on("context/addDocs", async (msg) => {
+    on("context/addDocs", (msg) => {
       void this.docsService.indexAndAdd(msg.data);
     });
 
@@ -605,7 +605,7 @@ export class Core {
     TTS.messenger = this.messenger;
     ChatDescriber.messenger = this.messenger;
 
-    on("tts/kill", async () => {
+    on("tts/kill", () => {
       void TTS.kill();
     });
 
@@ -658,10 +658,10 @@ export class Core {
         );
       return outcome ? [outcome.completion] : [];
     });
-    on("autocomplete/accept", async (msg) => {
+    on("autocomplete/accept", (msg) => {
       this.completionProvider.accept(msg.data.completionId);
     });
-    on("autocomplete/cancel", async (_msg) => {
+    on("autocomplete/cancel", (_msg) => {
       this.completionProvider.cancel();
     });
 
@@ -678,15 +678,15 @@ export class Core {
       return outcome;
       // ? [outcome.completion, outcome.originalEditableRange]
     });
-    on("nextEdit/accept", async (msg) => {
+    on("nextEdit/accept", (msg) => {
       console.log("nextEdit/accept");
       this.nextEditProvider.accept(msg.data.completionId);
     });
-    on("nextEdit/reject", async (msg) => {
+    on("nextEdit/reject", (msg) => {
       console.log("nextEdit/reject");
       this.nextEditProvider.reject(msg.data.completionId);
     });
-    on("nextEdit/startChain", async (_msg) => {
+    on("nextEdit/startChain", (_msg) => {
       console.log("nextEdit/startChain");
       NextEditProvider.getInstance().startChain();
       return;
@@ -698,19 +698,19 @@ export class Core {
       return;
     });
 
-    on("nextEdit/isChainAlive", async (_msg) => {
+    on("nextEdit/isChainAlive", (_msg) => {
       console.log("nextEdit/isChainAlive");
       return NextEditProvider.getInstance().chainExists();
     });
 
-    on("nextEdit/queue/getProcessedCount", async (_msg) => {
+    on("nextEdit/queue/getProcessedCount", (_msg) => {
       console.log("nextEdit/queue/getProcessedCount");
       const queue = PrefetchQueue.getInstance();
       console.log(queue.processedCount);
       return queue.processedCount;
     });
 
-    on("nextEdit/queue/dequeueProcessed", async (_msg) => {
+    on("nextEdit/queue/dequeueProcessed", (_msg) => {
       console.log("nextEdit/queue/dequeueProcessed");
       const queue = PrefetchQueue.getInstance();
       return queue.dequeueProcessed() ?? null;
@@ -731,14 +731,14 @@ export class Core {
       return;
     });
 
-    on("nextEdit/queue/clear", async (_msg) => {
+    on("nextEdit/queue/clear", (_msg) => {
       console.log("nextEdit/queue/clear");
       const queue = PrefetchQueue.getInstance();
       queue.clear();
       return;
     });
 
-    on("nextEdit/queue/abort", async (_msg) => {
+    on("nextEdit/queue/abort", (_msg) => {
       console.log("nextEdit/queue/abort");
       const queue = PrefetchQueue.getInstance();
       queue.abort();
@@ -777,7 +777,7 @@ export class Core {
       return myersDiff(msg.data.oldContent, msg.data.newContent);
     });
 
-    on("cancelApply", async (_msg) => {
+    on("cancelApply", (_msg) => {
       const abortManager = ApplyAbortManager.getInstance();
       abortManager.clear(); // for now abort all streams
     });
@@ -812,7 +812,7 @@ export class Core {
       // Update using the new setter instead of token
       this.codeBaseIndexer.paused = msg.data;
     });
-    on("index/indexingProgressBarInitialized", async (_msg) => {
+    on("index/indexingProgressBarInitialized", (_msg) => {
       // Triggered when progress bar is initialized.
       // If a non-default state has been stored, update the indexing display to that state
       const currentState = this.codeBaseIndexer.currentIndexingState;
@@ -892,6 +892,7 @@ export class Core {
         void Promise.all(
           // CodebaseRulesCache.remove は同期メソッドなので、Promise.all の要素を
           // Promise に揃えるために async 矢印で包む（await-thenable 対策）
+          // eslint-disable-next-line @typescript-eslint/require-await -- Promise.all の要素を Promise に揃えるための意図的な async で、本体に await は持たせられない
           colocatedRulesUris.map(async (uri) => {
             rulesCache.remove(uri);
           }),
@@ -968,7 +969,7 @@ export class Core {
       }
     });
 
-    on("files/smallEdit", async ({ data }) => {
+    on("files/smallEdit", ({ data }) => {
       const EDIT_AGGREGATION_OPTIONS = {
         deltaT: 1.0,
         deltaL: 5,
@@ -1014,24 +1015,24 @@ export class Core {
     });
 
     // Docs, etc. indexing
-    on("indexing/reindex", async (msg) => {
+    on("indexing/reindex", (msg) => {
       if (msg.data.type === "docs") {
         void this.docsService.reindexDoc(msg.data.id);
       }
     });
-    on("indexing/abort", async (msg) => {
+    on("indexing/abort", (msg) => {
       if (msg.data.type === "docs") {
         this.docsService.abort(msg.data.id);
       }
     });
-    on("indexing/setPaused", async (msg) => {
+    on("indexing/setPaused", (msg) => {
       // docs 索引の一時停止は未対応のため、コード索引のみ扱う
       if (msg.data.type === "docs") {
         return;
       }
       this.codeBaseIndexer.paused = msg.data.paused;
     });
-    on("docs/initStatuses", async (_msg) => {
+    on("docs/initStatuses", (_msg) => {
       void this.docsService.initStatuses();
     });
     on("docs/getDetails", async (msg) => {
@@ -1048,7 +1049,7 @@ export class Core {
       }
     });
 
-    on("auth/getAuthUrl", async (_msg) => {
+    on("auth/getAuthUrl", (_msg) => {
       return { url: "" };
     });
 
@@ -1125,13 +1126,13 @@ export class Core {
     });
 
     // Process state handlers
-    on("process/markAsBackgrounded", async ({ data: { toolCallId } }) => {
+    on("process/markAsBackgrounded", ({ data: { toolCallId } }) => {
       markProcessAsBackgrounded(toolCallId);
     });
 
     on(
       "process/isBackgrounded",
-      async ({ data: { toolCallId }, messageId: _messageId }) => {
+      ({ data: { toolCallId }, messageId: _messageId }) => {
         const isBackgrounded = isProcessBackgrounded(toolCallId);
         return isBackgrounded; // Return true to indicate the message was handled successfully
       },
@@ -1347,9 +1348,7 @@ export class Core {
     }
   }
 
-  private async handleCompleteOnboarding(
-    msg: Message<CompleteOnboardingPayload>,
-  ) {
+  private handleCompleteOnboarding(msg: Message<CompleteOnboardingPayload>) {
     const { mode, provider, apiKey } = msg.data;
 
     let editConfigYamlCallback: (config: ConfigYaml) => ConfigYaml;

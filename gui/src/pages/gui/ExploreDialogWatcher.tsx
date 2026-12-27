@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { useWebviewListener } from "../../hooks/useWebviewListener";
 import { useAppDispatch } from "../../redux/hooks";
 import { setIsExploreDialogOpen } from "../../redux/slices/uiSlice";
@@ -8,7 +9,7 @@ import {
 } from "../../util/localStorage";
 
 const useTutorialListener = (onTutorialClosed: () => void) => {
-  useWebviewListener("didCloseFiles", async (data) => {
+  useWebviewListener("didCloseFiles", (data) => {
     const uris = data?.uris ?? [];
 
     const isTutorial = uris.some((uri) => {

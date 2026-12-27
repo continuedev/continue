@@ -167,7 +167,7 @@ export class VsCodeMessenger {
       },
     );
 
-    this.onWebview("insertAtCursor", async (msg) => {
+    this.onWebview("insertAtCursor", (msg) => {
       const editor = vscode.window.activeTextEditor;
       if (!editor?.selection) {
         return;
@@ -182,7 +182,7 @@ export class VsCodeMessenger {
     });
     this.onWebview("edit/addCurrentSelection", async (_msg) => {
       const verticalDiffManager = await this.verticalDiffManagerPromise;
-      await addCurrentSelectionToEdit({
+      addCurrentSelectionToEdit({
         args: undefined,
         editDecorationManager,
         webviewProtocol: this.webviewProtocol,
@@ -222,7 +222,7 @@ export class VsCodeMessenger {
       return fileAfterEdit;
     });
 
-    this.onWebview("edit/clearDecorations", async (_msg) => {
+    this.onWebview("edit/clearDecorations", (_msg) => {
       editDecorationManager.clear();
     });
 

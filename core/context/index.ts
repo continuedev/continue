@@ -27,10 +27,8 @@ export abstract class BaseContextProvider implements IContextProvider {
     extras: ContextProviderExtras,
   ): Promise<ContextItem[]>;
 
-  async loadSubmenuItems(
-    _args: LoadSubmenuItemsArgs,
-  ): Promise<ContextSubmenuItem[]> {
-    return [];
+  loadSubmenuItems(_args: LoadSubmenuItemsArgs): Promise<ContextSubmenuItem[]> {
+    return Promise.resolve([]);
   }
 
   get deprecationMessage(): string | null {

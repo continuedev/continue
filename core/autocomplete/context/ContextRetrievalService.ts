@@ -26,11 +26,11 @@ export class ContextRetrievalService {
     this.staticContextService = new StaticContextService(this.ide);
   }
 
-  public async getSnippetsFromImportDefinitions(
+  public getSnippetsFromImportDefinitions(
     helper: HelperVars,
   ): Promise<AutocompleteCodeSnippet[]> {
     if (helper.options.useImports === false) {
-      return [];
+      return Promise.resolve([]);
     }
 
     const importSnippets: AutocompleteCodeSnippet[] = [];
@@ -60,7 +60,7 @@ export class ContextRetrievalService {
       }
     }
 
-    return importSnippets;
+    return Promise.resolve(importSnippets);
   }
 
   public async getRootPathSnippets(
@@ -87,7 +87,7 @@ export class ContextRetrievalService {
    * This is normally done automatically when the active text editor changes,
    * but needs to be called manually when using context fetching outside the normal flow.
    */
-  public async initializeForFile(filepath: string): Promise<void> {
+  public initializeForFile(filepath: string): Promise<void> {
     try {
       (this.importDefinitionsService as any).cache?.initKey?.(filepath);
     } catch (e) {
@@ -96,5 +96,6 @@ export class ContextRetrievalService {
         e,
       );
     }
+    return Promise.resolve();
   }
 }

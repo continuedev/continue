@@ -26,7 +26,7 @@ export async function getAst(
   }
 }
 
-export async function getTreePathAtCursor(
+export function getTreePathAtCursor(
   ast: Tree,
   cursorIndex: number,
 ): Promise<AstPath> {
@@ -46,7 +46,7 @@ export async function getTreePathAtCursor(
     }
   }
 
-  return path;
+  return Promise.resolve(path);
 }
 
 export async function getScopeAroundRange(

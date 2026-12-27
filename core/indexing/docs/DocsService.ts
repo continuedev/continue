@@ -332,8 +332,8 @@ export default class DocsService {
   }
 
   // Determine if transformers.js embeddings are supported in this environment
-  async canUseTransformersEmbeddings() {
-    return true;
+  canUseTransformersEmbeddings(): Promise<boolean> {
+    return Promise.resolve(true);
   }
 
   // Get the appropriate embeddings provider
@@ -1056,12 +1056,12 @@ export default class DocsService {
     return name.replace(/[^a-zA-Z0-9_.-]/g, "_");
   }
 
-  private async getLanceTableName(embeddingsProvider: ILLM) {
+  private getLanceTableName(embeddingsProvider: ILLM): Promise<string> {
     const tableName = this.sanitizeLanceTableName(
       `${DocsService.lanceTableName}${embeddingsProvider.embeddingId}`,
     );
 
-    return tableName;
+    return Promise.resolve(tableName);
   }
 
   private async getOrCreateLanceTable({

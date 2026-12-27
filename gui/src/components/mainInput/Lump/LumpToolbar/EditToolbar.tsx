@@ -14,7 +14,7 @@ export function EditToolbar() {
     (state) => state.editModeState.codeToEdit[0],
   );
 
-  const handleBackClick = async () => {
+  const handleBackClick = () => {
     void dispatch(exitEdit({}));
     ideMessenger.post("focusEditor", undefined);
   };
@@ -24,7 +24,7 @@ export function EditToolbar() {
       <span
         className="flex cursor-pointer items-center whitespace-nowrap hover:brightness-125"
         onClick={() => {
-          void handleBackClick();
+          handleBackClick();
         }}
       >
         <ArrowLeftIcon className="mr-1 h-2.5 w-2.5" />
