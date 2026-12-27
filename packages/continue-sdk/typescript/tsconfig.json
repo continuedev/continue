@@ -9,7 +9,7 @@
     "declaration": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "types": ["vitest/globals"]
+    "types": ["node", "vitest/globals"]
   },
   "include": ["src", "api", "tests"],
   "exclude": ["node_modules", "dist"]

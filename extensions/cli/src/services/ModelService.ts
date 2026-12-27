@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { AssistantUnrolled, ModelConfig } from "@continuedev/config-yaml";
 
 import { AuthConfig, getModelName } from "../auth/workos.js";

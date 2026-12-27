@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem } from "core";
 
 import { services } from "../services/index.js";

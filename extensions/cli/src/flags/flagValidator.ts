@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * Centralized command line flag validation
  * Provides consistent validation across all commands and proper error reporting

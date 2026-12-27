@@ -1,6 +1,6 @@
 // @ts-ignore
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ChatCompletionTool } from "openai/resources.mjs";
-
 import { isModelCapable } from "src/utils/modelCapability.js";
 
 import {

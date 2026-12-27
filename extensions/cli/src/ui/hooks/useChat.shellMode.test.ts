@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { runTerminalCommandTool } from "src/tools/runTerminalCommand.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { services } from "../../services/index.js";
 

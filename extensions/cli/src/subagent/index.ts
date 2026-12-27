@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Tool } from "../tools/types.js";
 
 export const SUBAGENT_TOOL_META: Tool = {

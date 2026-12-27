@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { execSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";

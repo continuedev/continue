@@ -16,12 +16,13 @@
   "dependencies": {
     "@continuedev/config-yaml": "file:../../config-yaml",
     "node-fetch": "^3.3.2",
-    "openai": "^4.104.0"
+    "openai": "^7.82.1"
   },
   "devDependencies": {
-    "dotenv": "^16.5.0",
+    "@types/node": "^26.6.12",
+    "dotenv": "^18.0.10",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "files": [
     "dist"

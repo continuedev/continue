@@ -1,8 +1,8 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import path from "path";
 
 import { Box, Text } from "ink";
 import React from "react";
-
 import { getToolDisplayName } from "src/tools/index.js";
 
 import { t } from "../i18n.js";

@@ -1,6 +1,7 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import tsPlugin from "@typescript-eslint/eslint-plugin";
 import tsParser from "@typescript-eslint/parser";
-import importPlugin from "eslint-plugin-import";
+import importPlugin from "eslint-plugin-import-x";
 import unusedImports from "eslint-plugin-unused-imports";
 
 export default [
@@ -129,11 +130,19 @@ export default [
       "no-console": "off",
     },
     settings: {
-      "import/resolver": {
-        typescript: {
-          project: "./tsconfig.json",
+      import: {
+        resolver: {
+          typescript: {
+            project: "./tsconfig.json",
+          },
         },
-        node: true,
+      },
+      "import-x": {
+        resolver: {
+          typescript: {
+            project: "./tsconfig.json",
+          },
+        },
       },
     },
   },

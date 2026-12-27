@@ -1,9 +1,9 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 // Helper functions extracted from streamChatResponse.ts to reduce file size
 
 import type { ChatHistoryItem, ToolStatus, Usage } from "core/index.js";
 import { calculateRequestCost } from "core/llm/util/calculateRequestCost.js";
 import { ChatCompletionToolMessageParam } from "openai/resources/chat/completions.mjs";
-
 import { ToolPermissionServiceState } from "src/services/ToolPermissionService.js";
 
 import { checkToolPermission } from "../permissions/permissionChecker.js";

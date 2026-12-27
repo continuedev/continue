@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem } from "core/index.js";
@@ -13,6 +14,7 @@ import { t } from "../i18n.js";
 import { services } from "../services/index.js";
 import { applyChatCompletionToolOverrides } from "../tools/applyToolOverrides.js";
 import { ToolCall } from "../tools/index.js";
+import { getToolName } from "../util/chatCompletionTools.js";
 import {
   chatCompletionStreamWithBackoff,
   isContextLengthError,
@@ -466,7 +468,7 @@ export async function streamChatResponse(
 
     logger.debug("Tools prepared", {
       toolCount: tools.length,
-      toolNames: tools.map((t) => t.function.name),
+      toolNames: tools.map(getToolName),
     });
 
     // Get response from LLM

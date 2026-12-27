@@ -159,7 +159,7 @@ jobs:
       - name: Get package list
         id: get-packages
         run: |
-          packages=$(find packages/ -maxdepth 1 -type d -not -path packages/ -exec basename {} \; | sort | jq -R -s -c 'split("\n")[:-1]')
+          packages=$(find packages/ -maxdepth 1 -type d -not -path packages/ -not -path '*/node_modules' -exec test -f '{}/package.json' \; -exec basename {} \; | sort | jq -R -s -c 'split("\n")[:-1]')
           echo "packages=$packages" >> $GITHUB_OUTPUT
           echo "Found packages: $packages"
 
@@ -180,6 +180,20 @@ jobs:
         run: |
           cd packages/${{ matrix.package }}
           npm ci
+          npm test
+        env:
+          IGNORE_API_KEY_TESTS: true
+
+  sdk-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup packages
+        uses: ./.github/actions/setup-packages
+
+      - name: Test Continue SDK
+        run: |
+          cd packages/continue-sdk/typescript
           npm test
         env:
           IGNORE_API_KEY_TESTS: true
@@ -325,6 +339,7 @@ jobs:
       - vscode-checks
       - get-packages-matrix
       - packages-checks
+      - sdk-checks
       - vscode-get-test-file-matrix
       - vscode-package-extension-linux
       - vscode-e2e-tests

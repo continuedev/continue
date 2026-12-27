@@ -520,6 +520,174 @@ core/util/withExponentialBackoff.ts
 core/vendor/package-lock.json
 core/vendor/package.json
 core/vitest.config.ts
+extensions/cli/AGENTS.md
+extensions/cli/build.mjs
+extensions/cli/docs/artifact-uploads.md
+extensions/cli/docs/storage-sync.md
+extensions/cli/eslint.config.js
+extensions/cli/package-lock.json
+extensions/cli/package.json
+extensions/cli/README.md
+extensions/cli/smoke-test.mjs
+extensions/cli/spec/config-loading.md
+extensions/cli/spec/ctrl-c-behavior.md
+extensions/cli/spec/index.md
+extensions/cli/spec/mcp.md
+extensions/cli/spec/modes.md
+extensions/cli/spec/onboarding.md
+extensions/cli/spec/permissions.md
+extensions/cli/spec/shell-mode.md
+extensions/cli/spec/testing-strategies.md
+extensions/cli/spec/tty-less-support.md
+extensions/cli/spec/tui.md
+extensions/cli/spec/wire-format.md
+extensions/cli/src/__mocks__/auth/workos.ts
+extensions/cli/src/__mocks__/logging.ts
+extensions/cli/src/__mocks__/services/BaseService.ts
+extensions/cli/src/__mocks__/services/index.ts
+extensions/cli/src/__mocks__/systemMessage.ts
+extensions/cli/src/__tests__/CtrlCProcessHandling.test.ts
+extensions/cli/src/commands/chat.ts
+extensions/cli/src/commands/commands.ts
+extensions/cli/src/commands/serve.test.ts
+extensions/cli/src/commands/serve.ts
+extensions/cli/src/compaction.infiniteLoop.test.ts
+extensions/cli/src/compaction.ts
+extensions/cli/src/config.ts
+extensions/cli/src/e2e/config-switching.test.tsx
+extensions/cli/src/e2e/git-branch-display.test.ts
+extensions/cli/src/e2e/headless-json-format.test.ts
+extensions/cli/src/e2e/local-config-switching.test.tsx
+extensions/cli/src/env.ts
+extensions/cli/src/flags/flagValidator.ts
+extensions/cli/src/hooks/types.ts
+extensions/cli/src/index.ts
+extensions/cli/src/infoScreen.ts
+extensions/cli/src/integration/rule-duplication.test.ts
+extensions/cli/src/onboarding.ts
+extensions/cli/src/permissions/permissionChecker.test.ts
+extensions/cli/src/permissions/permissionChecker.ts
+extensions/cli/src/services/agent-file-integration.test.ts
+extensions/cli/src/services/AgentFileService.ts
+extensions/cli/src/services/ArtifactUploadService.ts
+extensions/cli/src/services/AuthService.ts
+extensions/cli/src/services/BackgroundJobService.ts
+extensions/cli/src/services/ConfigService.ts
+extensions/cli/src/services/index.ts
+extensions/cli/src/services/MCPService.test.ts
+extensions/cli/src/services/MCPService.ts
+extensions/cli/src/services/ModelService.ts
+extensions/cli/src/services/StorageSyncService.ts
+extensions/cli/src/services/types.ts
+extensions/cli/src/session.test.ts
+extensions/cli/src/shared-options.ts
+extensions/cli/src/slashCommands.info.test.ts
+extensions/cli/src/slashCommands.test.ts
+extensions/cli/src/slashCommands.ts
+extensions/cli/src/smoke-api/smoke-api-helpers.ts
+extensions/cli/src/stream/handleToolCalls.ts
+extensions/cli/src/stream/streamChatResponse.autoCompaction.ts
+extensions/cli/src/stream/streamChatResponse.autoContinuation.test.ts
+extensions/cli/src/stream/streamChatResponse.getAllTools.test.ts
+extensions/cli/src/stream/streamChatResponse.helpers.ts
+extensions/cli/src/stream/streamChatResponse.modeSwitch.test.ts
+extensions/cli/src/stream/streamChatResponse.systemMessage.test.ts
+extensions/cli/src/stream/streamChatResponse.ts
+extensions/cli/src/subagent/executor.ts
+extensions/cli/src/subagent/get-agents.ts
+extensions/cli/src/subagent/index.ts
+extensions/cli/src/systemMessage.test.ts
+extensions/cli/src/systemMessage.ts
+extensions/cli/src/test-helpers/ui-test-context-minimal.ts
+extensions/cli/src/tools/applyToolOverrides.test.ts
+extensions/cli/src/tools/applyToolOverrides.ts
+extensions/cli/src/tools/askQuestion.ts
+extensions/cli/src/tools/checkBackgroundJob.ts
+extensions/cli/src/tools/edit.test.ts
+extensions/cli/src/tools/edit.ts
+extensions/cli/src/tools/exit.ts
+extensions/cli/src/tools/fetch.test.ts
+extensions/cli/src/tools/fetch.ts
+extensions/cli/src/tools/gitAiIntegration.test.ts
+extensions/cli/src/tools/index.tsx
+extensions/cli/src/tools/listFiles.ts
+extensions/cli/src/tools/multiEdit.test.ts
+extensions/cli/src/tools/multiEdit.ts
+extensions/cli/src/tools/preprocess.test.ts
+extensions/cli/src/tools/readFile.ts
+extensions/cli/src/tools/reportFailure.ts
+extensions/cli/src/tools/runTerminalCommand.ts
+extensions/cli/src/tools/searchCode.ts
+extensions/cli/src/tools/skills.test.ts
+extensions/cli/src/tools/skills.ts
+extensions/cli/src/tools/status.ts
+extensions/cli/src/tools/subagent.ts
+extensions/cli/src/tools/uploadArtifact.ts
+extensions/cli/src/tools/viewDiff.ts
+extensions/cli/src/tools/writeChecklist.ts
+extensions/cli/src/tools/writeFile.ts
+extensions/cli/src/ui/__tests__/CtrlC.test.tsx
+extensions/cli/src/ui/__tests__/CtrlCInputClearing.test.tsx
+extensions/cli/src/ui/__tests__/TUIChat.compactionCancellation.test.tsx
+extensions/cli/src/ui/__tests__/TUIChat.editMessage.test.tsx
+extensions/cli/src/ui/__tests__/TUIChat.permissionPolicyReload.test.tsx
+extensions/cli/src/ui/__tests__/TUIChat.streamStopping.test.tsx
+extensions/cli/src/ui/__tests__/TUIChat.testHelper.ts
+extensions/cli/src/ui/__tests__/TUIChat.toolDisplay.test.tsx
+extensions/cli/src/ui/__tests__/TUIChat.toolPermission.test.tsx
+extensions/cli/src/ui/components/ActionStatus.tsx
+extensions/cli/src/ui/components/BottomStatusBar.tsx
+extensions/cli/src/ui/components/ChecklistDisplay.tsx
+extensions/cli/src/ui/components/MemoizedMessage.tsx
+extensions/cli/src/ui/components/ModeIndicator.test.tsx
+extensions/cli/src/ui/components/ModeIndicator.tsx
+extensions/cli/src/ui/components/QuizPrompt.tsx
+extensions/cli/src/ui/components/ScreenContent.tsx
+extensions/cli/src/ui/components/SessionSelectorWithLoading.tsx
+extensions/cli/src/ui/components/ToolPermissionRequest.tsx
+extensions/cli/src/ui/components/ToolPermissionSelector.tsx
+extensions/cli/src/ui/components/ToolPreview.tsx
+extensions/cli/src/ui/ConfigSelector.tsx
+extensions/cli/src/ui/context/NavigationContext.tsx
+extensions/cli/src/ui/DiffViewer.tsx
+extensions/cli/src/ui/EditMessageSelector.test.tsx
+extensions/cli/src/ui/EditMessageSelector.tsx
+extensions/cli/src/ui/FileSearchUI.tsx
+extensions/cli/src/ui/hooks/useChat.clear.test.ts
+extensions/cli/src/ui/hooks/useChat.helpers.ts
+extensions/cli/src/ui/hooks/useChat.shellMode.test.ts
+extensions/cli/src/ui/hooks/useChat.stream.helpers.ts
+extensions/cli/src/ui/hooks/useChat.ts
+extensions/cli/src/ui/hooks/useChat.types.ts
+extensions/cli/src/ui/hooks/useTerminalSize.ts
+extensions/cli/src/ui/ImagePaste.test.ts
+extensions/cli/src/ui/IntroMessage.tsx
+extensions/cli/src/ui/JobsSelector.tsx
+extensions/cli/src/ui/MCPSelector.tsx
+extensions/cli/src/ui/ModelCapabilityWarning.tsx
+extensions/cli/src/ui/ModelSelector.tsx
+extensions/cli/src/ui/Selector.tsx
+extensions/cli/src/ui/SessionPreview.tsx
+extensions/cli/src/ui/SessionSelector.tsx
+extensions/cli/src/ui/SlashCommandUI.tsx
+extensions/cli/src/ui/TipsDisplay.tsx
+extensions/cli/src/ui/ToolResultSummary.tsx
+extensions/cli/src/ui/TUIChat.tsx
+extensions/cli/src/ui/UserInput.tsx
+extensions/cli/src/util/apiKeyValidation.ts
+extensions/cli/src/util/exit.ts
+extensions/cli/src/util/exponentialBackoff.ts
+extensions/cli/src/util/loadMarkdownSkills.test.ts
+extensions/cli/src/util/loadMarkdownSkills.ts
+extensions/cli/src/util/tokenizer.ts
+extensions/cli/src/util/yamlConfigUpdater.test.ts
+extensions/cli/src/util/yamlConfigUpdater.ts
+extensions/cli/src/version.ts
+extensions/cli/tsconfig.json
+extensions/cli/validate-aliases.mjs
+extensions/cli/vitest.config.ts
+extensions/cli/vitest.e2e.config.ts
+extensions/cli/vitest.setup.ts
 extensions/vscode/.gitignore
 extensions/vscode/.vscodeignore
 extensions/vscode/config_schema.json
@@ -979,6 +1147,13 @@ packages/config-yaml/src/schemas/models.ts
 packages/config-yaml/src/schemas/policy.ts
 packages/config-yaml/src/scripts/generateJsonSchema.ts
 packages/config-yaml/tsconfig.json
+packages/continue-sdk/typescript/api/package.json
+packages/continue-sdk/typescript/api/tsconfig.esm.json
+packages/continue-sdk/typescript/api/tsconfig.json
+packages/continue-sdk/typescript/package-lock.json
+packages/continue-sdk/typescript/package.json
+packages/continue-sdk/typescript/src/createOpenAIClient.ts
+packages/continue-sdk/typescript/tsconfig.json
 packages/fetch/package-lock.json
 packages/fetch/package.json
 packages/fetch/src/fetch.e2e.test.ts
@@ -1664,6 +1839,10 @@ core/vendor/modules/@huggingface/transformers/src/utils/model-loader.js
 core/vendor/modules/@huggingface/transformers/src/utils/random.js
 core/vendor/modules/@huggingface/transformers/src/utils/tensor.js
 core/vendor/modules/@huggingface/transformers/src/utils/video.js
+extensions/cli/src/i18n.test.ts
+extensions/cli/src/i18n.ts
+extensions/cli/src/silence-dotenv.ts
+extensions/cli/src/util/chatCompletionTools.ts
 extensions/vscode/eslint.config.mjs
 extensions/vscode/manual-testing/README.md
 extensions/vscode/NOTICE.txt
@@ -1721,6 +1900,10 @@ gui/src/util/compactionCutoff.ts
 gui/src/util/errors.ts
 gui/src/util/webviewState.ts
 packages/config-yaml/vitest.config.ts
+packages/continue-sdk/typescript/.gitignore
+packages/continue-sdk/typescript/api/package-lock.json
+packages/continue-sdk/typescript/scripts/postbuild.mjs
+packages/continue-sdk/typescript/vitest.config.ts
 packages/openai-adapters/src/apis/Gemini.vitest.ts
 scripts/fork-copyright-header.mjs
 scripts/fork-notice.mjs
@@ -1849,55 +2032,15 @@ docs/logo/ (2)
 docs/reference/ (6)
 docs/snippets/ (3)
 eval/
-extensions/cli/ (22)
+extensions/cli/ (2)
 extensions/cli/.continue/agents/
 extensions/cli/.github/
 extensions/cli/.github/workflows/
-extensions/cli/docs/ (2)
 extensions/cli/media/
-extensions/cli/scripts/ (2)
-extensions/cli/spec/ (13)
-extensions/cli/src/ (36)
-extensions/cli/src/__mocks__/ (4)
-extensions/cli/src/__mocks__/auth/ (2)
-extensions/cli/src/__mocks__/commands/
-extensions/cli/src/__mocks__/hooks/
-extensions/cli/src/__mocks__/permissions/ (2)
-extensions/cli/src/__mocks__/services/ (4)
-extensions/cli/src/__mocks__/util/
-extensions/cli/src/__tests__/
-extensions/cli/src/auth/ (4)
-extensions/cli/src/commands/ (15)
-extensions/cli/src/commands/review/ (7)
-extensions/cli/src/constants/
-extensions/cli/src/e2e/ (18)
-extensions/cli/src/environment/
-extensions/cli/src/flags/ (4)
-extensions/cli/src/hooks/ (7)
-extensions/cli/src/integration/ (5)
-extensions/cli/src/permissions/ (20)
-extensions/cli/src/services/ (50)
-extensions/cli/src/smoke-api/ (5)
-extensions/cli/src/stream/ (15)
-extensions/cli/src/subagent/ (3)
+extensions/cli/spec/
+extensions/cli/src/services/
 extensions/cli/src/telemetry/ (4)
-extensions/cli/src/test-helpers/ (9)
-extensions/cli/src/test-helpers/__tests__/ (2)
-extensions/cli/src/tools/ (38)
-extensions/cli/src/ui/ (45)
-extensions/cli/src/ui/__mocks__/ (3)
-extensions/cli/src/ui/__tests__/ (23)
-extensions/cli/src/ui/__tests__/mocks/ (3)
-extensions/cli/src/ui/components/ (20)
-extensions/cli/src/ui/context/
-extensions/cli/src/ui/context/__tests__/
-extensions/cli/src/ui/hooks/ (21)
-extensions/cli/src/ui/types/
-extensions/cli/src/ui/utils/ (4)
-extensions/cli/src/util/ (47)
-extensions/cli/src/utils/ (3)
-extensions/cli/stubs/
-extensions/cli/test-fixtures/
+extensions/cli/src/ui/ (3)
 extensions/intellij/ (11)
 extensions/intellij/.run/ (11)
 extensions/intellij/gradle/wrapper/ (2)
@@ -1981,14 +2124,7 @@ packages/continue-sdk/python/api/openapi_client/ (7)
 packages/continue-sdk/python/api/openapi_client/api/ (2)
 packages/continue-sdk/python/api/openapi_client/models/ (16)
 packages/continue-sdk/python/api/test/ (17)
-packages/continue-sdk/typescript/ (7)
-packages/continue-sdk/typescript/api/ (7)
-packages/continue-sdk/typescript/api/.openapi-generator/ (2)
-packages/continue-sdk/typescript/api/src/ (2)
-packages/continue-sdk/typescript/api/src/apis/ (2)
-packages/continue-sdk/typescript/api/src/models/ (16)
-packages/continue-sdk/typescript/src/ (4)
-packages/continue-sdk/typescript/tests/
+packages/continue-sdk/typescript/
 packages/openai-adapters/
 packages/openai-adapters/src/ (4)
 packages/openai-adapters/src/apis/ (20)
@@ -2046,6 +2182,25 @@ core/package-lock.json
 core/package.json
 core/tsconfig.json
 core/tsconfig.npm.json
+extensions/cli/AGENTS.md
+extensions/cli/docs/artifact-uploads.md
+extensions/cli/docs/storage-sync.md
+extensions/cli/package-lock.json
+extensions/cli/package.json
+extensions/cli/README.md
+extensions/cli/spec/config-loading.md
+extensions/cli/spec/ctrl-c-behavior.md
+extensions/cli/spec/index.md
+extensions/cli/spec/mcp.md
+extensions/cli/spec/modes.md
+extensions/cli/spec/onboarding.md
+extensions/cli/spec/permissions.md
+extensions/cli/spec/shell-mode.md
+extensions/cli/spec/testing-strategies.md
+extensions/cli/spec/tty-less-support.md
+extensions/cli/spec/tui.md
+extensions/cli/spec/wire-format.md
+extensions/cli/tsconfig.json
 extensions/vscode/.gitignore
 extensions/vscode/.vscodeignore
 extensions/vscode/config_schema.json
@@ -2084,6 +2239,14 @@ packages/config-yaml/package-lock.json
 packages/config-yaml/package.json
 packages/config-yaml/src/__tests__/test-files/invokable-rules.yaml
 packages/config-yaml/tsconfig.json
+packages/continue-sdk/typescript/.gitignore
+packages/continue-sdk/typescript/api/package-lock.json
+packages/continue-sdk/typescript/api/package.json
+packages/continue-sdk/typescript/api/tsconfig.esm.json
+packages/continue-sdk/typescript/api/tsconfig.json
+packages/continue-sdk/typescript/package-lock.json
+packages/continue-sdk/typescript/package.json
+packages/continue-sdk/typescript/tsconfig.json
 packages/fetch/package-lock.json
 packages/fetch/package.json
 packages/fetch/tsconfig.json

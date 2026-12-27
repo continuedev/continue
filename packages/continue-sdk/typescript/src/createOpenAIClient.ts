@@ -1,5 +1,9 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { AssistantUnrolled } from "@continuedev/config-yaml";
-import fetch, { type RequestInit, type Response } from "node-fetch";
+import nodeFetch, {
+  type RequestInit as NodeFetchRequestInit,
+  type Response as NodeFetchResponse,
+} from "node-fetch";
 import OpenAI from "openai";
 
 /**
@@ -47,7 +51,10 @@ export function createOpenAIClient({
     baseURL: new URL("model-proxy/v1/", baseURL).toString(),
     fetch: async (url, init) => {
       // Using node-fetch explicitly, otherwise `fetch` has shadowing issues
-      const response = await fetch(url.toString(), init as RequestInit);
+      const response: NodeFetchResponse = await nodeFetch(
+        url.toString(),
+        init as unknown as NodeFetchRequestInit,
+      );
 
       return response as unknown as Response;
     },

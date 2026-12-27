@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { describe, expect, test } from "vitest";
 
 import {
@@ -7,6 +8,7 @@ import {
   serviceContainer,
 } from "../services/index.js";
 import type { ToolPermissionServiceState } from "../services/ToolPermissionService.js";
+import { getToolName } from "../util/chatCompletionTools.js";
 
 import { getRequestTools } from "./handleToolCalls.js";
 
@@ -39,7 +41,7 @@ describe("getRequestTools - Tool Filtering", () => {
 
     // Get available tools - this should include Bash in plan mode
     const tools = await getRequestTools(false);
-    const toolNames = tools.map((t) => t.function.name);
+    const toolNames = tools.map(getToolName);
 
     // Bash should be allowed in plan mode
     expect(toolNames).toContain("Bash");
@@ -73,7 +75,7 @@ describe("getRequestTools - Tool Filtering", () => {
 
     // Get available tools - Bash should be available in normal mode
     const tools = await getRequestTools(false);
-    const toolNames = tools.map((t) => t.function.name);
+    const toolNames = tools.map(getToolName);
 
     // All tools should be available in normal mode
     expect(toolNames).toContain("Bash");
@@ -100,7 +102,7 @@ describe("getRequestTools - Tool Filtering", () => {
 
     // Get available tools - all tools should be available in auto mode
     const tools = await getRequestTools(false);
-    const toolNames = tools.map((t) => t.function.name);
+    const toolNames = tools.map(getToolName);
 
     // All tools should be available in auto mode
     expect(toolNames).toContain("Bash");
@@ -120,7 +122,7 @@ describe("getRequestTools - Tool Filtering", () => {
     });
 
     const tools = await getRequestTools(false);
-    const toolNames = tools.map((t) => t.function.name);
+    const toolNames = tools.map(getToolName);
 
     // Read should be excluded due to explicit exclude
     expect(toolNames).not.toContain("Read");
@@ -143,7 +145,7 @@ describe("getRequestTools - Tool Filtering", () => {
     });
 
     const tools = await getRequestTools(false);
-    const toolNames = tools.map((t) => t.function.name);
+    const toolNames = tools.map(getToolName);
 
     // Plan mode should still exclude write tools despite --allow flags
     // This tests that plan mode policies have absolute precedence

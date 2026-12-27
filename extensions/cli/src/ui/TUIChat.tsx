@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Box, Text } from "ink";
 import React, {
   useCallback,
@@ -6,7 +7,6 @@ import React, {
   useRef,
   useState,
 } from "react";
-
 import { ToolPermissionServiceState } from "src/services/ToolPermissionService.js";
 
 import { useServices } from "../hooks/useService.js";

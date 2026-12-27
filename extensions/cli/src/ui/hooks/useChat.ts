@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /* eslint-disable max-lines */
 /* eslint-disable max-statements   */
 import type { ChatHistoryItem, Session } from "core/index.js";

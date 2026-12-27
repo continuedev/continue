@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { HookService } from "../hooks/HookService.js";
 import { t } from "../i18n.js";
 import { initializeWithOnboarding } from "../onboarding.js";

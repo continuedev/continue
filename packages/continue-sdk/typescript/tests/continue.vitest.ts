@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 // File name: continue.vitest.ts
 // © 2026 Schwarzemona All rights reserved.
 import dotenv from "dotenv";

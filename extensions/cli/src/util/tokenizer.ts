@@ -1,9 +1,11 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ModelConfig } from "@continuedev/config-yaml";
 import type { ChatHistoryItem } from "core/index.js";
 import { getAdjustedTokenCountFromModel } from "core/llm/getAdjustedTokenCount.js";
 import { encode } from "gpt-tokenizer";
 import type { ChatCompletionTool } from "openai/resources/chat/completions.mjs";
 
+import { getToolFunction } from "./chatCompletionTools.js";
 import { logger } from "./logger.js";
 
 const DEFAULT_MAX_TOKENS_RATIO = 0.35;
@@ -248,13 +250,14 @@ function countParameterFieldTokens(
  * @returns Token count for this tool
  */
 function countSingleToolTokens(tool: ChatCompletionTool): number {
-  let tokens = encode(tool.function.name).length;
+  const toolFunction = getToolFunction(tool);
+  let tokens = encode(toolFunction.name).length;
 
-  if (tool.function.description) {
-    tokens += encode(tool.function.description).length;
+  if (toolFunction.description) {
+    tokens += encode(toolFunction.description).length;
   }
 
-  const params = tool.function.parameters as
+  const params = toolFunction.parameters as
     { properties?: Record<string, unknown> } | undefined;
   const props = params?.properties;
 

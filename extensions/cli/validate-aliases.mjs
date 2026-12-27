@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 
 import { existsSync, readFileSync } from "fs";
 import { dirname, resolve } from "path";
