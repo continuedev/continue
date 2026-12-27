@@ -206,8 +206,8 @@ describe("TUIChat - Loop mode", () => {
       ]);
       await waitLong(
         () =>
-          (ui.lastFrame() ?? "").includes(
-            "Loop (/loop to answer) Plan Manual, Questions Manual",
+          /Loop \(\/loop to answer\) waiting \d+s · Plan Manual, Questions Manual/.test(
+            ui.lastFrame() ?? "",
           ),
         "the loop strip",
         () => (ui.lastFrame() ?? "").split("\n").slice(-15).join("\n"),

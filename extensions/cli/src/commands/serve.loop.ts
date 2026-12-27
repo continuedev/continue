@@ -7,6 +7,7 @@ import {
   LOOP_STRATEGY_ORDER,
   type LoopAnswerInput,
 } from "core/util/loopMode.js";
+import { roundsAtMaximum, roundsRaise } from "core/util/loopWaiting.js";
 
 import { setRunningLoopFallbackCheck } from "../loop/loopFallbackCheck.js";
 import {
@@ -23,6 +24,11 @@ import {
   setRunningLoopStrategy,
   startLoopFromPlan,
 } from "../loop/loopSession.js";
+import {
+  goOnWithLoopDefaults,
+  rejectLoopPlan,
+  resumeLoopWithRounds,
+} from "../loop/loopWaitingSession.js";
 
 /**
  * Loop mode in `cn serve`: what `GET /state` adds, and the Loop mode fields
@@ -33,7 +39,10 @@ import {
  *   item or the plan. Core's answerLoop routes it by the item's state; an
  *   answer for the running item goes in at its next tool boundary, as
  *   `steer: true` does.
- * - `loopAction: "start" | "stop" | "resume" | "continue" | "skip" | "again"`
+ * - `loopAction: "start" | "stop" | "resume" | "continue" | "skip" | "again"
+ *   | "reject" | "defaults"` (reject a re-planned plan; go on with the waiting
+ *   questions' defaults; after a rounds stop, resume needs a higher
+ *   `loopBudget.maxRounds` in the same message)
  *   are the inbox's buttons: build the session's plan in a loop (headless
  *   PresentPlan saves it without asking), Stop after this item, Resume,
  *   Continue the loop with a re-plan that waits for the person, Skip an item
@@ -82,6 +91,8 @@ const LOOP_ACTIONS = [
   "continue",
   "skip",
   "again",
+  "reject",
+  "defaults",
 ] as const;
 type LoopAction = (typeof LOOP_ACTIONS)[number];
 
@@ -110,9 +121,29 @@ export function parseLoopAnswer(value: unknown): Parsed<LoopAnswerInput> {
   return { ok: true, value: input };
 }
 
+/**
+ * Resume, but never into the rounds limit that stopped the loop: that needs a
+ * higher `loopBudget.maxRounds` in the same message.
+ */
+function resume(loopBudget: unknown): string | undefined {
+  const loop = getSessionLoop();
+  const raise = loop && roundsRaise(loop);
+  if (!raise) {
+    return resumeStoppedLoop() ? undefined : "No stopped loop to resume";
+  }
+  if (raise.used >= raise.max) return roundsAtMaximum(raise);
+  const rounds = (loopBudget as { maxRounds?: unknown } | undefined)?.maxRounds;
+  if (typeof rounds !== "number" || rounds <= raise.used) {
+    return `The loop stopped at its rounds limit (${raise.used} of ${raise.current}). Send loopBudget {"maxRounds": ${raise.proposed}} with loopAction "resume".`;
+  }
+  const result = resumeLoopWithRounds(rounds);
+  return result.ok ? undefined : result.error;
+}
+
 function applyLoopAction(
   action: LoopAction,
   itemId: unknown,
+  loopBudget: unknown,
 ): string | undefined {
   switch (action) {
     case "start":
@@ -124,7 +155,15 @@ function applyLoopAction(
       requestLoopStop();
       return undefined;
     case "resume":
-      return resumeStoppedLoop() ? undefined : "No stopped loop to resume";
+      return resume(loopBudget);
+    case "reject": {
+      const result = rejectLoopPlan();
+      return result.ok ? undefined : result.error;
+    }
+    case "defaults": {
+      const result = goOnWithLoopDefaults();
+      return result.ok ? undefined : result.error;
+    }
     case "continue":
       return acceptLoopPlan()
         ? undefined
@@ -257,7 +296,7 @@ export function handleLoopMessage(
   if (checked && !checked.ok) return fail(checked.error);
 
   if (loopAction !== undefined) {
-    const error = applyLoopAction(loopAction as LoopAction, itemId);
+    const error = applyLoopAction(loopAction as LoopAction, itemId, loopBudget);
     if (error) return fail(error);
   }
   if (!applyRunningSettings(body)) return fail("No loop in this session");
