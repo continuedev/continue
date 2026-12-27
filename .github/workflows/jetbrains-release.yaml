@@ -123,7 +123,7 @@ jobs:
 
       # Validate wrapper
       - name: Gradle Wrapper Validation
-        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
       # # Set up Java environment for the next steps
       - name: Setup Java
@@ -134,7 +134,7 @@ jobs:
 
       # # Setup Gradle
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-home-cache-cleanup: true
 
@@ -429,7 +429,7 @@ jobs:
 
       # Setup Gradle
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-home-cache-cleanup: true
 
@@ -476,7 +476,7 @@ jobs:
 
       # Run Qodana inspections
       - name: Qodana - Code Inspection
-        uses: JetBrains/qodana-action@ebc36052f1e11cb3d0c02c2de950d70d538d9e30 # v2026.3.2
+        uses: JetBrains/qodana-action@190c8a80ad0bd07a33eab63aa7f0c2f36ce6c623 # v2026.3.4
         with:
           cache-default-branch-only: true
 
@@ -507,7 +507,7 @@ jobs:
 
       # Setup Gradle
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-home-cache-cleanup: true
 
