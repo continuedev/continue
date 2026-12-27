@@ -20,6 +20,8 @@ import { ContinueErrorReason } from "core/util/errors";
 import {
   incompleteResultPrefix,
   incompleteToolCallResult,
+  invalidArgumentsPrefix,
+  invalidArgumentsResult,
   isTruncatedJson,
   stoppedForLength,
   truncatedToolCallResult,
@@ -42,6 +44,37 @@ import {
 } from "./toolCheck";
 
 /**
+ * A call whose arguments are whole but not JSON is not run either: the lenient
+ * parser drops what it cannot read, so the tool would get less than the model
+ * wrote. What can be repaired without loss was, before this (arrivalRepair).
+ */
+export function argumentsNotJson(raw: string): boolean {
+  if (!raw.trim()) return false;
+  try {
+    JSON.parse(raw);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** Why a call was answered with this and not run, as the card's context item. */
+function refusedArguments(
+  dispatch: AppThunkDispatch,
+  toolCallId: string,
+  item: { name: string; description: string; content: string },
+): void {
+  dispatch(errorToolCall({ toolCallId }));
+  dispatch(clearToolCallArguments({ toolCallId }));
+  dispatch(
+    updateToolCallOutput({
+      toolCallId,
+      contextItems: [{ icon: "problems", ...item, hidden: false }],
+    }),
+  );
+}
+
+/**
  * A call whose arguments stop part-way is not run. The lenient parser would
  * turn them into a valid-looking object, so create_new_file would write part
  * of the file and report success.
@@ -61,42 +94,38 @@ export function refuseTruncatedToolCalls(
 ): void {
   const cutOff = stoppedForLength(stopReason) !== false;
   for (const { toolCall, toolCallId, tool } of generatedToolCalls) {
-    if (!isTruncatedJson(toolCall.function.arguments ?? "")) continue;
-    // Calls to this tool in a row whose arguments arrived incomplete: the
-    // second is told to change the call's shape, the third to stop
+    const raw = toolCall.function.arguments ?? "";
+    const truncated = isTruncatedJson(raw);
+    if (!truncated && !argumentsNotJson(raw)) continue;
+    // Calls to this tool in a row broken the same way: the second is told to
+    // change the call's shape, the third to stop
     const name = toolCall.function.name;
-    const incompleteCount = failuresInARow(priorSteps, name, (result) =>
-      result.startsWith(incompleteResultPrefix(name)),
+    const prefix = truncated
+      ? incompleteResultPrefix(name)
+      : invalidArgumentsPrefix(name);
+    const count = failuresInARow(priorSteps, name, (result) =>
+      result.startsWith(prefix),
     );
-    dispatch(errorToolCall({ toolCallId }));
-    dispatch(clearToolCallArguments({ toolCallId }));
-    dispatch(
-      updateToolCallOutput({
-        toolCallId,
-        contextItems: [
-          cutOff
-            ? {
-                icon: "problems",
-                name: "Cut off",
-                description: "Hit the output limit; not run",
-                content: truncatedToolCallResult(
-                  toolCall.function.name,
-                  maxTokens,
-                ),
-                hidden: false,
-              }
-            : {
-                icon: "problems",
-                name: "Incomplete arguments",
-                description: "The arguments arrived incomplete; not run",
-                content: withUsage(
-                  incompleteToolCallResult(name, incompleteCount),
-                  tool,
-                ),
-                hidden: false,
-              },
-        ],
-      }),
+    refusedArguments(
+      dispatch,
+      toolCallId,
+      !truncated
+        ? {
+            name: "Invalid JSON",
+            description: "The arguments were not valid JSON; not run",
+            content: withUsage(invalidArgumentsResult(name, count), tool),
+          }
+        : cutOff
+          ? {
+              name: "Cut off",
+              description: "Hit the output limit; not run",
+              content: truncatedToolCallResult(name, maxTokens),
+            }
+          : {
+              name: "Incomplete arguments",
+              description: "The arguments arrived incomplete; not run",
+              content: withUsage(incompleteToolCallResult(name, count), tool),
+            },
     );
   }
 }
@@ -258,7 +287,8 @@ export async function preprocessToolCalls(
           isIdeEditTool(toolName) &&
           editArgumentsMissing(errorReason) &&
           editArgumentsAreFragment(
-            tcState.toolCall.function.arguments,
+            // What the model sent: broken text has been repaired by now
+            tcState.sentArguments ?? tcState.toolCall.function.arguments,
             tcState.parsedArgs,
           )
         ) {

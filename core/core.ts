@@ -103,7 +103,7 @@ import { callTool } from "./tools/callTool";
 import { toolForPolicy } from "./tools/definitions/sessionMessaging";
 import { workingDirectoryFor } from "./tools/implementations/runTerminalCommand";
 import { effectiveCwdForPolicy } from "./tools/implementations/terminalCwd";
-import { coerceStringArgsToSchema } from "./tools/parseArgs";
+import { readArgsForTool } from "./tools/parseArgs";
 import {
   readUserAdditionalFolders,
   withAdditionalFolders,
@@ -3281,7 +3281,7 @@ export class Core {
 
         // Some models send an array, boolean or number as a string. Read here,
         // and handed back so the checks and the tool see the same value.
-        const read = coerceStringArgsToSchema(args, tool.function.parameters);
+        const read = readArgsForTool(args, tool.function.parameters);
         const repaired =
           read.repairs.length > 0
             ? { args: read.args, argRepairs: read.repairs }

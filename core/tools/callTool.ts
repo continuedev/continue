@@ -53,7 +53,7 @@ import { viewRepoMapImpl } from "./implementations/viewRepoMap";
 import { viewSubdirectoryImpl } from "./implementations/viewSubdirectory";
 import {
   coerceArgsToSchema,
-  coerceStringArgsToSchema,
+  readArgsForTool,
   safeParseToolCallArgs,
 } from "./parseArgs";
 import { noteCoreToolResult } from "./taintResult";
@@ -373,7 +373,7 @@ export async function callTool(
   let argRepairs: RepairNote[] | undefined;
   try {
     // Some models send an array, boolean or number as a string
-    const { args, repairs } = coerceStringArgsToSchema(
+    const { args, repairs } = readArgsForTool(
       safeParseToolCallArgs(toolCall),
       tool.function.parameters,
     );

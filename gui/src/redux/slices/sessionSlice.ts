@@ -47,6 +47,12 @@ import {
   matchStreamedToolCall,
 } from "core/tools/streamedToolCalls";
 import {
+  argumentTypeRecoveries,
+  toolNameRecovery,
+  withRecoveries,
+} from "core/tools/callRecovery";
+import { arrivalRepair } from "../../util/toolCallState";
+import {
   newOutputMeter,
   noteOutputMessages,
   type OutputMeter,
@@ -2032,6 +2038,9 @@ export const sessionSlice = createSlice({
           toolCallState.sentArguments ??=
             toolCallState.toolCall.function.arguments;
         }
+        toolCallState.recoveries = withRecoveries(toolCallState.recoveries, [
+          toolNameRecovery(toolCallState.toolCall.function.name, payload.name),
+        ]);
         toolCallState.toolCall.function.name = payload.name;
         toolCallState.toolCall.function.arguments = argumentsText;
         toolCallState.parsedArgs = payload.args;
@@ -2109,6 +2118,52 @@ export const sessionSlice = createSlice({
       if (toolCallState) {
         toolCallState.parsedArgs = action.payload.args;
         toolCallState.argRepairs = action.payload.repairs;
+        toolCallState.recoveries = withRecoveries(
+          toolCallState.recoveries,
+          argumentTypeRecoveries(action.payload.repairs),
+        );
+      }
+    },
+    /**
+     * A call that has arrived whole, before anything checks it. Argument text
+     * that is not valid JSON is replaced by what the parser read from it, so
+     * that the permission check, the card and the tool all get the same
+     * arguments (core reads the text again when it runs the call, and read
+     * nothing from broken text). A call made from text is noted as one. Text
+     * that stops part-way is left alone: that call is refused, not repaired.
+     */
+    noteArrivedToolCall: (
+      state,
+      { payload }: PayloadAction<{ toolCallId: string }>,
+    ) => {
+      for (let i = state.history.length - 1; i >= 0; i--) {
+        const item = state.history[i];
+        const toolCallState = item.toolCallStates?.find(
+          (tc) => tc.toolCallId === payload.toolCallId,
+        );
+        if (!toolCallState) continue;
+        const { recoveries, repaired } = arrivalRepair(toolCallState);
+        if (repaired) {
+          const { argumentsText, args } = repaired;
+          const call = toolCallState.toolCall;
+          toolCallState.sentArguments ??= call.function.arguments;
+          call.function.arguments = argumentsText;
+          toolCallState.parsedArgs = args;
+          if (item.message.role === "assistant") {
+            for (const sent of item.message.toolCalls ?? []) {
+              if (sent.id === payload.toolCallId && sent.function) {
+                sent.function.arguments = argumentsText;
+              }
+            }
+          }
+        }
+        if (recoveries.length > 0) {
+          toolCallState.recoveries = withRecoveries(
+            toolCallState.recoveries,
+            recoveries,
+          );
+        }
+        return;
       }
     },
     cancelToolCall: (
@@ -2630,6 +2685,7 @@ export const {
   dropPhantomToolCalls,
   setToolCallEvidence,
   renameToolCall,
+  noteArrivedToolCall,
   updateToolCallOutput,
   setProcessedToolCallArgs,
   setRepairedToolCallArgs,
