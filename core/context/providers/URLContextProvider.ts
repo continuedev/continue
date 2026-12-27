@@ -20,6 +20,7 @@ import {
   sanitizeFetchedText,
   sniffBody,
   TRUNCATION_ITEM_NAME,
+  toolNotice,
   stripHtmlComments,
   type BodyKind,
 } from "../../util/fetchedText";
@@ -233,11 +234,15 @@ export async function getUrlContextItems(
     });
   }
   if (truncated) {
-    items.push({
-      name: TRUNCATION_ITEM_NAME,
-      description: "",
-      content: `The response from ${url.toString()} was longer than ${maxBytes} bytes and was cut there; the end of the page is missing.`,
-    });
+    // Outside the untrusted markers, so it carries no address: a redirect
+    // chooses the one the page was read from
+    items.push(
+      toolNotice({
+        name: TRUNCATION_ITEM_NAME,
+        description: "",
+        content: `The response was longer than ${maxBytes} bytes and was cut there; the end of the page is missing.`,
+      }),
+    );
   }
   return items;
 }

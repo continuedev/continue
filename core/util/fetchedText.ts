@@ -8,6 +8,22 @@ import { stripHiddenCharacters } from "./hiddenCharacters";
 /** Name of the note item that says a fetched page was cut (by bytes or by characters). */
 export const TRUNCATION_ITEM_NAME = "Truncation warning";
 
+/**
+ * The items a web tool writes itself (a truncation warning, a fetch outcome).
+ * They are told apart by identity, never by name: an item's name can be a
+ * page's or a search hit's own title.
+ */
+const toolNotices = new WeakSet<object>();
+
+export function toolNotice<T extends object>(item: T): T {
+  toolNotices.add(item);
+  return item;
+}
+
+export function isToolNotice(item: object): boolean {
+  return toolNotices.has(item);
+}
+
 export type BodyKind = "html" | "json" | "text" | "binary" | "unknown";
 
 export function mediaType(contentType: string | null | undefined): string {

@@ -3622,10 +3622,8 @@ export interface ExperimentalConfig {
   toolSearch?: "off" | "auto";
 
   /**
-   * Wrap `fetch_url_content` results in a boundary marked with a per-session
-   * token, with a sentence saying the text inside is untrusted. Off by default
-   * because it changes what the model reads. The environment variable
-   * CONTINUOUS_SPOTLIGHT_UNTRUSTED=1 turns it on too.
+   * @deprecated Not read. Web results are marked by default; `web.spotlight:
+   * false` in the person's own config.yaml turns it off.
    */
   spotlightUntrusted?: boolean;
 

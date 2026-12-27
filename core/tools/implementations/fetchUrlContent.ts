@@ -1,17 +1,17 @@
-import { ToolImpl } from ".";
-import type { ContextItem } from "../..";
+import type { ContextItem, ToolExtras } from "../..";
 import { createSpotlight, type Spotlight } from "../permissions/spotlight";
 import { getUrlContextItems } from "../../context/providers/URLContextProvider";
-import { TRUNCATION_ITEM_NAME } from "../../util/fetchedText";
+import {
+  isToolNotice,
+  TRUNCATION_ITEM_NAME,
+  toolNotice,
+} from "../../util/fetchedText";
 import {
   browserToolCandidate,
   findBrowserTool,
 } from "../../util/web/browserTools";
-import {
-  OUTCOME_ITEM_NAME,
-  outcomeItem,
-  WebOutcomeError,
-} from "../../util/web/fetchOutcome";
+import { getWebConfig } from "../../util/webConfig";
+import { outcomeItem, WebOutcomeError } from "../../util/web/fetchOutcome";
 import type { BrowserTail } from "../../util/web/outcomes";
 import { getStringArg } from "../parseArgs";
 import { hostTrusted } from "../permissions/askProtections";
@@ -20,7 +20,16 @@ import { readUserTrustedDomains } from "../permissions/userTrustedDomains";
 
 const DEFAULT_FETCH_URL_CHAR_LIMIT = 20000;
 
-export const fetchUrlContentImpl: ToolImpl = async (args, extras) => {
+/**
+ * `cutPage` is a caller's own cap on the page text (the CLI's `Fetch`). It is
+ * applied here, before the markers go on, so a cap cannot cut off the closing
+ * marker.
+ */
+export const fetchUrlContentImpl = async (
+  args: any,
+  extras: ToolExtras,
+  cutPage?: (content: string) => string,
+): Promise<ContextItem[]> => {
   const url = getStringArg(args, "url");
 
   // TODO(WB42): the repeat guard answers a repeated call from the session's
@@ -81,24 +90,36 @@ export const fetchUrlContentImpl: ToolImpl = async (args, extras) => {
     return item;
   });
 
+  // Read from the settings in force, which only the person's own config.yaml
+  // can turn off (core/util/webConfig.ts)
+  const mark = getWebConfig().spotlight;
+
   // Add truncation warning if needed
   // TODO(WB39): a page larger than the window becomes the `partial` outcome
   // (`partialOutcome`: first window, outline and a content-store id), replacing
   // this cut and its warning.
   if (truncatedUrls.length > 0) {
-    processedItems.push({
-      name: TRUNCATION_ITEM_NAME,
-      description: "",
-      content: `The content from ${truncatedUrls.join(", ")} was truncated because it exceeded the ${DEFAULT_FETCH_URL_CHAR_LIMIT} character limit. If you need more content, consider fetching specific sections or using a more targeted approach.`,
-    });
+    processedItems.push(
+      toolNotice({
+        name: TRUNCATION_ITEM_NAME,
+        description: "",
+        // The warning is outside the markers, so it names the address asked
+        // for, not the one a redirect chose
+        content: `The content from ${mark ? url : truncatedUrls.join(", ")} was truncated because it exceeded the ${DEFAULT_FETCH_URL_CHAR_LIMIT} character limit. If you need more content, consider fetching specific sections or using a more targeted approach.`,
+      }),
+    );
   }
 
   const withStatus = processedItems.map((item) =>
-    item.name === TRUNCATION_ITEM_NAME ? item : { ...item, status: "ok" },
+    isToolNotice(item)
+      ? item
+      : {
+          ...item,
+          content: cutPage ? cutPage(item.content) : item.content,
+          status: "ok",
+        },
   );
-  return spotlightEnabled(extras.config?.experimental?.spotlightUntrusted)
-    ? spotlightItems(withStatus, finalUrl)
-    : withStatus;
+  return mark ? spotlightItems(withStatus, finalUrl) : withStatus;
 };
 
 /**
@@ -124,11 +145,6 @@ export function browserTail(
     : { kind: "none" };
 }
 
-/** Off unless the setting or CONTINUOUS_SPOTLIGHT_UNTRUSTED=1 says so. */
-export function spotlightEnabled(setting: boolean | undefined): boolean {
-  return setting === true || process.env.CONTINUOUS_SPOTLIGHT_UNTRUSTED === "1";
-}
-
 /** The item's own name once the title is inside the markers. */
 const WRAPPED_ITEM_NAME = "Fetched web page";
 
@@ -139,8 +155,8 @@ let session: Spotlight | undefined;
  * sentence that explains them ahead of the first. The page's title and URL
  * go inside the markers too: the title is the page's own text, and a URL
  * that came back from a redirect or a search result is not the model's. The
- * item's own name then no longer carries page text. Items that are not page
- * text (the truncation warning) are left as they are. `itemName` is the name
+ * item's own name then no longer carries page text. The tool's own notices
+ * (`toolNotice`, such as the truncation warning) are left as they are. `itemName` is the name
  * the wrapped items get ("Fetched web page" for a page; the search tool names
  * its results).
  */
@@ -152,9 +168,7 @@ export function spotlightItems(
 ): ContextItem[] {
   let explained = false;
   return items.map((item) => {
-    if (item.name === TRUNCATION_ITEM_NAME || item.name === OUTCOME_ITEM_NAME) {
-      return item;
-    }
+    if (isToolNotice(item)) return item;
     const header = [
       item.name ? `title: ${item.name}` : "",
       item.description ? `url: ${item.description}` : "",

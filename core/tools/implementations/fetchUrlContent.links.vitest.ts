@@ -1,7 +1,32 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { getUrlContextItems } from "../../context/providers/URLContextProvider";
 import { setHostResolver } from "../../util/networkAddress";
 import { fetchUrlContentImpl, spotlightItems } from "./fetchUrlContent";
+import { resetWebConfigForTests } from "../../util/webConfig";
+
+// What is under test here is the text itself, so the untrusted markers
+// (on by default; fetchUrlContent.spotlight.vitest.ts) are off
+const configDir = fs.mkdtempSync(path.join(os.tmpdir(), "web-unmarked-"));
+beforeAll(() => {
+  const file = path.join(configDir, "config.yaml");
+  fs.writeFileSync(file, "web:\n  spotlight: false\n");
+  resetWebConfigForTests(file);
+});
+afterAll(() => {
+  resetWebConfigForTests();
+  fs.rmSync(configDir, { recursive: true, force: true });
+});
 
 vi.mock("../../util/fetchFavicon", () => ({
   fetchFavicon: vi.fn(async () => undefined),

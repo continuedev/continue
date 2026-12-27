@@ -86,6 +86,10 @@ import type {
   TerminalEnvironmentMode,
   TerminalEnvironmentStatus,
 } from "../util/terminalEnvironment";
+import type {
+  WebSpotlightSave,
+  WebSpotlightStatus,
+} from "../util/userWebSettings";
 import type { ApplyPatchResult, WorktreeInfo } from "../util/worktree";
 import type { AuditListProtocol } from "./audit";
 
@@ -425,6 +429,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
    * Switch rules on or off per mode in the global config.yaml (comments kept).
    * `null` removes a mode's entry. Returns false when there is no config.yaml.
    */
+  "config/getWebSpotlight": [undefined, WebSpotlightStatus];
+  "config/setWebSpotlight": [{ enabled: boolean }, WebSpotlightSave];
   "config/setRulesByMode": [RulesByModeInput, { saved: boolean }];
   /**
    * Change the person's own rules in the global config.yaml (comments kept,
