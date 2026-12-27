@@ -463,47 +463,69 @@ const CAPS = Object.keys(PADDINGS) as (keyof typeof COMMAND_LIMITS)[];
  * ask into an allow: at every cap, in every shell, at every level, with the
  * person's rules and with the opt-in checks on and off.
  */
-describe.each(["bash", "powershell", "cmd"] as ShellKind[])(
+function paddingCases(shell: ShellKind) {
+  afterEach(() => {
+    Object.assign(COMMAND_LIMITS, realLimits);
+  });
+
+  describe.each(CAPS)("past %s", (cap) => {
+    it.each(DANGEROUS)("never loosens %s", SLOW, (command) => {
+      expect(loosened(command, shell, cap, [{ name: "no rules" }])).toEqual([]);
+    });
+
+    it("never loosens a rule's answer", SLOW, () => {
+      expect(loosened("git push", shell, cap, ruleSets("git push*"))).toEqual(
+        [],
+      );
+    });
+  });
+
+  // Characters that grow when upper-cased
+  it.each(["straße", "ﬁnd", "ﬂush"])(
+    "keeps a rule on %s past the full-text cap",
+    SLOW,
+    (word) => {
+      expect(
+        loosened(`foo ${word}`, shell, "fullChars", [
+          {
+            name: "deny",
+            permissions: { deny: [`runTerminalCommand(${word}*)`] },
+          },
+          {
+            name: "ask",
+            permissions: { ask: [`runTerminalCommand(${word}*)`] },
+          },
+        ]),
+      ).toEqual([]);
+    },
+  );
+}
+
+/**
+ * The padding cases are several hundred thousand decisions, minutes for each
+ * shell, and the core suite runs its files one after another. They run when
+ * LIMITS_PADDING names a shell, or `all`: the `core-limits-corpus` job in
+ * pr-checks.yaml sets it once for each shell. Without it they are reported as
+ * skipped.
+ */
+const PADDING_SHELLS: ShellKind[] = ["bash", "powershell", "cmd"];
+const paddingAsked = process.env.LIMITS_PADDING || undefined;
+if (
+  paddingAsked !== undefined &&
+  paddingAsked !== "all" &&
+  !PADDING_SHELLS.includes(paddingAsked as ShellKind)
+) {
+  throw new Error(
+    `LIMITS_PADDING is "${paddingAsked}": expected one of all, ${PADDING_SHELLS.join(", ")}`,
+  );
+}
+const paddingRuns = (shell: ShellKind) =>
+  paddingAsked === "all" || paddingAsked === shell;
+
+describe.each(PADDING_SHELLS.filter(paddingRuns))("padding (%s)", paddingCases);
+describe.skip.each(PADDING_SHELLS.filter((shell) => !paddingRuns(shell)))(
   "padding (%s)",
-  (shell) => {
-    afterEach(() => {
-      Object.assign(COMMAND_LIMITS, realLimits);
-    });
-
-    describe.each(CAPS)("past %s", (cap) => {
-      it.each(DANGEROUS)("never loosens %s", SLOW, (command) => {
-        expect(loosened(command, shell, cap, [{ name: "no rules" }])).toEqual(
-          [],
-        );
-      });
-
-      it("never loosens a rule's answer", SLOW, () => {
-        expect(loosened("git push", shell, cap, ruleSets("git push*"))).toEqual(
-          [],
-        );
-      });
-    });
-
-    // Characters that grow when upper-cased
-    it.each(["straße", "ﬁnd", "ﬂush"])(
-      "keeps a rule on %s past the full-text cap",
-      SLOW,
-      (word) => {
-        expect(
-          loosened(`foo ${word}`, shell, "fullChars", [
-            {
-              name: "deny",
-              permissions: { deny: [`runTerminalCommand(${word}*)`] },
-            },
-            {
-              name: "ask",
-              permissions: { ask: [`runTerminalCommand(${word}*)`] },
-            },
-          ]),
-        ).toEqual([]);
-      },
-    );
-  },
+  paddingCases,
 );
 
 /**
