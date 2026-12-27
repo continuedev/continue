@@ -1,12 +1,15 @@
 import { act } from "@testing-library/react";
+import { reportMessage } from "core/util/boundaryReports";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { EMPTY_CONFIG, updateConfig } from "../../redux/slices/configSlice";
 import {
+  addBoundaryReport,
   newSession,
   setActive,
   setInactive,
   setLoop as setLoopState,
+  startReportTurn,
   submitEditorAndInitAtIndex,
   updateHistoryItemAtIndex,
 } from "../../redux/slices/sessionSlice";
@@ -47,6 +50,11 @@ const loop = (status: string, extra: Record<string, unknown> = {}) =>
     tokensAtStart: 0,
     ...extra,
   }) as any;
+
+const report = () =>
+  reportMessage([
+    { kind: "subagent-report", key: "r1", generation: 1, text: "done" } as any,
+  ]);
 
 async function setup(
   ui: Record<string, unknown> = { notifyWhenWaiting: true },
@@ -275,6 +283,61 @@ describe("what the chat tells the editor about waiting (UX62, UJ26)", () => {
     await dispatch(setInactive());
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect(events().filter((e: any) => e.kind === "turn-ended")).toEqual([]);
+  });
+
+  it("keeps timing a long turn when a report for the agent is added in it", async () => {
+    const { store, dispatch, events } = await setup();
+    vi.useFakeTimers();
+    await dispatch(setActive());
+    await act(() => vi.advanceTimersByTimeAsync(25_000));
+    await dispatch(addBoundaryReport(report()));
+    expect(store.getState().session.history.map((h) => h.message.role)).toEqual(
+      ["user", "user", "assistant"],
+    );
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    await dispatch(setInactive());
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(events()).toEqual([
+      { kind: "turn-ended", state: "done", sessionId: "s" },
+    ]);
+  });
+
+  it("does not take a report for a new turn in a session whose messages have ids", async () => {
+    const { dispatch, events } = await setup();
+    vi.useFakeTimers();
+    await dispatch(
+      submitEditorAndInitAtIndex({ index: 2, editorState: {} as any }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(25_000));
+    // After the tool results, then before the reply placeholder
+    await dispatch(addBoundaryReport(report()));
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await dispatch(addBoundaryReport(report()));
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await dispatch(setInactive());
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(events()).toEqual([
+      { kind: "turn-ended", state: "done", sessionId: "s" },
+    ]);
+  });
+
+  it("times a turn a report woke by itself, and a short one is not reported", async () => {
+    const { dispatch, events } = await setup();
+    vi.useFakeTimers();
+    await dispatch(addBoundaryReport(report()));
+    await dispatch(startReportTurn());
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    await dispatch(setInactive());
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(events()).toEqual([]);
+    await dispatch(addBoundaryReport(report()));
+    await dispatch(startReportTurn());
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    await dispatch(setInactive());
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(events()).toEqual([
+      { kind: "turn-ended", state: "done", sessionId: "s" },
+    ]);
   });
 
   it("takes the place of the immediate approval notice", async () => {

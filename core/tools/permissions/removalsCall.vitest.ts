@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { listEffectiveRules } from "./effectiveRules";
 import { DEFAULT_POLICY_LEVELS } from "./policy";
 import { readRuleSources } from "./readRuleSources";
-import { removalLines, removedProtections } from "./removals";
+import { isWebCallName, removalLines, removedProtections } from "./removals";
+import { isWebToolName } from "./webPolicy";
 
 const OFF = {
   "ask-large-change": false,
@@ -54,6 +55,45 @@ describe("the switched-off checks of one call", () => {
       "protect-policy-files",
       "protect-secrets",
     ]);
+  });
+
+  it("lists a web check on a web tool's call, and only there", () => {
+    const webOff = {
+      "protect-web-queries": false,
+      "refuse-unsafe-urls": false,
+    };
+    // A terminal command
+    expect(ids(DEFAULT_POLICY_LEVELS, webOff, ["tools"])).toEqual([]);
+    expect(ids(DEFAULT_POLICY_LEVELS, webOff, ["tools"], true)).toEqual([]);
+    // A fetch, in either area it can be read under
+    for (const area of ["tools", "web"] as const) {
+      expect(ids(DEFAULT_POLICY_LEVELS, webOff, [area], false, true)).toEqual([
+        "protect-web-queries",
+        "refuse-unsafe-urls",
+      ]);
+    }
+    // The page's list names both
+    expect(ids(DEFAULT_POLICY_LEVELS, webOff)).toEqual([
+      "protect-web-queries",
+      "refuse-unsafe-urls",
+    ]);
+  });
+
+  it("names the web tools the evaluator names", () => {
+    for (const name of [
+      "fetch_url_content",
+      "search_web",
+      "read_web_content",
+      "Fetch",
+      "SearchWeb",
+      "ReadWebContent",
+      "run_terminal_command",
+      "Bash",
+    ]) {
+      expect(isWebCallName(name)).toBe(isWebToolName(name));
+    }
+    expect(isWebCallName("fetch_url_content")).toBe(true);
+    expect(isWebCallName("run_terminal_command")).toBe(false);
   });
 
   it("lists every switched-off check when no call is named", () => {

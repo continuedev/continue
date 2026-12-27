@@ -97,17 +97,38 @@ const AREA_LABELS: Record<RemovalArea, string> = {
 };
 
 /**
+ * The web tools by the names a call carries. webPolicy.ts has the same list
+ * (`isWebToolName`); it reads files, so the webview asks here instead.
+ */
+const WEB_CALL_NAMES = new Set<string>([
+  "fetch_url_content",
+  "search_web",
+  "read_web_content",
+  "Fetch",
+  "SearchWeb",
+  "ReadWebContent",
+]);
+
+/** True for a call of a web tool, for `removedProtections`'s `web`. */
+export function isWebCallName(name: string): boolean {
+  return WEB_CALL_NAMES.has(name);
+}
+
+/**
  * Whether a check acts on a call of these areas. A web call counts as Tool
  * use. Some checks reach further than the areas the page lists them under: a
  * network path can be named by an edit, and the path guards also read an MCP
- * call's arguments, whatever its area.
+ * call's arguments, whatever its area. The two web checks act on a web tool
+ * only, so `web` says whether one of the calls is a web tool's.
  */
 function actsOnCall(
   id: BuiltinRuleId,
   areas: readonly RemovalArea[],
   mcp: boolean,
+  web: boolean,
 ): boolean {
   if (id === "approve-mcp-tools") return mcp;
+  if (id === "protect-web-queries" || id === "refuse-unsafe-urls") return web;
   if (
     mcp &&
     (id === "ask-outside-paths" ||
@@ -125,14 +146,15 @@ function actsOnCall(
 
 /**
  * What the levels and switches in force remove. `areas`, with `mcp` when one
- * is an MCP call, narrows both to the calls that are waiting. The levels are
- * those in force (`levelsInForce`).
+ * is an MCP call and `web` when one is a web tool's, narrows both to the calls
+ * that are waiting. The levels are those in force (`levelsInForce`).
  */
 export function removedProtections(
   levels: PolicyLevels,
   builtin: Partial<Record<BuiltinRuleId, boolean>> | undefined,
   areas?: readonly RemovalArea[],
   mcp = false,
+  web = false,
 ): Removals {
   const removed = new Map<RemovedProtectionId, string[]>();
   for (const area of areas ?? (Object.keys(AREA_LABELS) as RemovalArea[])) {
@@ -156,7 +178,7 @@ export function removedProtections(
       (r) =>
         !PRESET_FREE_RULES.has(r.id) &&
         !builtinIsOn(builtin, r.id) &&
-        (!areas || actsOnCall(r.id, areas, mcp)),
+        (!areas || actsOnCall(r.id, areas, mcp, web)),
     ).map((r) => ({ id: r.id, label: r.label })),
     ...(areas ? { forCall: true } : {}),
   };

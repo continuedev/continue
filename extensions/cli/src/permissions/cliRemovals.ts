@@ -8,6 +8,7 @@ import {
   levelsInForce,
   webLevelOptions,
 } from "core/tools/permissions/webLevel.js";
+import { isWebToolName } from "core/tools/permissions/webPolicy.js";
 import { executionShell } from "core/util/shell.js";
 import { getWebConfig } from "core/util/webConfig.js";
 
@@ -50,6 +51,7 @@ export function removalsOfCliCall(
     approvalExtras(mode).builtin,
     area ? [area] : [],
     call.mcp || !!core?.mcp,
+    isWebToolName(core?.toolName ?? call.name),
   );
   const note = removalNote(removals);
   return note ? { note, lines: removalLines(removals) } : undefined;

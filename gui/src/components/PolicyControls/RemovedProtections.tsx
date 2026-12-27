@@ -4,6 +4,7 @@ import {
   POLICY_PRESETS,
 } from "core/tools/permissions/policy";
 import {
+  isWebCallName,
   presetRemovals,
   removalLines,
   removalNote,
@@ -92,6 +93,7 @@ export function RemovedNote({
     approval.builtin,
     [...new Set(areas)],
     calls.some((c) => c.tool?.uri?.startsWith("mcp:")),
+    calls.some((c) => isWebCallName(c.toolCall.function.name)),
   );
   const note = removalNote(removals);
   if (!note) return null;

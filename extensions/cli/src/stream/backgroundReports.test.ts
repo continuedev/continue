@@ -14,6 +14,12 @@ import { checkpointIndex } from "./checkpoint.js";
 
 const user = (content: string): ChatHistoryItem =>
   ({ message: { role: "user", content }, contextItems: [] }) as ChatHistoryItem;
+/** A notice for the person, as ChatHistoryService.addSystemMessage stores it. */
+const notice = (content: string): ChatHistoryItem =>
+  ({
+    message: { role: "system", content },
+    contextItems: [],
+  }) as ChatHistoryItem;
 /**
  * One tool round as ChatHistoryService stores it: the result sits on the
  * assistant item's call state, and no `tool` item is ever made.
@@ -139,6 +145,42 @@ describe("withJobReports", () => {
       false,
     ]);
     expect(after[2].message.content).toBe("and now?");
+  });
+
+  it("is delivered after a tool round that a notice for the person follows", () => {
+    const job = endedJob();
+    const before = [user("run it"), toolRound("moved"), notice("hook failed")];
+    const after = withJobReports(before, opts())!;
+    expect(after.slice(0, 3)).toEqual(before);
+    expect(after).toHaveLength(4);
+    expect(isBoundaryReport(after[3].message as never)).toBe(true);
+    expect(String(after[3].message.content)).toContain(job.id);
+  });
+
+  it("still waits for a missing tool result when a notice follows the round", () => {
+    endedJob();
+    expect(
+      withJobReports(
+        [user("a"), toolRound(undefined), notice("hook failed")],
+        opts(),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("goes before the person's message when a notice follows it", () => {
+    endedJob();
+    const after = withJobReports(
+      [user("first"), user("and now?"), notice("project hooks changed")],
+      opts(),
+    )!;
+    expect(after.map((h) => isBoundaryReport(h.message as never))).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+    expect(after[2].message.content).toBe("and now?");
+    expect(after[3].message.role).toBe("system");
   });
 
   it.each([false, true])(

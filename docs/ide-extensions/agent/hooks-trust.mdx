@@ -97,7 +97,7 @@ An empty list is the exec form too. Without `args` the command goes through the 
 | `SessionStart` | once, after the services are up | `source` (`startup` or `resume`), `model`. What the hook prints, or its `additionalContext`, is added to the first message you send |
 | `SessionEnd` | when the CLI exits through its normal exit path, once; it waits at most 1.5 seconds | `reason` |
 | `Stop` | when an assistant turn ends in the terminal, headless and `serve` runs; not after a cancelled turn | `stop_hook_active` (`true` on a continuation), `last_assistant_message` |
-| `Notification` | when an approval is waiting for you | `message`, `title`, `notification_type` (`permission_prompt`) |
+| `Notification` | when an approval is waiting for you, or a background command ended | `message`, `title`, `notification_type` (`permission_prompt` or `background_command_ended`) |
 | `PermissionRequest` | before you are asked to approve a call | `tool_name`, `tool_input` |
 | `PreCompact` | before a manual or automatic compaction | `trigger`, `custom_instructions` |
 

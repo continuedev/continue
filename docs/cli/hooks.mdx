@@ -68,7 +68,7 @@ For a limit that holds, use [permission rules](/reference/permissions-yaml), a c
 | `.claude/settings.json`, `.continue/settings.json`, `.continuous/settings.json` | the project's | once you [trust them](/ide-extensions/agent/hooks-trust) |
 | `.claude/settings.local.json`, `.continue/settings.local.json`, `.continuous/settings.local.json` | the project's | once you trust them |
 
-`CONTINUOUS_GLOBAL_DIR` moves your Continuous folder. Project files are read from the folder the CLI was started in, not from parent folders. Hooks are read when the CLI starts.
+`CONTINUOUS_GLOBAL_DIR` moves your Continuous folder. Project files are read from the folder the CLI was started in, not from parent folders. Hooks are read when the CLI starts. A project's hook files and the scripts they run are checked again before every hook event, and a change stops the project's hooks and blocks tool calls and prompts (`PreToolUse`, `PermissionRequest` and `UserPromptSubmit`) until it is trusted or undone; your own hooks keep running on the other events. See [Hooks and trust](/ide-extensions/agent/hooks-trust#what-trust-covers).
 
 Files add up: no file replaces the hooks of another. The order of the table decides only two things, which hook's `updatedInput` wins (the last) and which hook's block reason is shown (the first). Handlers with the same `command`, `args` and `command_windows`, or the same `url`, run once per event.
 
@@ -117,7 +117,7 @@ The hook's environment is the CLI's without the names that look like secrets, pl
 | `PermissionRequest` | before you are asked to approve a call | tool name |
 | `PostToolUse` | after a call succeeded | tool name |
 | `PostToolUseFailure` | after a call failed | tool name |
-| `Notification` | when an approval is waiting for you | `permission_prompt` |
+| `Notification` | when an approval is waiting for you, or a background command ended | `permission_prompt` or `background_command_ended` |
 | `SubagentStart` | before a subagent's first turn | agent type |
 | `SubagentStop` | when a subagent is about to finish | agent type |
 | `Stop` | when a turn ends, unless you cancelled it | |

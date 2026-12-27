@@ -102,8 +102,10 @@ export function endedJobs(options: JobReportOptions): BackgroundJob[] {
  * a boundary once every call has one.
  */
 function atRequestBoundary(history: readonly ChatHistoryItem[]): boolean {
-  if (atBoundary(history)) return true;
-  const states = history.at(-1)?.toolCallStates;
+  // A `system` item is a notice for the person (a failed hook, say) that can follow a tool round. The model is not sent it, so it does not end the boundary.
+  const sent = history.filter((i) => i.message.role !== "system");
+  if (atBoundary(sent)) return true;
+  const states = sent.at(-1)?.toolCallStates;
   return (
     !!states?.length &&
     states.every((s) => ["done", "errored", "canceled"].includes(s.status))
@@ -134,12 +136,14 @@ export function withJobReports(
   const reports = untold(commandReports([...gone, ...ended]), history);
   if (reports.length === 0) return undefined;
   const item = createHistoryItem(reportMessage(reports) as never, []);
-  const last = history.at(-1);
+  // A notice for the person after the last sent item does not change where the report goes.
+  const lastSentIdx = history.findLastIndex((i) => i.message.role !== "system");
+  const last = history[lastSentIdx];
   const at =
     last?.message.role === "user" &&
     !isBoundaryReport(last.message) &&
     last.conversationSummary === undefined
-      ? history.length - 1
+      ? lastSentIdx
       : history.length;
   return [...history.slice(0, at), item, ...history.slice(at)];
 }

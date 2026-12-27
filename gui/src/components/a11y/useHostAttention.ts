@@ -1,4 +1,5 @@
 import type { AttentionEvent } from "core/util/attention";
+import { isBoundaryReport } from "core/util/boundaryReports";
 import { NOTIFY_WHEN_WAITING_DEFAULT } from "core/util/constants";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
@@ -99,9 +100,14 @@ export function useHostAttention() {
   const turn = useRef<{ key: string; at: number; inLoop: boolean } | undefined>(
     undefined,
   );
-  const asked = useAppSelector((s) =>
-    s.session.history.findLastIndex((h) => h.message.role === "user"),
-  );
+  // What the person last asked. A boundary report is a user message too, but not a new turn
+  const asked = useAppSelector((s) => {
+    const typed = s.session.history.filter(
+      (h) => h.message.role === "user" && !isBoundaryReport(h.message),
+    );
+    // A loaded session's messages may have no id: then count the messages
+    return typed.at(-1)?.message.id ?? `#${typed.length}`;
+  });
   const turnKey = `${sessionId}:${asked}`;
   const busy = isStreaming || calls.some((c) => c.status === "calling");
   const looping = !!loop && loop.status !== "stopped";

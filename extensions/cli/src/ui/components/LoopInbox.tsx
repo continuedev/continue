@@ -36,12 +36,12 @@ import {
   limitsDraft,
   runLoopControl,
 } from "./loopControls.js";
-import { LoopQuestionBody } from "./LoopQuestionBody.js";
 import {
   actionLabel,
   inboxActions,
   type InboxAction,
 } from "./loopInboxActions.js";
+import { LoopQuestionBody } from "./LoopQuestionBody.js";
 import {
   LoopWaitingLine,
   LoopWaitingNotes,
