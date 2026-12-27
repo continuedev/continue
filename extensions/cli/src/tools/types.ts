@@ -1,6 +1,6 @@
 import type { RepairNote } from "@continuedev/openai-adapters";
-import type { ToolCallRecovery } from "core/index.js";
 import type { ToolPolicy } from "@continuedev/terminal-security";
+import type { ToolCallRecovery } from "core/index.js";
 
 // JSON Schema compatible parameter definition
 export interface ParameterSchema {
