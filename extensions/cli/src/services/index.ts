@@ -45,6 +45,14 @@ const mcpService = new MCPService();
 const fileIndexService = new FileIndexService();
 const resourceMonitoringService = new ResourceMonitoringService();
 const chatHistoryService = new ChatHistoryService();
+// A background job belongs to the session that started it
+backgroundJobService.sessionId = () => {
+  try {
+    return chatHistoryService.getSessionId() || undefined;
+  } catch {
+    return undefined;
+  }
+};
 const updateService = new UpdateService();
 const agentFileService = new AgentFileService();
 const toolPermissionService = new ToolPermissionService();

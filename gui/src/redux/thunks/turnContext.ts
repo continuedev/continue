@@ -1,4 +1,5 @@
 import type { ChatHistoryItem, SessionEnvironment } from "core";
+import { isBoundaryReport } from "core/util/boundaryReports";
 import { fieldSetting, fieldSpec } from "core/util/environmentContract";
 import type { EnvironmentNotice } from "core/util/environmentMessages";
 import { localDayOf } from "core/util/environmentUpdate";
@@ -51,6 +52,8 @@ export function freshUserItem(
     const item = history[i];
     const { role } = item.message;
     if (role === "user") {
+      // A report of a command that ended is not the person's message
+      if (isBoundaryReport(item.message)) return undefined;
       // The agent's own nudge is not the person's message
       const text = renderChatMessage(item.message).trim();
       return text === LEAKED_CALL_NUDGE.trim() ? undefined : item;
@@ -90,7 +93,9 @@ function summarisedTurns(history: readonly ChatHistoryItem[]): number {
 }
 
 /** The tool call ids this session made, so it lists only its own commands. */
-function sessionToolCallIds(history: readonly ChatHistoryItem[]): Set<string> {
+export function sessionToolCallIds(
+  history: readonly ChatHistoryItem[],
+): Set<string> {
   const ids = new Set<string>();
   for (const item of history) {
     for (const call of item.message.role === "assistant"

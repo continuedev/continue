@@ -34,6 +34,7 @@ import { SmallWindowNotice } from "../../components/mainInput/SmallWindowNotice"
 import { EditUndoLine } from "../../components/mainInput/EditUndoLine";
 import { IdgafNotice } from "../../components/mainInput/IdgafNotice";
 import { InstructionFileNotice } from "../../components/mainInput/InstructionFileNotice";
+import { BackgroundCommandsIdleNotice } from "../../components/mainInput/BackgroundCommandsIdleNotice";
 import { AgentsList } from "../../components/BackgroundMode/AgentsList";
 import { InterruptConfirm } from "../../components/InterruptConfirm";
 import { NeedsYouTray } from "../../components/loop/NeedsYouTray";
@@ -89,6 +90,8 @@ import { keepReplacedTurns } from "../../redux/thunks/editCopy";
 import ResumeResponse from "../../components/StepContainer/ResumeResponse";
 import { ToolCallDiv } from "./ToolCallDiv";
 import { McpAppTurn } from "./ToolCallDiv/McpAppTurn";
+import { isBoundaryReport } from "core/util/boundaryReports";
+import { BoundaryReportNotice } from "./BoundaryReportNotice";
 import { isMcpAppTurn } from "./ToolCallDiv/mcpAppTurnContent";
 
 import { useStore } from "react-redux";
@@ -491,6 +494,9 @@ export function Chat() {
         latestSummaryIndex !== -1 && index < latestSummaryIndex;
 
       if (message.role === "user") {
+        if (isBoundaryReport(message)) {
+          return <BoundaryReportNotice text={renderChatMessage(message)} />;
+        }
         if (isMcpAppTurn(message)) {
           const serverName =
             typeof message.metadata?.mcpServerName === "string"
@@ -699,6 +705,7 @@ export function Chat() {
           {/* A loop shows its own plan in its panel */}
           {!hasLoop && <TaskListPanel />}
           <LoopInbox />
+          <BackgroundCommandsIdleNotice />
           <AgentsList />
         </div>
         {/* An MCP server's form: oldest first, the rest wait behind it */}

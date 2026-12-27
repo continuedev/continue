@@ -151,6 +151,7 @@ import {
   recordEnvironmentNotices,
 } from "./sessionEnvironment";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
+import { commandCallIds, deliverBackgroundReports } from "./backgroundReports";
 import { needsTurnContext, recordTurnContext } from "./turnContext";
 
 /** While an answer streams, it is saved this often (STOR6 checkpoints)... */
@@ -190,6 +191,11 @@ export const streamNormalInput = createAsyncThunk<
       if (turnSignal.aborted) return;
     }
     recordEnvironmentNotices(getState, dispatch);
+    // Background commands that ended since the last request: told as a new
+    // message, before the person's message that is about to be sent
+    if (commandCallIds(getState().session.history).size > 0) {
+      await deliverBackgroundReports(getState, dispatch, extra.ideMessenger);
+    }
     // On a message the person typed: the editor's state and the running
     // commands, when they changed since they were last told
     if (needsTurnContext(getState())) {

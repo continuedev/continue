@@ -99,6 +99,22 @@ Each MCP server's results carry their own label, `mcp:<server>`, so `/untaint mc
 
 See [Loop mode](/ide-extensions/agent/loop-mode).
 
+### Background jobs
+
+A shell command the agent runs in the background, or one you send there with `Ctrl+B`, is a job. At most 5 run at once.
+
+`/jobs` lists them, running ones first, with the state, running time, job id, command and last line of output.
+
+| Key | What it does |
+| --- | ------------ |
+| Up, Down | Move through the list |
+| `Enter` | Show the job's details and last lines |
+| `x` | Stop the selected job, if it is running |
+| `b` or `Esc` | From the details, go back to the list |
+| `Esc` | Close the list |
+
+When a job ends, the agent is told at its next request, once, in a new message: how it ended, how long it ran and its last lines. It is not told of an end it already read with `CheckBackgroundJob`. If no turn is running, a line in the chat says what ended. The setting `wakeOnBackgroundCommandEnd`, off by default, starts a turn instead; the terminal agent reads it from the settings the editor saves ([When the agent is idle](/ide-extensions/agent/how-it-works#when-the-agent-is-idle)).
+
 ## Skills
 
 | Command                      | What it does                                                                                       |

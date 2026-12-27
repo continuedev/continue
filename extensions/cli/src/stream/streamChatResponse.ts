@@ -51,12 +51,14 @@ import {
 import { dumpRequest } from "../util/requestDump.js";
 import { validateContextLength } from "../util/tokenizer.js";
 
+import { deliverJobReports } from "./backgroundReports.js";
 import {
   newCapacityRetryState,
   recoverFromCapacityOverflow,
 } from "./capacityRecovery.js";
 import { type EmptyReplyState, retryEmptyReply } from "./emptyReply.js";
 import { getRequestTools, handleToolCalls } from "./handleToolCalls.js";
+import { noteMainTurn } from "./jobEndWatch.js";
 import {
   leakedCallNudgeAllowed,
   noteLeakedCallNudge,
@@ -864,6 +866,11 @@ export async function streamChatResponse(
   options: StreamChatResponseOptions = {},
 ) {
   const webSessionId = options.webSessionId ?? currentWebSessionId();
+  // The main agent's turn: while it runs, a background job's end waits for
+  // its next request instead of showing the person a line
+  const mainTurn =
+    !isCompacting && !options.use && (options.persistSession ?? true);
+  if (mainTurn) noteMainTurn(true);
   try {
     return await runTurn(
       chatHistory,
@@ -875,6 +882,7 @@ export async function streamChatResponse(
       { ...options, ...(webSessionId ? { webSessionId } : {}) },
     );
   } finally {
+    if (mainTurn) noteMainTurn(false);
     if (!isCompacting && webSessionId) webContentStore.endTurn(webSessionId);
   }
 }
@@ -950,6 +958,11 @@ async function runTurn(
 
     // If ChatHistoryService is available, refresh local chatHistory view
     chatHistory = refreshChatHistoryFromService(chatHistory, isCompacting);
+    // Background jobs that ended since the last request: told as a new
+    // message at the start of this one (backgroundReports.ts)
+    if (!isCompacting && !fixedUse && persistSession) {
+      chatHistory = deliverJobReports(chatHistory);
+    }
     logger.debug("Starting conversation iteration");
 
     // The system message and the use's tail, once per iteration (both can
