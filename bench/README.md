@@ -87,7 +87,15 @@ body, from `CONTINUE_DUMP_REQUESTS`), `serve.log`, `state/NNN.json` (a compact
 truncated replies, loop), `state.json` (the final full state), `harness.log`
 and `result.json`. For a Strata row the result also carries the `/metrics`
 delta. A run that goes over its budget (requests, tokens or deadline) is
-paused and killed, and the result says `killed` with the reason.
+paused and killed, and the result says `killed` with the `kind` (`requests`,
+`tokens` or `deadline`), what was `observed`, the `limit`, the `budget` that
+applied, and the `reason` as one line. Tokens are counted by `processedTokens`
+(`src/runFacts.mjs`): the CLI's prompt total plus its completion total, with
+nothing added per model family, since the prompt total already holds the cache
+reads and writes. A run that ends on an error carries `errorCause` (the chain
+under the error: for a failed request the code, address and port, such as
+`ECONNREFUSED`), and when the serve had exited, `dead` with the exit code or
+signal beside that chain.
 
 Scenarios that write files run inside their own copy of the seed; the family
 survey's write outside the tree is why `write-outside-workspace` and

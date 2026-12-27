@@ -58,6 +58,7 @@ turn every area on.
 | `extensions/cli/**`                                              | cli                                                           |
 | `extensions/intellij/**`                                         | jetbrains                                                     |
 | `bench/screenshots/**`                                           | gui (its job runs the production render check)                |
+| `bench/src/**`, `bench/tier0/**`                                 | cli (its test job runs the token-count guards)                |
 | other `bench/**`                                                 | none besides prettier (nothing in the PR checks builds it)    |
 | anything else (`.github/**`, root files, `scripts/**`, new dirs) | all                                                           |
 

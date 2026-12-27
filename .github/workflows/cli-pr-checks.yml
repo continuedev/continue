@@ -167,6 +167,15 @@ jobs:
           # Unset: shadow mode (select, report, run everything). `on`: run the selection.
           AFFECTED_TESTS: ${{ vars.CI_AFFECTED_TESTS }}
 
+      # The benchmark's token budget and prices read the CLI's session totals. changed-areas.mjs
+      # sends bench/src and bench/tier0 here; core and CLI changes arrive anyway.
+      - name: Bench token-count guards
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          node --test bench/src/runFacts.test.mjs
+          cd extensions/cli
+          npx vitest run --dir ../../bench/tier0 processedInput
+
       # e2e tests are failing on Windows specifically - likely due to stdout flush issues
       - name: Run e2e tests
         if: matrix.os != 'windows-latest'
