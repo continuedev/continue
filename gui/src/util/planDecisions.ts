@@ -55,8 +55,10 @@ export async function recordPlanAnswer(
 export async function autoAnswerPlanFile(
   ide: Pick<IDE, "readFile" | "writeFile">,
   fileUri: string,
+  /** Questions is Delegate: see autoAnswerDecisions on `access` */
+  nobodyIsAsked = false,
 ): Promise<{ question: string; answer: string }[]> {
-  const result = autoAnswerPlanText(await ide.readFile(fileUri));
+  const result = autoAnswerPlanText(await ide.readFile(fileUri), nobodyIsAsked);
   if (!result.ok) throw new Error(result.error);
   if (result.answers.length > 0) await ide.writeFile(fileUri, result.text);
   return result.answers;

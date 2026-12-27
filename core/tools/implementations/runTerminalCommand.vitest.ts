@@ -388,7 +388,7 @@ describe("runTerminalCommandImpl", () => {
 
   it("does not run a command whose program does not exist, once the shell check is on", async () => {
     // The shell check is opt-in: it runs only when its switch is on
-    vi.spyOn(secretSwitch, "builtinSwitchOff").mockReturnValue(false);
+    vi.spyOn(secretSwitch, "shellCheckOn").mockReturnValue(true);
     onTestFinished(() => {
       vi.restoreAllMocks();
     });

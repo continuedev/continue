@@ -100,3 +100,18 @@ describe("continuous audit suggest", () => {
     expect(errs[0]).toMatch(/allow or deny/);
   });
 });
+
+describe("continuous audit suggest at the Manual level", () => {
+  it("tells the person which level to raise, and to which, without --verbose", () => {
+    const permissionsFile = path.join(home, "permissions.yaml");
+    fs.writeFileSync(permissionsFile, "levels:\n  tools: manual\n");
+    expect(run()).toBe(0);
+    const text = lines.join("\n");
+    expect(text).toContain(
+      "Tool use is at Manual, where allow rules are not read",
+    );
+    expect(text).toContain(
+      `Raise Tool use to Cautious (under levels: set tools: cautious in ${permissionsFile}`,
+    );
+  });
+});

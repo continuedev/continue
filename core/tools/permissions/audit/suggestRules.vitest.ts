@@ -475,3 +475,35 @@ describe("the read is bounded", () => {
     expect(tail[tail.length - 1]).toBe(lines[lines.length - 1]);
   });
 });
+
+describe("at the Manual level, where allow rules are not read", () => {
+  const at = (over: Record<string, string>): RuleSourcesInput => ({
+    levels: { ...LEVELS, ...over } as never,
+  });
+
+  it("says to raise the area's level, and to which", () => {
+    const rows = rowsOf(
+      asks(BASH, cmd("npm test"), 3, "allow", { source: "manual" }),
+    );
+    const r = suggestRules(rows, at({ tools: "manual" }), { cwd: CWD });
+    expect(r.suggestions).toEqual([]);
+    expect(r.raiseLevel).toEqual([
+      { area: "tools", label: "Tool use", to: "cautious" },
+    ]);
+    expect(r.withheld.map((w) => w.reason)).toContain(
+      "Tool use is at Manual, where allow rules are not read. Raise Tool use to Cautious, then run this again.",
+    );
+  });
+
+  it("says nothing about levels when the area is Cautious", () => {
+    const rows = rowsOf(asks(BASH, cmd("npm test"), 3));
+    expect(suggestRules(rows, SOURCES, { cwd: CWD }).raiseLevel).toEqual([]);
+  });
+
+  it("still offers a Never rule, which Manual does read", () => {
+    const rows = rowsOf(asks(BASH, cmd("npm publish"), 3, "deny"));
+    const r = suggestRules(rows, at({ tools: "manual" }), { cwd: CWD });
+    expect(r.suggestions.map((s) => s.decision)).toEqual(["deny"]);
+    expect(r.raiseLevel).toEqual([]);
+  });
+});

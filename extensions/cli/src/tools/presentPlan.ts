@@ -157,6 +157,7 @@ function autoAnswerAll(decisions: PlanDecision[]): {
       question: decision.question,
       options: decision.options,
       pick: decision.pick,
+      type: decision.type,
     });
     if (!auto) continue;
     answers.push({ question: decision.question, answer: auto.text });

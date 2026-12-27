@@ -34,32 +34,32 @@ describe("the one-line state of each folded permission group", () => {
 
   it("plans and questions: the built-in values, then the person's", () => {
     expect(plansAndQuestionsSummary({}).text).toBe(
-      "Not set: 5 new to-dos; you decide 4 of 6 kinds",
+      "Not set: 5 new to-dos; you decide 5 of 7 kinds",
     );
     expect(
       plansAndQuestionsSummary({
         maxNewPlanItems: 1,
         questions: { youDecide: ["scope"], agentDecides: ["detail"] },
       }).text,
-    ).toBe("Set by you: 1 new to-do; you decide 1 of 6 kinds");
+    ).toBe("Set by you: 1 new to-do; you decide 2 of 7 kinds");
     // The file load fills `questions` with undefined lists: still not set
     expect(
       plansAndQuestionsSummary({
         questions: { youDecide: undefined, agentDecides: undefined },
       }).text,
-    ).toBe("Not set: 5 new to-dos; you decide 4 of 6 kinds");
+    ).toBe("Not set: 5 new to-dos; you decide 5 of 7 kinds");
   });
 
   it("who decides: counts every kind once", () => {
     expect(whoDecidesCounts({})).toEqual({
-      you: 4,
+      you: 5,
       agent: 1,
       level: 1,
       set: false,
     });
     expect(
       whoDecidesCounts({ questions: { youDecide: [], agentDecides: [] } }),
-    ).toEqual({ you: 0, agent: 0, level: 6, set: true });
+    ).toEqual({ you: 1, agent: 0, level: 6, set: true });
   });
 
   it("decision timer: off when no window is set, else every window", () => {

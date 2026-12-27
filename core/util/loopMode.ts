@@ -32,6 +32,7 @@ import {
   parsePolicyLevel,
   planHandoff,
   policyLevelLabel,
+  QUESTION_TYPES,
   questionDecider,
   questionsNeverAsk,
   type PolicyLevel,
@@ -54,6 +55,7 @@ import { loopCapStop } from "./loopCap";
 import { costSince } from "./loopCost";
 import {
   autoAnswerFor,
+  NOBODY_CAN_SUPPLY,
   autoAnsweredLine,
   NO_ONE_AVAILABLE,
 } from "./autoAnswer";
@@ -74,20 +76,7 @@ export const HOLD_QUESTION_TOOL_NAME = "hold_question";
 export const FINISH_ITEM_TOOL_NAME = "finish_item";
 export const REMIND_ME_TOOL_NAME = "remind_me";
 
-/**
- * What a wrong answer to a question would cost, as the agent labels it
- * (plans/policy-areas.md, "Questions are about who decides"). The consequence
- * types come first; a question on two axes takes the costlier one.
- */
-export const QUESTION_TYPES: readonly QuestionType[] = [
-  "access",
-  "irreversible",
-  "security",
-  "cost",
-  "scope",
-  "design",
-  "detail",
-];
+export { QUESTION_TYPES };
 
 /**
  * The names the prompts and tool results give the model for the loop's
@@ -393,8 +382,11 @@ export function answerHeldWithoutAsking(loop: LoopState, now: Date): LoopState {
   let next = loop;
   for (const q of loop.questions.filter((x) => !x.answerId)) {
     const refuse = q.kind === "approval";
-    const picked = autoAnswerFor(q.options);
-    const keeps = q.kind === "assumption" && q.assumption && !q.options?.length;
+    const picked = autoAnswerFor(q.options, undefined, q.type);
+    // Access: never an option, and no redo of work that went on without it
+    const access = q.type === "access";
+    const keeps =
+      !access && q.kind === "assumption" && q.assumption && !q.options?.length;
     const text = refuse
       ? "Not allowed."
       : keeps
@@ -406,6 +398,7 @@ export function answerHeldWithoutAsking(loop: LoopState, now: Date): LoopState {
         questionId: q.id,
         text,
         ...(refuse ? { approve: false } : {}),
+        ...(access && q.kind === "assumption" ? { confirm: true } : {}),
       },
       now,
     );
@@ -2589,7 +2582,7 @@ function decideAlone(
   now: Date,
 ): HoldResult {
   const { itemId, question, assumption, type, options } = input;
-  const answer = autoAnswerFor(options);
+  const answer = autoAnswerFor(options, undefined, type);
   const source = loop.policy
     ? `Questions: ${policyLevelLabel("questions", loop.policy.questions)}`
     : "Autonomy: IDGAF";
@@ -4030,6 +4023,9 @@ export function holdQuestionResult(
 ): string {
   if (question.decidedAlone) {
     const auto = question.autoAnswer;
+    if (auto?.text === NOBODY_CAN_SUPPLY) {
+      return `Not answered (${auto.source}). ${NOBODY_CAN_SUPPLY}. Skip what needs it and say so in your summary. Do not report "waiting".`;
+    }
     if (auto && auto.text !== NO_ONE_AVAILABLE) {
       return `Answered automatically (${auto.source}): ${auto.text}. Go on with it, even if the decision is important, and say so in your summary. Do not report "waiting".`;
     }

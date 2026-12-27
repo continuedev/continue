@@ -69,6 +69,8 @@ export interface RunBudgetOptions {
   now?: () => number;
   /** USD this run has spent so far, or "unknown" when a model it used has no price */
   spentUsd: () => number | "unknown";
+  /** Told once when the dollar cap stops being enforceable during the run */
+  warn?: (message: string) => void;
 }
 
 function positive(n: number | undefined): n is number {
@@ -136,7 +138,7 @@ export function unpricedBudgetProblem(
     }
     return `--max-budget-usd cannot be held on ${id}: the downloaded OpenRouter list (${prices.fetchedAt.slice(0, 10)}) has no price for this model id. Pick a priced model, or ${REFRESH_HINT} in case it was added since, ${escape}.`;
   }
-  return `--max-budget-usd cannot be held on ${model.provider}/${model.model}: the cost table has no price for it, so spend would read as unknown. Pick a priced model, set its price in config.yaml (pricing: input and output, US dollars per million tokens), or pass --budget-allow-unpriced to run without the dollar cap.`;
+  return `--max-budget-usd cannot be held on ${model.provider}/${model.model}: its price is unspecified (the cost table has no price for it), so the cap cannot be enforced. Pick a priced model, set its price in config.yaml (pricing: input and output, US dollars per million tokens), or pass --budget-allow-unpriced to run without the dollar cap.`;
 }
 
 /**
@@ -150,6 +152,7 @@ export class RunBudget {
   private readonly startedAt: number;
   private readonly priced: boolean;
   private calls = 0;
+  private warnedUnknown = false;
   private maxOutput = 0;
   /** Share of the previous request's input that came from the cache (0 to 1) */
   private cacheShare = 0;
@@ -238,11 +241,21 @@ export class RunBudget {
     });
   }
 
+  /** Says once that the spend has no figure, so the cap is not held. */
+  private warnUnknownSpend(): void {
+    if (this.warnedUnknown) return;
+    this.warnedUnknown = true;
+    this.opts.warn?.(
+      "--max-budget-usd cannot be enforced from here on: a model used in this run has no known price, so the spend is unspecified. Set pricing: (input and output, US dollars per million tokens) on that model in config.yaml, or limit the run with --max-turns.",
+    );
+  }
+
   private budgetBefore(inputTokens: number): RunStop | undefined {
     const cap = this.limits.maxBudgetUsd;
     if (!positive(cap) || !this.priced) return undefined;
     const spent = this.opts.spentUsd();
     const estimate = this.estimateUsd(inputTokens);
+    if (spent === "unknown") this.warnUnknownSpend();
     if (spent === "unknown" || estimate === undefined) return undefined;
     if (spent + estimate <= cap) return undefined;
     const output =
@@ -299,6 +312,7 @@ export class RunBudget {
     const cap = this.limits.maxBudgetUsd;
     if (positive(cap) && this.priced) {
       const spent = this.opts.spentUsd();
+      if (spent === "unknown") this.warnUnknownSpend();
       if (spent !== "unknown" && spent >= cap) {
         return this.set({
           reason: "budget",

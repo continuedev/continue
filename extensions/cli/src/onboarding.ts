@@ -63,6 +63,20 @@ export async function runOnboardingFlow(
     return true;
   }
 
+  // A config of the person's own, working or not, is never second-guessed: no
+  // key is asked for and the file is not touched. A broken one is reported
+  // when it is loaded.
+  if (fs.existsSync(CONFIG_PATH)) {
+    return true;
+  }
+
+  // An environment key is used from the environment (ConfigService), never
+  // written to a file
+  if (process.env.ANTHROPIC_API_KEY) {
+    console.log(chalk.blue("✓ Using ANTHROPIC_API_KEY from environment"));
+    return false;
+  }
+
   // Step 3: Check if we're in a test/CI environment - if so, skip interactive prompts
   const isTestEnv =
     process.env.NODE_ENV === "test" ||
@@ -72,24 +86,28 @@ export async function runOnboardingFlow(
     !process.stdin.isTTY;
 
   if (isTestEnv) {
-    // In test/CI environment, check for ANTHROPIC_API_KEY first
-    if (process.env.ANTHROPIC_API_KEY) {
-      console.log(chalk.blue("✓ Using ANTHROPIC_API_KEY from environment"));
-      await createOrUpdateConfig(process.env.ANTHROPIC_API_KEY);
-      console.log(chalk.gray(`  Config saved to: ${CONFIG_PATH}`));
-      return false;
-    }
-
-    // Otherwise return a minimal working configuration
     return false;
   }
 
   // Step 4: Prompt for API key
-  console.log(chalk.yellow("To get started, enter your Anthropic API key."));
+  console.log(
+    chalk.yellow(
+      "To get started, enter your Anthropic API key, or press Enter to skip.",
+    ),
+  );
 
   const apiKey = await question(
-    chalk.white("\nEnter your Anthropic API key: "),
+    chalk.white("\nAnthropic API key (Enter to skip): "),
   );
+
+  if (!apiKey.trim()) {
+    console.log(
+      chalk.gray(
+        `Skipped. Add a model under models: in ${CONFIG_PATH} to use another provider.`,
+      ),
+    );
+    return false;
+  }
 
   if (!isValidAnthropicApiKey(apiKey)) {
     throw new Error(getApiKeyValidationError(apiKey));

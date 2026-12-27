@@ -179,6 +179,11 @@ function targetsOf(part: string, shell: ShellKind | undefined): string[] {
   ];
 }
 
+/** The paths one command part writes or deletes, without their quotes. */
+export function writtenPaths(part: string, shell?: ShellKind): string[] {
+  return targetsOf(part, shell).map(dequote);
+}
+
 /** Does this part move to a folder named from the home folder? */
 function entersHome(part: string): boolean {
   const words = programWords(part);

@@ -15,6 +15,7 @@ import { BuiltInToolNames } from "core/tools/builtIn";
 import {
   policyLevelLabel,
   questionsAutoAnswer,
+  questionsNeverAsk,
 } from "core/tools/permissions/policy";
 import { autoAnsweredLine } from "core/util/autoAnswer";
 import { autoAnswerPlanFile } from "../../util/planDecisions";
@@ -261,7 +262,13 @@ async function autoAnswerPlanDecisions(
   }
   const source = `Questions: ${policyLevelLabel("questions", loop.policy.questions)}`;
   try {
-    return (await autoAnswerPlanFile(ide, planFile)).reduce(
+    return (
+      await autoAnswerPlanFile(
+        ide,
+        planFile,
+        questionsNeverAsk(loop.policy.questions),
+      )
+    ).reduce(
       (l, a) =>
         addAutoDecision(l, {
           kind: "question",

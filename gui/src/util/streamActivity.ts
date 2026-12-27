@@ -52,6 +52,7 @@ export const SILENCE_HINT_MS = STALL_MS;
 export const HOLD_SECONDS_AFTER_MS = 10_000;
 
 export type ActivityPhase =
+  | "preparing"
   | "generating"
   | "waiting"
   | "retrying"
@@ -73,6 +74,8 @@ export interface ActivityInput {
   /** Core waits before trying the request again (core/llm/retryNotice.ts) */
   retryNotice?: RetryNoticeState;
   compacting?: boolean;
+  /** The request is not sent yet (SessionState.preparing) */
+  preparing?: boolean;
   /** The item the stream is writing into (the last one) */
   last?: ChatHistoryItemWithMessageId;
   /** Calls of the current turn that are running */
@@ -277,6 +280,7 @@ export function activityPhase(
   }
   if (input.promptProgress) return "reading";
   if (input.recoveryHold) return "held";
+  if (input.preparing) return "preparing";
   if (!stream) return "generating";
   if (stream.endedAt !== undefined) return "checking";
   if (stream.lastDataAt === undefined) return "waiting";
@@ -441,6 +445,10 @@ export function describeActivity(
           : RECOVERY_HOLD_TEXT;
       announcement = RECOVERY_HOLD_TEXT;
       break;
+    case "preparing":
+      text = `Preparing the request${seconds(inPhase)}`;
+      announcement = "Preparing the request";
+      break;
     case "generating":
       text = "Generating";
       break;
@@ -539,6 +547,7 @@ export function selectActivityInput(state: RootState): ActivityInput {
     recoveryHold: session.recoveryHold,
     retryNotice: session.retryNotice,
     compacting: Object.keys(session.compactionLoading).length > 0,
+    preparing: !!session.preparing,
     last: turn.at(-1),
     running,
     generated,

@@ -13,7 +13,10 @@ import {
   onCountdown,
 } from "../../permissions/askCountdown.js";
 import type { AskWhy } from "../../permissions/askWhy.js";
-import { generatePolicyRule } from "../../permissions/policyWriter.js";
+import {
+  deadRuleReason,
+  generatePolicyRule,
+} from "../../permissions/policyWriter.js";
 import { grantWebHostForSession } from "../../permissions/webSession.js";
 import { ToolCallPreview } from "../../tools/types.js";
 import {
@@ -99,16 +102,24 @@ const getWebOptions = (host: string): PermissionOption[] => [
   },
 ];
 
-const getPermissionOptions = (rule: string): PermissionOption[] => {
+/** `rule` is what "always allow" would save; undefined when it is not offered. */
+const getPermissionOptions = (rule: string | undefined): PermissionOption[] => {
+  const always: PermissionOption[] =
+    rule === undefined
+      ? []
+      : [
+          {
+            id: "approve_policy",
+            // Whole, never cut: it is what every later session will allow
+            name: `Continue + always allow ${rule}`,
+            color: "cyan",
+            approved: true,
+            createPolicy: true,
+          },
+        ];
   return [
     { id: "approve", name: "Continue", color: "green", approved: true },
-    {
-      id: "approve_policy",
-      name: `Continue + always allow ${rule.length > 60 ? `${rule.slice(0, 59)}…` : rule}`,
-      color: "cyan",
-      approved: true,
-      createPolicy: true,
-    },
+    ...always,
     {
       id: "deny",
       name: "No, skip this call (the agent goes on without it)",
@@ -168,16 +179,21 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
   // Named in full, because it is saved for every later session
   // The rule that is saved is the real one; the line that names it is masked
   const host = fetchHost(toolName, toolArgs);
-  const alwaysRule = host
+  // Withheld on a protected path, and for a rule that would not be the call's
+  const noAlways = host
     ? undefined
-    : maskCommandForDisplay(generatePolicyRule(toolName, toolArgs));
+    : (why?.noAlways ?? deadRuleReason(toolName, toolArgs));
+  const alwaysRule =
+    host || noAlways
+      ? undefined
+      : maskCommandForDisplay(generatePolicyRule(toolName, toolArgs));
   // A heads-up: the level ran the call past this, and it runs unless answered
   const [ranPast] = useState(() => headsUpFor(requestId));
   const permissionOptions = ranPast
     ? HEADS_UP_OPTIONS
     : host
       ? getWebOptions(host)
-      : getPermissionOptions(alwaysRule ?? "");
+      : getPermissionOptions(alwaysRule);
   // r opens the whole reason and the rule that would allow the call
   const [showDetail, setShowDetail] = useState(false);
   const { columns } = useTerminalSize();
@@ -223,8 +239,7 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
     }
     choose(option, true);
   };
-  const denyOption =
-    permissionOptions.find((o) => o.id === "deny") ?? permissionOptions[2];
+  const denyOption = permissionOptions.find((o) => o.id === "deny")!;
   const alwaysOption = permissionOptions.find((o) => o.id === "approve_policy");
 
   useInput((input, key) => {
@@ -352,6 +367,9 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
             </Text>
           </Box>
         )}
+        {noAlways && !ranPast && (
+          <Text color="dim">Always allow is not offered: {noAlways}</Text>
+        )}
         {permissionOptions.map((option, index) => {
           const isSelected = index === selectedIndex;
           let shortcut = "";
@@ -368,10 +386,10 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
               >
                 {isSelected ? "> " : "  "}
                 {option.name}
-              </Text>
-              <Text color="gray" dimColor>
-                {" "}
-                {shortcut}
+                <Text color="gray" bold={false} dimColor>
+                  {" "}
+                  {shortcut}
+                </Text>
               </Text>
             </Box>
           );

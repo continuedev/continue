@@ -776,17 +776,10 @@ export type LoopQuestionKind = "blocking" | "assumption" | "approval";
 /**
  * What a wrong answer to a question would cost, as the agent labels it
  * (plans/policy-areas.md, "Questions are about who decides"). Recorded with
- * the question; the Questions level will route on it, with checks. The list
- * is QUESTION_TYPES in core/util/loopMode.ts.
+ * the question; the Questions level routes on it. The list is QUESTION_TYPES
+ * in core/tools/permissions/policy.ts.
  */
-export type QuestionType =
-  | "access"
-  | "irreversible"
-  | "security"
-  | "cost"
-  | "scope"
-  | "design"
-  | "detail";
+export type QuestionType = import("./tools/permissions/policy").QuestionType;
 
 /**
  * Something the loop decided for the person under the policy they set (a
@@ -1891,6 +1884,8 @@ interface ToolCallState {
   evidence?: string;
   /** Why this call is waiting for approval, when a rule or protected path says so. */
   policyNote?: string;
+  /** Said on the card when the MCP tool changed after it was opened. */
+  changedNote?: string;
   /** The rule (as written in config.yaml) and the kind of check that made the call wait. */
   policyRule?: string;
   policySource?: string;
@@ -2860,6 +2855,11 @@ export interface Tool {
    * `approve-mcp-tools` check off it is offered and its first call pins it.
    */
   mcpPendingApproval?: "new" | "added" | "changed";
+  /**
+   * Hashes of an MCP tool's definition as this config offers it, to tell that
+   * it changed after a call to it was made or approved.
+   */
+  mcpDefinition?: import("./context/mcp/mcpToolPins").ToolParts;
 }
 
 /**

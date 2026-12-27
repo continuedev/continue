@@ -16,7 +16,7 @@ levels:
 plan:
   maxNewItems: 5
 questions:
-  youDecide: [scope, irreversible, security, cost]
+  youDecide: [access, scope, irreversible, security, cost]
   agentDecides: [detail]
 builtin:
   ask-large-change: off
@@ -47,7 +47,7 @@ Most of this is written for you: the toolbar and **Settings, Permissions, Levels
 | `plan.mcpTools`          | list of `server/tool`, `server/*` or `server` | none                              | by hand, extension (Custom policy) |
 | `background.mcpTools`    | list of `server/tool`, `server/*` or `server` | none                              | by hand                            |
 | `questions.delivery`     | `inbox` or `wait`                      | `inbox`                                  | extension (Custom policy) |
-| `questions.youDecide`    | list of question types                 | `scope`, `irreversible`, `security`, `cost` | extension                                 |
+| `questions.youDecide`    | list of question types                 | `access`, `scope`, `irreversible`, `security`, `cost` | extension                                 |
 | `questions.agentDecides` | list of question types                 | `detail`                                 | extension                                    |
 | `builtin.<id>`           | `on` / `off` (or `true` / `false`)     | every rule on                            | extension (written only when `off`)          |
 | `floor`                  | list of rules                          | none                                     | by hand, extension (Custom policy) |
@@ -119,7 +119,7 @@ background:
 
 ### `questions`
 
-`youDecide` and `agentDecides` take the question types `scope`, `irreversible`, `security`, `cost`, `design` and `detail`. How they apply depends on the Questions level; see [Loop mode](/ide-extensions/agent/loop-mode#questions). At Automatic and Permissive only your own `youDecide` list still reaches you, not the default one.
+`youDecide` and `agentDecides` take the question types `access`, `irreversible`, `security`, `cost`, `scope`, `design` and `detail`. `access` is yours whether or not it is listed, and cannot be in `agentDecides`. An unknown name is ignored and reported with the valid names. How they apply depends on the Questions level; see [Loop mode](/ide-extensions/agent/loop-mode#questions). At Automatic and Permissive only your own `youDecide` list still reaches you, not the default one.
 
 `delivery` is `inbox` (work goes on while a question waits) or `wait`.
 
@@ -135,7 +135,7 @@ Switches for the built-in rules, by id. Absent means on. An unknown id or a valu
 | `refuse-dangerous-commands` | Refuse dangerous commands                     | Commands the built-in safety check refuses                                                                                                           |
 | `no-fetch-and-run`          | Ask before running a download                 | A command that runs what it downloads (`curl x \| sh`). Refused at Automatic                                                                         |
 | `ask-destructive-commands`  | Ask before destroying work                    | History rewrites and recursive deletes (`git reset --hard`, `git push --force`, `git clean`, `rm -rf`). Build-output folders such as `node_modules` are not asked about |
-| `ask-large-change`          | Ask before a large change                     | One edit that changes more than 300 lines                                                                                                            |
+| `ask-large-change`          | Ask before a large change                     | One edit that changes more than 300 lines by default                                                                                                           |
 | `ask-dependency-change`     | Ask before changing dependencies              | Edits to manifests, lockfiles and registry settings, and commands that add, update or remove a package. Installing what the lockfile names does not ask |
 | `ask-unknown-host`          | Ask before contacting an unlisted host        | When you list trusted domains in your own config, a fetch or network command to any other host asks                                                  |
 | `ask-outside-paths`         | Ask before a file tool leaves the workspace   | A read, listing or write of a real path outside the workspace folders                                                                                |

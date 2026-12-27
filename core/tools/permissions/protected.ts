@@ -48,6 +48,8 @@ export interface ProtectedHit {
    * the path may be another spelling of a protected one.
    */
   shortName?: true;
+  /** The command is past what is checked (candidateStore.ts). */
+  tooLarge?: boolean;
 }
 
 /**
@@ -281,8 +283,21 @@ export function protectedPathHit(
   return undefined;
 }
 
+export const TOO_LARGE_REASON =
+  "This command is too large to check in full, so it asks. Split it into smaller commands so that each one can be checked.";
+
+export const TOO_LARGE_REFUSED_REASON =
+  "This command is too large to check against what refuses commands, so it is refused. Split it into smaller commands so that each one can be checked.";
+
+export const TOO_LARGE_AUTOMATIC_REASON =
+  "This command is too large to check in full, and Automatic has nobody to ask, so it is refused. Split it into smaller commands so that each one can be checked.";
+
+export const ARGS_TOO_LARGE_AUTOMATIC_REASON =
+  "The arguments of this call are too large or too deeply nested to check in full, and Automatic has nobody to ask, so it is refused. Send fewer items, or flatter arguments, in each call.";
+
 /** One line for the prompt. */
 export function protectedReason(hit: ProtectedHit): string {
+  if (hit.tooLarge) return TOO_LARGE_REASON;
   if (hit.kind === "fetch-and-run") {
     return `This downloads something and runs it (${hit.path}), so it always asks first. At Automatic it is refused.`;
   }

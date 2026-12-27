@@ -155,6 +155,7 @@ export function PendingToolCallToolbar() {
               args={toolCall.parsedArgs}
               tool={toolCall.tool}
               note={toolCall.policyNote}
+              changedNote={toolCall.changedNote}
               rule={toolCall.policyRule}
               pinNote={index === 0}
             />

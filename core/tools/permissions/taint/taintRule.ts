@@ -1,3 +1,4 @@
+import { TOO_LARGE } from "../candidateStore";
 import type { EvaluateInput, ToolPolicyResult } from "../evaluate";
 import { sinkOfCall, type Sink, type SinkClass } from "./taintSinks";
 import type { SecretRead, TaintFact } from "./taintState";
@@ -64,7 +65,7 @@ export function taintSinkFor(
     parsedArgs,
     tool,
     resolved: processedArgs?.resolvedPath as
-      { isWithinWorkspace: boolean } | null | undefined,
+      { isWithinWorkspace: boolean; uri?: string } | null | undefined,
     trustedDomains: input.trustedDomains,
     secretHeld: !!taint?.kinds.includes("secret"),
     shell: input.shell,
@@ -116,6 +117,7 @@ export const SECRET_EGRESS_SOURCE = "secret-egress" as const;
 const SECRET_ONLY: TaintFact = { kinds: ["secret"] };
 
 function sendsTo(sink: Sink): string {
+  if (sink.detail === TOO_LARGE) return "send data out";
   if (sink.class === "network-egress") return `send it to ${sink.detail}`;
   if (sink.class === "mcp-send") {
     return `send it to the MCP tool ${sink.detail}`;
@@ -125,7 +127,8 @@ function sendsTo(sink: Sink): string {
 
 /** The reason a person and the model are given for the pair. */
 export function secretEgressReason(sink: Sink, read: SecretRead): string {
-  const pair = `A secret was read in this session (${read.source}), and this call can ${sendsTo(sink)} (${sink.class})`;
+  const was = read.source === TOO_LARGE ? "may have been" : "was";
+  const pair = `A secret ${was} read in this session (${read.source}), and this call can ${sendsTo(sink)} (${sink.class})`;
   return `${pair}, so it asks at every level while the Ask before touching credentials check is on.`;
 }
 

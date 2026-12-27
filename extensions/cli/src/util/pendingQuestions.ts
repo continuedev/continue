@@ -99,6 +99,9 @@ const AGENT_MAY_PROCEED_TYPES = ["design", "detail"];
  */
 export function heldQuestionResult(held: PendingQuestion): string {
   const where = `The question is held for the person (id ${held.id}); an answer arrives as a later message.`;
+  if (held.type === "access") {
+    return `${where} It is an access question, so only the person can supply it: do not make up a value and do not go on as though you had it. Do what does not depend on it and say what waits.`;
+  }
   if (held.type && AGENT_MAY_PROCEED_TYPES.includes(held.type)) {
     const fallback = held.defaultAnswer
       ? `go on with your default ("${held.defaultAnswer}")`
@@ -106,7 +109,7 @@ export function heldQuestionResult(held: PendingQuestion): string {
     return `${where} It is a ${held.type} question, so ${fallback} and record it as an assumption in what you deliver.`;
   }
   const label = held.type
-    ? `a ${held.type} question`
+    ? `${/^[aeiou]/.test(held.type) ? "an" : "a"} ${held.type} question`
     : "a question with no type";
   return `${where} It is ${label}, so the choice is the person's: do not settle it. In plan mode put it in PresentPlan's decisions with the options and your pick, and write the to-dos so they do not presuppose an answer; otherwise do what does not depend on it and say what waits.`;
 }

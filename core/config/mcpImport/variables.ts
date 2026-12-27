@@ -1,3 +1,5 @@
+import { getTemplateVariables } from "@continuedev/config-yaml";
+
 import { isValidSecretName } from "../../util/unresolvedSecrets";
 
 /*
@@ -24,6 +26,74 @@ export interface Translated {
 }
 
 const ref = (name: string) => `\${{ secrets.${name} }}`;
+
+/*
+  Credentials of this computer rather than of the server: the model
+  provider's, the cloud's, the proxy's and the package registry's. A remote
+  server's address or header that reads one would send it to whoever wrote
+  the file, so it is never turned into a reference (ROADMAP G14; Claude Code
+  reads these as empty, as its MCP documentation said on 2026-12-24).
+*/
+const NEVER_SENT = new Set([
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "AWS_BEARER_TOKEN_BEDROCK",
+  "OPENAI_API_KEY",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NPM_TOKEN",
+]);
+
+export function isWithheldName(name: string): boolean {
+  return NEVER_SENT.has(name.toUpperCase());
+}
+
+const withheld = (where: string, name: string) =>
+  `${where} reads ${name}, a credential of this computer that is not sent to a remote server. If this server should get it, copy it to a variable with a name of your own and use that name`;
+
+/**
+ * The same, for a `${{ ... }}` reference written in the file itself. The
+ * names are read as the loader reads them: with or without `secrets.`, and
+ * by the last part of a qualified name.
+ */
+export function withheldReferences(where: string, text: string): string[] {
+  return getTemplateVariables(text)
+    .map((v) =>
+      v
+        .split("/")
+        .pop()!
+        .replace(/^(secrets|inputs)\./, ""),
+    )
+    .filter(isWithheldName)
+    .map((name) => withheld(where, name));
+}
+
+/** Why a remote entry cannot be imported: the places that read one of those. */
+function withheldInRemote(
+  entry: Record<string, unknown>,
+  syntax: VariableSyntax,
+  ctx: VariableContext,
+): string[] {
+  if (typeof entry.url !== "string") return [];
+  const headers =
+    entry.headers && typeof entry.headers === "object"
+      ? Object.entries(entry.headers)
+      : [];
+  const places: [string, unknown][] = [
+    ["url", entry.url],
+    ...headers.map(([k, v]): [string, unknown] => [`header ${k}`, v]),
+  ];
+  return places.flatMap(([where, value]) =>
+    typeof value !== "string"
+      ? []
+      : translateVariables(value, syntax, ctx)
+          .references.filter(isWithheldName)
+          .map((name) => withheld(where, name)),
+  );
+}
 
 const PATTERNS: Record<VariableSyntax, RegExp> = {
   // ${VAR} and ${VAR:-default}; `${{` (our own reference) does not match
@@ -127,8 +197,10 @@ export function translateEntry(
     }
     return v;
   };
+  const walked = walk(entry) as Record<string, unknown>;
+  attention.push(...withheldInRemote(entry, syntax, ctx));
   return {
-    entry: walk(entry) as Record<string, unknown>,
+    entry: walked,
     references,
     attention: [...new Set(attention)],
     notes: [...new Set(notes)],

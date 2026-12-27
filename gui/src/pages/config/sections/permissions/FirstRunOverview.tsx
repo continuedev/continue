@@ -76,7 +76,7 @@ export function FirstRunOverview({ onDismiss }: { onDismiss: () => void }) {
       <div
         className="mt-2 flex flex-wrap gap-1"
         role="list"
-        aria-label="The four levels"
+        aria-label={`The ${levelsOfArea("tools").length} levels`}
         data-testid="permissions-intro-levels"
       >
         {levelsOfArea("tools").map((level) => {

@@ -18,6 +18,8 @@ export interface PendingActionSummaryProps {
   /** Why the call waits or was refused, in full. */
   note?: string;
   rule?: string;
+  /** The tool changed after the card was opened; said above the reason. */
+  changedNote?: string;
   testId: string;
   /**
    * Keep the reason in sight above the buttons (28 px) of a call that is
@@ -39,6 +41,7 @@ export function PendingActionSummary({
   tool,
   note,
   rule,
+  changedNote,
   testId,
   pinNote,
 }: PendingActionSummaryProps) {
@@ -160,7 +163,7 @@ export function PendingActionSummary({
         </p>
       )}
 
-      {note && (
+      {(note || changedNote) && (
         <p
           className={
             pinNote
@@ -169,7 +172,12 @@ export function PendingActionSummary({
           }
           data-testid={`policy-note-${testId}`}
         >
-          {maskCommandForDisplay(note)}
+          {changedNote && (
+            <span className="block" data-testid={`changed-note-${testId}`}>
+              {maskCommandForDisplay(changedNote)}
+            </span>
+          )}
+          {note && maskCommandForDisplay(note)}
           {rule && (
             <>
               {" "}

@@ -42,7 +42,7 @@ import { userNotice } from "./util/userNotice.js";
 
 /** How a request was priced, for `trackUsage`. */
 export interface TrackHow {
-  /** Priced at the fallback rate: the session total becomes an estimate */
+  /** Priced from token counts made here: the total becomes an estimate */
   estimated?: boolean;
   /** The price used, so the per-model price source matches the total */
   pricedAs?: CostBreakdown | null;
@@ -254,8 +254,8 @@ class SessionManager {
    * Bedrock request whose whole prompt was a cache write reports
    * `inputTokens` 0 and still counts its write here. Without a provider the
    * provider's count is taken as the whole input. `estimated` marks a cost
-   * priced at the fallback rate (no price table for the model): the session
-   * total is then an estimate and is shown as one.
+   * priced from token counts made here: the session total is then an estimate
+   * and is shown as one. A model with no price passes `pricedAs: null`.
    */
   trackUsage(
     cost: number,
@@ -263,7 +263,7 @@ class SessionManager {
     provider?: string,
     model?: string,
     /**
-     * `true` (or `estimated`): priced at the fallback rate. `pricedAs`: the
+     * `true` (or `estimated`): the total is an estimate. `pricedAs`: the
      * price the caller used, so the per-model source matches the total.
      */
     how: boolean | TrackHow = false,

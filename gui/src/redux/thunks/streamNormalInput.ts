@@ -84,6 +84,7 @@ import {
   setSentToolList,
   setToolGenerated,
   dropPhantomToolCalls,
+  endWait,
   streamUpdate,
 } from "../slices/sessionSlice";
 import { ThunkApiType } from "../store";
@@ -135,6 +136,7 @@ import { refuseWithheldCalls } from "./refuseWithheldCalls";
 import { refuseUnreadableTextToolCalls } from "./refuseUnreadableTextToolCalls";
 import { ToolCheckClock } from "./toolCheck";
 import { resolveUnknownToolCalls } from "./resolveUnknownToolCalls";
+import { noteWait, STOPPED, untilStopped } from "./turnWaits";
 import {
   recordToolCallEvidence,
   ReplyEvidenceMeta,
@@ -174,16 +176,26 @@ export const streamNormalInput = createAsyncThunk<
       console.error(message, JSON.stringify(getState(), null, 2));
       throw new Error(message);
     }
+    // Stop, or a new session, while the request is being prepared
+    const turnSignal = getState().session.streamAborter.signal;
     // The session's environment, gathered once by core and frozen with the
     // session (the system line, the shell sentence and the first-message block)
     if (needsSessionEnvironment(getState())) {
-      await ensureSessionEnvironment(getState, dispatch, extra.ideMessenger);
+      await untilStopped(
+        turnSignal,
+        ensureSessionEnvironment(getState, dispatch, extra.ideMessenger),
+      );
+      if (turnSignal.aborted) return;
     }
     recordEnvironmentNotices(getState, dispatch);
     // On a message the person typed: the editor's state and the running
     // commands, when they changed since they were last told
     if (needsTurnContext(getState())) {
-      await recordTurnContext(getState, dispatch, extra.ideMessenger);
+      await untilStopped(
+        turnSignal,
+        recordTurnContext(getState, dispatch, extra.ideMessenger),
+      );
+      if (turnSignal.aborted) return;
     }
     const state = getState();
     const selectedChatModel = selectSelectedChatModel(state);
@@ -294,10 +306,23 @@ export const streamNormalInput = createAsyncThunk<
     // The task list goes last, after the history and after the conversation's
     // cache point, so a change to it leaves the cached prefix untouched (see
     // core/util/taskPlan.ts). It is not part of the cache key above.
-    const precompiledRes = await extra.ideMessenger.request("llm/compileChat", {
-      messages: taskListMessage ? [...messages, taskListMessage] : messages,
-      options: completionOptions,
-    });
+    const precompiledRes = await untilStopped(
+      turnSignal,
+      noteWait(
+        dispatch,
+        "compile",
+        "compile",
+        extra.ideMessenger.request("llm/compileChat", {
+          messages: taskListMessage ? [...messages, taskListMessage] : messages,
+          options: completionOptions,
+        }),
+      ),
+    );
+    if (precompiledRes === STOPPED) {
+      // The request may never answer; its record goes with the turn
+      dispatch(endWait("compile"));
+      return;
+    }
 
     if (precompiledRes.status === "error") {
       if (precompiledRes.error.includes("Not enough context")) {

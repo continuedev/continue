@@ -1,3 +1,4 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import { programName } from "./destinations";
 import { skipWrapperFlags } from "./wrapperWords";
 
@@ -43,7 +44,10 @@ const SHELLS = new Set([
   "tcsh",
   "pwsh",
   "powershell",
+  "cmd",
 ]);
+/** cmd's flags for a command in the arguments (`//c` from Git Bash). */
+const CMD_PROGRAM = /^\/{1,2}[ck]$/i;
 const SCRIPTING =
   /^(python[\d.]*|perl|ruby|node|nodejs|php|lua|deno|bun|rscript)$/;
 /** Run what they are given, as text: they do not read it from a pipe. */
@@ -65,8 +69,6 @@ const WRAPPERS = new Set([
 const OWN_PROGRAM = /^-(c|e|m|p|f|file|command|encodedcommand|ec)$/i;
 const DOTNET_DOWNLOAD =
   /\bDownload(?:String|Data|File)(?:Async)?\s*\(|\bInvoke-(?:WebRequest|RestMethod)\b/i;
-
-const MAX_DEPTH = 6;
 
 interface Segment {
   /** Raw text, quotes kept */
@@ -216,7 +218,7 @@ function isFetcher(s: Simple | undefined): s is Simple {
 
 /** Does the text start a download anywhere inside it, in any nesting? */
 function fetchesInside(text: string, depth: number): boolean {
-  if (depth > MAX_DEPTH) return true;
+  if (depth > COMMAND_LIMITS.fetchDepth) return true;
   if (DOTNET_DOWNLOAD.test(text) && /\bNet\.WebClient\b|\bDownload/i.test(text))
     return true;
   for (const seg of splitSegments(text)) {
@@ -250,6 +252,7 @@ function runsPipedInput(s: Simple): boolean {
     }
     if (a === "-" || a === "-s" || a === "/dev/stdin") return true;
     if (OWN_PROGRAM.test(a)) return false;
+    if (s.program === "cmd" && CMD_PROGRAM.test(a)) return false;
     if (a === "-o" || a === "-O" || a === "-W" || a === "-X") {
       skipNext = true;
       continue;
@@ -262,6 +265,7 @@ function runsPipedInput(s: Simple): boolean {
 /** Does this program run text given in its arguments, so a download inside them is run? */
 function runsArgumentText(s: Simple): boolean {
   if (EVALUATORS.has(s.program)) return true;
+  if (s.program === "cmd") return s.args.some((a) => CMD_PROGRAM.test(a));
   return (
     isInterpreter(s.program) &&
     s.args.some((a) => OWN_PROGRAM.test(a) && !/^-(m|f|file|p)$/i.test(a))
@@ -360,7 +364,7 @@ function runsFile(s: Simple, files: string[]): boolean {
 }
 
 function hasFetchAndRun(text: string, depth: number): boolean {
-  if (depth > MAX_DEPTH) return true;
+  if (depth > COMMAND_LIMITS.fetchDepth) return true;
   const segs = splitSegments(text);
   const simples = segs.map((s) => simpleOf(s.text));
   for (let i = 0; i < segs.length; i++) {
@@ -381,6 +385,15 @@ function hasFetchAndRun(text: string, depth: number): boolean {
     }
     // A nested script: `bash -c "curl x | sh"`
     if (s && runsArgumentText(s)) {
+      // cmd reads the rest of its line as the command, quoted or not
+      const from = s.args.findIndex((a) => CMD_PROGRAM.test(a));
+      if (s.program === "cmd" && from >= 0) {
+        const line = s.args
+          .slice(from + 1)
+          .join(" ")
+          .replace(/\^/g, "");
+        if (hasFetchAndRun(line, depth + 1)) return true;
+      }
       for (const a of s.args) {
         if (/\s/.test(a) && hasFetchAndRun(a, depth + 1)) return true;
       }
@@ -422,7 +435,39 @@ function hasFetchAndRun(text: string, depth: number): boolean {
   return false;
 }
 
+/**
+ * The command with its unquoted braces opened up, so that what a brace group or
+ * a script block holds is read as commands of its own. Undefined without any.
+ */
+function withoutBraces(command: string): string | undefined {
+  let out = "";
+  let quote = "";
+  let found = false;
+  /** The last character that is not a blank: reading it off `out` copies it */
+  let last = "";
+  let before = "";
+  for (const c of command) {
+    if (quote) {
+      if (c === quote) quote = "";
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else if (c === "{" || c === "}") {
+      found = true;
+      // A pipe into a group goes to what the group holds
+      const piped = last === "|" || (last === "&" && before === "|");
+      out += c === "{" && piped ? " " : "\n";
+      continue;
+    }
+    out += c;
+    if (!/\s/.test(c)) [before, last] = [last, c];
+  }
+  return found ? out : undefined;
+}
+
 /** Whether the command downloads something and runs it. */
 export function fetchAndRunHit(command: string): boolean {
-  return hasFetchAndRun(command, 0);
+  if (hasFetchAndRun(command, 0)) return true;
+  // A second reading that only adds: the braces as written were read above
+  const opened = withoutBraces(command);
+  return opened !== undefined && hasFetchAndRun(opened, 0);
 }

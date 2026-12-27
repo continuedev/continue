@@ -16,6 +16,7 @@ import { QueuedMessages } from "./QueuedMessages.js";
 
 interface StaticChatContentProps {
   showIntroMessage: boolean;
+  loadError?: Error;
   config?: AssistantUnrolled;
   model?: ModelConfig;
   mcpService?: MCPService;
@@ -36,6 +37,7 @@ interface StaticChatContentProps {
 
 export const StaticChatContent: React.FC<StaticChatContentProps> = ({
   showIntroMessage,
+  loadError,
   config,
   model,
   mcpService,
@@ -110,6 +112,7 @@ export const StaticChatContent: React.FC<StaticChatContentProps> = ({
           key="intro"
           config={config}
           model={model}
+          loadError={loadError}
           mcpService={mcpService}
           organizationName={organizationName}
         />,
@@ -144,6 +147,7 @@ export const StaticChatContent: React.FC<StaticChatContentProps> = ({
     showIntroMessage,
     config,
     model,
+    loadError,
     mcpService,
     organizationName,
     processedChatHistory,

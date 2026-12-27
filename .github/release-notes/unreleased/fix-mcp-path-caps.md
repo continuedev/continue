@@ -1,0 +1,9 @@
+## Fixes
+
+- An MCP call now asks about a path outside the workspace wherever it sits in the arguments. A path nested more than four objects or arrays deep, or placed after 64 other paths, was not looked at, so the call ran without asking at every permission level.
+- A path in an object inside an array under a path-like name (`files: [{ path: ... }]`), and one the tool's schema marks as a path inside an array of objects, is now checked as well.
+- An MCP call with more arguments than are checked (over a million values, or over 2,000 different paths) is treated like one that names a path outside the workspace: it asks, and the message says that not all of the arguments were examined.
+- An MCP path written to look like a URL (`ab://../../secret.txt`, `http://../../secret.txt`) is now checked as the relative path it also is. It was taken for a web address and not looked at, though Windows, and any server that joins it to a folder, opens the file two folders up.
+- A relative path with more `..` than there are folders above the workspace (`..\..\..\..\Windows\win.ini`) now asks on a Windows workspace whose paths are not followed on disk. It was treated as inside the workspace.
+- A path the MCP tool's schema marks is now found wherever the schema marks it: in an array of arrays, a tuple (`prefixItems`, a list in `items`), `additionalProperties` and `patternProperties`, an object inside `anyOf`, `oneOf` or `allOf`, and behind a `$ref` to the schema's own `$defs`.
+- Checking an MCP call with many paths no longer reads the disk once for every folder of every path. Two thousand new files under one deep new folder took about 15 seconds to check and now take well under one. A call whose paths would take more than 20,000 reads of the disk to follow asks instead, and the message says that not all of it was examined.

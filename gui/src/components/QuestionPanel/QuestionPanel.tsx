@@ -260,7 +260,7 @@ export function QuestionPanel() {
     if (!neverAsk || !fileUri || !fileDecisions) return;
     if (fileDecisions.every((d) => d.answer)) return;
     let cancelled = false;
-    void autoAnswerPlanFile(ideMessenger.ide, fileUri)
+    void autoAnswerPlanFile(ideMessenger.ide, fileUri, true)
       .then((answers) => {
         if (cancelled || answers.length === 0) return;
         const source = `Questions: ${policyLevelLabel("questions", level)}`;

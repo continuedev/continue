@@ -45,6 +45,7 @@ import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
 import { findToolCallById, logToolUsage } from "../util";
 import { requestContextStart } from "../util/buildChatRequest";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
+import { noteWait } from "./turnWaits";
 
 export const callToolById = createAsyncThunk<
   void,
@@ -145,7 +146,7 @@ export const callToolById = createAsyncThunk<
     endTurn = !!clientEndTurn && !clientToolError;
   } else {
     // Tool is called on core side
-    const result = await extra.ideMessenger.request("tools/call", {
+    const request = extra.ideMessenger.request("tools/call", {
       toolCall: toolCallState.toolCall,
       // The outside-paths check is off: the file tools may leave the workspace
       ...(allowOutsideWorkspaceOf(getState())
@@ -158,6 +159,7 @@ export const callToolById = createAsyncThunk<
       // The session whose fetched pages the web tools read
       sessionId: getState().session.id,
     });
+    const result = await noteWait(dispatch, toolCallId, "call", request);
     // Ended by the person while it ran (Stop): the call is cancelled, and
     // what comes back, an abort or a late result, is not used
     if (

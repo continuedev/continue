@@ -61,6 +61,8 @@ export interface AutoReviewRequest {
   planMode?: boolean;
   /** As EvaluateInput.readOnlyTool: the surface's word that the tool only reads */
   readOnlyTool?: boolean;
+  /** As EvaluateInput.sentLines */
+  sentLines?: number;
 }
 
 export interface AutoReviewReply {
@@ -112,6 +114,8 @@ export interface AutoReviewDeps {
   trustedDomains?: readonly string[];
   /** The person's own `toolPermissions.auto.environment.envNames`, and nothing else. */
   envNames?: EnvNameOptions;
+  /** The person's own `toolPermissions.auto.environment.largeChangeLines`, and nothing else. */
+  largeChangeLines?: number;
   /**
    * `toolPermissions.auto.reviewerPrompt` from the person's own config.yaml
    * and nothing else (userReviewerPrompt.ts). `v3` is the tightened prompt;
@@ -172,6 +176,8 @@ export async function autoReviewToolCall(
     shell: deps.shell,
     trustedDomains: deps.trustedDomains,
     envNames: deps.envNames,
+    largeChangeLines: deps.largeChangeLines,
+    sentLines: req.sentLines,
     ...(req.planMode ? { planMode: true } : {}),
     ...(req.readOnlyTool ? { readOnlyTool: true } : {}),
     ...tainted,

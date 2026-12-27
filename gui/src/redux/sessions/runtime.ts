@@ -62,6 +62,8 @@ export const SESSION_FIELD_SCOPE = {
   promptProgress: "runtime",
   recoveryHold: "runtime",
   retryNotice: "runtime",
+  preparing: "runtime",
+  pendingWaits: "runtime",
   streamActivity: "runtime",
   answeredRoute: "runtime",
   isPruned: "runtime",

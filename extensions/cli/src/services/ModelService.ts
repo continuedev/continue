@@ -154,7 +154,9 @@ export class ModelService
 
         const llmApi = createLlmApi(selectedModel, authConfig);
         if (!llmApi) {
-          throw new Error(`Failed to initialize LLM with ${modelSource} model`);
+          throw new Error(
+            `Failed to initialize LLM. Model "${selectedModel.name}" (provider "${selectedModel.provider}") could not be started: check its provider:, model: and apiKey: in config.yaml.`,
+          );
         }
 
         return {

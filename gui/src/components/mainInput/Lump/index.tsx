@@ -5,6 +5,7 @@ import {
   LumpToolbar,
   useLumpToolbarKind,
 } from "./LumpToolbar/LumpToolbar";
+import { OverdueWaits } from "./OverdueWaits";
 import { SessionControls } from "./SessionControls";
 
 /**
@@ -36,6 +37,8 @@ export function Lump() {
         </div>
         {/* What the agent is doing now, one entry for each action */}
         <CurrentActions />
+        {/* A request that has not answered, with what can be done */}
+        <OverdueWaits />
       </div>
     </div>
   );

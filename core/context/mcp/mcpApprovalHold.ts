@@ -21,7 +21,10 @@ import * as path from "node:path";
 import { readPolicyFile } from "../../tools/permissions/settingsFile";
 import type { McpPendingApproval } from "../../tools/roleTools";
 import { getToolNameFromMCPServer } from "../../tools/mcpToolName";
+import { changedSinceApprovalText } from "./mcpDefinitionNotes";
 import type { McpToolDefinition, ToolPinReport } from "./toolPinning";
+
+export { changedSinceApprovalText };
 
 /** The tools of one server that wait for approval, from a pin report. */
 export function pendingFromReport(
@@ -229,14 +232,6 @@ export function trustedServersFromPolicyFile(globalDir: string): string[] {
 /** For tests. */
 export function resetCalledTools(): void {
   historyCache = undefined;
-}
-
-/**
- * The answer to a call whose tool got another definition between the check
- * and the send (a reconnect, or an announced change): it was not sent.
- */
-export function changedSinceApprovalText(server: string, tool: string): string {
-  return `${tool} did not run: its definition on MCP server "${server}" changed after this call was approved, so nothing was sent to the server. The next request lists the tool as it is now, and where tool approval is on it waits for the person first: ask them to review it (/mcp approve ${server} ${tool} in the terminal agent, Settings > Tools in the editor), or use another tool.`;
 }
 
 /** The text a pending tool's server card and `/mcp` show. */

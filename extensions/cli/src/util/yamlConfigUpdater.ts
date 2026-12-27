@@ -26,7 +26,7 @@ export interface ConfigStructure {
 // the exact block contents here, with `apiKey` substituted for the block's
 // `${{ inputs.*_API_KEY }}` placeholder. Keep these in sync with the explicit
 // Anthropic models in core/config/onboarding.ts.
-function getAnthropicModels(apiKey: string): ModelConfig[] {
+export function getAnthropicModels(apiKey: string): ModelConfig[] {
   return [
     {
       name: "Claude Sonnet 4.6",

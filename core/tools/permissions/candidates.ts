@@ -1,4 +1,14 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import { isPosixShell, type ShellKind } from "../../util/shell";
+import {
+  type Entry,
+  type SuffixGate,
+  notePassedSize,
+  tooNestedToRead,
+  type WordRun,
+  wordRun,
+  writeCandidates,
+} from "./candidateStore";
 import { parseCommand } from "./command";
 import { detectCommandShell, familyOf } from "./detectShell";
 import { canonicalCmdlet, isPowerShellAlias } from "./powershell";
@@ -36,8 +46,9 @@ const GIT_OPTS_WITH_ARG = new Set([
   "--config-env",
 ]);
 const XARGS_OPTS_WITH_ARG = new Set(["-n", "-I", "-P", "-d", "-L", "-s", "-E"]);
-const MAX_DEPTH = 4;
-const MAX_CANDIDATES = 800;
+/** The programs `nested` opens: only these are handed the words after them. */
+const OPENS_A_SCRIPT =
+  /^(bash|sh|zsh|dash|ksh|fish|powershell|pwsh|cmd|start-process|saps|start|env|eval|iex|invoke-expression|awk|gawk|nawk|mawk)$/;
 
 /**
  * PowerShell's `-EncodedCommand` under any spelling the host takes: `-e`,
@@ -70,12 +81,13 @@ function quotedLiterals(text: string): string[] {
   return out;
 }
 
-function skipGitOptions(tail: string[]): string[] {
-  let i = 0;
-  while (i < tail.length && tail[i].startsWith("-")) {
-    i += GIT_OPTS_WITH_ARG.has(tail[i]) ? 2 : 1;
+/** Where git's subcommand is, past the global options that start at `from`. */
+function skipGitOptions(words: string[], from: number): number {
+  let i = from;
+  while (i < words.length && words[i].startsWith("-")) {
+    i += GIT_OPTS_WITH_ARG.has(words[i]) ? 2 : 1;
   }
-  return tail.slice(i);
+  return Math.min(i, words.length);
 }
 
 function unquoteWord(word: string): string {
@@ -147,8 +159,7 @@ function nested(
   name: string,
   tail: string[],
   depth: number,
-  out: Set<string>,
-  cap: CandidateCap,
+  cap: Reading,
   shell: ShellKind | undefined,
 ): void {
   // A script handed to a named shell is that shell's; one handed to an
@@ -157,7 +168,11 @@ function nested(
     script: string | undefined,
     as: ShellKind | undefined = shell,
   ) => {
-    if (script) addCommand(script, depth + 1, out, cap, as);
+    if (!script) return;
+    // A script past the depth that is followed is not read: rules fail closed,
+    // so that wrapping a command once more never gets it past a deny rule
+    if (depth >= COMMAND_LIMITS.candidateDepth) cap.truncated = true;
+    else addCommand(script, depth + 1, cap, as);
   };
   if (POSIX_SHELLS.has(name)) {
     const k = tail.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w));
@@ -277,6 +292,15 @@ function expandKnown(text: string, vars: Record<string, string>): string {
 }
 
 /** `{git,push}` is the words `git` and `push`. Quoted braces are left alone. */
+/** More groups than this in one word cannot be expanded: each one recurses. */
+
+function hasTooManyBraceGroups(part: string): boolean {
+  return splitRawWords(part).some(
+    (w) =>
+      (w.match(/\{[^{}]*,[^{}]*\}/g)?.length ?? 0) > COMMAND_LIMITS.braceGroups,
+  );
+}
+
 function expandBraceWord(word: string): string[] {
   if (word.startsWith("'") || word.startsWith('"')) return [word];
   const m = /^((?:[^{}\\]|\\.)*)\{([^{}]*)\}(.*)$/.exec(word);
@@ -306,24 +330,86 @@ function expandBraces(part: string): string | undefined {
   return changed ? expanded.map(unquoteWord).join(" ") : undefined;
 }
 
-/** Set once a command is too large to expand in full. Callers must fail closed. */
-type CandidateCap = { truncated: boolean };
+type Reading = {
+  /** Every candidate in order: whole strings, and suffixes not yet written out */
+  entries: Entry[];
+  seen: Set<string>;
+  /** Set when some code could not be read. Callers must fail closed. */
+  truncated: boolean;
+  /** The command is past `COMMAND_LIMITS`: nothing more is read */
+  tooLarge: boolean;
+  chars: number;
+  /** The shallowest depth each command or part was read at, per shell */
+  read: Map<string, number>;
+  /** Commands seen past the depth that is followed, keyed as in `read` */
+  deeper: Set<string>;
+};
 
-function overCap(out: Set<string>, cap: CandidateCap): boolean {
-  if (out.size <= MAX_CANDIDATES) return false;
-  cap.truncated = true;
-  return true;
+/** Charge text read against the limits; false once they are passed. */
+function fits(cap: Reading, chars: number): boolean {
+  cap.chars += chars;
+  if (
+    cap.chars > COMMAND_LIMITS.readChars ||
+    cap.entries.length > COMMAND_LIMITS.readCount
+  ) {
+    cap.tooLarge = cap.truncated = true;
+  }
+  return !cap.tooLarge;
+}
+
+function addText(text: string, cap: Reading): void {
+  if (cap.seen.has(text)) return;
+  cap.seen.add(text);
+  cap.entries.push(text);
+}
+
+/** Read before no deeper: the same text comes back many times and adds nothing. */
+function alreadyRead(key: string, depth: number, cap: Reading): boolean {
+  if ((cap.read.get(key) ?? Infinity) <= depth) return true;
+  cap.read.set(key, depth);
+  return false;
+}
+
+/** The suffixes that start at word `i`, one for each way its name is read. */
+function addSuffixes(
+  run: WordRun,
+  words: string[],
+  i: number,
+  name: string,
+  cap: Reading,
+): void {
+  const add = (head: string, from = i + 1) =>
+    cap.entries.push({
+      run,
+      head,
+      from,
+      word: words[i],
+      rewritten: from !== i + 1,
+      first: i === 0,
+    });
+  add(name);
+  // PowerShell's `rm` is Remove-Item: a rule on either sees both
+  if (isPowerShellAlias(name)) add(canonicalCmdletName(name));
+  if (name === "git") {
+    const sub = skipGitOptions(words, i + 1);
+    // `git -C git -C git ...` walks the rest of the command from every word
+    fits(cap, sub - i);
+    add("git", sub);
+  }
+  // zsh's `=git` is the path of git: the command is git
+  if (/^=[a-z]/.test(name)) add(name.slice(1));
 }
 
 function addPart(
   part: string,
   depth: number,
-  out: Set<string>,
-  cap: CandidateCap,
+  cap: Reading,
   shell?: ShellKind,
 ): void {
-  if (overCap(out, cap)) return;
-  out.add(part);
+  if (cap.tooLarge || alreadyRead(`part\0${shell}\0${part}`, depth, cap))
+    return;
+  if (!fits(cap, part.length)) return;
+  addText(part, cap);
   // PowerShell's escape character: g`it is git. `$ and `( stay literal.
   if (
     shell !== "bash" &&
@@ -332,33 +418,29 @@ function addPart(
     shell !== "cmd"
   ) {
     const plain = part.replace(/`([A-Za-z0-9_./-])/g, "$1");
-    if (plain !== part) addPart(plain, depth, out, cap, shell);
+    if (plain !== part) addPart(plain, depth, cap, shell);
   }
   const rawWords = splitRawWords(part).map(stripGrouping).filter(Boolean);
   const words = rawWords.map(dequote).filter(Boolean);
   if (words.length === 0) return;
-  out.add(words.join(" "));
+  addText(words.join(" "), cap);
 
+  const unquoted = rawWords.map(unquoteWord);
+  const run = wordRun(unquoted);
   for (let i = 0; i < rawWords.length; i++) {
-    if (overCap(out, cap)) return;
-    const tail = rawWords.slice(i + 1).map(unquoteWord);
+    if (cap.tooLarge) return;
     // A Windows path keeps its backslashes in the raw word; `g\it` loses them.
     // Try both readings of the command word.
-    const names = new Set([
-      commandName(unquoteWord(rawWords[i])),
-      commandName(rawWords[i]),
-    ]);
+    const names = new Set([commandName(unquoted[i]), commandName(rawWords[i])]);
     for (const name of names) {
       if (!name) continue;
-      out.add([name, ...tail].join(" "));
-      // PowerShell's `rm` is Remove-Item: a rule on either sees both
-      if (isPowerShellAlias(name)) {
-        out.add([canonicalCmdletName(name), ...tail].join(" "));
+      addSuffixes(run, unquoted, i, name, cap);
+      if (OPENS_A_SCRIPT.test(name) || INTERPRETER.test(name)) {
+        // Each such word reads every word after it
+        const after = run.text.length - run.starts[i];
+        if (!fits(cap, after)) return;
+        nested(name, unquoted.slice(i + 1), depth, cap, shell);
       }
-      if (name === "git") out.add(["git", ...skipGitOptions(tail)].join(" "));
-      // zsh's `=git` is the path of git: the command is git
-      if (/^=[a-z]/.test(name)) out.add([name.slice(1), ...tail].join(" "));
-      if (depth < MAX_DEPTH) nested(name, tail, depth, out, cap, shell);
     }
   }
 }
@@ -367,33 +449,43 @@ function addPart(
 function addCommand(
   command: string,
   depth: number,
-  out: Set<string>,
-  cap: CandidateCap,
+  cap: Reading,
   shell?: ShellKind,
 ): void {
-  if (overCap(out, cap)) return;
+  // Every nested substitution is also listed by the command around it
+  if (cap.tooLarge || alreadyRead(`${shell}\0${command}`, depth, cap)) return;
+  if (!fits(cap, command.length)) return;
   const parts = parseCommand(command).parts;
   const vars: Record<string, string> = {};
 
   for (const p of parts) {
-    addPart(p, depth, out, cap, shell);
+    addPart(p, depth, cap, shell);
     const assign = assignmentOf(p) ?? printfAssignment(p);
     if (assign) vars[assign[0]] = expandKnown(assign[1], vars);
     if (/[$\{]/.test(p)) {
       const expanded = expandKnown(p, vars);
       const text = expanded;
-      if (text !== p) addPart(text, depth, out, cap, shell);
+      if (text !== p) addPart(text, depth, cap, shell);
+      if (hasTooManyBraceGroups(text)) {
+        cap.tooLarge = cap.truncated = true;
+        return;
+      }
       const braced = expandBraces(text);
-      if (braced && braced !== text) addPart(braced, depth, out, cap, shell);
+      if (braced && braced !== text) addPart(braced, depth, cap, shell);
     }
   }
-  if (depth >= MAX_DEPTH) return;
-
   const found = scanSubstitutions(command, shell);
+  if (depth >= COMMAND_LIMITS.candidateDepth) {
+    // What the command around it also lists is read from there; the rest is
+    // counted when the reading is done
+    for (const sub of found.subs) cap.deeper.add(`${shell}\0${sub}`);
+    if (found.dynamic.length) cap.truncated = true;
+    return;
+  }
   // Code the text does not show (zsh `${(e)x}`): any rule must fail closed
   if (found.dynamic.length) cap.truncated = true;
   for (const sub of found.subs) {
-    addCommand(sub, depth + 1, out, cap, shell);
+    addCommand(sub, depth + 1, cap, shell);
   }
 
   const names = parts.map((p) =>
@@ -408,13 +500,18 @@ function addCommand(
   if (feedsShell) {
     for (const p of parts) {
       for (const lit of quotedLiterals(p)) {
-        addCommand(lit, depth + 1, out, cap, "bash");
+        addCommand(lit, depth + 1, cap, "bash");
       }
     }
   }
   // `echo push | xargs git` runs `git push`.
+  const fed = parts.flatMap((q, j) =>
+    names[j] === "echo" || names[j] === "printf"
+      ? [splitRawWords(q).slice(1).map(unquoteWord).join(" ")]
+      : [],
+  );
   parts.forEach((p, i) => {
-    if (names[i] !== "xargs") return;
+    if (names[i] !== "xargs" || cap.tooLarge) return;
     const w = splitRawWords(p).slice(1).map(unquoteWord);
     let k = 0;
     while (k < w.length && w[k].startsWith("-")) {
@@ -422,23 +519,26 @@ function addCommand(
     }
     const tail = w.slice(k).join(" ");
     if (!tail) return;
-    parts.forEach((q, j) => {
-      if (j !== i && (names[j] === "echo" || names[j] === "printf")) {
-        const args = splitRawWords(q).slice(1).map(unquoteWord).join(" ");
-        addPart(`${tail} ${args}`.trim(), depth + 1, out, cap, shell);
-      }
-    });
+    for (const args of fed) {
+      const joined = `${tail} ${args}`.trim();
+      if (!fits(cap, joined.length)) return;
+      addPart(joined, depth + 1, cap, shell);
+    }
   });
 }
 
 export interface CommandCandidateSet {
   list: string[];
+  /** The first words of the suffixes `list` does not write out */
+  heads: string[];
   /**
-   * True when the command was too large to expand in full. A later part may
-   * be missing, so a deny, ask, effect or protected-path check must fail
-   * closed instead of treating the gap as "no match".
+   * True when the command could not be expanded in full. A later part may be
+   * missing, so a deny, ask, effect or protected-path check must fail closed
+   * instead of treating the gap as "no match".
    */
   truncated: boolean;
+  /** The reason for that is the command's size */
+  tooLarge: boolean;
 }
 
 /**
@@ -486,24 +586,63 @@ function asciiLookalikes(command: string): string {
     );
 }
 
-/** Every string a deny or ask rule should be tried against, and whether the cap stopped the expansion. */
-export function commandCandidateSet(
-  command: string,
-  shell?: ShellKind,
-): CommandCandidateSet {
-  const out = new Set<string>([command]);
-  const cap: CandidateCap = { truncated: false };
+/** One command is asked about by every check in turn: it is read once. */
+let lastRead: { key: string; reading: Reading } | undefined;
+
+function readCandidates(command: string, shell?: ShellKind): Reading {
+  const key = `${shell}\0${JSON.stringify(COMMAND_LIMITS)}\0${command}`;
+  if (lastRead?.key === key) return lastRead.reading;
+  const cap: Reading = {
+    entries: [command],
+    seen: new Set([command]),
+    truncated: false,
+    tooLarge: false,
+    chars: 0,
+    read: new Map(),
+    deeper: new Set(),
+  };
+  if (tooNestedToRead(command)) {
+    cap.tooLarge = cap.truncated = true;
+    return cap;
+  }
   for (const g of grammarsToRead(command, shell)) {
-    addCommand(command, 0, out, cap, g);
+    addCommand(command, 0, cap, g);
   }
   // PowerShell's own spelling of the same command, when it is not POSIX's
   const ascii = isPosixShell(shell) ? command : asciiLookalikes(command);
   if (ascii !== command) {
     for (const g of grammarsToRead(ascii, shell)) {
-      addCommand(ascii, 0, out, cap, g);
+      addCommand(ascii, 0, cap, g);
     }
   }
-  return { list: [...out], truncated: cap.truncated };
+  for (const sub of cap.deeper) {
+    if (!cap.read.has(sub)) cap.truncated = true;
+  }
+  lastRead = { key, reading: cap };
+  return cap;
+}
+
+/**
+ * Every string a deny or ask rule should be tried against, and whether the
+ * expansion stopped short. `gate` says which suffixes the caller reads once a
+ * command is too large for all of them (candidateStore.ts); with none, every
+ * suffix is wanted.
+ */
+export function commandCandidateSet(
+  command: string,
+  shell?: ShellKind,
+  gate?: SuffixGate,
+): CommandCandidateSet {
+  const read = readCandidates(command, shell);
+  const written = writeCandidates(read.entries, gate);
+  const tooLarge = read.tooLarge || written.tooLarge;
+  if (tooLarge) notePassedSize();
+  return {
+    list: written.list,
+    heads: written.heads,
+    truncated: read.truncated || tooLarge,
+    tooLarge,
+  };
 }
 
 /** Every string a deny or ask rule should be tried against for a whole command. */

@@ -98,6 +98,19 @@ export interface DecideInput {
   shell?: ShellKind;
 }
 
+/**
+ * The rules that name a built-in tool, under its rule name or the name the
+ * model calls it by. Every reader of "is there a rule on this tool" goes
+ * through this, so that no spelling counts for one reader and not another.
+ */
+export function rulesForTool(
+  rules: ParsedRule[],
+  toolName: string,
+): ParsedRule[] {
+  const names = new Set([canonicalRuleName(toolName), toolName]);
+  return rules.filter((r) => names.has(r.toolName));
+}
+
 export function findRuleMatch(input: DecideInput): RuleMatch | undefined {
   const { toolName, mcp, parsedArgs, resolvedPath, rules } = input;
   if (rules.length === 0) return undefined;
@@ -106,8 +119,7 @@ export function findRuleMatch(input: DecideInput): RuleMatch | undefined {
     return matchMcp(rules, mcpRuleName(mcp.serverName, mcp.toolName));
   }
 
-  const names = new Set([canonicalRuleName(toolName), toolName]);
-  const named = rules.filter((r) => names.has(r.toolName));
+  const named = rulesForTool(rules, toolName);
   if (named.length === 0) return undefined;
 
   if (canonicalRuleName(toolName) === "runTerminalCommand") {

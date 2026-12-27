@@ -9,21 +9,26 @@ import { buildTaskPlan } from "./taskPlan.js";
 /**
  * The answers for a plan's open decisions (present_plan `decisions`): each
  * takes its labelled option, else the model's pick, else its first option.
- * Decisions already answered are left alone.
+ * Decisions already answered are left alone. An `access` decision is left open
+ * for the person, unless nobody is asked at all (Delegate), when it gets
+ * NOBODY_CAN_SUPPLY.
  */
 export function autoAnswerDecisions(
   decisions: readonly {
     question: string;
     options?: string[];
     pick?: string;
+    type?: string;
     answer?: string;
   }[],
+  nobodyIsAsked = false,
 ): { question: string; answer: string }[] {
   return decisions
     .filter((d) => !d.answer?.trim())
+    .filter((d) => nobodyIsAsked || d.type !== "access")
     .map((d) => ({
       question: d.question,
-      answer: autoAnswerFor(d.options, d.pick).text,
+      answer: autoAnswerFor(d.options, d.pick, d.type).text,
     }));
 }
 
@@ -35,11 +40,12 @@ export function autoAnswerDecisions(
  */
 export function autoAnswerPlanText(
   markdown: string,
+  nobodyIsAsked = false,
 ):
   | { ok: true; text: string; answers: { question: string; answer: string }[] }
   | { ok: false; error: string } {
   const doc = parsePlanFile(markdown);
-  const answers = autoAnswerDecisions(doc.decisions);
+  const answers = autoAnswerDecisions(doc.decisions, nobodyIsAsked);
   if (answers.length === 0) return { ok: true, text: markdown, answers };
   const built = buildTaskPlan(doc.items, { reset: true, updatedBy: "user" });
   if (!built.ok) {

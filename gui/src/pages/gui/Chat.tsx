@@ -84,6 +84,7 @@ import {
 import { streamEditThunk } from "../../redux/thunks/edit";
 import { loadLastSession } from "../../redux/thunks/session";
 import { streamResponseThunk } from "../../redux/thunks/streamResponse";
+import { selectTurnBusy } from "../../redux/thunks/turnWaits";
 import { keepReplacedTurns } from "../../redux/thunks/editCopy";
 import ResumeResponse from "../../components/StepContainer/ResumeResponse";
 import { ToolCallDiv } from "./ToolCallDiv";
@@ -250,7 +251,7 @@ export function Chat() {
       const isToolRunning = selectCurrentToolCalls(stateSnapshot).some(
         (tc) => tc.status === "calling",
       );
-      if (stateSnapshot.session.isStreaming || isToolRunning) {
+      if (selectTurnBusy(stateSnapshot) || isToolRunning) {
         if (index === undefined && !isCurrentlyInEdit) {
           dispatch(enqueueMessage({ editorState, modifiers }));
           editorToClearOnSend?.commands.clearContent(false);
@@ -381,7 +382,7 @@ export function Chat() {
     (ids: string[]) => {
       const state = reduxStore.getState();
       const isAgentWorking =
-        state.session.isStreaming ||
+        selectTurnBusy(state) ||
         selectCurrentToolCalls(state).some(
           (tc) =>
             tc.status === "generating" ||

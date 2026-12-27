@@ -1001,6 +1001,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     {
       settings: import("../tools/permissions/settingsFile").PolicyFileSettings;
       notices: string[];
+      /** The person's own `largeChangeLines`; absent means the default */
+      largeChangeLines?: number;
     },
   ];
   "policy/save": [

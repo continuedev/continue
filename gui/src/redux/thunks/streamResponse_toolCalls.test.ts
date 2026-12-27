@@ -257,6 +257,7 @@ describe("streamResponseThunk - tool calls", () => {
     expect(actionTypes).toEqual([
       "chat/streamResponse/pending",
       "chat/streamWrapper/pending",
+      "session/startPreparing",
       "session/submitEditorAndInitAtIndex",
       "session/resetNextCodeBlockToApplyIndex",
       "symbols/updateFromContextItems/pending",
@@ -266,10 +267,12 @@ describe("streamResponseThunk - tool calls", () => {
       "session/setAppliedRulesAtIndex",
       "session/setActive",
       "session/setInlineErrorMessage",
+      "session/startWait",
+      "session/endWait",
+      "symbols/updateFromContextItems/fulfilled",
       "session/setIsPruned",
       "session/setContextPercentage",
       "session/noteStreamSent",
-      "symbols/updateFromContextItems/fulfilled",
       "session/streamUpdate",
       "session/streamUpdate",
       "session/noteStreamEnded",
@@ -280,6 +283,8 @@ describe("streamResponseThunk - tool calls", () => {
       "session/noteToolCheckStep",
       "chat/callTool/pending",
       "session/setToolCallCalling",
+      "session/startWait",
+      "session/endWait",
       "session/updateToolCallOutput",
       "session/acceptToolCall",
       "chat/streamAfterToolCall/pending",
@@ -291,6 +296,8 @@ describe("streamResponseThunk - tool calls", () => {
       "session/setAppliedRulesAtIndex",
       "session/setActive",
       "session/setInlineErrorMessage",
+      "session/startWait",
+      "session/endWait",
       "session/setIsPruned",
       "session/setContextPercentage",
       "session/noteStreamSent",
@@ -457,6 +464,7 @@ describe("streamResponseThunk - tool calls", () => {
       ...initialState,
       session: {
         ...initialState.session,
+        pendingWaits: [],
         sentToolList: expect.anything(),
         history: [
           {
@@ -745,6 +753,7 @@ describe("streamResponseThunk - tool calls", () => {
     expect(actionTypes).toEqual([
       "chat/streamResponse/pending",
       "chat/streamWrapper/pending",
+      "session/startPreparing",
       "session/submitEditorAndInitAtIndex",
       "session/resetNextCodeBlockToApplyIndex",
       "symbols/updateFromContextItems/pending",
@@ -754,10 +763,12 @@ describe("streamResponseThunk - tool calls", () => {
       "session/setAppliedRulesAtIndex",
       "session/setActive",
       "session/setInlineErrorMessage",
+      "session/startWait",
+      "session/endWait",
+      "symbols/updateFromContextItems/fulfilled",
       "session/setIsPruned",
       "session/setContextPercentage",
       "session/noteStreamSent",
-      "symbols/updateFromContextItems/fulfilled",
       "session/streamUpdate",
       "session/streamUpdate",
       "session/noteStreamEnded",
@@ -768,6 +779,8 @@ describe("streamResponseThunk - tool calls", () => {
       "session/noteToolCheckStep",
       "chat/callTool/pending",
       "session/setToolCallCalling",
+      "session/startWait",
+      "session/endWait",
       "session/updateToolCallOutput",
       "session/acceptToolCall",
       "chat/streamAfterToolCall/pending",
@@ -779,6 +792,8 @@ describe("streamResponseThunk - tool calls", () => {
       "session/setAppliedRulesAtIndex",
       "session/setActive",
       "session/setInlineErrorMessage",
+      "session/startWait",
+      "session/endWait",
       "session/setIsPruned",
       "session/setContextPercentage",
       "session/noteStreamSent",
@@ -1071,6 +1086,10 @@ describe("streamResponseThunk - tool calls", () => {
         payload: undefined,
       },
       {
+        type: "session/startPreparing",
+        payload: undefined,
+      },
+      {
         type: "session/submitEditorAndInitAtIndex",
         payload: {
           editorState: mockEditorState,
@@ -1135,6 +1154,23 @@ describe("streamResponseThunk - tool calls", () => {
         payload: undefined,
       },
       {
+        type: "session/startWait",
+        payload: expect.objectContaining({ id: "compile" }),
+      },
+      {
+        type: "session/endWait",
+        payload: "compile",
+      },
+      {
+        type: "symbols/updateFromContextItems/fulfilled",
+        meta: {
+          arg: [],
+          requestId: expect.any(String),
+          requestStatus: "fulfilled",
+        },
+        payload: undefined,
+      },
+      {
         type: "session/setIsPruned",
         payload: false,
       },
@@ -1145,15 +1181,6 @@ describe("streamResponseThunk - tool calls", () => {
       {
         type: "session/noteStreamSent",
         payload: expect.any(Object),
-      },
-      {
-        type: "symbols/updateFromContextItems/fulfilled",
-        meta: {
-          arg: [],
-          requestId: expect.any(String),
-          requestStatus: "fulfilled",
-        },
-        payload: undefined,
       },
       {
         type: "session/streamUpdate",
@@ -1400,6 +1427,7 @@ describe("streamResponseThunk - tool calls", () => {
       ...initialState,
       session: {
         ...initialState.session,
+        pendingWaits: [],
         sentToolList: expect.anything(),
         history: [
           {
@@ -1652,6 +1680,10 @@ describe("streamResponseThunk - tool calls", () => {
         payload: undefined,
       },
       {
+        type: "session/startPreparing",
+        payload: undefined,
+      },
+      {
         type: "session/submitEditorAndInitAtIndex",
         payload: {
           editorState: mockEditorState,
@@ -1716,6 +1748,23 @@ describe("streamResponseThunk - tool calls", () => {
         payload: undefined,
       },
       {
+        type: "session/startWait",
+        payload: expect.objectContaining({ id: "compile" }),
+      },
+      {
+        type: "session/endWait",
+        payload: "compile",
+      },
+      {
+        type: "symbols/updateFromContextItems/fulfilled",
+        meta: {
+          arg: [],
+          requestId: expect.any(String),
+          requestStatus: "fulfilled",
+        },
+        payload: undefined,
+      },
+      {
         type: "session/setIsPruned",
         payload: false,
       },
@@ -1726,15 +1775,6 @@ describe("streamResponseThunk - tool calls", () => {
       {
         type: "session/noteStreamSent",
         payload: expect.any(Object),
-      },
-      {
-        type: "symbols/updateFromContextItems/fulfilled",
-        meta: {
-          arg: [],
-          requestId: expect.any(String),
-          requestStatus: "fulfilled",
-        },
-        payload: undefined,
       },
       {
         type: "session/streamUpdate",
@@ -1952,6 +1992,14 @@ describe("streamResponseThunk - tool calls", () => {
         payload: { toolCallId: "tool-approval-flow-1" },
       },
       {
+        type: "session/startWait",
+        payload: expect.anything(),
+      },
+      {
+        type: "session/endWait",
+        payload: expect.anything(),
+      },
+      {
         type: "session/updateToolCallOutput",
         payload: {
           toolCallId: "tool-approval-flow-1",
@@ -2034,6 +2082,14 @@ describe("streamResponseThunk - tool calls", () => {
       {
         type: "session/setInlineErrorMessage",
         payload: undefined,
+      },
+      {
+        type: "session/startWait",
+        payload: expect.objectContaining({ id: "compile" }),
+      },
+      {
+        type: "session/endWait",
+        payload: "compile",
       },
       {
         type: "session/setIsPruned",
@@ -2231,6 +2287,7 @@ describe("streamResponseThunk - tool calls", () => {
       ...initialState,
       session: {
         ...initialState.session,
+        pendingWaits: [],
         sentToolList: expect.anything(),
         title: "Session summary",
         history: [

@@ -1,6 +1,15 @@
 import type { ShellKind } from "../../util/shell";
-import { destinationsOf, normalizeHost } from "./destinations";
-import { builtinRuleOn, type BuiltinRuleId } from "./policy";
+import {
+  destinationsOf,
+  normalizeHost,
+  readsDestinations,
+} from "./destinations";
+import { programGate, TOO_LARGE } from "./candidateStore";
+import {
+  builtinRuleOn,
+  LARGE_CHANGE_LINES,
+  type BuiltinRuleId,
+} from "./policy";
 import { commandCandidateSet } from "./candidates";
 import { dependencyCommandHit, dependencyFileHit } from "./dependencyChange";
 import { destructiveCommandHit } from "./destructiveCommands";
@@ -23,8 +32,7 @@ import type { ProtectedHit } from "./protected";
  *                               person set that list in their own config
  */
 
-/** Changed lines in one call above which it asks. */
-export const LARGE_CHANGE_LINES = 300;
+export { LARGE_CHANGE_LINES };
 
 const WRITE_TOOLS_WITH_TEXT = new Set([
   "edit_existing_file",
@@ -76,11 +84,11 @@ export function changedLineCount(
 function writtenLineCount(input: AskProtectionInput): number {
   const { toolName, parsedArgs } = input;
   if (toolName !== "create_new_file") {
-    return changedLineCount(toolName, parsedArgs);
+    return input.sentLines ?? changedLineCount(toolName, parsedArgs);
   }
   const existing = existingLineCount(input.resolvedPath);
   if (existing === undefined) return 0;
-  const written = lineCount(parsedArgs.contents);
+  const written = input.sentLines ?? lineCount(parsedArgs.contents);
   return parsedArgs.append === true ? written : Math.max(written, existing);
 }
 
@@ -97,6 +105,11 @@ export interface AskProtectionInput {
   trustedDomains?: readonly string[];
   /** Changed lines above which `ask-large-change` asks, from the person's own config only. */
   largeChangeLines?: number;
+  /**
+   * Lines of text the call sends, for a surface whose `parsedArgs` do not carry
+   * that text under the names read here (the CLI's Write, Edit and MultiEdit).
+   */
+  sentLines?: number;
   /** The folder a command runs in; lets `npm install <name>` read the nearest package.json */
   cwd?: string;
   /**
@@ -127,6 +140,8 @@ function hostOfUrl(raw: unknown): string | undefined {
   }
 }
 
+const DESTINATION_GATE = programGate(readsDestinations);
+
 /** Hosts a command contacts, and whether some destination could not be read. */
 function commandHosts(
   command: string,
@@ -134,7 +149,13 @@ function commandHosts(
 ): { hosts: string[]; unresolved: boolean } {
   const hosts = new Set<string>();
   let unresolved = false;
-  for (const c of commandCandidateSet(command, shell).list) {
+  const { list, tooLarge } = commandCandidateSet(
+    command,
+    shell,
+    DESTINATION_GATE,
+  );
+  if (tooLarge) unresolved = true;
+  for (const c of list) {
     const d = destinationsOf(c);
     if (d.unresolved.length) unresolved = true;
     for (const dest of d.destinations) hosts.add(dest.host);
@@ -182,12 +203,18 @@ export function askProtectionHit(
 
   if (command !== undefined && on("ask-destructive-commands")) {
     const why = destructiveCommandHit(command, input.shell);
-    if (why) return { kind: "destructive-command", path: why };
+    if (why) {
+      const tooLarge = why === TOO_LARGE;
+      return { kind: "destructive-command", path: why, tooLarge };
+    }
   }
   if (on("ask-dependency-change")) {
     if (command !== undefined) {
       const why = dependencyCommandHit(command, input.shell, input.cwd);
-      if (why) return { kind: "dependency-change", path: why };
+      if (why) {
+        const tooLarge = why === TOO_LARGE;
+        return { kind: "dependency-change", path: why, tooLarge };
+      }
     } else if (ALL_WRITE_TOOLS.has(toolName)) {
       const why = dependencyFileHit(
         str(parsedArgs.filepath),

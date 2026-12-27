@@ -139,13 +139,15 @@ export function mcpNameMatch(pattern: string, toolName: string): boolean {
 
 import type { ShellKind } from "../../util/shell";
 import { commandCandidateSet } from "./candidates";
-import { effectsOfCommand, isEffect } from "./commandSpecs";
+import { anyGate, programGate, type SuffixGate } from "./candidateStore";
+import { effectsOfCommand, hasCommandSpec, isEffect } from "./commandSpecs";
 import {
   destinationsOf,
   hostInNetSet,
   isNetSet,
   normalizeHost,
   programName,
+  readsDestinations,
   type NetSet,
 } from "./destinations";
 import {
@@ -236,16 +238,43 @@ function matchesEffectRule(pattern: string, candidates: string[]): boolean {
 }
 
 /**
+ * Which suffixes a rule's pattern can match, for a command too large to write
+ * all of them out. A glob that starts with text matches only what starts with
+ * it. One that starts with `*` and matches a suffix also matches a longer
+ * candidate that ends with it, so only a suffix no candidate ends with counts.
+ */
+function gateOf(pattern: string): SuffixGate {
+  if (isDestinationPattern(pattern)) return programGate(readsDestinations);
+  if (pattern.startsWith(EFFECT_PREFIX)) return programGate(hasCommandSpec);
+  const literal = /^[^*?]*/.exec(pattern)![0];
+  if (literal) {
+    // Upper case, as a case-insensitive expression compares. As many characters
+    // as the rule has are taken before folding: `ß` folds to two
+    const folded = literal.toUpperCase();
+    return (start) =>
+      start.startOfText(literal.length).toUpperCase() === folded;
+  }
+  if (pattern.startsWith("?")) return () => true;
+  return (start) =>
+    start.rewritten ||
+    !start.word.toUpperCase().endsWith(start.head.toUpperCase());
+}
+
+/**
  * Text the splitter (`parseCommand`) reads one way and a shell another, so an
- * allow rule must not cover it. Each hides a second command inside what the
- * splitter takes for one quoted part:
+ * allow rule must not cover it. In each the splitter and the shell do not
+ * read the same words or commands:
  * - a carriage return on its own, which PowerShell reads as a line end;
+ * - a NUL, where the command handed to a process is cut off;
+ * - a vertical tab, form feed, non-breaking or other Unicode space outside
+ *   quotes, which the splitter folds into a blank and the shell keeps as part
+ *   of a word: `git<NBSP>push` runs no `git`;
  * - `$'...'`, where `\'` does not close the string in bash and zsh;
  * - a comment followed by another line: `echo a #'` then `rm x #'` is two
  *   commands, and the splitter reads the two quotes as one string.
  */
 function splitterMisreads(command: string): boolean {
-  if (/\r(?!\n)/.test(command)) return true;
+  if (/\r(?!\n)|\0/.test(command)) return true;
   let quote: "'" | '"' | null = null;
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
@@ -258,6 +287,7 @@ function splitterMisreads(command: string): boolean {
       i++;
       continue;
     }
+    if (/\s/.test(c) && !" \t\r\n".includes(c)) return true;
     if (c === "$" && command[i + 1] === "'") return true;
     if (
       c === "#" &&
@@ -327,7 +357,14 @@ export function matchTerminalCommand(
 ): RuleMatch | undefined {
   const toolRules = rules.filter((r) => r.toolName === "runTerminalCommand");
   const parsed = parseCommand(command);
-  const { list: candidates, truncated } = commandCandidateSet(command, shell);
+  const patterns = toolRules.flatMap((r) =>
+    r.decision !== "allow" && r.pattern !== undefined ? [r.pattern] : [],
+  );
+  const { list: candidates, truncated } = commandCandidateSet(
+    command,
+    shell,
+    anyGate(...patterns.map(gateOf)),
+  );
   // Deny and ask ignore case: `GIT push` is `git push` on Windows, and a
   // protection must not depend on how a command is capitalised.
   // A command too long to expand in full fails closed: any deny or ask rule

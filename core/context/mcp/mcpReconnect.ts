@@ -18,3 +18,5 @@ export const MCP_RECONNECT_GRACE_MS = 30_000;
  * connecting before it is answered with the server's state.
  */
 export const MCP_CALL_RECONNECT_WAIT_MS = 15_000;
+/** How long a call waits for a tool list the server announced. */
+export const MCP_TOOL_LIST_WAIT_MS = 15_000;

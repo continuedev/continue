@@ -22,7 +22,8 @@ export interface BottomStatusBarProps {
   contextPercentage?: number;
   hasImageInClipboard?: boolean;
   isVerboseMode?: boolean;
-  totalCost?: number;
+  /** The session's cost as text ("$0.1234" or "unspecified") */
+  cost?: string;
 }
 
 export const BottomStatusBar: React.FC<BottomStatusBarProps> = ({
@@ -36,7 +37,7 @@ export const BottomStatusBar: React.FC<BottomStatusBarProps> = ({
   contextPercentage,
   hasImageInClipboard,
   isVerboseMode,
-  totalCost,
+  cost,
 }) => {
   const [_refreshTrigger, setRefreshTrigger] = useState(0);
 
@@ -91,14 +92,14 @@ export const BottomStatusBar: React.FC<BottomStatusBarProps> = ({
             <ContextPercentageDisplay percentage={contextPercentage} />
           </React.Fragment>
         )}
-        {isVerboseMode && totalCost !== undefined && totalCost > 0 && (
+        {isVerboseMode && cost !== undefined && (
           <React.Fragment>
             <Text key="cost-separator" color="dim">
               {" "}
               •{" "}
             </Text>
             <Text key="cost-display" color="dim">
-              Cost: ${totalCost.toFixed(4)}
+              Cost: {cost}
             </Text>
           </React.Fragment>
         )}

@@ -176,8 +176,8 @@ export function matchesToolPattern(
         return wildcardRegex(commandPattern).test(command);
       }
 
-      // Exact command match
-      return command === commandPattern;
+      // Exact command match; the saved rule holds the trimmed command
+      return command.trim() === commandPattern;
     }
     return false;
   }
@@ -221,6 +221,9 @@ export function matchesArguments(
       if (!wildcardRegex(pattern).test(stringValue)) {
         return false;
       }
+    } else if (key === "command" && typeof argValue === "string") {
+      // A saved rule holds the trimmed command (generatePolicyRule)
+      if (argValue.trim() !== pattern) return false;
     } else {
       // Exact match for non-glob patterns (preserve original behavior)
       if (argValue !== pattern) {

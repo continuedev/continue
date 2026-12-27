@@ -1865,3 +1865,51 @@ describe("evaluateTerminalCommandSecurity", () => {
     });
   });
 });
+
+describe("deeply nested command substitution", () => {
+  const nested = (depth: number, inner: string) =>
+    "echo " + "$(echo ".repeat(depth) + `$(${inner})` + ")".repeat(depth);
+
+  // Each level used to be evaluated once for every level above it, so the time
+  // doubled with each one: 20 levels took most of a minute.
+  it("decides 20 levels in a few seconds", { timeout: 20_000 }, () => {
+    const start = Date.now();
+    expect(
+      evaluateTerminalCommandSecurity(
+        "allowedWithoutPermission",
+        nested(20, "ls"),
+      ),
+    ).toBe("allowedWithPermission");
+    expect(Date.now() - start).toBeLessThan(5_000);
+  });
+
+  it("still refuses a critical command at the bottom", () => {
+    expect(
+      evaluateTerminalCommandSecurity(
+        "allowedWithoutPermission",
+        nested(8, "rm -rf /"),
+      ),
+    ).toBe("disabled");
+  });
+
+  it("still refuses a critical command inside backticks inside $()", () => {
+    expect(
+      evaluateTerminalCommandSecurity(
+        "allowedWithoutPermission",
+        "echo $(echo `rm -rf /`)",
+      ),
+    ).toBe("disabled");
+  });
+
+  // A quoted "(" throws the parenthesis count off, so the $( ) around the
+  // backticks is not listed and only the backtick body is
+  it.each([
+    'echo $(echo "(") `echo "$(rm -rf /)"`',
+    'echo $(printf "(") `echo "$(sudo rm -rf /)"`',
+    'x=$(grep -c "(" f); echo `cat "$(rm -rf /)"`',
+  ])("still refuses a critical $( ) inside backticks: %s", (command) => {
+    expect(
+      evaluateTerminalCommandSecurity("allowedWithoutPermission", command),
+    ).toBe("disabled");
+  });
+});

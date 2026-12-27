@@ -299,6 +299,10 @@ describe("streamResponseThunk", () => {
         payload: undefined,
       },
       {
+        type: "session/startPreparing",
+        payload: undefined,
+      },
+      {
         type: "session/submitEditorAndInitAtIndex",
         payload: {
           editorState: mockEditorState,
@@ -363,6 +367,23 @@ describe("streamResponseThunk", () => {
         payload: undefined,
       },
       {
+        type: "session/startWait",
+        payload: expect.objectContaining({ id: "compile" }),
+      },
+      {
+        type: "session/endWait",
+        payload: "compile",
+      },
+      {
+        type: "symbols/updateFromContextItems/fulfilled",
+        meta: {
+          arg: [],
+          requestId: expect.any(String),
+          requestStatus: "fulfilled",
+        },
+        payload: undefined,
+      },
+      {
         type: "session/setInlineErrorMessage",
         payload: {
           kind: "out-of-context",
@@ -375,15 +396,6 @@ describe("streamResponseThunk", () => {
       },
       {
         type: "session/dropTrailingEmptyAssistant",
-        payload: undefined,
-      },
-      {
-        type: "symbols/updateFromContextItems/fulfilled",
-        meta: {
-          arg: [],
-          requestId: expect.any(String),
-          requestStatus: "fulfilled",
-        },
         payload: undefined,
       },
       {
@@ -541,6 +553,7 @@ describe("streamResponseThunk", () => {
       ...initialState,
       session: {
         ...initialState.session,
+        pendingWaits: [],
         sentToolList: expect.anything(),
         title: "Hello",
         history: [
@@ -689,6 +702,10 @@ describe("streamResponseThunk", () => {
         payload: undefined,
       },
       {
+        type: "session/startPreparing",
+        payload: undefined,
+      },
+      {
         type: "session/submitEditorAndInitAtIndex",
         payload: {
           editorState: mockEditorState,
@@ -751,6 +768,14 @@ describe("streamResponseThunk", () => {
       {
         type: "session/setInlineErrorMessage",
         payload: undefined,
+      },
+      {
+        type: "session/startWait",
+        payload: expect.objectContaining({ id: "compile" }),
+      },
+      {
+        type: "session/endWait",
+        payload: "compile",
       },
       {
         type: "symbols/updateFromContextItems/fulfilled",
@@ -887,6 +912,7 @@ describe("streamResponseThunk", () => {
       ...initialState,
       session: {
         ...initialState.session,
+        pendingWaits: [],
         sentToolList: expect.anything(),
         // the failed turn was saved, which titles the session
         title: "Hello",

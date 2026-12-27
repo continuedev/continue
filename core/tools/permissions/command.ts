@@ -116,6 +116,8 @@ export function parseCommand(command: string): ParsedCommand {
 /** Collapse runs of spaces that are not inside quotes. */
 function collapseSpaces(s: string): string {
   let out = "";
+  // Asking the string built so far for its last character copies it each time
+  let last = "";
   let quote: string | null = null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
@@ -125,11 +127,12 @@ function collapseSpaces(s: string): string {
     } else if (c === "'" || c === '"') {
       quote = c;
       out += c;
-    } else if (c === " " && out.endsWith(" ")) {
+    } else if (c === " " && last === " ") {
       continue;
     } else {
       out += c;
     }
+    last = c;
   }
   return out.trim();
 }

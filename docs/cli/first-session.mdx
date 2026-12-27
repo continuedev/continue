@@ -37,7 +37,7 @@ continuous test-connection --provider ollama
 
 It lists the models the endpoint offers; with `--model <id>` it also sends one tool-call probe to that model.
 
-When input is not a terminal (a pipe, a CI job) nothing is asked. If `ANTHROPIC_API_KEY` is set in that case, the key is written into `config.yaml` and the run says `Using ANTHROPIC_API_KEY from environment`.
+No key is asked for when a `config.yaml` exists, and the question can be skipped with Enter. When `ANTHROPIC_API_KEY` is set, it is used from the environment and never written to a file; with no chat model configured, the Claude models are used. When input is not a terminal (a pipe, a CI job) nothing is asked.
 
 ## Send a message
 

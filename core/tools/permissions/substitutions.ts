@@ -1,3 +1,4 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import type { ShellKind } from "../../util/shell";
 
 /**
@@ -48,7 +49,6 @@ interface Out {
 
 const PS_SINGLE = /['‘’‚‛]/;
 const PS_DOUBLE = /["“”„]/;
-const MAX_NEST = 24;
 
 export function scanSubstitutions(
   text: string,
@@ -342,7 +342,7 @@ function scanPosix(
   mode: Mode,
   nest: number,
 ): void {
-  if (nest > MAX_NEST) {
+  if (nest > COMMAND_LIMITS.substitutionNest) {
     out.dynamic.push("substitutions nested too deeply to read");
     return;
   }
@@ -396,7 +396,7 @@ function closeParenPowerShell(s: string, start: number): number {
 }
 
 function scanPowerShell(s: string, out: Out, mode: Mode, nest: number): void {
-  if (nest > MAX_NEST) {
+  if (nest > COMMAND_LIMITS.substitutionNest) {
     out.dynamic.push("subexpressions nested too deeply to read");
     return;
   }

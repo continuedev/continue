@@ -9,6 +9,7 @@ import { resolveRequestedCwd } from "core/tools/implementations/terminalCwd.js";
 import { commandLintGate } from "core/tools/permissions/commandLint.js";
 import { missingBinaryGate } from "core/tools/permissions/missingBinaryGate.js";
 import { modelServerGate } from "core/tools/permissions/modelServerGate.js";
+import { shellCheckOn } from "core/tools/permissions/secretSwitch.js";
 import { stripAnsi } from "core/util/ansi.js";
 import { getCommandExecutor } from "core/util/commandExecutor.js";
 import { decodeCommandOutput } from "core/util/commandOutput.js";
@@ -97,13 +98,15 @@ function currentApiBase(): string | undefined {
   }
 }
 
-// Why a command is not run: its place (WSL) is not there, or the lint
+// Why a command is not run: its place (WSL) is not there, or, with "Check
+// shell commands" turned on, the lint and the missing-program check
 function commandBlocked(command: string): string | undefined {
   const executor = getCommandExecutor();
+  const checkOn = shellCheckOn();
   return (
     executor.unavailable ??
-    commandLintGate(command, executor.shell.kind) ??
-    missingBinaryGate(command, executor) ??
+    commandLintGate(command, executor.shell.kind, process.env, checkOn) ??
+    missingBinaryGate(command, executor, { checkOn }) ??
     modelServerGate(command, executor, currentApiBase())
   );
 }

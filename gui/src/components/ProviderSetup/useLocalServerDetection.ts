@@ -1,9 +1,9 @@
-import type { DetectedLocalServer } from "core/llm/localServers";
+import { DetectedLocalServer, detectedPorts } from "core/llm/localServers";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 
 /**
- * How long the start screen says "Looking…" before it says "None found".
+ * How long the start screen says "Looking…" before it says there is no answer.
  * Core gives each address 1.5 s, twice for one that answers (the listing,
  * then what software it is), so an answer normally arrives within 3 s. An
  * answer that comes later than this is still shown.
@@ -15,6 +15,8 @@ export interface LocalServerDetection {
   status: "idle" | "looking" | "done";
   servers: DetectedLocalServer[];
   error?: string;
+  /** The wait ran out with no answer, so nothing is known yet. */
+  timedOut?: boolean;
   /** Look again. */
   look: () => void;
 }
@@ -41,7 +43,9 @@ export function useLocalServerDetection(
     setState({ status: "looking", servers: [] });
     timer.current = setTimeout(() => {
       if (run.current !== id) return;
-      setState((s) => (s.status === "looking" ? { ...s, status: "done" } : s));
+      setState((s) =>
+        s.status === "looking" ? { ...s, status: "done", timedOut: true } : s,
+      );
     }, LOOK_TIMEOUT_MS);
     void ideMessenger
       .request("models/detectLocal", undefined)
@@ -80,6 +84,22 @@ export function useLocalServerDetection(
 
   return { ...state, look };
 }
+
+/** "127.0.0.1, ports 1234, 8080-8089": everywhere detection looks. */
+export function lookedAt(): string {
+  const runs: number[][] = [];
+  for (const port of detectedPorts()) {
+    const run = runs[runs.length - 1];
+    if (run && port === run[run.length - 1] + 1) run.push(port);
+    else runs.push([port]);
+  }
+  const ports = runs.map((r) =>
+    r.length > 2 ? `${r[0]}-${r[r.length - 1]}` : r.join(", "),
+  );
+  return `127.0.0.1, ports ${ports.join(", ")}`;
+}
+
+export const NO_ANSWER = `No answer after ${LOOK_TIMEOUT_MS / 1000} seconds`;
 
 /** "127.0.0.1:11434" for a server's address, as one would type it. */
 export function hostPort(apiBase: string): string {

@@ -1,3 +1,6 @@
+import { QUESTION_TYPES } from "core/tools/permissions/policy.js";
+import { NOBODY_CAN_SUPPLY } from "core/util/autoAnswer.js";
+
 import { notifyPerson } from "../notify/attention.js";
 import { services } from "../services/index.js";
 import { quizService } from "../services/QuizService.js";
@@ -8,21 +11,6 @@ import {
 } from "../util/pendingQuestions.js";
 
 import { Tool } from "./types.js";
-
-/**
- * What a question is about, as the agent labels it. Recorded for the person
- * and for the Questions level (plans/policy-areas.md); the label never on its
- * own decides who answers.
- */
-export const QUESTION_TYPES = [
-  "access",
-  "irreversible",
-  "security",
-  "cost",
-  "scope",
-  "design",
-  "detail",
-] as const;
 
 export const askQuestionTool: Tool = {
   name: "AskQuestion",
@@ -67,8 +55,16 @@ export const askQuestionTool: Tool = {
     const { question, options, defaultAnswer } = args;
 
     // Questions is Delegate: nobody is asked, in the TUI, headless or serve
-    const auto = answerIfIdgaf({ question, options, pick: defaultAnswer });
+    const auto = answerIfIdgaf({
+      question,
+      options,
+      pick: defaultAnswer,
+      type: args.type,
+    });
     if (auto) {
+      if (args.type === "access") {
+        return `${NOBODY_CAN_SUPPLY} (${auto.source}). Nobody was asked; skip what needs it and say so in your summary.`;
+      }
       return `${auto.line} (${auto.source}). Nobody was asked; go on with it and say so in your summary.`;
     }
 

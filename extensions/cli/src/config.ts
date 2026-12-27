@@ -1,3 +1,5 @@
+import * as path from "path";
+
 import { AssistantUnrolled, ModelConfig } from "@continuedev/config-yaml";
 import {
   BaseLlmApi,
@@ -9,6 +11,7 @@ import {
 } from "@continuedev/openai-adapters";
 
 import { AuthConfig } from "./auth/workos.js";
+import { env } from "./env.js";
 import { logger } from "./util/logger.js";
 
 /**
@@ -90,6 +93,27 @@ function watchFieldFallbacks(): void {
 }
 
 /**
+ * The key a model's requests carry. An Anthropic model with none written uses
+ * ANTHROPIC_API_KEY from the environment (only at Anthropic's own address). A
+ * secret that was not found is refused here: its `${{ secrets.NAME }}` text
+ * would otherwise be sent as the key.
+ */
+function apiKeyFor(model: ModelConfig): string | undefined {
+  const { apiKey } = model;
+  const missing = apiKey?.match(/\$\{\{\s*secrets\.([^}\s]+)\s*\}\}/);
+  if (missing) {
+    const name = missing[1].split("/").pop();
+    throw new Error(
+      `Model "${model.name}" needs the secret ${name}, which is not set on this computer. Set ${name} as an environment variable or add it to ${path.join(env.continueHome, ".env")}.`,
+    );
+  }
+  if (!apiKey && model.provider === "anthropic" && !model.apiBase) {
+    return process.env.ANTHROPIC_API_KEY;
+  }
+  return apiKey;
+}
+
+/**
  * Creates an LLM API instance from a ModelConfig and auth configuration
  */
 export function createLlmApi(
@@ -100,7 +124,7 @@ export function createLlmApi(
   const config: LLMConfig = {
     provider: model.provider as any,
     model: model.model,
-    apiKey: model.apiKey,
+    apiKey: apiKeyFor(model),
     apiBase: model.apiBase,
     requestOptions: model.requestOptions,
     env: model.env,
@@ -125,7 +149,9 @@ export function getLlmApi(
   authConfig: AuthConfig,
 ): [BaseLlmApi, ModelConfig] {
   if (!assistant.models || assistant.models.length === 0) {
-    throw new Error("No models found in the configured assistant");
+    throw new Error(
+      "No models found in the configured assistant. Add one under models: in config.yaml, with name, provider, model and roles: [chat].",
+    );
   }
 
   const model = assistant.models?.find(
@@ -135,7 +161,7 @@ export function getLlmApi(
 
   if (!model) {
     throw new Error(
-      "No models with the chat role found in the configured assistant",
+      "No models with the chat role found in the configured assistant. Add chat to the roles: of one model in config.yaml.",
     );
   }
 
@@ -143,7 +169,7 @@ export function getLlmApi(
 
   if (!llmApi) {
     throw new Error(
-      "Failed to initialize LLM. Please check your configuration.",
+      `Failed to initialize LLM. Model "${model.name}" (provider "${model.provider}") could not be started: check its provider:, model: and apiKey: in config.yaml.`,
     );
   }
 

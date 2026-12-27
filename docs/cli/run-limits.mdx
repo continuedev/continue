@@ -32,7 +32,7 @@ These are this project's own definitions. `--max-turns` and `--max-budget-usd` a
 
 ## Unpriced models
 
-A dollar cap cannot be held on a model the cost table has no price for: its spend would read as unknown. `--max-budget-usd` on such a model is refused at startup with an error naming the model, unless `--budget-allow-unpriced` is given. The same rule applies to the shadow reviewer.
+A dollar cap cannot be enforced on a model with no known price: its cost is unspecified, and no rate is assumed for it. `--max-budget-usd` on such a model is refused at startup with an error naming the model, unless `--budget-allow-unpriced` is given; the run then says on stderr that the cap is not enforced. The same rule applies to the shadow reviewer.
 
 ### OpenRouter models
 

@@ -13,7 +13,9 @@ import { describe, expect, it } from "vitest";
 const STILL_LOCAL = [
   "extensions/cli/src/permissions/askCountdown.ts",
   "extensions/cli/src/permissions/coreRules.ts",
+  "extensions/cli/src/permissions/deadRules.ts",
   "extensions/cli/src/permissions/permissionChecker.ts",
+  "extensions/cli/src/permissions/protectedTarget.ts",
   "gui/src/redux/thunks/evaluateToolPolicies.ts",
 ];
 

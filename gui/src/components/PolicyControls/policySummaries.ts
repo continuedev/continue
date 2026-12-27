@@ -3,9 +3,9 @@ import {
   BUILTIN_RULES,
   DEFAULT_AGENT_DECIDES,
   DEFAULT_MAX_NEW_PLAN_ITEMS,
-  DEFAULT_YOU_DECIDE,
   policyLevelLabel,
   QUESTION_TYPES,
+  youDecideTypes,
   type PolicyLevel,
   builtinIsOn,
   PRESET_FREE_RULES,
@@ -59,7 +59,7 @@ export function builtinRulesSummary(extras: PolicyExtras): FoldSummary {
 /** Plans and questions: the re-plan allowance and how many question kinds stay with the person. */
 export function plansAndQuestionsSummary(extras: PolicyExtras): FoldSummary {
   const items = extras.maxNewPlanItems ?? DEFAULT_MAX_NEW_PLAN_ITEMS;
-  const you = extras.questions?.youDecide ?? DEFAULT_YOU_DECIDE;
+  const you = youDecideTypes(extras.questions?.youDecide);
   const set =
     extras.maxNewPlanItems !== undefined ||
     extras.questions?.youDecide !== undefined ||
@@ -76,7 +76,7 @@ export function whoDecidesCounts(extras: PolicyExtras): {
   level: number;
   set: boolean;
 } {
-  const you = extras.questions?.youDecide ?? DEFAULT_YOU_DECIDE;
+  const you = youDecideTypes(extras.questions?.youDecide);
   const agent = extras.questions?.agentDecides ?? DEFAULT_AGENT_DECIDES;
   return {
     you: you.length,

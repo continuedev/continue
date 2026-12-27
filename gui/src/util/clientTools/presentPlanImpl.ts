@@ -116,7 +116,11 @@ export async function autoAnswerOpenDecisions(
   if (!questionsNeverAsk(level)) return [];
   const source = `Questions: ${policyLevelLabel("questions", level)}`;
   try {
-    const answers = await autoAnswerPlanFile(extras.ideMessenger.ide, fileUri);
+    const answers = await autoAnswerPlanFile(
+      extras.ideMessenger.ide,
+      fileUri,
+      true,
+    );
     answers.forEach(
       (a, i) =>
         void extras.ideMessenger.request("audit/autoAnswer", {

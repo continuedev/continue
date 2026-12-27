@@ -28,6 +28,8 @@ export interface AskWhy {
    * it, and the prompt says so beside the rule.
    */
   ruleStopsAsk: boolean;
+  /** Why the prompt does not offer "always allow" (protectedTarget.ts) */
+  noAlways?: string;
 }
 
 /**

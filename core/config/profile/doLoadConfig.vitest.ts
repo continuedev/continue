@@ -109,6 +109,7 @@ vi.mock("fs", async (importOriginal) => {
   };
 });
 
+import { toolParts } from "../../context/mcp/mcpToolPins";
 import doLoadConfig from "./doLoadConfig.js";
 
 const mockIde = {
@@ -295,6 +296,10 @@ describe("doLoadConfig and an MCP server inside its reconnect grace", () => {
         "decompile",
       ]);
       expect(connected.mcpServerStatuses[0].status).toBe("connected");
+      // What a call to it is approved against (mcpCallApprovals.ts)
+      expect(connected.tools[0].mcpDefinition).toEqual(
+        toolParts(ghidra(false).tools[0]),
+      );
 
       mcp.statuses = [ghidra(true)];
       mcp.shown = [

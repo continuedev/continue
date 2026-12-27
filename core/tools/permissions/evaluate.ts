@@ -19,6 +19,7 @@ import {
   DecisionSource,
   decideToolCall,
   findRuleMatch,
+  rulesForTool,
   type DecideInput,
   type ToolDecision,
 } from "./decide";
@@ -36,9 +37,21 @@ import { parsePermissions, uriToPath } from "./names";
 import { outsideTargetReason } from "./outsideEdits";
 import { onlyReads, planModeVerdict } from "./planMode";
 import { builtinRuleOn } from "./policy";
-import type { ProtectedHit, ProtectedKind } from "./protected";
+import {
+  ARGS_TOO_LARGE_AUTOMATIC_REASON,
+  type ProtectedHit,
+  type ProtectedKind,
+  TOO_LARGE_AUTOMATIC_REASON,
+  TOO_LARGE_REASON,
+  TOO_LARGE_REFUSED_REASON,
+} from "./protected";
+import {
+  notePassedSize,
+  takePassedSize,
+  tooNestedToRead,
+} from "./candidateStore";
 import { findProtected } from "./protectedCall";
-import type { RuleSource, ToolPermissions } from "./rules";
+import type { ParsedRule, RuleSource, ToolPermissions } from "./rules";
 import { runtimeWriteTarget } from "./runtimeWriteTarget";
 import {
   POLICY_FILE_REASON,
@@ -215,6 +228,8 @@ export interface EvaluateInput extends TaintedSessionInput, WebEvaluateInput {
   trustedDomains?: readonly string[];
   /** The person's own `largeChangeLines` (default 300); `ask-large-change` asks above it */
   largeChangeLines?: number;
+  /** As AskProtectionInput.sentLines */
+  sentLines?: number;
   /**
    * Environment variable names the person added to or took off the lists of
    * names that change what a command does (envNames.ts), from their own
@@ -250,6 +265,9 @@ export interface EvaluateInput extends TaintedSessionInput, WebEvaluateInput {
 export function evaluateToolPolicyWithRules(
   input: EvaluateInput,
 ): ToolPolicyResult {
+  takePassedSize();
+  const unread = tooNestedToCheck(input);
+  if (unread) return refuseTooLargeAtAutomatic(input, unread);
   const result = applyWebArea(
     input,
     applyTaintedSessionRule(
@@ -266,13 +284,80 @@ export function evaluateToolPolicyWithRules(
       ),
     ),
   );
-  return holdInPlanMode(
+  return refuseTooLargeAtAutomatic(
     input,
-    applyShellHints(
+    holdInPlanMode(
       input,
-      annotateExemptions(input, applySecretEgressRule(input, result)),
+      applyShellHints(
+        input,
+        annotateExemptions(input, applySecretEgressRule(input, result)),
+      ),
     ),
   );
+}
+
+/**
+ * At Automatic nobody is there to answer, so a command some check could not
+ * read in full is refused rather than asked about: what was not read may be
+ * something that check refuses.
+ */
+function refuseTooLargeAtAutomatic(
+  input: EvaluateInput,
+  result: ToolPolicyResult,
+): ToolPolicyResult {
+  // Read and cleared for every call, so that one never sees another's
+  const passed = takePassedSize() || result.reason === TOO_LARGE_REASON;
+  if (!passed || result.policy === "disabled") return result;
+  if (input.toolName !== "run_terminal_command") return result;
+  if (callLevel(input) !== "automatic") return result;
+  const { rule: _rule, idgafOverride: _override, ...rest } = result;
+  return {
+    ...rest,
+    policy: "disabled",
+    source: "floor",
+    reason: TOO_LARGE_AUTOMATIC_REASON,
+  };
+}
+
+/**
+ * A command the scanners cannot read in bounded time (`tooNestedToRead`) asks
+ * the person. It is refused where something here would have refused: the tool
+ * is off, the floor (the tool's own check reads the whole command, and
+ * refuses one too long for its tokeniser), or a deny rule on commands, which
+ * may be what it breaks. Automatic refuses it whatever it holds.
+ */
+function tooNestedToCheck(input: EvaluateInput): ToolPolicyResult | undefined {
+  const command = input.parsedArgs.command;
+  if (input.toolName !== "run_terminal_command" || !input.tool) return;
+  if (typeof command !== "string" || !tooNestedToRead(command)) return;
+  // A later check that rewrites the reason (a shell hint) must not hide that
+  // the command was not read: Automatic refuses it on this flag
+  notePassedSize();
+  // Any deny rule on the tool may be what the command breaks
+  const denies = rulesForTool(
+    [
+      ...personRules(input),
+      ...parsePermissions({ deny: input.approval?.floor }, "floor"),
+    ],
+    input.toolName,
+  ).some((r) => r.decision === "deny");
+  const floorRefuses =
+    builtinRuleOn(input.approval, "refuse-dangerous-commands") &&
+    (floorMustRefuse(command, input.shell) ||
+      input.tool.evaluateToolCallPolicy?.(
+        input.basePolicy,
+        input.parsedArgs,
+        input.processedArgs,
+      ) === "disabled");
+  const refused =
+    input.basePolicy === "disabled" ||
+    floorRefuses ||
+    (builtinRuleOn(input.approval, "apply-rules") && denies);
+  return applyShellHints(input, {
+    policy: refused ? "disabled" : "allowedWithPermission",
+    source: "floor",
+    reason: refused ? TOO_LARGE_REFUSED_REASON : TOO_LARGE_REASON,
+  });
 }
 
 /**
@@ -436,9 +521,10 @@ function lockPolicyFiles(
     cwd: input.cwd,
     shell: input.shell,
   })?.level;
-  // A scan that gave up cannot say the call is a write: it asks, never refuses.
-  // Nobody is there to say yes at Automatic
-  const refuse = level === "automatic" && !hit.capped;
+  // Nobody is there to say yes at Automatic, and that holds for a scan that
+  // gave up too: what it did not read may be the write, so padding the
+  // arguments must not turn the refusal into a prompt
+  const refuse = level === "automatic";
   const asks = result.policy === "allowedWithPermission";
   if (!refuse && asks && isGuardSource(result.source)) return result;
   // An ask rule that matched would read as a contradiction beside the new reason
@@ -447,8 +533,19 @@ function lockPolicyFiles(
     ...rest,
     policy: refuse ? "disabled" : "allowedWithPermission",
     source: "floor",
-    reason: `${POLICY_FILE_REASON} (${hit.path})`,
+    reason: cappedReason(hit, refuse),
   };
+}
+
+function cappedReason(
+  hit: NonNullable<ReturnType<typeof policyFileHit>>,
+  refuse: boolean,
+): string {
+  if (hit.tooLarge) {
+    return refuse ? TOO_LARGE_AUTOMATIC_REASON : TOO_LARGE_REASON;
+  }
+  if (hit.capped && refuse) return ARGS_TOO_LARGE_AUTOMATIC_REASON;
+  return `${POLICY_FILE_REASON} (${hit.path})`;
 }
 
 /**
@@ -483,8 +580,18 @@ function refuseProfileWrites(
     shell: input.shell,
     home: input.home,
   });
-  // A scan that gave up cannot say the call is a write: it is left as it is
-  if (!hit || hit.capped) return result;
+  // A command too large to read is refused by refuseTooLargeAtAutomatic. An
+  // MCP call whose arguments were not all read is refused here, at Automatic
+  if (!hit || hit.tooLarge) return result;
+  if (hit.capped && !isMcp) return result;
+  if (hit.capped) {
+    return {
+      ...result,
+      policy: "disabled",
+      source: "floor",
+      reason: ARGS_TOO_LARGE_AUTOMATIC_REASON,
+    };
+  }
   return {
     ...result,
     policy: "disabled",
@@ -541,6 +648,7 @@ function firstProtectedHit(
       approval: input.approval,
       trustedDomains: input.trustedDomains,
       largeChangeLines: input.largeChangeLines,
+      sentLines: input.sentLines,
       cwd: input.cwd,
       exempt: exemptionsFor(input),
     }),
@@ -643,6 +751,15 @@ function applySafetyFloor(
     return { evaluated: "disabled", floorOn };
   }
   return { evaluated, floorOn };
+}
+
+/** The person's rules that run for this call, floor rules apart. */
+function personRules(input: EvaluateInput): ParsedRule[] {
+  return input.permissionSources
+    ? Object.entries(input.permissionSources).flatMap(([origin, perms]) =>
+        parsePermissions(perms, origin as RuleSource),
+      )
+    : parsePermissions(input.permissions);
 }
 
 function evaluateRules(input: EvaluateInput): ToolPolicyResult {
@@ -754,11 +871,7 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
     }
   }
 
-  const allRules = input.permissionSources
-    ? Object.entries(input.permissionSources).flatMap(([origin, perms]) =>
-        parsePermissions(perms, origin as RuleSource),
-      )
-    : parsePermissions(input.permissions);
+  const allRules = personRules(input);
   // Then only Always rules are read
   const rules = rulesOn
     ? allRules

@@ -473,15 +473,19 @@ function LevelsStep({
               {QUESTION_TYPE_DESCRIPTIONS[t]}
             </span>
           </span>
-          <select
-            className={selectClass}
-            value={who(t)}
-            onChange={(e) => setWho(t, e.target.value as Who)}
-          >
-            <option value="you">You decide</option>
-            <option value="agent">Agent may decide</option>
-            <option value="level">Questions level decides</option>
-          </select>
+          {t === "access" ? (
+            <span className="shrink-0 text-description">Always you</span>
+          ) : (
+            <select
+              className={selectClass}
+              value={who(t)}
+              onChange={(e) => setWho(t, e.target.value as Who)}
+            >
+              <option value="you">You decide</option>
+              <option value="agent">Agent may decide</option>
+              <option value="level">Questions level decides</option>
+            </select>
+          )}
         </label>
       ))}
     </div>

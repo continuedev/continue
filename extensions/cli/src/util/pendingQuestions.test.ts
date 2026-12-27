@@ -43,6 +43,18 @@ describe("pending questions", () => {
     expect(text).toContain("record it as an assumption");
   });
 
+  it("tells the model not to make up what only the person can supply", () => {
+    const held = holdPendingQuestion({
+      question: "Staging key?",
+      defaultAnswer: "sk-test",
+      type: "access",
+    });
+    const text = heldQuestionResult(held);
+    expect(text).toContain("only the person can supply it");
+    expect(text).toContain("do not make up a value");
+    expect(text).not.toContain("your pick");
+  });
+
   it("treats a question with no type as the person's", () => {
     const held = holdPendingQuestion({ question: "Which one?" });
     expect(heldQuestionResult(held)).toContain(

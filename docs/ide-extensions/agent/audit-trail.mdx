@@ -83,7 +83,7 @@ continuous audit prune [--days <n>] [--dry-run]
 
 ### Suggested rules
 
-`continuous audit suggest` reads asks you answered the same way again and again and prints candidate rules, each with how many times it was allowed or refused, the date range, the agents involved, a risk note, examples and the `continuous permissions add ...` command that would apply it. It changes nothing; applying a rule goes through the [Permissions page](/ide-extensions/agent/permissions-page) confirmation. A pattern needs 3 answers by default (`--min`). The read is bounded: at most 90 days (or your retention, if longer), 32 MB and 100,000 records unless you raise `--max-age-days`, `--max-mb` or `--max-rows`, and the output says when a limit cut the read. `--verbose` also lists candidates that were withheld and why.
+`continuous audit suggest` reads asks you answered the same way again and again and prints candidate rules, each with how many times it was allowed or refused, the date range, the agents involved, a risk note, examples and the `continuous permissions add ...` command that would apply it. It changes nothing; applying a rule goes through the [Permissions page](/ide-extensions/agent/permissions-page) confirmation. A pattern needs 3 answers by default (`--min`). The read is bounded: at most 90 days (or your retention, if longer), 32 MB and 100,000 records unless you raise `--max-age-days`, `--max-mb` or `--max-rows`, and the output says when a limit cut the read. `--verbose` also lists candidates that were withheld and why. Manual does not read allow rules, so for an area set to Manual the output says to raise it to Cautious instead of offering an Always rule.
 
 ## Use figures on the Permissions page
 

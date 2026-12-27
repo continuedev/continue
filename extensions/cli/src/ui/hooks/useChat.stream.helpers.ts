@@ -13,6 +13,10 @@ import { runTurnWithStopHooks } from "../../hooks/lifecycleHooks.js";
 import { notifyPerson } from "../../notify/attention.js";
 import { toolPermissionManager } from "../../permissions/permissionManager.js";
 import { services } from "../../services/index.js";
+import {
+  loadErrorAdvice,
+  modelLoadProblem,
+} from "../../services/modelLoadProblem.js";
 import { getCurrentSession, updateSessionTitle } from "../../session.js";
 
 import { generateSessionTitle } from "./useChat.helpers.js";
@@ -339,33 +343,40 @@ export async function executeStreaming({
   const { streamChatResponse } =
     await import("../../stream/streamChatResponse.js");
 
-  if (model && llmApi) {
-    const runTurn = async (): Promise<string | undefined> => {
-      // The whole history: a compaction keeps it, and the request starts at
-      // its summary (stream/sentHistory.ts). Service-driven streaming;
-      // history updates occur via ChatHistoryService
-      return streamChatResponse(
-        chatHistory,
-        model,
-        llmApi,
-        controller,
-        streamCallbacks,
-      );
-    };
-    // A Stop hook that blocks sends the agent back to work, up to three times
-    // for this message (D4). A turn the person cancelled is not a finished
-    // turn, so no Stop hook runs after it.
-    await runTurnWithStopHooks({
-      runTurn,
-      addUserMessage: addStopHookMessage,
-      notice: (text) => streamCallbacks.onSystemMessage?.(text),
-      cancelled: () => controller.signal.aborted,
+  if (!model || !llmApi) {
+    const problem = modelLoadProblem();
+    streamCallbacks.onSystemMessage?.(
+      problem
+        ? `Your message was not sent: no model is loaded. ${problem.message}\n${loadErrorAdvice(problem)}`
+        : "Your message was not sent: the model is still loading. Send it once the Model line at the top names a model.",
+    );
+    return;
+  }
+  const runTurn = async (): Promise<string | undefined> => {
+    // The whole history: a compaction keeps it, and the request starts at
+    // its summary (stream/sentHistory.ts). Service-driven streaming;
+    // history updates occur via ChatHistoryService
+    return streamChatResponse(
+      chatHistory,
+      model,
+      llmApi,
+      controller,
+      streamCallbacks,
+    );
+  };
+  // A Stop hook that blocks sends the agent back to work, up to three times
+  // for this message (D4). A turn the person cancelled is not a finished
+  // turn, so no Stop hook runs after it.
+  await runTurnWithStopHooks({
+    runTurn,
+    addUserMessage: addStopHookMessage,
+    notice: (text) => streamCallbacks.onSystemMessage?.(text),
+    cancelled: () => controller.signal.aborted,
+  });
+  if (!controller.signal.aborted) {
+    notifyPerson({
+      kind: "turn-finished",
+      durationMs: Date.now() - startedAt,
     });
-    if (!controller.signal.aborted) {
-      notifyPerson({
-        kind: "turn-finished",
-        durationMs: Date.now() - startedAt,
-      });
-    }
   }
 }

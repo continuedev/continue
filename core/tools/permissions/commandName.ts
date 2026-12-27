@@ -273,11 +273,12 @@ function definesCommandName(
   command: string,
   start: number,
   keywords: boolean,
+  seen: Seen,
 ): boolean {
   // the text after an `=` starts a statement only in an assignment (`$x = sal ...`)
   if (command[start - 1] === "=") {
-    const token = /(\S*)\s*$/.exec(command.slice(0, start - 1))?.[1] ?? "";
-    if (!/^[$[@]/.test(token)) return false;
+    seen.tokens ??= tokenStarts(command);
+    if (!/[$[@]/.test(command[seen.tokens[start - 1]] ?? "")) return false;
   }
   const first = statementWord(command, start);
   if (!first) return false;
@@ -289,6 +290,9 @@ function definesCommandName(
   // the rest of the statement, word by word, outside quotes
   let i = first.end;
   while (i < command.length && !/[\n;|]/.test(command[i])) {
+    // An earlier statement start read on from here and found nothing
+    if (seen.clean.has(i)) break;
+    seen.clean.add(i);
     while (i < command.length && /[ \t]/.test(command[i])) i++;
     if (i >= command.length || /[\n;|]/.test(command[i])) break;
     const end = wordEnd(command, i, true);
@@ -299,10 +303,41 @@ function definesCommandName(
   return false;
 }
 
+/** What one command's statement starts share, so none reads the rest again. */
+interface Seen {
+  /** Positions from which no word of the statement writes the alias drive */
+  clean: Set<number>;
+  /** For each end, where the last word before it starts */
+  tokens?: Int32Array;
+}
+
+/** `tokenStarts(text)[end]`: the start of the word `text.slice(0, end)` ends with. */
+function tokenStarts(text: string): Int32Array {
+  const at = new Int32Array(text.length + 1);
+  let start = 0;
+  let blank = true;
+  let last = 0;
+  for (let i = 0; i < text.length; i++) {
+    at[i] = last;
+    if (/\s/.test(text[i])) {
+      blank = true;
+      continue;
+    }
+    if (blank) start = i;
+    blank = false;
+    last = start;
+  }
+  at[text.length] = last;
+  return at;
+}
+
 function powershellHit(command: string, keywords: boolean): string | undefined {
   const starts = statementStarts(command, true);
+  const seen: Seen = { clean: new Set() };
   for (const start of starts) {
-    if (definesCommandName(command, start, keywords)) return REASON_ALIAS;
+    if (definesCommandName(command, start, keywords, seen)) {
+      return REASON_ALIAS;
+    }
   }
   for (const start of starts) {
     let i = start;

@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 
 import { getDisplayableAsciiArt } from "../asciiArt.js";
 import { MCPService } from "../services/MCPService.js";
+import { loadErrorAdvice } from "../services/modelLoadProblem.js";
 import { isModelCapable } from "../utils/modelCapability.js";
 
 import { FirstRunBanner } from "./FirstRunBanner.js";
@@ -14,6 +15,8 @@ import { TipsDisplay, shouldShowTip } from "./TipsDisplay.js";
 interface IntroMessageProps {
   config?: AssistantUnrolled;
   model?: ModelConfig;
+  /** Why no model loaded, when the load failed */
+  loadError?: Error;
   mcpService?: MCPService;
   organizationName?: string;
 }
@@ -28,6 +31,7 @@ const extractRuleNames = (rules: any[] = []): string[] => {
 const IntroMessage: React.FC<IntroMessageProps> = ({
   config,
   model,
+  loadError,
   mcpService,
   organizationName,
 }) => {
@@ -122,6 +126,14 @@ const IntroMessage: React.FC<IntroMessageProps> = ({
           <Text bold>Model:</Text>{" "}
           <Text color="white">{model.name.split("/").pop()}</Text>
         </Text>
+      ) : loadError ? (
+        <Box flexDirection="column">
+          <Text color="blue">
+            <Text bold>Model:</Text> <Text color="red">not loaded</Text>
+          </Text>
+          <Text color="red">{loadError.message}</Text>
+          <Text color="yellow">{loadErrorAdvice(loadError)}</Text>
+        </Box>
       ) : (
         <Text color="blue">
           <Text bold>Model:</Text> <Text color="dim">Loading...</Text>

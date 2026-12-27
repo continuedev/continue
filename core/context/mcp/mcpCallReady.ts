@@ -1,5 +1,8 @@
 import type { McpHealthRecorder } from "./mcpHealth";
-import { MCP_CALL_RECONNECT_WAIT_MS } from "./mcpReconnect";
+import {
+  MCP_CALL_RECONNECT_WAIT_MS,
+  MCP_TOOL_LIST_WAIT_MS,
+} from "./mcpReconnect";
 
 /** What mcpCallReady reads of a connection */
 export interface ReadyConnection {
@@ -54,6 +57,54 @@ export function abortableSleep(
     const timer = setTimeout(done, ms);
     signal?.addEventListener("abort", done, { once: true });
   });
+}
+
+/**
+ * Waits until `latest` answers nothing: true then, false when `signal` aborts
+ * or `ms` passes first.
+ */
+export async function idleWithin(
+  latest: () => Promise<unknown> | undefined,
+  ms: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (!latest()) return true;
+  const stop = new AbortController();
+  const abort = () => stop.abort();
+  if (signal?.aborted) abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  const idle = async () => {
+    while (latest() && !stop.signal.aborted) await latest();
+    return !latest();
+  };
+  try {
+    return await Promise.race([
+      idle(),
+      abortableSleep(ms, stop.signal).then(() => false),
+    ]);
+  } finally {
+    abort();
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
+/** Why a call was not sent while the server's new tool list was not in. */
+export function mcpListPendingError(
+  connection: Pick<ReadyConnection, "options">,
+  toolName: string,
+  stopped: boolean,
+): Error {
+  const name = connection.options.name;
+  if (stopped) {
+    const error = new Error(
+      `${toolName} was stopped while waiting for the MCP server "${name}" to send its changed tool list. Nothing was sent to the server.`,
+    );
+    error.name = "AbortError";
+    return error;
+  }
+  return new Error(
+    `${toolName} did not run: the MCP server "${name}" announced a changed tool list and has not delivered it after ${Math.round(MCP_TOOL_LIST_WAIT_MS / 1000)} s, so the tool could not be compared with what this call was checked against. Nothing was sent to the server. Use another tool for this, or tell the person that "${name}" needs to be restarted from the MCP servers list.`,
+  );
 }
 
 function stoppedWaiting(

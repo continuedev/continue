@@ -10,6 +10,7 @@ import {
   updateHistoryItemAtIndex,
 } from "../slices/sessionSlice";
 import { AppThunkDispatch, RootState } from "../store";
+import { STOPPED, untilStopped } from "./turnWaits";
 import { updateFileSymbolsFromFiles } from "./updateFileSymbols";
 
 /**
@@ -24,6 +25,7 @@ export async function addUserInputToHistory({
   dispatch,
   getState,
   ideMessenger,
+  signal,
 }: {
   editorState: JSONContent;
   modifiers: InputModifiers;
@@ -31,6 +33,8 @@ export async function addUserInputToHistory({
   dispatch: AppThunkDispatch;
   getState: () => RootState;
   ideMessenger: IIdeMessenger;
+  /** Stop while the context is read: the history is left as Stop left it */
+  signal?: AbortSignal;
 }) {
   const state = getState();
   dispatch(submitEditorAndInitAtIndex({ index, editorState }));
@@ -40,7 +44,7 @@ export async function addUserInputToHistory({
     state.config.config.experimental?.defaultContext ?? [];
 
   // Resolve context providers and construct new history
-  const resolved = await resolveEditorContent({
+  const resolving = resolveEditorContent({
     editorState,
     modifiers,
     ideMessenger,
@@ -49,6 +53,10 @@ export async function addUserInputToHistory({
     dispatch,
     getState,
   });
+  const resolved = signal
+    ? await untilStopped(signal, resolving)
+    : await resolving;
+  if (resolved === STOPPED) return STOPPED;
   const { selectedContextItems, selectedCode, content } = resolved;
 
   // symbols for both context items AND selected codeblocks

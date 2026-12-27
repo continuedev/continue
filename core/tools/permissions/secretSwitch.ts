@@ -47,6 +47,15 @@ export function builtinSwitchOff(id: BuiltinRuleId, file?: string): boolean {
   }
 }
 
+/**
+ * The "Check shell commands" setting as it resolves now (off unless turned on,
+ * OPT_IN_RULES). Every caller of the lint and the missing-program check passes
+ * this: the gates themselves have no default.
+ */
+export function shellCheckOn(): boolean {
+  return !builtinSwitchOff("check-shell-commands");
+}
+
 /** The "Commands and secrets" switch, for the secret-file filter. */
 export function secretSwitchOff(file?: string): boolean {
   return builtinSwitchOff("protect-secrets", file);

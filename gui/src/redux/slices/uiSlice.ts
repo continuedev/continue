@@ -99,6 +99,8 @@ export interface PolicyExtras {
   questions?: { youDecide?: QuestionType[]; agentDecides?: QuestionType[] };
   /** Built-in rules by id; absent means on */
   builtin?: Partial<Record<BuiltinRuleId, boolean>>;
+  /** The threshold of `ask-large-change` from config.yaml; absent means the default. Read-only here. */
+  largeChangeLines?: number;
   /**
    * Skip the editor dialog that asks before a permission change is saved.
    * Absent or false: the dialog appears. Does not change an ask before a

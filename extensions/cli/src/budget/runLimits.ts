@@ -191,7 +191,9 @@ export function startRunLimits(
   const userPrices = userPrice
     ? { [`${model.provider}/${model.model}`]: userPrice }
     : undefined;
+  const warn = opts.warn ?? ((m: string) => safeStderr(`${m}\n`));
   const budget = new RunBudget({
+    warn,
     limits,
     model: costModel,
     userPrice,
@@ -201,6 +203,11 @@ export function startRunLimits(
       costSince(start, costMarkOf(getSessionUsage()), { userPrices }).amount,
   });
   setActiveRunBudget(budget);
+  if (limits.maxBudgetUsd !== undefined && !budget.dollarCapActive) {
+    warn(
+      `--max-budget-usd cannot be enforced for ${model.provider}/${model.model}: its price is unspecified. Set pricing: (input and output, US dollars per million tokens) on the model in config.yaml to enforce it.`,
+    );
+  }
   return budget;
 }
 

@@ -401,6 +401,18 @@ describe("the settings beside the levels", () => {
     );
   });
 
+  it("shows access as always yours, with nothing to change", async () => {
+    const ideMessenger = new MockIdeMessenger();
+    const store = setupStore({ ideMessenger });
+    await renderWithProviders(<PolicyCard />, {
+      store,
+      mockIdeMessenger: ideMessenger,
+    });
+    const row = screen.getByTestId("question-type-access");
+    expect(row.textContent).toContain("Always you");
+    expect(row.querySelector("select")).toBeNull();
+  });
+
   it("loads the shared file at startup: levels, switches and the floor", async () => {
     const ideMessenger = new MockIdeMessenger();
     answerProtectionsReads(ideMessenger);

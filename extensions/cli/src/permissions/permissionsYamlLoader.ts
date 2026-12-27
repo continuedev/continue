@@ -95,6 +95,23 @@ export function loadPermissionsYaml(
 }
 
 /**
+ * The argument a `Tool(pattern)` entry is matched against: the tool's real
+ * parameter name (see each tool's schema). Edit and MultiEdit take file_path;
+ * Write and Read take filepath.
+ */
+export const TOOL_ARG_KEYS: Readonly<Record<string, string>> = {
+  Write: "filepath",
+  Edit: "file_path",
+  MultiEdit: "file_path",
+  Read: "filepath",
+  List: "dirpath",
+  Search: "pattern",
+  Bash: "command",
+  Fetch: "url",
+  Diff: "path",
+};
+
+/**
  * Parses a pattern string into a ToolPermissionPolicy
  * Supports formats like:
  * - "Write" -> { tool: "Write", permission }
@@ -121,21 +138,7 @@ export function parseToolPattern(
   if (args) {
     const trimmedArgs = args.trim();
     if (trimmedArgs) {
-      // The key is the tool's real parameter name (see each tool's schema).
-      // Edit and MultiEdit take file_path; Write and Read take filepath.
-      const toolArgMappings: Record<string, string> = {
-        Write: "filepath",
-        Edit: "file_path",
-        MultiEdit: "file_path",
-        Read: "filepath",
-        List: "dirpath",
-        Search: "pattern",
-        Bash: "command",
-        Fetch: "url",
-        Diff: "path",
-      };
-
-      const argKey = toolArgMappings[normalizedName] || "pattern";
+      const argKey = TOOL_ARG_KEYS[normalizedName] || "pattern";
       policy.argumentMatches = {
         [argKey]: trimmedArgs,
       };

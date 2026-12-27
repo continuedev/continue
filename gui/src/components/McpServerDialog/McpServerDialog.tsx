@@ -44,6 +44,11 @@ import {
 } from "./LocalEnvFields";
 import { LocalServerFolder } from "./LocalServerFolder";
 import {
+  McpApproveAtAdd,
+  type TestedDefinition,
+  testedSignature,
+} from "./McpApproveAtAdd";
+import {
   type ArgRow,
   checkName,
   draftFromForm,
@@ -443,6 +448,9 @@ export function McpServerDialog({
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState<"test" | "save">();
   const [outcome, setOutcome] = useState<ProbeOutcome>();
+  /** What the last test that connected listed, and whether Save approves it. */
+  const [tested, setTested] = useState<TestedDefinition>();
+  const [approve, setApprove] = useState(true);
   const [saveError, setSaveError] = useState<{
     text: string;
     suggestion?: string;
@@ -562,6 +570,7 @@ export function McpServerDialog({
       folder: f.folder,
     }));
     setOutcome(undefined);
+    setTested(undefined);
     setSaveError(undefined);
     setShowErrors(false);
   };
@@ -666,6 +675,7 @@ export function McpServerDialog({
   const runTest = async () => {
     setBusy("test");
     setOutcome(undefined);
+    setTested(undefined);
     try {
       const draft = draftFromForm(form);
       const res = await ideMessenger.request("mcp/probe", {
@@ -678,6 +688,17 @@ export function McpServerDialog({
           ? { timeoutMs: draft.connectionTimeoutMs }
           : {}),
       });
+      const answer = res.status === "success" ? res.content : undefined;
+      if (!editing && answer?.ran && answer.result.ok) {
+        const { tools } = answer.result;
+        setTested({
+          signature: testedSignature(form),
+          tools: tools.map((t) => t.name),
+          flagged: tools
+            .filter((t) => t.instructionLike.length > 0)
+            .map((t) => t.name),
+        });
+      }
       setOutcome(
         res.status === "success"
           ? describeProbe(res.content, {
@@ -729,7 +750,15 @@ export function McpServerDialog({
         "It starts once you trust this folder's configuration: the editor asks because the file changed.",
       );
     }
-    if (!editing) {
+    if (r.approved) {
+      const { tools, waiting } = r.approved;
+      parts.push(
+        `Approved ${tools.length} tool${tools.length === 1 ? "" : "s"}${tools.length ? `: ${tools.join(", ")}` : ""}. A tool it adds or changes later waits for your approval.`,
+      );
+      if (waiting.length) {
+        parts.push(`Waiting for approval on its card: ${waiting.join(", ")}.`);
+      }
+    } else if (!editing) {
       parts.push(
         "Saved is not the same as on: its tools are not offered to the model until you approve them. When it connects, its card shows Approve all.",
       );
@@ -749,6 +778,9 @@ export function McpServerDialog({
             scope: form.scope,
             ...(form.scope === "project" && folder
               ? { folder: folder.dir }
+              : {}),
+            ...(approve && tested?.signature === testedSignature(form)
+              ? { approveTools: true }
               : {}),
           });
       if (res.status !== "success") {
@@ -1441,6 +1473,14 @@ export function McpServerDialog({
         </div>
 
         {outcome && <OutcomePanel outcome={outcome} onFix={applyFix} />}
+        {tested && (
+          <McpApproveAtAdd
+            form={form}
+            tested={tested}
+            approve={approve}
+            onApprove={setApprove}
+          />
+        )}
         {busy === "test" && (
           <p className="m-0 text-xs text-description" role="status">
             {form.kind === "command"

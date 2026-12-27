@@ -532,6 +532,13 @@ export type SessionState = {
    */
   retryNotice?: RetryNoticeState;
   /**
+   * From Enter until the request is handed to the model: the turn can be
+   * stopped, and a message typed now waits in the queue
+   */
+  preparing?: PreparingState;
+  /** Requests to the extension that have not answered yet */
+  pendingWaits?: PendingWait[];
+  /**
    * The current model request's clock, for the activity line above the input
    * (util/streamActivity.ts): when it was sent, when the last batch of the
    * stream arrived and when the stream ended. Not saved.
@@ -675,6 +682,27 @@ export interface QueuedMessage {
 export interface RetryNoticeState extends RetryNotice {
   /** When the wait ends (client clock): the notice's arrival plus `waitMs` */
   deadline: number;
+  /**
+   * The webview itself waits, between two requests (streamThunkWrapper): the
+   * turn is not streaming, Stop ends the wait and "Retry now" cuts it short
+   */
+  local?: boolean;
+}
+
+/** A request to the extension the turn waits on (thunks/turnWaits.ts) */
+export interface PendingWait {
+  /** The tool call's id, or "compile" */
+  id: string;
+  kind: "compile" | "call";
+  /** When the person is next told that it has not answered (client clock) */
+  askAt: number;
+}
+
+/** See SessionState.preparing */
+export interface PreparingState {
+  since: number;
+  /** The person's message is in the history, so Stop takes it back from there */
+  messageAdded?: boolean;
 }
 
 /** See SessionState.streamActivity */
@@ -793,7 +821,7 @@ export const sessionSlice = createSlice({
     },
     clearDanglingMessages: (
       state,
-      action: PayloadAction<TurnInterruption | "steered" | undefined>,
+      action: PayloadAction<TurnInterruption | "steered" | "retry" | undefined>,
     ) => {
       // This is used during cancellation
       // After the last user or tool message, we can have thinking and or valid assitant message (content or generated tool calls) OR nothing.
@@ -812,8 +840,13 @@ export const sessionSlice = createSlice({
       // dropped and sent again. Both used to pass no marker, so a steer was
       // treated as a retry and took the person's message out of the history.
       const steered = action?.payload === "steered";
+      // "retry" is a retry too, sent from the transcript: the message is
+      // not put back in the input, where it could be sent a second time
+      const retried = action?.payload === "retry";
       const interruption =
-        action?.payload === "steered" ? undefined : action?.payload;
+        action?.payload === "steered" || action?.payload === "retry"
+          ? undefined
+          : action?.payload;
 
       const lastUserOrToolIdx = findLastIndex(
         state.history,
@@ -879,7 +912,7 @@ export const sessionSlice = createSlice({
         const lastMsg = state.history[lastUserOrToolIdx];
         const lastRole = lastMsg.message.role as "user" | "tool";
         if (lastRole === "user") {
-          state.mainEditorContentTrigger = lastMsg.editorState;
+          if (!retried) state.mainEditorContentTrigger = lastMsg.editorState;
           state.history = state.history.slice(0, lastUserOrToolIdx);
         } else {
           state.history = state.history.slice(0, lastUserOrToolIdx + 1);
@@ -980,6 +1013,7 @@ export const sessionSlice = createSlice({
       }
 
       state.isStreaming = true;
+      if (state.preparing) state.preparing.messageAdded = true;
     },
     truncateHistoryToMessage: (
       state,
@@ -1290,6 +1324,7 @@ export const sessionSlice = createSlice({
       state.recoveryHold = undefined;
       state.retryNotice = undefined;
       state.streamActivity = undefined;
+      state.preparing = undefined;
     },
     /** A model request was sent: the activity line starts its clock */
     noteStreamSent: (
@@ -1301,6 +1336,41 @@ export const sessionSlice = createSlice({
       >,
     ) => {
       state.streamActivity = { ...payload };
+      state.preparing = undefined;
+    },
+    startPreparing: (state) => {
+      state.preparing = { since: Date.now() };
+    },
+    endPreparing: (state) => {
+      state.preparing = undefined;
+    },
+    /** The webview waits before it sends the turn again */
+    startRetryWait: (state, { payload }: PayloadAction<RetryNotice>) => {
+      state.retryNotice = {
+        ...payload,
+        deadline: Date.now() + payload.waitMs,
+        local: true,
+      };
+    },
+    endRetryWait: (state) => {
+      state.retryNotice = undefined;
+    },
+    startWait: (state, { payload }: PayloadAction<PendingWait>) => {
+      state.pendingWaits = [
+        ...(state.pendingWaits ?? []).filter((w) => w.id !== payload.id),
+        payload,
+      ];
+    },
+    endWait: (state, { payload }: PayloadAction<string>) => {
+      state.pendingWaits = state.pendingWaits?.filter((w) => w.id !== payload);
+    },
+    /** "Keep waiting": asked again after another whole bound */
+    keepWaiting: (
+      state,
+      { payload }: PayloadAction<{ id: string; askAt: number }>,
+    ) => {
+      const wait = state.pendingWaits?.find((w) => w.id === payload.id);
+      if (wait) wait.askAt = payload.askAt;
     },
     /** The tool calls' check moved to a step, or ended (undefined) */
     noteToolCheckStep: (
@@ -1582,6 +1652,9 @@ export const sessionSlice = createSlice({
 
       state.isStreaming = false;
       state.streamActivity = undefined;
+      state.retryNotice = undefined;
+      state.preparing = undefined;
+      state.pendingWaits = undefined;
       state.symbols = {};
       // The queue belongs to its session and is saved with it. A loaded
       // session (including the one reopened after a reload or crash) brings
@@ -2148,6 +2221,16 @@ export const sessionSlice = createSlice({
         }
       }
     },
+    setToolCallChangedNote: (
+      state,
+      action: PayloadAction<{ toolCallId: string; note?: string }>,
+    ) => {
+      const toolCallState = findToolCallById(
+        state.history,
+        action.payload.toolCallId,
+      );
+      if (toolCallState) toolCallState.changedNote = action.payload.note;
+    },
     setToolCallTimer: (
       state,
       action: PayloadAction<{
@@ -2502,6 +2585,13 @@ export const {
   addHighlightedCode,
   addPromptCompletionPair,
   setActive,
+  startPreparing,
+  endPreparing,
+  startRetryWait,
+  endRetryWait,
+  startWait,
+  endWait,
+  keepWaiting,
   submitEditorAndInitAtIndex,
   truncateHistoryToMessage,
   updateHistoryItemAtIndex,
@@ -2530,6 +2620,7 @@ export const {
   setToolCallCalling,
   updateSubagentRun,
   setToolCallPolicyNote,
+  setToolCallChangedNote,
   setToolCallDecision,
   setToolCallTimer,
   cancelToolCall,

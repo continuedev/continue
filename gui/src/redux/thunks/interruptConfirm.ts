@@ -3,6 +3,7 @@ import { selectCurrentToolCalls } from "../selectors/selectToolCalls";
 import { setInterruptConfirm, type InterruptAction } from "../slices/uiSlice";
 import type { RootState, ThunkApiType } from "../store";
 import { stopResponseThunk } from "./paletteCommands";
+import { selectTurnBusy } from "./turnWaits";
 
 /*
  * No single key stops running work (NI1, NI8; the owner's rule): Esc on an
@@ -29,7 +30,7 @@ export interface RunningWork {
 export function selectRunningWork(state: RootState): RunningWork | undefined {
   const calls = selectCurrentToolCalls(state);
   const work: RunningWork = {
-    streaming: state.session.isStreaming,
+    streaming: selectTurnBusy(state),
     awaitingApproval: calls.filter((c) => c.status === "generated").length,
     running: calls.filter((c) => c.status === "calling").length,
     loop: state.session.loop?.status === "running",
@@ -47,7 +48,7 @@ export function selectRunningToolCount(state: RootState): number {
 
 /** Whether Stop has something to act on: a reply or a running tool. */
 export function selectCanStop(state: RootState): boolean {
-  return state.session.isStreaming || selectRunningToolCount(state) > 0;
+  return selectTurnBusy(state) || selectRunningToolCount(state) > 0;
 }
 
 /** Whether the question for `action` still has a reason to be open. */

@@ -9,6 +9,7 @@ import {
 import { useRef, useState } from "react";
 import { useAppSelector } from "../../redux/hooks";
 import { selectCurrentToolCalls } from "../../redux/selectors/selectToolCalls";
+import { selectTurnBusy } from "../../redux/thunks/turnWaits";
 import { QueuedMessage } from "../../redux/slices/sessionSlice";
 import { queuedMessagePreview } from "./util/queuedMessages";
 
@@ -44,7 +45,8 @@ export function QueuedMessages(props: QueuedMessagesProps) {
   const isToolRunning = useAppSelector((s) =>
     selectCurrentToolCalls(s).some((tc) => tc.status === "calling"),
   );
-  const isWorking = isStreaming || isToolRunning;
+  const isBusy = useAppSelector(selectTurnBusy);
+  const isWorking = isBusy || isToolRunning;
   // Only the model's own writing is cut short, never a running tool
   const canSteerNow = !!props.onSteerNow && isStreaming && !isToolRunning;
   // Drag to reorder: the message being dragged (a ref, so handlers of the

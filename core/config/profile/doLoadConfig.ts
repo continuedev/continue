@@ -30,6 +30,7 @@ import MCPContextProvider from "../../context/providers/MCPContextProvider";
 import { initSlashCommand } from "../../promptFiles/initPrompt";
 import { getConfigDependentToolDefinitions } from "../../tools";
 import { encodeMCPToolUri } from "../../tools/callTool";
+import { toolParts } from "../../context/mcp/mcpToolPins";
 import { limitMcpTool } from "../../tools/mcpDescriptionLimits";
 import { assignMcpToolNames, getMCPToolName } from "../../tools/mcpToolName";
 import { readPolicyFile } from "../../tools/permissions/settingsFile";
@@ -367,6 +368,7 @@ export default async function doLoadConfig(options: {
           group: server.name,
           originalFunctionName: tool.name,
           mcpMeta: tool._meta,
+          mcpDefinition: toolParts(tool),
           ...(fromWorkspace
             ? { mcpFromWorkspace: true }
             : trustContext.trustedServers?.includes(server.name)

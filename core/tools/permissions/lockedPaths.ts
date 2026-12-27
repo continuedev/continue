@@ -1,3 +1,4 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import {
   CONFIG_DIR_NAMES,
   FOREIGN_CONFIG_DIR,
@@ -49,8 +50,6 @@ export interface LockOptions {
    */
   guessShortNames?: boolean;
 }
-
-const MAX_VARIANTS = 256;
 
 const segmentsOf = (p: string): string[] =>
   p
@@ -149,7 +148,7 @@ function shortNameHit(
   names: string[],
   opts: LockOptions,
 ): boolean {
-  let budget = MAX_VARIANTS;
+  let budget = COMMAND_LIMITS.lockedPathVariants;
   const walk = (i: number, acc: string[]): boolean => {
     if (budget <= 0) return false;
     if (i === segs.length) {

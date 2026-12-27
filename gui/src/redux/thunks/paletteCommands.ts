@@ -11,6 +11,8 @@ import { logToolUsage } from "../util";
 import { cancelStream } from "./cancelStream";
 import { chooseLoopMode, resumeLoopThunk, stopLoopThunk } from "./loop";
 import { resumeTurn } from "./resumeTurn";
+import { boundText, isTimedOut, requestWithin } from "./toolCheck";
+import { selectTurnBusy } from "./turnWaits";
 
 /*
  * The Command Palette's actions on the chat (NI13). Each is what its button
@@ -45,7 +47,7 @@ export const stopResponseThunk = createAsyncThunk<
       dispatch(cancelToolCall({ toolCallId: call.toolCallId }));
       logToolUsage(call, false, true, extra.ideMessenger);
       try {
-        await extra.ideMessenger.request("tools/cancel", {
+        await requestWithin(extra.ideMessenger, "cancel", "tools/cancel", {
           toolCallId: call.toolCallId,
         });
       } catch (error) {
@@ -56,9 +58,18 @@ export const stopResponseThunk = createAsyncThunk<
   await Promise.all(
     terminals.map(async (call) => {
       try {
-        await extra.ideMessenger.request("process/killTerminalProcess", {
-          toolCallId: call.toolCallId,
-        });
+        const reply = await requestWithin(
+          extra.ideMessenger,
+          "cancel",
+          "process/killTerminalProcess",
+          { toolCallId: call.toolCallId },
+        );
+        if (isTimedOut(reply)) {
+          extra.ideMessenger.post("showToast", [
+            "warning",
+            `The extension did not confirm within ${boundText("cancel")} that the command was ended. Check the terminal, and end it there if it still runs.`,
+          ]);
+        }
         dispatch(cancelToolCall({ toolCallId: call.toolCallId }));
         logToolUsage(call, false, true, extra.ideMessenger);
       } catch (error) {
@@ -69,7 +80,7 @@ export const stopResponseThunk = createAsyncThunk<
       }
     }),
   );
-  const streaming = getState().session.isStreaming;
+  const streaming = selectTurnBusy(getState());
   if (streaming) await dispatch(cancelStream());
   return terminals.length > 0 || others.length > 0 || streaming;
 });

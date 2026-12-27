@@ -10,7 +10,6 @@ import path from "node:path";
 
 import {
   listEffectiveRules,
-  type EffectiveRule,
   type EffectiveRulesReport,
 } from "core/tools/permissions/effectiveRules.js";
 import {
@@ -29,7 +28,17 @@ import {
 import { readUserEnvNames } from "core/tools/permissions/userEnvNames.js";
 
 import { env } from "../env.js";
-import { PERMISSIONS_YAML_PATH } from "../permissions/permissionsYamlLoader.js";
+import {
+  DEAD_WORDS,
+  markDeadRules,
+  type ListedRule,
+} from "../permissions/deadRules.js";
+import {
+  describeEntryProblem,
+  PERMISSIONS_YAML_PATH,
+  permissionsYamlEntryProblems,
+  readPermissionsYaml,
+} from "../permissions/permissionsYamlLoader.js";
 
 import { printBuiltins } from "./permissionsBuiltins.js";
 import {
@@ -76,8 +85,9 @@ function sources(options: PermissionsCommandOptions) {
   });
 }
 
-function ruleLine(r: EffectiveRule): string {
+function ruleLine(r: ListedRule): string {
   const flags = [
+    r.dead ? "dead" : undefined,
     r.state === "ignored" ? "ignored" : undefined,
     r.locked ? "locked" : undefined,
   ].filter(Boolean);
@@ -86,13 +96,28 @@ function ruleLine(r: EffectiveRule): string {
   return `  ${r.decision.toUpperCase().padEnd(5)} ${r.raw}${dialect}${cli}  [${r.source}${flags.length ? `, ${flags.join(", ")}` : ""}]`;
 }
 
-function printRules(rules: EffectiveRule[], out: (line: string) => void): void {
+/** Entries that are not text are skipped, so no rule line can show them. */
+function skippedEntryNotes(options: PermissionsCommandOptions): string[] {
+  const file = readPermissionsYaml(
+    options.permissionsFile ?? PERMISSIONS_YAML_PATH,
+  );
+  if (file.status !== "ok") return [];
+  return permissionsYamlEntryProblems(file.value)
+    .filter((p) => typeof p.entry !== "string")
+    .map(
+      (p) =>
+        `permissions.yaml: ${describeEntryProblem(p)}, so cn skips it. Put the rule in quotes.`,
+    );
+}
+
+function printRules(rules: ListedRule[], out: (line: string) => void): void {
   if (rules.length === 0) {
     out("  (no rules)");
     return;
   }
   for (const r of rules) {
     out(ruleLine(r));
+    if (r.dead) out(`        ${DEAD_WORDS[r.dead.kind]}: ${r.dead.reason}`);
     if (r.state === "ignored" && r.ignoredReason) {
       out(`        ignored: ${r.ignoredReason}`);
     }
@@ -113,6 +138,8 @@ function listCommand(
     area = options.area as PolicyArea;
   }
   const report: EffectiveRulesReport = listEffectiveRules(sources(options));
+  markDeadRules(report.rules);
+  report.notices.push(...skippedEntryNotes(options));
   if (options.json) {
     io.out(
       JSON.stringify(

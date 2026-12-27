@@ -285,11 +285,12 @@ import { annotateAwsProfileKinds } from "./config/awsProfileKind";
 import { createNewAssistantFile } from "./config/createNewAssistantFile";
 import {
   existingMcpServerNames,
-  findSettingsFiles,
+  currentSettingsEnv,
   importMcpServers,
   previewImport,
   readGlobalConfigYaml,
 } from "./config/importClineMcp";
+import { discoverImportSources } from "./config/mcpImport/sources";
 import {
   isColocatedRulesFile,
   isContinueAgentConfigFile,
@@ -340,6 +341,10 @@ import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
 import { serveMcpStates } from "./context/mcp/mcpStatesProtocol";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
+import {
+  forgetCheckedCall,
+  noteCheckedTool,
+} from "./context/mcp/mcpCallApprovals";
 import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
 import {
   createMcpEventFile,
@@ -1304,7 +1309,11 @@ export class Core {
       this.toolCallAborts.abort(toolCallId);
     });
 
-    on("policy/load", async () => readPolicyFile(policyFilePath()));
+    on("policy/load", async () => ({
+      ...readPolicyFile(policyFilePath()),
+      // From config.yaml, so the settings show the threshold in use
+      largeChangeLines: readUserLargeChangeLines(),
+    }));
 
     on("policy/save", async ({ data }) => {
       const file = policyFilePath();
@@ -1668,11 +1677,13 @@ export class Core {
     on("audit/answer", async ({ data }) => {
       getAuditTrail().answer(data.callId, data.approved);
       recordedDecisions.answer(data.callId, data.approved);
+      if (!data.approved) forgetCheckedCall(data.callId);
       void this.shadowIde.answered(data.callId, data.approved);
     });
 
     on("audit/timer", async ({ data }) => {
       getAuditTrail().timerResolved(data.callId, data.resolved, data.held);
+      if (data.resolved.final !== "allow") forgetCheckedCall(data.callId);
       void this.shadowIde.answered(
         data.callId,
         data.resolved.final === "allow",
@@ -1879,6 +1890,15 @@ export class Core {
         .getConnection(msg.data.id)
         ?.getEventView();
       return view ?? { text: "", truncated: false, lines: 0 };
+    });
+  }
+
+  /** Other tools' folder files are looked for in the first open folder */
+  private async mcpImportSources() {
+    const [dir] = await this.ide.getWorkspaceDirs();
+    return discoverImportSources({
+      ...currentSettingsEnv(),
+      cwd: dir ? localPathOrUriToPath(dir) : undefined,
     });
   }
 
@@ -2249,7 +2269,7 @@ export class Core {
 
     on("config/previewMcpImport", async () => {
       return previewImport(
-        findSettingsFiles(),
+        await this.mcpImportSources(),
         existingMcpServerNames(readGlobalConfigYaml()),
       );
     });
@@ -2258,7 +2278,7 @@ export class Core {
       const result = await importMcpServers(msg.data, {
         ide: this.ide,
         continueDir: getContinueGlobalPath(),
-        sources: findSettingsFiles(),
+        sources: await this.mcpImportSources(),
         readConfig: readGlobalConfigYaml,
         editConfig: (cb) => {
           if (!fs.existsSync(getConfigYamlPath())) return false;
@@ -3192,6 +3212,10 @@ export class Core {
           basePolicy,
           result,
         );
+        // What this call is approved against (mcpCallApprovals.ts)
+        if (result.policy !== "disabled") {
+          noteCheckedTool(callId, tool, sessionId);
+        }
         // What a later loop/runCheck for this call is held to
         recordedDecisions.record(
           callId,

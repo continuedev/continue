@@ -9,6 +9,7 @@ import {
 import { callToolById } from "../../../../redux/thunks/callToolById";
 import { askToStopResponse } from "../../../../redux/thunks/interruptConfirm";
 import { stopResponseThunk } from "../../../../redux/thunks/paletteCommands";
+import { selectTurnBusy } from "../../../../redux/thunks/turnWaits";
 import { BlockSettingsTopToolbar } from "./BlockSettingsTopToolbar";
 import { EditOutcomeToolbar } from "./EditOutcomeToolbar";
 import { EditToolbar } from "./EditToolbar";
@@ -51,7 +52,7 @@ export type LumpToolbarKind =
  */
 export function useLumpToolbarKind(): LumpToolbarKind {
   const ttsActive = useAppSelector((state) => state.ui.ttsActive);
-  const isStreaming = useAppSelector((state) => state.session.isStreaming);
+  const isBusy = useAppSelector(selectTurnBusy);
   const isInEdit = useAppSelector((state) => state.session.isInEdit);
   const pendingToolCalls = useAppSelector(selectPendingToolCalls);
   const editApplyStatus = useAppSelector(
@@ -72,7 +73,7 @@ export function useLumpToolbarKind(): LumpToolbarKind {
   if (isInEdit) return editApplyStatus === "done" ? "edit-outcome" : "edit";
   if (ttsActive) return "tts";
   if (hasRunningTerminalCommand) return "terminal";
-  if (isStreaming) return "streaming";
+  if (isBusy) return "streaming";
   if (pendingToolCalls.length > 0) return "pending-tool-calls";
   if (applyStates.some((state) => state.status === "done")) {
     return "pending-apply";

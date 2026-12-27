@@ -1,6 +1,7 @@
 import * as os from "node:os";
 import { builtinRuleOn, type BuiltinRuleId } from "./policy";
 import type { ProtectedHit } from "./protected";
+import { COMMAND_LIMITS } from "./commandLimits";
 import { deputyTargets } from "./deputyTargets";
 import {
   deputyPathHit,
@@ -8,6 +9,7 @@ import {
   type DeputyHit,
   type PathFlavor,
 } from "./deputyPaths";
+import { newLinkWalk, type LinkWalk } from "./linkWalk";
 import { globalDirsFor } from "./selfProtect";
 
 export interface DeputyCallInput {
@@ -28,10 +30,13 @@ export interface DeputyCallInput {
   /**
    * Follows links for an MCP path argument and says whether the real path is
    * inside a workspace folder. Supplied only where the host is local
-   * (realPath.ts); without it MCP paths are judged as written.
+   * (realPath.ts); without it MCP paths are judged as written. `walk` is one
+   * record for all the paths of this call: the resolver marks it `spent` when
+   * it stops following, and the call then asks.
    */
   resolvePath?: (
     raw: string,
+    walk?: LinkWalk,
   ) => { path: string; withinWorkspace: boolean } | undefined;
 }
 
@@ -73,9 +78,12 @@ export function deputyCallHit(
     roots: input.workspaceDirs,
     globalDirs: globalDirsFor(home),
   };
+  const walk = newLinkWalk();
   for (const raw of paths) {
     const followed =
-      input.mcp && !targets.single ? input.resolvePath?.(raw) : undefined;
+      input.mcp && !targets.single && !walk.spent
+        ? input.resolvePath?.(raw, walk)
+        : undefined;
     const hit: DeputyHit | undefined =
       // The real path first, then the path as written: a link can only add a
       // reason to ask, never remove the one the text gives.
@@ -109,5 +117,30 @@ export function deputyCallHit(
     }
     return { kind: hit.kind, path: hit.path };
   }
+  // What was not examined may name any of these places, so it is a hit while
+  // any of their checks is on. It comes after the paths that were read: a
+  // path that can be named is the better thing to tell the person.
+  // A path whose links were not followed was judged as written only, and a
+  // link can leave the workspace from a path that is written inside it.
+  const unexamined =
+    targets.unexamined ??
+    (walk.spent
+      ? `paths that take more than ${COMMAND_LIMITS.mcpArgDiskReads} looks at the disk to follow`
+      : undefined);
+  if (unexamined && DEPUTY_RULES.some(on)) {
+    return { kind: "file-deputy", path: unexaminedText(unexamined) };
+  }
   return undefined;
+}
+
+const DEPUTY_RULES: BuiltinRuleId[] = [
+  "ask-outside-paths",
+  "protect-network-paths",
+  "ask-odd-paths",
+  "protect-policy-files",
+];
+
+/** The hit's text for arguments past what is read; `what` names the bound passed. */
+export function unexaminedText(what: string): string {
+  return `arguments that were not all examined (the call holds ${what}), which may name a path outside the workspace`;
 }

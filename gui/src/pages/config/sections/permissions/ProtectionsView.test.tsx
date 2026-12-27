@@ -1,12 +1,15 @@
 import {
   BUILTIN_RULES,
+  DEFAULT_POLICY_LEVELS,
   PRESET_FREE_RULES,
 } from "core/tools/permissions/policy";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
+import { BuiltinRulesCard } from "../../../../components/PolicyControls/BuiltinRulesCard";
 import { MockIdeMessenger } from "../../../../context/MockIdeMessenger";
 import { setPolicyExtras } from "../../../../redux/slices/uiSlice";
 import { setupStore } from "../../../../redux/store";
+import { loadPolicySettings } from "../../../../redux/thunks/policySettings";
 import { renderWithProviders } from "../../../../util/test/render";
 import { ToolsSection } from "../ToolsSection";
 import { PermissionsSection } from "./PermissionsSection";
@@ -219,7 +222,7 @@ describe("what moved from Tools to Permissions", () => {
       expect(screen.queryByTestId(id), id).toBeNull();
     }
     expect(summary("plans-questions")).toBe(
-      "Not set: 5 new to-dos; you decide 4 of 6 kinds",
+      "Not set: 5 new to-dos; you decide 5 of 7 kinds",
     );
     await act(async () =>
       fireEvent.click(screen.getByTestId("view-protections")),
@@ -251,5 +254,32 @@ describe("what moved from Tools to Permissions", () => {
     expect(screen.getByTestId("policy-max-new-items").textContent).toContain(
       "Not set: 5.",
     );
+  });
+});
+
+describe("Permissions, the large-change threshold", () => {
+  async function card(largeChangeLines?: number) {
+    const { ideMessenger, store } = host();
+    ideMessenger.responseHandlers["policy/load"] = async () => ({
+      settings: { levels: DEFAULT_POLICY_LEVELS },
+      notices: [],
+      largeChangeLines,
+    });
+    await renderWithProviders(<BuiltinRulesCard />, {
+      store,
+      mockIdeMessenger: ideMessenger,
+    });
+    await act(async () => {
+      await store.dispatch(loadPolicySettings());
+    });
+    return screen.getByTestId("builtin-ask-large-change").textContent;
+  }
+
+  it("shows the number the person set", async () => {
+    expect(await card(50)).toContain("more than 50 lines");
+  });
+
+  it("shows the default, and says it is one, when none is set", async () => {
+    expect(await card()).toContain("more than 300 lines (the default");
   });
 });

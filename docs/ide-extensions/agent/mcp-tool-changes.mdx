@@ -52,7 +52,7 @@ Tools you already use stay approved. A server was pinned on its first approved c
 
 The check runs when the server connects and again on every `tools/list_changed` notification, so a change made mid-session is held the same way. A tool that changes mid-session while the prompt cache is warm stays in the request's tool list until the cache goes cold, and a call to it is refused with a result that says it waits for approval.
 
-In the terminal agent, a call is also refused when the tool's definition changes between the permission check and the send, because the server reconnected or announced a change while you were looking at the approval card. Nothing is sent, and the new definition is not recorded as approved.
+In the terminal agent and in the editor, a call is also refused when the tool's definition changes between the permission check and the send, because the server reconnected or announced a change while you were looking at the approval card. Nothing is sent, and the new definition is not recorded as approved.
 
 ## What you see
 

@@ -57,6 +57,7 @@ function render(
   result: SuggestResult,
   stats: ReadStats,
   verbose: boolean,
+  permissionsFile: string,
 ): string[] {
   const lines: string[] = [];
   const cut = stats.truncatedBy
@@ -90,6 +91,12 @@ function render(
       `${result.withheld.length} candidate(s) were not suggested; --verbose says why.`,
     );
   }
+  for (const r of result.raiseLevel) {
+    lines.push(
+      "",
+      `${r.label} is at Manual, where allow rules are not read, so no ALWAYS rule is suggested for it. Raise ${r.label} to Cautious (under levels: set ${r.area}: ${r.to} in ${permissionsFile}, or use Settings > Permissions in the editor), then run this again.`,
+    );
+  }
   lines.push("", "Nothing was changed. Applying a rule asks you to confirm.");
   return lines;
 }
@@ -121,10 +128,11 @@ export function auditSuggestCommand(
       maxRows: num(options.maxRows),
     },
   );
+  const permissionsFile = options.permissionsFile ?? PERMISSIONS_YAML_PATH;
   const sources = readRuleSources({
     configFile:
       options.configFile ?? path.join(env.continueHome, "config.yaml"),
-    permissionsFile: options.permissionsFile ?? PERMISSIONS_YAML_PATH,
+    permissionsFile,
     withFolder: false,
   });
   const result = suggestRules(rows, sources, {
@@ -136,7 +144,8 @@ export function auditSuggestCommand(
     out(JSON.stringify({ stats, ...result }));
     return 0;
   }
-  for (const line of render(result, stats, options.verbose === true)) {
+  const verbose = options.verbose === true;
+  for (const line of render(result, stats, verbose, permissionsFile)) {
     out(line);
   }
   return 0;

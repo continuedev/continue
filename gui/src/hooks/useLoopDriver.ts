@@ -4,6 +4,7 @@ import { useStore } from "react-redux";
 import { useAppDispatch, useAppSelector } from "../redux/hooks";
 import { RootState } from "../redux/store";
 import { selectCurrentToolCalls } from "../redux/selectors/selectToolCalls";
+import { selectTurnBusy } from "../redux/thunks/turnWaits";
 import { selectLoopPolicy } from "../redux/selectors/selectAutoApproval";
 import { advanceLoop, syncLoopPolicy } from "../redux/thunks/loop";
 
@@ -21,7 +22,8 @@ export function useLoopDriver() {
   // A wave's workers finish by themselves; the step after the last one
   // starts what is next
   const loopParallel = useAppSelector((s) => s.session.loop?.parallel);
-  const isStreaming = useAppSelector((s) => s.session.isStreaming);
+  // A turn that waits to send again is not over
+  const isBusy = useAppSelector(selectTurnBusy);
   const toolBusy = useAppSelector((s) =>
     selectCurrentToolCalls(s).some(
       (tc) =>
@@ -45,7 +47,7 @@ export function useLoopDriver() {
   const [tick, setTick] = useState(0);
 
   const active = loopStatus === "running" || loopStatus === "replanning";
-  const ready = active && !isStreaming && !toolBusy && !personQueued;
+  const ready = active && !isBusy && !toolBusy && !personQueued;
 
   useEffect(() => {
     if (!ready || busy.current) return;

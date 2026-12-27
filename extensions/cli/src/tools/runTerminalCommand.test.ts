@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { renderEnvironment } from "core/util/environmentPrompt.js";
 import { baseSnapshot } from "core/util/environmentSnapshot.js";
 import { setTerminalShellPreference } from "core/util/shell.js";
+import { onTestFinished } from "vitest";
 
 import {
   resetEnvironmentContextBlock,
@@ -238,7 +239,17 @@ describe("runTerminalCommandTool", () => {
       }
     });
 
-    it("does not run a command whose program is not installed", async () => {
+    it("does not run a command whose program is not installed, once the shell check is on", async () => {
+      // The worker's own global folder (vitest.global-dir-setup.ts)
+      const permissionsFile = path.join(
+        process.env.CONTINUE_GLOBAL_DIR as string,
+        "permissions.yaml",
+      );
+      fs.writeFileSync(
+        permissionsFile,
+        "builtin:\n  check-shell-commands: true\n",
+      );
+      onTestFinished(() => fs.rmSync(permissionsFile, { force: true }));
       const result = await runTerminalCommandTool.run({
         command: "nonexistentcommandxyz123",
       });

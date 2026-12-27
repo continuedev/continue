@@ -97,6 +97,7 @@ import {
   recoveryHoldOf,
   processToolCallDelta,
   withoutPhantomToolCalls,
+  costCents,
   recordStreamTelemetry,
   trackFirstTokenTime,
 } from "./streamChatResponse.helpers.js";
@@ -685,7 +686,7 @@ export async function processStreamingResponse(
     // Enhance fullUsage with model and cost for saving to session
     if (fullUsage) {
       fullUsage.model = model.model;
-      fullUsage.cost_cents = Math.round(cost * 100); // Convert dollars to cents
+      fullUsage.cost_cents = costCents(cost);
     }
 
     noteTruncation(finishReason, { requestId, outputTokens }, callbacks);

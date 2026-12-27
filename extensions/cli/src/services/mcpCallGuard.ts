@@ -1,4 +1,5 @@
 import { changedSinceApprovalText } from "core/context/mcp/mcpApprovalHold.js";
+import { newlyMarkedText } from "core/context/mcp/mcpDefinitionNotes.js";
 import { canonicalJson } from "core/context/mcp/toolPinning.js";
 
 import {
@@ -82,7 +83,11 @@ export class McpCallGuard {
     const seenSo = approved.marked && approved.definition === sent.definition;
     if (sent.marked && !seenSo) {
       recorderOf(connection).callNotSent();
-      throw new Error(changedSinceApprovalText(server, tool));
+      throw new Error(
+        approved.definition === sent.definition
+          ? newlyMarkedText(server, tool)
+          : changedSinceApprovalText(server, tool),
+      );
     }
     return () =>
       !approved.held &&

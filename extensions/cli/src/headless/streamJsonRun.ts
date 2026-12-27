@@ -53,12 +53,16 @@ interface UsageMark {
   cost: number;
   /** Priced requests per model (`provider/model`), to tell which were priced since */
   priced: Record<string, number>;
+  /** Requests so far that have no price */
+  unpriced: number;
 }
 
 function markOf(usage: SessionUsage | undefined): UsageMark {
   const priced: Record<string, number> = {};
+  let unpriced = 0;
   for (const [key, m] of Object.entries(usage?.byModel ?? {})) {
     priced[key] = m.pricedRequests;
+    unpriced += m.requests - m.pricedRequests;
   }
   return {
     input: usage?.promptTokens ?? 0,
@@ -67,7 +71,13 @@ function markOf(usage: SessionUsage | undefined): UsageMark {
     cacheWrite: usage?.promptTokensDetails?.cacheWriteTokens ?? 0,
     cost: usage?.totalCost ?? 0,
     priced,
+    unpriced,
   };
+}
+
+/** The spend between two marks, or "unspecified" if a request had no price. */
+function costBetween(from: UsageMark, to: UsageMark) {
+  return to.unpriced > from.unpriced ? "unspecified" : usd(to.cost - from.cost);
 }
 
 /** A price source as the stream carries it: only the known fields. */
@@ -346,8 +356,8 @@ export class StreamJsonRun {
       outputTokens: Math.max(0, mark.output - last.output),
       cacheReadTokens: Math.max(0, mark.cacheRead - last.cacheRead),
       cacheWriteTokens: Math.max(0, mark.cacheWrite - last.cacheWrite),
-      costUsd: usd(mark.cost - last.cost),
-      totalCostUsd: usd(mark.cost - this.startMark.cost),
+      costUsd: costBetween(last, mark),
+      totalCostUsd: costBetween(this.startMark, mark),
       costEstimated: !!usage?.costEstimated,
       ...(priced.sources[0] ? { priceSource: priced.sources[0] } : {}),
       ...(priced.tiers[0] ? { servedTier: priced.tiers[0] } : {}),
@@ -406,7 +416,7 @@ export class StreamJsonRun {
         cacheReadTokens: Math.max(0, mark.cacheRead - start.cacheRead),
         cacheWriteTokens: Math.max(0, mark.cacheWrite - start.cacheWrite),
       },
-      totalCostUsd: usd(mark.cost - start.cost),
+      totalCostUsd: costBetween(start, mark),
       costEstimated: !!usage?.costEstimated,
       priceSources: priced.sources,
       ...(priced.tiers.length > 0 ? { servedTiers: priced.tiers } : {}),

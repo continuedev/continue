@@ -524,9 +524,9 @@ export function formatLint(findings: LintFinding[]): string {
 export function commandLintGate(
   command: string,
   shell: ShellKind,
-  env: Record<string, string | undefined> = process.env,
-  /** False when the person has not turned the shell check on: the command runs as written */
-  checkOn: boolean = true,
+  env: Record<string, string | undefined>,
+  /** The resolved setting (shellCheckOn): false runs the command as written */
+  checkOn: boolean,
 ): string | undefined {
   if (!checkOn) return undefined;
   if (env.CONTINUE_COMMAND_LINT === "off") return undefined;

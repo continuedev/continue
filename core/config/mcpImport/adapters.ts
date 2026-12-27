@@ -273,9 +273,98 @@ export const openCodeAdapter: ImportAdapter = {
   },
 };
 
+// ---------------------------------------------------------------------------
+
+/** Where an application keeps its per-user data on this OS. */
+function appDataDir(env: AdapterEnv, app: string): string {
+  if (env.platform === "darwin") {
+    return join(env, env.home, "Library", "Application Support", app);
+  }
+  if (env.platform === "win32") {
+    return join(
+      env,
+      env.appData ?? join(env, env.home, "AppData", "Roaming"),
+      app,
+    );
+  }
+  return join(env, env.home, ".config", app);
+}
+
+/** `claude_desktop_config.json`: an `mcpServers` object, no variables. */
+export const claudeDesktopAdapter: ImportAdapter = {
+  id: "claude-desktop",
+  label: "Claude Desktop",
+  readOn: "2026-12-25",
+  locate: (env) => [
+    {
+      path: join(env, appDataDir(env, "Claude"), "claude_desktop_config.json"),
+      scope: "user",
+    },
+  ],
+  parse: clineAdapter.parse,
+};
+
+/**
+ * VS Code `mcp.json`: the user profile's and `.vscode/mcp.json`, with a
+ * `servers` object. `${input:...}` asks the person at run time in VS Code and
+ * has no value in the file, so such a server is not imported half-filled.
+ */
+export const vsCodeAdapter: ImportAdapter = {
+  id: "vscode",
+  label: "VS Code",
+  readOn: "2026-12-25",
+  locate(env) {
+    const out: ImportSourceFile[] = ["Code", "Code - Insiders", "VSCodium"].map(
+      (editor) => ({
+        path: join(env, appDataDir(env, editor), "User", "mcp.json"),
+        scope: "user",
+      }),
+    );
+    if (env.cwd) {
+      out.push({
+        path: join(env, env.cwd, ".vscode", "mcp.json"),
+        scope: "project",
+      });
+    }
+    return out;
+  },
+  parse(file, text, env) {
+    const json = parseJson(text, true) as Entry | undefined;
+    if (!json || !isRecord(json)) return { servers: [], error: NOT_JSON };
+    const servers = build(
+      json.servers ?? json.mcpServers,
+      file,
+      env,
+      "cursor",
+      (_n, e) => {
+        const entry = { ...e };
+        const notes: string[] = [];
+        if (typeof entry.envFile === "string") {
+          delete entry.envFile;
+          notes.push("The env file was not read; its values stay in that file");
+        }
+        return { entry, notes };
+      },
+    );
+    for (const server of servers) {
+      const inputs = JSON.stringify(server.entry).matchAll(
+        /\$\{input:([^}"]*)\}/g,
+      );
+      for (const name of new Set([...inputs].map((m) => m[1]))) {
+        server.attention.push(
+          `It asks for the input "${name}", which has no value in the file. Add the server with Add MCP server and enter the value there`,
+        );
+      }
+    }
+    return { servers };
+  },
+};
+
 export const IMPORT_ADAPTERS: ImportAdapter[] = [
+  claudeDesktopAdapter,
   claudeCodeAdapter,
   cursorAdapter,
+  vsCodeAdapter,
   openCodeAdapter,
   clineAdapter,
 ];

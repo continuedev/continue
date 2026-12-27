@@ -301,6 +301,7 @@ describe("missingBinaryGate", () => {
 
   it("stops a command whose program is on neither the PATH nor the shell", () => {
     const text = missingBinaryGate("rg foo", executor("local", "bash"), {
+      checkOn: true,
       onPath: () => false,
       probe: () => false,
       platform: "linux",
@@ -311,6 +312,7 @@ describe("missingBinaryGate", () => {
   it("lets a program that the shell knows run (a profile function)", () => {
     expect(
       missingBinaryGate("nvm use 20", executor("local", "bash"), {
+        checkOn: true,
         onPath: () => false,
         probe: () => true,
       }),
@@ -320,6 +322,7 @@ describe("missingBinaryGate", () => {
   it("lets a command run when the probe cannot say", () => {
     expect(
       missingBinaryGate("rg foo", executor("local", "bash"), {
+        checkOn: true,
         onPath: () => false,
         probe: () => undefined,
       }),
@@ -330,6 +333,7 @@ describe("missingBinaryGate", () => {
     let asked = 0;
     expect(
       missingBinaryGate("rg foo", executor("local", "bash"), {
+        checkOn: true,
         onPath: () => true,
         probe: () => {
           asked++;
@@ -343,6 +347,7 @@ describe("missingBinaryGate", () => {
   it("does not use the host PATH for WSL", () => {
     let asked = 0;
     const text = missingBinaryGate("rg foo", executor("wsl", "bash"), {
+      checkOn: true,
       onPath: () => true,
       probe: () => {
         asked++;
@@ -357,6 +362,7 @@ describe("missingBinaryGate", () => {
   it("never probes a container", () => {
     expect(
       missingBinaryGate("rg foo", executor("container", "bash"), {
+        checkOn: true,
         onPath: () => false,
         probe: () => false,
       }),
@@ -367,6 +373,7 @@ describe("missingBinaryGate", () => {
     let asked = 0;
     let t = 1000;
     const opts = {
+      checkOn: true,
       onPath: () => false,
       probe: () => {
         asked++;
@@ -390,6 +397,7 @@ describe("missingBinaryGate", () => {
     expect(
       missingBinaryGate("rg foo", executor("local", "bash"), {
         env: { CONTINUE_MISSING_BINARY_CHECK: "off" },
+        checkOn: true,
         onPath: () => false,
         probe: () => false,
       }),

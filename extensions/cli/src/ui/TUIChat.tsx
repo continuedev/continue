@@ -12,6 +12,7 @@ import { ToolPermissionServiceState } from "src/services/ToolPermissionService.j
 
 import { useServices } from "../hooks/useService.js";
 import { setCountdownAvailable } from "../permissions/askCountdown.js";
+import { modelLoadProblem } from "../services/modelLoadProblem.js";
 import {
   AuthServiceState,
   ConfigServiceState,
@@ -19,9 +20,10 @@ import {
   ModelServiceState,
   UpdateServiceState,
 } from "../services/types.js";
-import { getTotalSessionCost } from "../session.js";
+import { getSessionUsage } from "../session.js";
 import { bashToolEvents } from "../util/cli.js";
 import { logger } from "../util/logger.js";
+import { statusCost } from "../util/sessionCost.js";
 
 import { ActionStatus, spinnerMessage } from "./components/ActionStatus.js";
 import { BottomStatusBar } from "./components/BottomStatusBar.js";
@@ -446,6 +448,7 @@ const TUIChat: React.FC<TUIChatProps> = ({
           showIntroMessage={showIntroMessage && !isRemoteMode}
           config={services.config?.config || undefined}
           model={services.model?.model || undefined}
+          loadError={modelLoadProblem()}
           mcpService={services.mcp?.mcpService || undefined}
           organizationName={organizationName}
           chatHistory={chatHistory}
@@ -560,7 +563,7 @@ const TUIChat: React.FC<TUIChatProps> = ({
           contextPercentage={contextData?.percentage}
           hasImageInClipboard={hasImageInClipboard}
           isVerboseMode={isVerboseMode}
-          totalCost={getTotalSessionCost()}
+          cost={statusCost(getSessionUsage())}
         />
       </Box>
     </Box>

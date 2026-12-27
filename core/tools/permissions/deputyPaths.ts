@@ -160,6 +160,44 @@ function insideFolder(p: string, root: string, flavor: PathFlavor): boolean {
 const comparable = (p: string) =>
   p.startsWith("~") || p.startsWith("/") || /^[a-zA-Z]:\//.test(p);
 
+/** `~` written out, so that a path can be placed on a drive */
+const withHome = (p: string, home: string) =>
+  p === "~" || p.startsWith("~/")
+    ? fwd(home).replace(/\/+$/, "") + p.slice(1)
+    : p;
+
+/** The drive a normalised full path is on (`c:`), or `/` for one on no drive */
+function driveOf(p: string, home: string): string | undefined {
+  const full = withHome(p, home);
+  const drive = /^[a-zA-Z]:/.exec(full);
+  if (drive) return drive[0].toLowerCase();
+  return full.startsWith("/") ? "/" : undefined;
+}
+
+/** A normalised folder that is a whole drive or the whole file system (`D:/`, `/`) */
+const isWholeDrive = (root: string) =>
+  root === "/" || /^[a-zA-Z]:\/?$/.test(root);
+
+/**
+ * The full path `written` names from the folder `root` (both normalised, and
+ * `root` a whole drive, which has no folder name to join to). Undefined when
+ * it climbs above a Windows drive; above `/` there is only `/`.
+ */
+function underWholeDrive(
+  written: string,
+  root: string,
+  home: string,
+): string | undefined {
+  const alone = canonicalProtectedPath(written, home).path;
+  if (comparable(alone)) return alone;
+  if (root === "/") return canonicalProtectedPath(`/${alone}`, home).path;
+  // A full path whose `..` cancel its own drive or home names no place on this drive
+  if (/^(?:[a-zA-Z]:[\\/]|[\\/]|~|file:)/i.test(written.trim()))
+    return undefined;
+  if (alone === ".." || alone.startsWith("../")) return undefined;
+  return root.replace(/\/?$/, "/") + (alone === "." ? "" : alone);
+}
+
 function outsideLexically(
   raw: string,
   home: string,
@@ -167,12 +205,33 @@ function outsideLexically(
   flavor: PathFlavor,
   others: readonly string[] = [],
 ): boolean {
-  const target = canonicalProtectedPath(raw, home, cwd).path;
   const roots = [cwd, ...others].map(
     (r) => canonicalProtectedPath(r, home).path,
   );
-  if (!comparable(target) || !comparable(roots[0])) return false;
-  return !roots.some((r) => comparable(r) && insideFolder(target, r, flavor));
+  if (!comparable(roots[0])) return false;
+  let written = raw.trim();
+  // `D:notes.txt` is relative to the current folder of drive D. On the
+  // workspace's own drive that folder is taken to be the workspace; on
+  // another drive it is somewhere else.
+  const driveRelative =
+    flavor === "win32" ? /^[a-zA-Z]:(?![\\/])/.exec(written) : null;
+  if (driveRelative) {
+    if (driveOf(roots[0], home) !== driveRelative[0].toLowerCase()) return true;
+    written = written.slice(2) || ".";
+  }
+  const target = isWholeDrive(roots[0])
+    ? underWholeDrive(written, roots[0], home)
+    : canonicalProtectedPath(written, home, cwd).path;
+  // Joined to a full folder, only a path whose `..` climb past the drive
+  // itself stops being a full path, and that one has left the workspace.
+  if (target === undefined || !comparable(target)) return true;
+  return !roots.some((r) => {
+    if (!comparable(r)) return false;
+    if (!isWholeDrive(r)) return insideFolder(target, r, flavor);
+    // Every full path is under `/` where there are no drives.
+    if (r === "/" && flavor === "posix") return true;
+    return driveOf(target, home) === driveOf(r, home);
+  });
 }
 
 /**

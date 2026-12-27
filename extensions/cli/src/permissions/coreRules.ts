@@ -21,10 +21,10 @@ import {
 import { mcpRuleName } from "core/tools/permissions/names.js";
 import type { BuiltinRuleId } from "core/tools/permissions/policy.js";
 import { readUserTrustedDomains } from "core/tools/permissions/readRuleSources.js";
-import { processedPathArgs } from "core/tools/permissions/realPath.js";
 import type { ToolPermissions as CoreToolPermissions } from "core/tools/permissions/rules.js";
 import { taintInput } from "core/tools/permissions/taint/taintWiring.js";
 import { readUserEnvNames } from "core/tools/permissions/userEnvNames.js";
+import { readUserLargeChangeLines } from "core/tools/permissions/userLimits.js";
 import { readUserReviewerPrompt } from "core/tools/permissions/userReviewerPrompt.js";
 import { webGrantsFor } from "core/tools/permissions/webGrants.js";
 import {
@@ -39,6 +39,7 @@ import { getWebConfig } from "core/util/webConfig.js";
 import { createLlmApi } from "../config.js";
 import { logger } from "../util/logger.js";
 
+import { pathArgsFor, schemaOf, sentLinesOf } from "./callFacts.js";
 import { policyCwd } from "./policyCwd.js";
 import { effectiveLevels, getPolicyExtras } from "./policyLevels.js";
 import type {
@@ -313,25 +314,6 @@ export interface CoreRulesInput {
   planTurn?: { planMode: true; readOnlyTool: boolean };
 }
 
-/** The MCP tool's declared schema, where the engine reads it (`function.parameters`). */
-function schemaOf(
-  name: string,
-  parameters: Record<string, unknown> | undefined,
-) {
-  return parameters ? { function: { name, parameters } } : {};
-}
-
-function pathArgsFor(
-  isMcp: boolean,
-  toolName: string,
-  parsedArgs: Record<string, unknown>,
-  cwd: string | undefined,
-) {
-  return isMcp
-    ? undefined
-    : processedPathArgs(toolName, parsedArgs, cwd ?? process.cwd());
-}
-
 /** Whether the engine has anything to say: rules, levels, the reviewer, or a tainted session. */
 function engineApplies(
   input: CoreRulesInput,
@@ -390,6 +372,7 @@ export async function evaluateWithCoreRules(
     call?.toolName ?? mcpRuleName(mcp!.serverName, mcp!.toolName);
   const parsedArgs = call?.parsedArgs ?? args;
   const basePolicy = toToolPolicy(cliPermission);
+  const sentLines = sentLinesOf(cliToolName, args);
   // The CLI has no IDE to resolve a path, so the real path (links followed)
   // and whether it is inside the working folder are worked out here.
   const processedArgs = mergeArgs(
@@ -409,6 +392,7 @@ export async function evaluateWithCoreRules(
         reviewerPrompt: readUserReviewerPrompt(),
         trustedDomains: readUserTrustedDomains(),
         envNames: readUserEnvNames(),
+        largeChangeLines: readUserLargeChangeLines(),
         environment: {
           workspaceDirs: dirsWithAddedFolders(input.cwd),
           os: process.platform,
@@ -424,6 +408,7 @@ export async function evaluateWithCoreRules(
         history: buildReviewHistory(input.history ?? []),
         approval: input.approval,
         headless: isHeadless,
+        sentLines,
         ...input.planTurn,
       },
     );
@@ -463,6 +448,8 @@ export async function evaluateWithCoreRules(
     ...(input.web ? { web: input.web } : {}),
     trustedDomains: readUserTrustedDomains(),
     envNames: readUserEnvNames(),
+    largeChangeLines: readUserLargeChangeLines(),
+    sentLines,
     cwd: policyCwd(input, parsedArgs),
     ...deputyWorkspace(dirsWithAddedFolders(input.cwd)),
     // The shell the CLI runs commands in: its login shell, PowerShell on Windows

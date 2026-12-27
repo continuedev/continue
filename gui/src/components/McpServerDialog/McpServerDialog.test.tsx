@@ -883,3 +883,82 @@ describe("keyboard", () => {
     ).toBeNull();
   });
 });
+
+describe("Add MCP server: approve at Add", () => {
+  const probed = () => ({
+    ran: true,
+    result: {
+      ok: true,
+      status: "connected",
+      durationMs: 800,
+      timeoutMs: 20_000,
+      transport: "stdio",
+      tools: ["read_file", "bad_tool"].map((name) => ({
+        name,
+        description: "",
+        truncated: false,
+        instructionLike: name === "bad_tool" ? ["ignore instructions"] : [],
+      })),
+      resources: [],
+      prompts: [],
+      errors: [],
+      infos: [],
+      stderr: { lines: [], truncated: false },
+      hints: [],
+      needsSignIn: false,
+      notice: "",
+    },
+  });
+
+  const testFirst = async () => {
+    handle("mcp/probe", probed);
+    const { user } = await open();
+    type(field("Name"), "fs");
+    type(field("Command"), "npx");
+    await user.click(await screen.findByLabelText(/For all my projects/));
+    await user.click(screen.getByTestId("mcp-test"));
+    await user.click(await screen.findByTestId("mcp-confirm-run-yes"));
+    await screen.findByTestId("mcp-approve-at-add");
+    return user;
+  };
+
+  it("shows what Save approves, ticked, and sends it", async () => {
+    const user = await testFirst();
+    const box = screen.getByTestId("mcp-approve-at-add");
+    expect(
+      screen.getByLabelText<HTMLInputElement>(/Approve 1 tool when saving/)
+        .checked,
+    ).toBe(true);
+    expect(box.textContent).toContain("read_file");
+    expect(box.textContent).toContain("Left waiting: bad_tool");
+    expect(box.textContent).toContain("npx");
+    await user.click(screen.getByTestId("mcp-save"));
+    await waitFor(() => expect(of("mcp/save")).toHaveLength(1));
+    expect(of("mcp/save")[0].data.approveTools).toBe(true);
+  });
+
+  it("approves nothing when unticked", async () => {
+    const user = await testFirst();
+    await user.click(screen.getByLabelText(/Approve 1 tool when saving/));
+    await user.click(screen.getByTestId("mcp-save"));
+    await waitFor(() => expect(of("mcp/save")).toHaveLength(1));
+    expect(of("mcp/save")[0].data.approveTools).toBeUndefined();
+  });
+
+  it("masks a credential in the command line, and drops the approval after a change", async () => {
+    const user = await testFirst();
+    await user.click(screen.getByRole("button", { name: /Add an argument/ }));
+    await user.click(screen.getByRole("button", { name: /Add an argument/ }));
+    type(field("Argument 1"), "--api-key");
+    type(field("Argument 2"), "FixtureArgSecret12345");
+    const box = screen.getByTestId("mcp-approve-at-add");
+    expect(box.textContent).toContain("changed since the test");
+    expect(box.textContent).not.toContain("FixtureArgSecret12345");
+    await user.click(screen.getByTestId("mcp-test"));
+    await user.click(await screen.findByTestId("mcp-confirm-run-yes"));
+    await screen.findByLabelText(/Approve 1 tool when saving/);
+    expect(screen.getByTestId("mcp-approve-at-add").textContent).not.toContain(
+      "FixtureArgSecret12345",
+    );
+  });
+});

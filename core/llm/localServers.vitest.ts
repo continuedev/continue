@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchModels } from "./fetchModels";
 import {
   contextLengthOf,
+  detectedPorts,
   detectLocalServers,
   isLocalApiBase,
   isMissingEndpointError,
@@ -146,6 +147,18 @@ describe("fetchModels for OpenAI-compatible servers", () => {
 });
 
 describe("detectLocalServers", () => {
+  it("names as looked at exactly the ports it asks", async () => {
+    const asked = new Set<number>();
+    const fetchFn = vi.fn(async (url: any) => {
+      asked.add(Number(new URL(String(url)).port));
+      throw new TypeError("fetch failed");
+    });
+
+    await detectLocalServers({ fetchFn: fetchFn as unknown as typeof fetch });
+
+    expect(detectedPorts()).toEqual([...asked].sort((x, y) => x - y));
+  });
+
   /** Answers like a machine with Strata on 8083 and LM Studio on 1234. */
   function machine(url: URL | string): Response {
     const u = new URL(String(url));

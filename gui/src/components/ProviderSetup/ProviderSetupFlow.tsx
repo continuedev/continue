@@ -239,6 +239,9 @@ export function ProviderSetupFlow({
   const selectedByRole = useAppSelector(
     (state) => state.config.config.selectedModelByRole,
   );
+  const chatModels = useAppSelector(
+    (state) => state.config.config.modelsByRole.chat.length,
+  );
   const [confirmedRemoval, setConfirmedRemoval] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -964,6 +967,7 @@ export function ProviderSetupFlow({
         <>
           <StartScreen
             detection={detection}
+            chatModels={chatModels}
             onApiKey={() =>
               // Coming back from a server: a key is for a provider again
               chooseProvider(

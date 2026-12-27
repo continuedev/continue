@@ -1,14 +1,18 @@
 import * as os from "node:os";
 import type { ShellKind } from "../../util/shell";
 import { commandCandidateSet } from "./candidates";
+import { programGate, TOO_LARGE } from "./candidateStore";
 import { fetchAndRunHit } from "./fetchAndRun";
 import { ProtectedHit, ProtectedKind, protectedPathHit } from "./protected";
 import {
   credentialCommandLabel,
   isNetworkPath,
   jqEnvironmentLabel,
+  mayPrintSecret,
   secretWordLabel,
 } from "./secretCommands";
+
+const SECRET_GATE = programGate(mayPrintSecret);
 
 const strip = (s: string) =>
   s.replace(/^[<>&|]+/, "").replace(/^['"]+|['"]+$/g, "");
@@ -57,19 +61,26 @@ export function protectedCommandHit(
   if (!skip.includes("fetch-and-run") && fetchAndRunHit(command)) {
     return { kind: "fetch-and-run", path: "a download that is then run" };
   }
-  const { list, truncated } = commandCandidateSet(command, shell);
-  // The cap dropped part of the command. A secret in the missing part would
+  const { list, heads, truncated, tooLarge } = commandCandidateSet(
+    command,
+    shell,
+    SECRET_GATE,
+  );
+  // Part of the command was not read. A protected path or a secret in it would
   // otherwise look safe, so the command asks.
+  const unchecked = (["secret", "config", "network"] as ProtectedKind[]).find(
+    (k) => !skip.includes(k),
+  );
+  if (tooLarge && unchecked) {
+    return { kind: unchecked, path: TOO_LARGE, tooLarge };
+  }
   if (truncated && !skip.includes("secret")) {
-    return {
-      kind: "secret",
-      path: "a command too long to check in full",
-    };
+    return { kind: "secret", path: "code the command does not show" };
   }
   const pathKinds = (["secret", "config"] as ProtectedKind[]).filter(
     (k) => !skip.includes(k),
   );
-  for (const word of pathWords(list)) {
+  for (const word of pathWords([...list, ...heads])) {
     const hit = pathKinds.length
       ? protectedPathHit(word, pathKinds, home, cwd, roots, true)
       : undefined;

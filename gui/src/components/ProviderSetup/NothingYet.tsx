@@ -9,6 +9,7 @@ import {
   foundLine,
   hostPort,
   LocalServerDetection,
+  NO_ANSWER,
 } from "./useLocalServerDetection";
 
 /** Where a key is made, for the providers a new person most often starts with. */
@@ -121,7 +122,11 @@ export function NothingYet({
                 ? "Looking…"
                 : ollama
                   ? "Ollama is running, with no model yet."
-                  : "Ollama is not answering yet. Press this after steps 1 and 2."}
+                  : detection.error
+                    ? `Could not look: ${detection.error}`
+                    : detection.timedOut
+                      ? `${NO_ANSWER}. A late answer shows here.`
+                      : "Ollama is not answering yet. Press this after steps 1 and 2."}
             </span>
           </div>
         )}

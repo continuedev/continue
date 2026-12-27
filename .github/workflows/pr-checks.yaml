@@ -210,6 +210,32 @@ jobs:
           node --test scripts/ci/check-page-globals.test.mjs
           node scripts/ci/check-page-globals.mjs
 
+  # The padding cases of core/tools/permissions/corpus/limits.vitest.ts are several hundred thousand
+  # permission decisions for each shell. The core suite runs its files one after another, so they
+  # run here, one job for each shell, beside core-checks and not inside its time limit.
+  core-limits-corpus:
+    if: inputs.run_core != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [bash, powershell, cmd]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup packages
+        uses: ./.github/actions/setup-packages
+      - name: Setup core component
+        uses: ./.github/actions/setup-component
+        with:
+          component: core
+          include-root: true
+
+      - name: Run the padding cases for ${{ matrix.shell }}
+        run: cd core && npx vitest run tools/permissions/corpus/limits.vitest.ts
+        env:
+          LIMITS_PADDING: ${{ matrix.shell }}
+
   gui-checks:
     if: inputs.run_gui != 'false'
     runs-on: ubuntu-latest
@@ -540,6 +566,7 @@ jobs:
     needs:
       - prettier-check
       - core-checks
+      - core-limits-corpus
       - gui-checks
       - binary-checks
       - vscode-checks
