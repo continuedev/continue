@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { takePassedSize } from "../candidateStore";
+import { takePassedSize, TOO_LARGE } from "../candidateStore";
 import { SUPPORTED_AGENT_FILES } from "../../../config/markdown/loadMarkdownRules";
 import { testToolCall } from "../testToolCall";
 import { applySecretEgressRule, applyTaintedSessionRule } from "./taintRule";
@@ -329,5 +329,34 @@ describe("the write check on a command with many words", () => {
     expect(command(`ls ${files} | tee .cursorrules`)?.class).toBe(
       "instruction-write",
     );
+  });
+});
+
+describe("the write check on a command past the size read in full", () => {
+  // Past `fullChars`: the suffixes are written out only where a check asks
+  const padding = `echo ${"harmless-word ".repeat(30_000)}`;
+
+  it(
+    "still follows a cd to a redirect with no space",
+    { timeout: 120_000 },
+    () => {
+      expect(command(`${padding}; cd .continuous/rules; echo x>a.md`)).toEqual({
+        class: "instruction-write",
+        detail: "a.md",
+      });
+    },
+  );
+
+  it("still reads a move into a rules folder", { timeout: 120_000 }, () => {
+    expect(
+      command(`${padding}; sudo mv draft.md .continuous/rules/`)?.class,
+    ).toBe("instruction-write");
+  });
+
+  it("asks when the writing programs do not fit", { timeout: 120_000 }, () => {
+    expect(command(`echo ${"rm ".repeat(20_000)}`)).toEqual({
+      class: "instruction-write",
+      detail: TOO_LARGE,
+    });
   });
 });
