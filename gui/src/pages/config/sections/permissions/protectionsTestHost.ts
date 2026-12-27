@@ -17,6 +17,10 @@ export function answerProtectionsReads(ideMessenger: MockIdeMessenger): void {
     credentialUrlNames: [],
     platform: "linux",
   });
+  h["config/getWebSpotlight"] = async () => ({
+    enabled: true,
+    source: "default",
+  });
   h["audit/shadowSettings"] = async () => ({
     form: { enabled: false, timeoutMs: 5000 },
     trailEnabled: true,

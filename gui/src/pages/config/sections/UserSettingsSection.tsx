@@ -5,6 +5,7 @@ import {
 import {
   DEDUP_FILE_READS_DEFAULT,
   NOTIFY_ON_APPROVAL_DEFAULT,
+  NOTIFY_WHEN_WAITING_DEFAULT,
   SESSION_LOG_STORAGE_DEFAULT,
   SHOW_MESSAGE_TIMES_DEFAULT,
 } from "core/util/constants";
@@ -62,6 +63,8 @@ export function UserSettingsSection() {
   const continueAfterToolRejection =
     config.ui?.continueAfterToolRejection ?? false;
   const nudgeLeakedToolCalls = config.ui?.nudgeLeakedToolCalls ?? true;
+  const wakeOnBackgroundCommandEnd =
+    config.ui?.wakeOnBackgroundCommandEnd ?? false;
   const dedupFileReads = config.ui?.dedupFileReads ?? DEDUP_FILE_READS_DEFAULT;
   const sessionLogStorage =
     config.ui?.sessionLogStorage ?? SESSION_LOG_STORAGE_DEFAULT;
@@ -72,6 +75,8 @@ export function UserSettingsSection() {
     config.ui?.showMessageTimes ?? SHOW_MESSAGE_TIMES_DEFAULT;
   const notifyOnApproval =
     config.ui?.notifyOnApproval ?? NOTIFY_ON_APPROVAL_DEFAULT;
+  const notifyWhenWaiting =
+    config.ui?.notifyWhenWaiting ?? NOTIFY_WHEN_WAITING_DEFAULT;
   const inlineMath = config.ui?.inlineMath ?? true;
   const readResponseTTS = config.experimental?.readResponseTTS ?? false;
   const displayRawMarkdown = config.ui?.displayRawMarkdown ?? false;
@@ -172,6 +177,15 @@ export function UserSettingsSection() {
                   value={notifyOnApproval}
                   onChange={(value) =>
                     handleUpdate({ notifyOnApproval: value })
+                  }
+                />
+                <UserSetting
+                  type="toggle"
+                  title="Notify When Waiting For You"
+                  description="Shows a notification in the editor, never naming the command or file, when an approval, a question or a loop has waited 30 seconds while the chat is hidden or the window is not focused, and when a long turn or a loop ends while you are away. It replaces the notice above. Default: Off."
+                  value={notifyWhenWaiting}
+                  onChange={(value) =>
+                    handleUpdate({ notifyWhenWaiting: value })
                   }
                 />
                 <UserSetting
@@ -361,6 +375,27 @@ export function UserSettingsSection() {
                     onChange={(value) =>
                       handleUpdate({ nudgeLeakedToolCalls: value })
                     }
+                  />
+                  <UserSetting
+                    type="select"
+                    title="When a background command ends and the agent is idle"
+                    description=" the agent started a command that keeps running, and it ended while no turn was running. Either way you see a line in the chat; this decides what the agent does."
+                    value={wakeOnBackgroundCommandEnd ? "on" : "off"}
+                    onChange={(value) =>
+                      handleUpdate({
+                        wakeOnBackgroundCommandEnd: value === "on",
+                      })
+                    }
+                    options={[
+                      {
+                        label: "Off: the agent is told at your next message",
+                        value: "off",
+                      },
+                      {
+                        label: "On: the agent is woken to react",
+                        value: "on",
+                      },
+                    ]}
                   />
                   <UserSetting
                     type="toggle"

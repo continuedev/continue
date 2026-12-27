@@ -47,6 +47,12 @@ import {
   matchStreamedToolCall,
 } from "core/tools/streamedToolCalls";
 import {
+  argumentTypeRecoveries,
+  toolNameRecovery,
+  withRecoveries,
+} from "core/tools/callRecovery";
+import { arrivalRepair } from "../../util/toolCallState";
+import {
   newOutputMeter,
   noteOutputMessages,
   type OutputMeter,
@@ -64,6 +70,7 @@ import {
   keepLatestPromptOnly,
   withoutPromptKeepingHash,
 } from "core/util/promptLogs";
+import { isBoundaryReport } from "core/util/boundaryReports";
 import { restoreLoop } from "core/util/loopMode";
 import {
   renderChatMessage,
@@ -1073,6 +1080,45 @@ export const sessionSlice = createSlice({
     ) => {
       state.environmentOff = payload;
     },
+    /**
+     * A report for the agent (core/util/boundaryReports.ts): a new user
+     * message at the start of the next request. It goes before the person's
+     * message that is about to be sent (which has not been sent yet), or
+     * after the tool results, and always before the empty reply placeholder.
+     */
+    addBoundaryReport: (
+      state,
+      {
+        payload,
+      }: PayloadAction<{
+        content: string;
+        metadata: Record<string, unknown>;
+      }>,
+    ) => {
+      const at = boundaryReportIndex(state.history);
+      state.history.splice(at, 0, {
+        message: {
+          id: uuidv4(),
+          role: "user",
+          content: payload.content,
+          metadata: payload.metadata,
+        },
+        contextItems: [],
+        createdAt: Date.now(),
+      });
+    },
+    /**
+     * The agent was idle and is woken by a report just added: the empty reply
+     * it streams into, and the stream state a request starts from.
+     */
+    startReportTurn: (state) => {
+      state.history.push({
+        message: { id: uuidv4(), role: "assistant", content: "" },
+        contextItems: [],
+        createdAt: Date.now(),
+      });
+      state.isStreaming = true;
+    },
     setSessionEnvironment: (
       state,
       { payload }: PayloadAction<SessionEnvironment | undefined>,
@@ -1920,6 +1966,11 @@ export const sessionSlice = createSlice({
         if (payload.status) applyState.failed = payload.failed;
         // Kept: the diff's second close may not carry it
         if (payload.partlyRejected) applyState.partlyRejected = true;
+        applyState.createsFile = payload.createsFile ?? applyState.createsFile;
+        // The last close decides: an earlier one does not vouch for it
+        if (payload.status === "closed") {
+          applyState.fileWritten = payload.fileWritten;
+        }
       }
 
       if (payload.status === "done") {
@@ -2032,6 +2083,9 @@ export const sessionSlice = createSlice({
           toolCallState.sentArguments ??=
             toolCallState.toolCall.function.arguments;
         }
+        toolCallState.recoveries = withRecoveries(toolCallState.recoveries, [
+          toolNameRecovery(toolCallState.toolCall.function.name, payload.name),
+        ]);
         toolCallState.toolCall.function.name = payload.name;
         toolCallState.toolCall.function.arguments = argumentsText;
         toolCallState.parsedArgs = payload.args;
@@ -2109,6 +2163,52 @@ export const sessionSlice = createSlice({
       if (toolCallState) {
         toolCallState.parsedArgs = action.payload.args;
         toolCallState.argRepairs = action.payload.repairs;
+        toolCallState.recoveries = withRecoveries(
+          toolCallState.recoveries,
+          argumentTypeRecoveries(action.payload.repairs),
+        );
+      }
+    },
+    /**
+     * A call that has arrived whole, before anything checks it. Argument text
+     * that is not valid JSON is replaced by what the parser read from it, so
+     * that the permission check, the card and the tool all get the same
+     * arguments (core reads the text again when it runs the call, and read
+     * nothing from broken text). A call made from text is noted as one. Text
+     * that stops part-way is left alone: that call is refused, not repaired.
+     */
+    noteArrivedToolCall: (
+      state,
+      { payload }: PayloadAction<{ toolCallId: string }>,
+    ) => {
+      for (let i = state.history.length - 1; i >= 0; i--) {
+        const item = state.history[i];
+        const toolCallState = item.toolCallStates?.find(
+          (tc) => tc.toolCallId === payload.toolCallId,
+        );
+        if (!toolCallState) continue;
+        const { recoveries, repaired } = arrivalRepair(toolCallState);
+        if (repaired) {
+          const { argumentsText, args } = repaired;
+          const call = toolCallState.toolCall;
+          toolCallState.sentArguments ??= call.function.arguments;
+          call.function.arguments = argumentsText;
+          toolCallState.parsedArgs = args;
+          if (item.message.role === "assistant") {
+            for (const sent of item.message.toolCalls ?? []) {
+              if (sent.id === payload.toolCallId && sent.function) {
+                sent.function.arguments = argumentsText;
+              }
+            }
+          }
+        }
+        if (recoveries.length > 0) {
+          toolCallState.recoveries = withRecoveries(
+            toolCallState.recoveries,
+            recoveries,
+          );
+        }
+        return;
       }
     },
     cancelToolCall: (
@@ -2554,6 +2654,30 @@ export const selectApplyStateByToolCallId = createSelector(
   },
 );
 
+/** An assistant item that has no text and no call yet: the place a reply streams into. */
+function isReplyPlaceholder(item: ChatHistoryItem): boolean {
+  const m = item.message;
+  if (m.role !== "assistant") return false;
+  if (m.toolCalls?.length || item.toolCallStates?.length) return false;
+  return renderChatMessage(m).trim() === "";
+}
+
+/**
+ * Where a boundary report goes: before the person's message that is about to
+ * be sent, else after the tool results; never after the reply placeholder.
+ */
+export function boundaryReportIndex(
+  history: readonly ChatHistoryItem[],
+): number {
+  let end = history.length;
+  while (end > 0 && isReplyPlaceholder(history[end - 1])) end--;
+  const last = history[end - 1];
+  if (last?.message.role === "user" && !isBoundaryReport(last.message)) {
+    return end - 1;
+  }
+  return end;
+}
+
 export const {
   enqueueMessage,
   removeQueuedMessage,
@@ -2608,6 +2732,8 @@ export const {
   setTaskPlan,
   setPlanFile,
   setSessionEnvironment,
+  addBoundaryReport,
+  startReportTurn,
   setEnvironmentOff,
   clearToolCallArguments,
   setLoop,
@@ -2630,6 +2756,7 @@ export const {
   dropPhantomToolCalls,
   setToolCallEvidence,
   renameToolCall,
+  noteArrivedToolCall,
   updateToolCallOutput,
   setProcessedToolCallArgs,
   setRepairedToolCallArgs,

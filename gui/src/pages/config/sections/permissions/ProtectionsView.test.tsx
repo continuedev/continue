@@ -44,6 +44,10 @@ function host(over: { terminal?: object; shadow?: object } = {}) {
     ...over.terminal,
   });
   h["audit/shadowSettings"] = async () => ({ ...shadow, ...over.shadow });
+  h["config/getWebSpotlight"] = async () => ({
+    enabled: true,
+    source: "default",
+  });
   return { ideMessenger, store: setupStore({ ideMessenger }) };
 }
 

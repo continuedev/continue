@@ -104,6 +104,28 @@ export function coerceStringArgsToSchema(
   return repairs.length > 0 ? { args: coerced, repairs } : { args, repairs };
 }
 
+/**
+ * A call's arguments as the tool will be given them: strings read as the
+ * declared type, and an object or list sent where the schema declares a
+ * string turned into its JSON text. The permission check is given this, so it
+ * judges what runs.
+ */
+export function readArgsForTool(
+  args: Record<string, any>,
+  schema?: Record<string, any>,
+): { args: Record<string, any>; repairs: RepairNote[] } {
+  const read = coerceStringArgsToSchema(args, schema);
+  const coerced = coerceArgsToSchema(read.args, schema);
+  const repairs = [...read.repairs];
+  for (const [key, value] of Object.entries(read.args ?? {})) {
+    if (coerced[key] === value) continue;
+    repairs.push(repairNote(key, coerced[key], coerced[key]));
+  }
+  return repairs.length > read.repairs.length
+    ? { args: coerced, repairs }
+    : read;
+}
+
 export function getStringArg(
   args: any,
   argName: string,

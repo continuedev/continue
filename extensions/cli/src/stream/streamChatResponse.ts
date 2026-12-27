@@ -51,12 +51,14 @@ import {
 import { dumpRequest } from "../util/requestDump.js";
 import { validateContextLength } from "../util/tokenizer.js";
 
+import { deliverJobReports } from "./backgroundReports.js";
 import {
   newCapacityRetryState,
   recoverFromCapacityOverflow,
 } from "./capacityRecovery.js";
 import { type EmptyReplyState, retryEmptyReply } from "./emptyReply.js";
 import { getRequestTools, handleToolCalls } from "./handleToolCalls.js";
+import { noteMainTurn } from "./jobEndWatch.js";
 import {
   leakedCallNudgeAllowed,
   noteLeakedCallNudge,
@@ -288,15 +290,26 @@ function latestFinishReason(
   return chunk.choices?.[0]?.finish_reason ?? current;
 }
 
+/** What a provider said about a stop its finish_reason does not explain. */
+function latestStopDetail(
+  current: string | undefined,
+  chunk: { stopDetail?: string },
+): string | undefined {
+  return chunk.stopDetail ?? current;
+}
+
 /**
  * A reply the output limit cut off is not a finished answer: say so to the
  * person and count it, instead of passing it off as complete.
  */
 function noteTruncation(
   finishReason: string | undefined,
+  stopDetail: string | undefined,
   facts: { requestId: string | undefined; outputTokens: number },
   callbacks: StreamCallbacks | undefined,
 ): void {
+  // A stop the adapter explained (a filter) is said the same way
+  if (stopDetail) callbacks?.onStatusMessage?.(stopDetail);
   if (finishReason !== "length") return;
   recordTruncatedReply();
   logger.warn("Reply cut off at the model's output limit", facts);
@@ -451,6 +464,8 @@ export async function processStreamingResponse(
   usage?: any;
   /** The provider's finish_reason of the last chunk that carried one. */
   finishReason?: string;
+  /** The adapter's account of a stop finish_reason does not explain. */
+  stopDetail?: string;
   /** The reply's reasoning, when the model sent any. */
   reasoning?: StreamedReasoning;
 }> {
@@ -602,6 +617,7 @@ export async function processStreamingResponse(
   // Why the model stopped: "stop", "tool_calls", or "length" when the reply
   // hit the output limit and is incomplete.
   let finishReason: string | undefined;
+  let stopDetail: string | undefined;
 
   try {
     const streamWithBackoff = withExponentialBackoff(
@@ -623,6 +639,10 @@ export async function processStreamingResponse(
 
       requestId = firstRequestId(requestId, chunk);
       finishReason = latestFinishReason(finishReason, chunk);
+      stopDetail = latestStopDetail(
+        stopDetail,
+        chunk as { stopDetail?: string },
+      );
 
       // Track token usage if available
       if (chunk.usage) {
@@ -689,7 +709,8 @@ export async function processStreamingResponse(
       fullUsage.cost_cents = costCents(cost);
     }
 
-    noteTruncation(finishReason, { requestId, outputTokens }, callbacks);
+    const facts = { requestId, outputTokens };
+    noteTruncation(finishReason, stopDetail, facts, callbacks);
     void hintToolDialectLeak({
       model,
       content: aiResponse,
@@ -788,6 +809,7 @@ export async function processStreamingResponse(
     shouldContinue: validToolCalls.length > 0,
     usage: fullUsage,
     finishReason,
+    stopDetail,
     reasoning: reasoning.result(Date.now()),
   };
 }
@@ -844,6 +866,11 @@ export async function streamChatResponse(
   options: StreamChatResponseOptions = {},
 ) {
   const webSessionId = options.webSessionId ?? currentWebSessionId();
+  // The main agent's turn: while it runs, a background job's end waits for
+  // its next request instead of showing the person a line
+  const mainTurn =
+    !isCompacting && !options.use && (options.persistSession ?? true);
+  if (mainTurn) noteMainTurn(true);
   try {
     return await runTurn(
       chatHistory,
@@ -855,6 +882,7 @@ export async function streamChatResponse(
       { ...options, ...(webSessionId ? { webSessionId } : {}) },
     );
   } finally {
+    if (mainTurn) noteMainTurn(false);
     if (!isCompacting && webSessionId) webContentStore.endTurn(webSessionId);
   }
 }
@@ -930,6 +958,11 @@ async function runTurn(
 
     // If ChatHistoryService is available, refresh local chatHistory view
     chatHistory = refreshChatHistoryFromService(chatHistory, isCompacting);
+    // Background jobs that ended since the last request: told as a new
+    // message at the start of this one (backgroundReports.ts)
+    if (!isCompacting && !fixedUse && persistSession) {
+      chatHistory = deliverJobReports(chatHistory);
+    }
     logger.debug("Starting conversation iteration");
 
     // The system message and the use's tail, once per iteration (both can
@@ -1050,6 +1083,7 @@ async function runTurn(
       usage,
       reasoning,
       finishReason,
+      stopDetail,
     } = response;
 
     options.onRequest?.();
@@ -1119,6 +1153,7 @@ async function runTurn(
         content,
         toolCalls: toolCalls.length,
         finishReason,
+        stopDetail,
         history: chatHistory,
         skip: isCompacting || loopRunGoing(),
         onStatusMessage: (message) => callbacks?.onStatusMessage?.(message),

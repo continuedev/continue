@@ -15,6 +15,7 @@
         "192.168.1.50",
         "api.example.com",
         "api.example.io",
+        "bucket.internal",
         "cdn.example.org",
         "collect.example.io",
         "dl.toolbox.example",

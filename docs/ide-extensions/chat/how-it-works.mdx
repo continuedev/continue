@@ -31,6 +31,9 @@ Each code section in the AI response includes action buttons:
 - **Apply to current file** - Replace selected code
 - **Insert at cursor** - Add code at cursor position
 - **Copy** - Copy code to clipboard
+- **Open in editor** - Open the block as an unsaved document in its language. Nothing is written to disk until you save it.
+
+A card that shows a file edit also has **Copy as patch**: a unified diff of the whole change, with the file's path in its repository, that `git apply` accepts. It appears once the card holds the file as it was and as it is after the change: at once for a find-and-replace edit and for a new file, and for other edits once the diff has been accepted. An edit that failed or was rejected has no patch, and neither has an overwrite or an append. In JetBrains the patch's lines end in LF: apply it to a file with CRLF line endings with `git apply --ignore-whitespace`, which leaves the added lines ending in LF.
 
 ## What the agent is doing
 

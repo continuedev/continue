@@ -14,7 +14,13 @@ import {
   calculateRequestCost,
   type CostBreakdown,
 } from "core/llm/utils/calculateRequestCost.js";
-import { coerceStringArgsToSchema } from "core/tools/parseArgs.js";
+import {
+  argumentShapeRecoveries,
+  argumentTypeRecoveries,
+  textCallRecovery,
+  toolNameRecovery,
+} from "core/tools/callRecovery.js";
+import { readArgsForTool } from "core/tools/parseArgs.js";
 import {
   modelNote,
   type Proposal,
@@ -73,6 +79,7 @@ import {
   spendTurnBudget,
 } from "../permissions/askCountdown.js";
 import type { AskWhy } from "../permissions/askWhy.js";
+import { removalsOfCliCall } from "../permissions/cliRemovals.js";
 import { noteCliToolResult } from "../permissions/cliTaint.js";
 import {
   evaluateWithCoreRules,
@@ -125,6 +132,7 @@ import { recordCacheTally } from "../util/cacheTally.js";
 import { logger } from "../util/logger.js";
 
 import { StreamCallbacks } from "./streamChatResponse.types.js";
+import { noteHookRewrite } from "./toolCallRecoveries.js";
 import {
   runPostToolUseFailureHooks,
   runPostToolUseHooks,
@@ -217,6 +225,7 @@ export function policyDenialContent(
 ): string {
   if (
     source === "shell-hint" ||
+    source === "web-secret" ||
     (denialMessage?.includes("The command was not run") ?? false)
   ) {
     return denialMessage ?? "";
@@ -815,6 +824,28 @@ function noCheckIsOn(mode: "normal" | "plan" | "auto" | undefined): boolean {
   }
 }
 
+/** The prompt's line about removed protections; nothing when it cannot be worked out. */
+function removesFor(
+  mode: "normal" | "plan" | "auto" | undefined,
+  toolCall: PreprocessedToolCall,
+) {
+  try {
+    const removes = removalsOfCliCall(
+      {
+        name: toolCall.name,
+        arguments: toolCall.arguments,
+        readonly: toolCall.tool?.readonly,
+        mcp: !!toolCall.tool?.mcpServer,
+      },
+      mode,
+    );
+    return removes ? { removes } : {};
+  } catch (e) {
+    logger.debug(`Could not list the removed protections: ${e}`);
+    return {};
+  }
+}
+
 /**
  * True when the CLI's own ask and exclude lists are not read for this call
  * (apply-rules off, or the call's area at IDGAF); never throws.
@@ -981,8 +1012,8 @@ async function decideToolApproval(
   permission = permissionAfterHook(permission, hookDecision);
 
   // What the prompt tells the person: why it asks and where that was decided
-  const whyAsked = (verdict?: CoreVerdict) =>
-    explainAsk({
+  const whyAsked = (verdict?: CoreVerdict) => ({
+    ...explainAsk({
       toolName: toolCall.name,
       args: toolCall.arguments,
       tool: toolCall.tool,
@@ -991,7 +1022,9 @@ async function decideToolApproval(
       hookAsked: hookDecision === "ask",
       webLevelAsked,
       builtin: approvalExtras(mode).builtin,
-    });
+    }),
+    ...removesFor(mode, toolCall),
+  });
 
   // Then the rules in config.yaml (deny, protected paths, ask, allow) and the
   // reviewer may tighten the result, and an allow rule may loosen an "ask",
@@ -1015,7 +1048,7 @@ async function decideToolApproval(
           approved: false,
           denialReason: "policy",
           denialMessage: verdict.reason,
-          ...(verdict.source === "shell-hint"
+          ...(verdict.source === "shell-hint" || verdict.source === "web-secret"
             ? { denialSource: verdict.source }
             : {}),
         };
@@ -1490,6 +1523,7 @@ export async function preprocessStreamedToolCalls(
   for (const sentCall of toolCalls) {
     const startTime = Date.now();
     let toolCall = sentCall;
+    const recoveries = textCallRecovery(sentCall.id, sentCall.name);
     try {
       // No name: nothing to run it as. Answered with what came, keys only
       if (!toolCall.name.trim()) {
@@ -1523,6 +1557,7 @@ export async function preprocessStreamedToolCalls(
         );
         if (alias) {
           tool = availableTools.find((t) => t.name === alias.name);
+          recoveries.push(toolNameRecovery(toolCall.name, alias.name));
           toolCall = {
             ...toolCall,
             name: alias.name,
@@ -1557,11 +1592,9 @@ export async function preprocessStreamedToolCalls(
         );
       }
 
-      // Some models send an array, boolean or number as a string
-      const coerced = coerceStringArgsToSchema(
-        toolCall.arguments,
-        tool.parameters,
-      );
+      // Some models send an array, boolean or number as a string, or an
+      // object where text is taken: the check is given what the tool gets
+      const coerced = readArgsForTool(toolCall.arguments, tool.parameters);
       const { repairs } = coerced;
       // A near shape with one meaning (MultiEdit's one edit at the top level,
       // or an edit key spelled as another tool spells it) is read as that
@@ -1569,12 +1602,17 @@ export async function preprocessStreamedToolCalls(
       const args = tool.normalizeArgs
         ? tool.normalizeArgs(coerced.args ?? {})
         : coerced.args;
+      recoveries.push(
+        ...argumentTypeRecoveries(repairs),
+        ...argumentShapeRecoveries(coerced.args, args),
+      );
       validateToolCallArgsPresent({ ...toolCall, arguments: args }, tool);
 
       const preprocessedCall: PreprocessedToolCall = {
         ...toolCall,
         arguments: args,
         ...(repairs.length > 0 ? { argRepairs: repairs } : {}),
+        ...(recoveries.length > 0 ? { recoveries } : {}),
         tool,
       };
 
@@ -1777,7 +1815,8 @@ export async function executeStreamedToolCalls(
         } catch {}
         continue;
       }
-      call = hookOutcome.call;
+      // The same call when no hook changed it
+      call = noteHookRewrite(originalCall, hookOutcome.call);
 
       // Check tool permissions using helper
       const permissionState =

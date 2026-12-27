@@ -93,7 +93,7 @@ If the file cannot be parsed, it is renamed to `mcp-tool-pins.json.corrupt-<time
 
 ## Spotlighting fetched pages
 
-Separately, `fetch_url_content` can wrap fetched pages in a boundary carrying a per-session random token, with a sentence telling the model the text inside is untrusted. It is off by default because it changes what the model reads. Turn it on with `experimental.spotlightUntrusted: true` in a JSON config, or by setting `CONTINUOUS_SPOTLIGHT_UNTRUSTED=1`.
+Separately, `fetch_url_content` and `search_web` wrap their results in a boundary carrying a per-session random token, with a sentence telling the model the text inside is untrusted. It is on by default and costs about 170 tokens for a fetched page and about 400 for a search with five results, since each result has its own markers. `cn` has the fetch tool (`Fetch`), marked the same way, and no web search tool. Turn it off with `web.spotlight: false` in your own `config.yaml`, or in Settings > Permissions > Protections > Web results; another configuration cannot turn it off. MCP results, `@url` and `@docs` are not wrapped.
 
 Output from any tool that reads like instructions to the agent also gets a short notice in front of it, in the CLI as in the IDE. The text is otherwise unchanged. This is a hint, not a guarantee.
 

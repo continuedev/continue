@@ -61,6 +61,7 @@ import {
   clearToolCallArguments,
   errorToolCall,
   INITIAL_SESSION_STATE,
+  noteArrivedToolCall,
   renameToolCall,
   sessionSlice,
   setProcessedToolCallArgs,
@@ -77,10 +78,16 @@ import {
   evaluateToolPolicy,
   refusalMessage,
 } from "../../redux/thunks/evaluateToolPolicies";
-import { argumentsCheckTimedOut } from "../../redux/thunks/preprocessToolCallArgs";
+import {
+  argumentsCheckTimedOut,
+  argumentsNotJson,
+  refuseTruncatedToolCalls,
+} from "../../redux/thunks/preprocessToolCallArgs";
 import { unreadableToolCallItem } from "../../redux/thunks/refuseUnreadableTextToolCalls";
 import { isTimedOut, requestWithin } from "../../redux/thunks/toolCheck";
 import { findToolCallById } from "../../redux/util";
+import { toolStepsOf } from "../../redux/util/toolSteps";
+import type { AppThunkDispatch } from "../../redux/store";
 import { constructMessages } from "../../redux/util/constructMessages";
 import { environmentInUse } from "../../redux/util/environmentInUse";
 import type {
@@ -488,6 +495,8 @@ async function driveSubagentTurns(
   };
   let toolCalls: SubagentToolCallSummary[] = [];
   let usage: SubagentRunState["usage"];
+  /** Why the last reply stopped, as its provider said. */
+  let lastStopReason: string | undefined;
   const update = (patch: Partial<SubagentRunState>) => {
     if (patch.toolCalls) toolCalls = patch.toolCalls;
     if (patch.usage) usage = patch.usage;
@@ -586,6 +595,7 @@ async function driveSubagentTurns(
         gen = interceptSystemToolCalls(gen, turnController, framework, tools);
       }
       evidenceRecorder.reset();
+      lastStopReason = undefined;
       let next = await gen.next();
       while (!next.done) {
         gate?.opened();
@@ -605,6 +615,8 @@ async function driveSubagentTurns(
         }
         for (const message of next.value) {
           if (message.role === "assistant" && message.usage) {
+            lastStopReason =
+              message.usage.response?.stopReason ?? lastStopReason;
             update({ usage: addUsage(usage, message.usage) });
             dispatch(
               addRequestUsageToSession({
@@ -723,13 +735,20 @@ async function driveSubagentTurns(
     const unreadable = textToolCallProblem(
       given.parsedArgs ?? given.toolCall.function.arguments,
     );
-    const call = unreadable ? given : aliasedCall(given);
+    reduce(noteArrivedToolCall({ toolCallId: given.toolCallId }));
+    const noted = findLocalCall(given.toolCallId) ?? given;
+    // Broken arguments that could not be repaired: refused before anything
+    // rewrites them from the parser's partial reading
+    const broken =
+      !unreadable && argumentsNotJson(noted.toolCall.function.arguments ?? "");
+    const call = unreadable || broken ? noted : aliasedCall(noted);
     const name = call.toolCall.function.name;
     const summary: SubagentToolCallSummary = {
       name,
-      summary: unreadable
-        ? ""
-        : maskCommandForDisplay(summarizeToolArgs(call.parsedArgs)),
+      summary:
+        unreadable || broken
+          ? ""
+          : maskCommandForDisplay(summarizeToolArgs(call.parsedArgs)),
       status: "calling",
     };
     const index = toolCalls.length;
@@ -767,6 +786,18 @@ async function driveSubagentTurns(
           toolCallId: call.toolCallId,
           output: [unreadableToolCallItem(unreadable)],
         }),
+      );
+      setCallStatus("errored");
+      return false;
+    }
+
+    if (broken) {
+      refuseTruncatedToolCalls(
+        reduce as unknown as AppThunkDispatch,
+        [call],
+        completionOptions.maxTokens,
+        lastStopReason,
+        toolStepsOf(local.history, new Set([call.toolCallId])),
       );
       setCallStatus("errored");
       return false;

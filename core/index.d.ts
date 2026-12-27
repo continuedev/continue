@@ -818,7 +818,22 @@ export interface LoopQuestion {
   /** Two to four choices the agent offered, its default first */
   options?: string[];
   /** The held tool call (kind approval) */
-  approval?: { toolName: string; summary: string; grantKey: string };
+  approval?: {
+    toolName: string;
+    summary: string;
+    grantKey: string;
+    /**
+     * The whole held call as the person may read it (secrets masked), kept
+     * when `summary` is cut; at most LOOP_LIMITS.maxHeldDetailLength characters
+     */
+    detail?: string;
+    /** `detail` is only the start of the call: it cannot be allowed from the inbox */
+    detailCut?: boolean;
+    /** The call is the item's check (TaskItem.check), not one the item chose */
+    check?: boolean;
+    /** What "Allow once" is keyed on (loopGrantScope): the command, the file, or every argument */
+    scope?: "command" | "file" | "call";
+  };
   /** The item ran out of its own budget (limit policy Suggest): which limit, and the figures */
   overBudget?: {
     which: "turns" | "tokens" | "minutes" | "usd";
@@ -1011,6 +1026,26 @@ export type LoopCostMark = Record<
   }
 >;
 
+/** The plan file's content, to put back when a re-plan is rejected. */
+export interface LoopPlanFile {
+  uri: string;
+  /** Missing when the file could not be read, so Reject cannot put it back */
+  markdown?: string;
+}
+
+/** The plan a re-plan started from. */
+export interface LoopPreviousPlan {
+  plan: TaskPlan;
+  /** The history index where the re-plan turn began */
+  historyIndex: number;
+  /** The session's plan file; missing when it had none */
+  file?: LoopPlanFile;
+  /** When the re-plan started: the reminders it took carry this time */
+  startedAt?: string;
+  /** The notes about the plan it was given, to hand back on Reject */
+  answerIds?: string[];
+}
+
 export interface LoopState {
   status: LoopStatus;
   /** 1 for the plan the loop started with, +1 at each accepted re-plan */
@@ -1100,6 +1135,8 @@ export interface LoopState {
     questionCap?: boolean;
     /** A re-plan: the to-dos it started from, to tell whether it adds scope */
     planTexts?: string[];
+    /** A re-plan: the plan it started from, to go back to on Reject */
+    previous?: LoopPreviousPlan;
     /**
      * A re-plan: the check of each to-do it started from, by item id, so a
      * re-plan that changes the check of an item that ended stuck (its check
@@ -1129,7 +1166,17 @@ export interface LoopState {
     checkIn?: string;
     itemId?: string;
     itemText?: string;
+    previous?: LoopPreviousPlan;
   };
+  /**
+   * A re-plan was rejected: the one item of the kept plan that still runs
+   * before the loop stops
+   */
+  lastItemId?: string;
+  /** The tool calls of the plans the person rejected, so their cards say so */
+  rejectedPlanCalls?: string[];
+  /** When the loop stopped, to say how long it has waited */
+  stoppedAt?: string;
   /** Check in: items done since the start or the last accepted re-plan */
   doneSinceReplan?: number;
   /** Check in: an event (a redo, a failed item) asks for a check-in now */
@@ -1499,6 +1546,11 @@ export interface Usage {
   response?: {
     /** Why generation stopped: `tool_use`, `end_turn`, `max_tokens`, ... */
     stopReason?: string;
+    /**
+     * What happened and what to do about it, when the provider stopped the
+     * reply for a reason its stop reason does not say (Gemini's filters)
+     */
+    stopDetail?: string;
     /** The provider's own timing for the request (Bedrock `metrics.latencyMs`). */
     latencyMs?: number;
     /** An ID that identifies this call in the provider's logs and billing. */
@@ -1667,6 +1719,11 @@ export interface AssistantChatMessage {
   content: MessageContent;
   toolCalls?: ToolCallDelta[];
   usage?: Usage;
+  /**
+   * What the provider said about a stop it sent no token counts for. It is
+   * `usage.response` without a usage, so that no counts have to be made up.
+   */
+  response?: Usage["response"];
   /**
    * Set only on the progress updates a local server sends while it reads a
    * long prompt; such a message has no content and is not part of the reply.
@@ -1854,6 +1911,20 @@ export interface ToolArgRepair {
   to: unknown;
 }
 
+/** One thing the product changed about a call before running it. */
+export interface ToolCallRecovery {
+  kind:
+    | "text-call"
+    | "tool-name"
+    | "json"
+    | "argument-type"
+    | "argument-shape"
+    | "hook";
+  /** Display text, masked and clipped (core/tools/callRecovery.ts) */
+  before: string;
+  after: string;
+}
+
 // Will exist only on "assistant" messages with tool calls
 interface ToolCallState {
   toolCallId: string;
@@ -1867,6 +1938,8 @@ interface ToolCallState {
   parsedArgs: any;
   /** What was changed in the arguments to fit the tool's schema, when anything was */
   argRepairs?: ToolArgRepair[];
+  /** What was repaired or reinterpreted before the call ran, when anything was */
+  recoveries?: ToolCallRecovery[];
   processedArgs?: Record<string, any>; // Added in preprocesing step
   /**
    * The argument text as the model sent it, kept when the history's copy was
@@ -2770,6 +2843,12 @@ export interface ToolExtras {
    */
   allowSecretFiles?: boolean;
   /**
+   * Set when the caller knows whether the protect-web-queries check is off for
+   * this run: true sends a search query or URL without scanning it. Absent
+   * leaves it to the switch in permissions.yaml.
+   */
+  allowSecretQueries?: boolean;
+  /**
    * What run_terminal_command does when a command's output looks like a
    * runaway, from the Tools policy level ("stop" or "keep-running").
    */
@@ -3348,6 +3427,12 @@ export interface ContinueUIConfig {
   /** Ask the model once to re-issue a tool call it wrote as text (H13). Default true. */
   nudgeLeakedToolCalls?: boolean;
   /**
+   * A background command ended while the agent is idle: false (the default)
+   * shows the person a line and tells the agent at their next message; true
+   * starts a turn so the agent can react.
+   */
+  wakeOnBackgroundCommandEnd?: boolean;
+  /**
    * A read of a file the conversation already holds unchanged returns a note
    * that points at that copy, or a diff when it changed (core/tools/readDedup.ts).
    * Default true.
@@ -3361,6 +3446,12 @@ export interface ContinueUIConfig {
   showMessageTimes?: boolean;
   /** Show a notice in the IDE window when a tool call waits for approval and the chat panel is hidden. Default true. */
   notifyOnApproval?: boolean;
+  /**
+   * Editor notifications when the chat is hidden or the window unfocused:
+   * something has waited 30 s on the person, or a long turn or a loop ended.
+   * Takes the place of `notifyOnApproval`'s notice. Default false.
+   */
+  notifyWhenWaiting?: boolean;
   /** Read `$…$` in a reply as a formula. `\(…\)` and `$$…$$` are formulas either way. Default true. */
   inlineMath?: boolean;
 }
@@ -3398,6 +3489,11 @@ export interface ApplyState {
   filepath?: string;
   fileContent?: string;
   originalFileContent?: string;
+  /**
+   * The edit is of a file that did not exist: its empty originalFileContent
+   * is not that of an empty file. Sent with the first update only.
+   */
+  createsFile?: boolean;
   toolCallId?: string;
   autoFormattingDiff?: string;
   /** With status "closed": the person rejected the diff, so the file is as it was. */
@@ -3413,6 +3509,13 @@ export interface ApplyState {
    * the rest, so the file holds only some of the edit.
    */
   partlyRejected?: boolean;
+  /**
+   * With status "closed": the edit went into the file, and fileContent is the
+   * file as written, which holds only the accepted part of an edit that was
+   * partly rejected. A close without it (failed, discarded or rejected) says
+   * nothing about fileContent, which may still be the text that was asked for.
+   */
+  fileWritten?: boolean;
 }
 
 export type StreamDiffLinesType = "edit" | "apply";
@@ -3591,10 +3694,8 @@ export interface ExperimentalConfig {
   toolSearch?: "off" | "auto";
 
   /**
-   * Wrap `fetch_url_content` results in a boundary marked with a per-session
-   * token, with a sentence saying the text inside is untrusted. Off by default
-   * because it changes what the model reads. The environment variable
-   * CONTINUOUS_SPOTLIGHT_UNTRUSTED=1 turns it on too.
+   * @deprecated Not read. Web results are marked by default; `web.spotlight:
+   * false` in the person's own config.yaml turns it off.
    */
   spotlightUntrusted?: boolean;
 
@@ -3872,6 +3973,8 @@ export interface BrowserSerializedContinueConfig {
    * results may be masked in a request (util/contextAgeing.ts). Absent when off.
    */
   historyAgeing?: boolean;
+  /** `web.enabled: false` and the deprecated `web.policy`, which can set Web's level */
+  webLevel?: import("./tools/permissions/webLevel").WebLevelOptions;
   mcpServerStatuses: MCPServerStatus[];
   rules: RuleWithSource[];
   tabAutocompleteOptions?: Partial<TabAutocompleteOptions>;

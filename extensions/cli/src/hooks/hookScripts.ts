@@ -13,6 +13,11 @@
  * `./x.sh`, `bash x.sh`, `node x.js`, `python x.py`, `pwsh -File x.ps1` and
  * `npx tsx x.ts`. Not covered: files those scripts import or source, a script
  * outside the workspace, and a path built by the shell at run time.
+ *
+ * Files a command only writes to (`>`, `>>`, `2>`, the arguments of `tee`)
+ * are left out: the hook changes them itself, and hashing them would read as
+ * an edit before the next event. A file a script is handed as an argument is
+ * still counted, because it cannot be told apart from a rules file.
  */
 
 import * as crypto from "crypto";
@@ -22,6 +27,10 @@ import * as path from "path";
 /** Words after the program that are looked at, flags not counted. */
 const MAX_WORDS_AFTER_PROGRAM = 4;
 const MAX_SCRIPT_BYTES = 8 * 1024 * 1024;
+/** Stands for an unquoted `>`; no command line can hold a NUL. */
+const OUTPUT_TO = "\0>";
+/** Programs whose arguments are all files they write. */
+const WRITES_ITS_ARGUMENTS = /^(tee|tee-object)(\.exe)?$/i;
 
 /** Split a command into words, keeping quoted text together, one list per chained command. */
 function splitSegments(command: string): string[][] {
@@ -46,6 +55,18 @@ function splitSegments(command: string): string[][] {
       inWord = true;
     } else if (/\s/.test(c)) {
       endWord();
+    } else if (c === ">") {
+      // `2>`, `*>`: the word before is part of the operator, not a file.
+      if (/^(\d+|\*)$/.test(word)) {
+        word = "";
+        inWord = false;
+      }
+      endWord();
+      // `>>`, `>|`, `>&`
+      while (/[>|&]/.test(command[i + 1] ?? "")) i++;
+      segments[segments.length - 1].push(OUTPUT_TO);
+    } else if (c === "<") {
+      endWord();
     } else if (c === "&" || c === "|" || c === ";") {
       endWord();
       if (segments[segments.length - 1].length > 0) segments.push([]);
@@ -61,7 +82,7 @@ function splitSegments(command: string): string[][] {
 /** `$CLAUDE_PROJECT_DIR`, `${CONTINUE_PROJECT_DIR}` and `%CLAUDE_PROJECT_DIR%` become the folder. */
 function expandProjectDir(word: string, cwd: string): string {
   return word.replace(
-    /\$\{?(?:CLAUDE|CONTINUE)_PROJECT_DIR\}?|%(?:CLAUDE|CONTINUE)_PROJECT_DIR%/g,
+    /\$\{?(?:CLAUDE|CONTINUOUS|CONTINUE)_PROJECT_DIR\}?|%(?:CLAUDE|CONTINUOUS|CONTINUE)_PROJECT_DIR%/g,
     cwd,
   );
 }
@@ -71,6 +92,13 @@ function isInside(child: string, parent: string): boolean {
   return (
     relative === "" ||
     (!relative.startsWith("..") && !path.isAbsolute(relative))
+  );
+}
+
+/** `words` without each output redirection and the file it names. */
+function withoutOutputs(words: string[]): string[] {
+  return words.filter(
+    (word, i) => word !== OUTPUT_TO && words[i - 1] !== OUTPUT_TO,
   );
 }
 
@@ -86,16 +114,18 @@ export function findWorkspaceScripts(command: string, cwd: string): string[] {
     return [];
   }
   const found: string[] = [];
-  for (const words of splitSegments(command)) {
+  for (const segment of splitSegments(command)) {
+    const words = withoutOutputs(segment);
     // Leading NAME=value words set the environment; the program follows them.
     let start = 0;
     while (start < words.length && /^[A-Za-z_]\w*=/.test(words[start])) start++;
     const program = words.slice(start);
     if (program.length === 0) continue;
+    const writes = WRITES_ITS_ARGUMENTS.test(path.basename(program[0]));
     const candidates = [
       program[0],
       ...program
-        .slice(1)
+        .slice(1, writes ? 1 : undefined)
         .filter((w) => !w.startsWith("-"))
         .slice(0, MAX_WORDS_AFTER_PROGRAM),
     ];

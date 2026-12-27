@@ -31,6 +31,16 @@ describe("an empty reply after a tool result", () => {
     expect(repliedToToolResult([])).toBe(false);
   });
 
+  it("looks past a notice shown in the chat, which the model never sees", () => {
+    const notice = { message: { role: "system" } };
+    expect(repliedToToolResult([user, called, notice])).toBe(true);
+    expect(repliedToToolResult([user, called, notice, notice])).toBe(true);
+    expect(repliedToToolResult([user, called, notice, user])).toBe(true);
+    expect(repliedToToolResult([user, called, user, notice])).toBe(true);
+    expect(repliedToToolResult([user, called, answered, notice])).toBe(false);
+    expect(repliedToToolResult([notice])).toBe(false);
+  });
+
   it("is asked for once more", () => {
     const base = {
       content: "  \n",
@@ -140,6 +150,25 @@ describe("retryEmptyReply", () => {
         { ...input, skip: true, onStatusMessage },
       ),
     ).toBe(false);
+    expect(onStatusMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("an empty reply whose stop was explained", () => {
+  it("is not followed by the advice to ask again", () => {
+    const onStatusMessage = vi.fn();
+    retryEmptyReply(
+      { retried: false },
+      {
+        content: "",
+        toolCalls: 0,
+        finishReason: "content_filter",
+        stopDetail: "Gemini held the reply back.",
+        history: [user],
+        skip: false,
+        onStatusMessage,
+      },
+    );
     expect(onStatusMessage).not.toHaveBeenCalled();
   });
 });

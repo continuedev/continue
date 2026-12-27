@@ -343,6 +343,7 @@ interface UsageMetadata {
 interface Candidate {
   content: GeminiChatContent;
   finishReason: FinishReason;
+  finishMessage?: string;
   safetyRatings: SafetyRating[];
   tokenCount: number;
   groundingAttribution?: GroundingAttribution;
@@ -350,6 +351,103 @@ interface Candidate {
   avgLogprobs?: number;
   logprobs?: LogprobsResult;
   index: number;
+}
+
+/**
+ * A copy of the adapter's table (packages/openai-adapters/src/util/
+ * gemini-types.ts), for the requests core sends itself; a test compares them.
+ *
+ * Why a Gemini reply ended when it did not end normally, in a sentence that
+ * says what happened and what the person can do. The names are the
+ * FinishReason and BlockReason enums of
+ * https://ai.google.dev/api/generate-content and of Vertex AI's
+ * GenerateContentResponse reference (read 2026-12-24), which adds
+ * MODEL_ARMOR and JAILBREAK. `filtered` is reported as finish_reason
+ * "content_filter"; `error` has no finish_reason in OpenAI's vocabulary and
+ * fails the request. STOP, MAX_TOKENS, CONTINUATION and a reason not in
+ * these tables are neither.
+ */
+export interface GeminiStopProblem {
+  kind: "filtered" | "error";
+  message: string;
+}
+
+const CHANGE_REQUEST =
+  "Change the request or the text attached to it, or choose another model; sent unchanged it will most likely be stopped again.";
+
+const FILTERED_REASONS: Record<string, string> = {
+  SAFETY: "it was flagged for safety",
+  RECITATION: "it was too close to existing published text",
+  BLOCKLIST: "it contained a term on a blocklist",
+  PROHIBITED_CONTENT: "it may contain prohibited content",
+  SPII: "it may contain sensitive personal information",
+  MODEL_ARMOR: "Model Armor blocked it",
+  ESCALATION: "an escalation rule filtered it",
+  JAILBREAK: "it was flagged as a jailbreak attempt",
+  IMAGE_SAFETY: "an image broke a safety policy",
+  IMAGE_PROHIBITED_CONTENT: "an image may contain prohibited content",
+  IMAGE_RECITATION: "an image was too close to existing material",
+};
+
+const ERROR_REASONS: Record<string, string> = {
+  MALFORMED_FUNCTION_CALL:
+    "Gemini wrote a tool call that could not be parsed, so that call was not run. Ask for a smaller step, such as one short edit at a time, or choose another model.",
+  UNEXPECTED_TOOL_CALL:
+    "Gemini called a tool that this request did not offer, so nothing was run for it. Use Agent mode if the task needs tools, or ask for an answer without them.",
+  TOO_MANY_TOOL_CALLS:
+    "Gemini stopped after too many tool calls in a row. Split the request into smaller steps.",
+  MALFORMED_RESPONSE:
+    "Gemini produced a response that could not be read. Ask for a shorter or simpler reply, or choose another model.",
+  MISSING_THOUGHT_SIGNATURE:
+    "Gemini refused the conversation because a tool call in it lacks its thought signature. Start a new session, or choose another model.",
+  LANGUAGE:
+    "Gemini does not support the language of this conversation. Write the request in a supported language, such as English, or choose another model.",
+  OTHER:
+    "Gemini stopped the reply and gave no further reason. Reword the request or remove attached content, or choose another model.",
+  NO_IMAGE:
+    "Gemini produced no image where one was expected. Ask for text, or choose a model that makes images.",
+  IMAGE_OTHER:
+    "Gemini could not finish the image. Change what the image should show, or choose another model.",
+  PUP_LIMITED_DISABLED:
+    "Google has limited or disabled this account for violations of its use policy. Check the account in Google AI Studio or Google Cloud.",
+};
+
+export function geminiStopProblem(
+  finishReason: string | null | undefined,
+  finishMessage?: string,
+): GeminiStopProblem | undefined {
+  if (!finishReason) return undefined;
+  const said = finishMessage ? ` Gemini said: ${finishMessage}` : "";
+  const tag = ` (finishReason ${finishReason})`;
+  if (Object.hasOwn(ERROR_REASONS, finishReason)) {
+    return {
+      kind: "error",
+      message: `${ERROR_REASONS[finishReason]}${tag}${said}`,
+    };
+  }
+  if (Object.hasOwn(FILTERED_REASONS, finishReason)) {
+    return {
+      kind: "filtered",
+      message: `Gemini held the reply back because ${FILTERED_REASONS[finishReason]}${tag}. ${CHANGE_REQUEST}${said}`,
+    };
+  }
+  return undefined;
+}
+
+/** A prompt Gemini refused to answer: no candidates, only `promptFeedback`. */
+export function geminiBlockedPrompt(
+  response: any,
+): GeminiStopProblem | undefined {
+  const blockReason: string | undefined = response?.promptFeedback?.blockReason;
+  if (!blockReason || /UNSPECIFIED$/.test(blockReason)) return undefined;
+  const why = Object.hasOwn(FILTERED_REASONS, blockReason)
+    ? FILTERED_REASONS[blockReason]
+    : "of a reason it does not describe";
+  const note = response.promptFeedback.blockReasonMessage;
+  return {
+    kind: "filtered",
+    message: `Gemini blocked the request before answering because ${why} (blockReason ${blockReason}). ${CHANGE_REQUEST} If the text is earlier in the conversation, start a new session.${note ? ` Gemini said: ${note}` : ""}`,
+  };
 }
 
 enum FinishReason {

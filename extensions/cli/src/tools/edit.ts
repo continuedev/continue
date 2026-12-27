@@ -18,7 +18,7 @@ import {
 } from "../telemetry/utils.js";
 
 import { EditOperation } from "./multiEdit.js";
-import { readFilesSet, readFileTool } from "./readFile.js";
+import { fileSeenState, readFileTool } from "./readFile.js";
 import { Tool, ToolCallPreview } from "./types.js";
 import {
   checkWorkspaceWrite,
@@ -28,6 +28,7 @@ import {
   wroteOutsideResult,
 } from "./workspaceBoundary.js";
 import { generateDiff } from "./writeFile.js";
+import { noteFileEdited } from "./writtenFiles.js";
 
 /**
  * Checks the edit's target: present, inside the working directory (or
@@ -68,11 +69,14 @@ export function validateAndResolveFilePath(
     );
   }
 
-  // Check if file has been read
-  if (!readFilesSet.has(resolvedPath)) {
+  // Check if file has been read (or written by the agent)
+  const seen = fileSeenState(resolvedPath);
+  if (seen !== "seen") {
     throw new ContinueError(
       ContinueErrorReason.EditToolFileNotRead,
-      `You must use the ${readFileTool.name} tool to read ${file_path} before editing it.`,
+      seen === "changed"
+        ? `${file_path} changed on disk since you wrote it. Use the ${readFileTool.name} tool to read it, then edit what is there now.`
+        : `You must use the ${readFileTool.name} tool to read ${file_path} before editing it.`,
     );
   }
 
@@ -93,7 +97,7 @@ export const editTool: Tool = {
     read: readFileTool.name,
     create: "Write",
   })}
-- The call fails if you have not read the file with ${readFileTool.name} in this session. Prefer editing existing files; write a new file only when the task needs one.
+- The call fails unless you have read the file with ${readFileTool.name}, or wrote it with Write in this conversation and it has not changed since. Prefer editing existing files; write a new file only when the task needs one.
 - Only use emojis if the user explicitly requests it.`,
   parameters: {
     type: "object",
@@ -176,6 +180,7 @@ export const editTool: Tool = {
       checkpointBeforeWrite(args.resolvedPath);
       writeFileAtomicSync(args.resolvedPath, args.newContent);
       checkpointAfterWrite(args.resolvedPath, args.newContent);
+      noteFileEdited(args.resolvedPath, args.newContent);
 
       // Get lines for telemetry
       const { added, removed } = calculateLinesOfCodeDiff(

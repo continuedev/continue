@@ -14,6 +14,7 @@ import { defaultConfig } from "../config/default";
 import Types from "../config/types";
 
 import { writeFileAtomicSync } from "./atomicWrite";
+import { hardenPrivateDirWindows } from "./privateFiles";
 import {
   GLOBAL_DIR_NAME,
   LEGACY_GLOBAL_DIR_NAME,
@@ -156,6 +157,13 @@ export function migrateLegacyGlobalDir(legacyDir: string, dir: string): string {
   if (fs.existsSync(dir) || !fs.existsSync(legacyDir)) return dir;
   const partial = `${dir}.partial-${process.pid}`;
   try {
+    // Windows: harden the folder before anything is copied into it (X15e); the
+    // rename keeps its access list. Elsewhere cpSync makes it, with the mode of
+    // the old folder.
+    if (process.platform === "win32") {
+      fs.mkdirSync(partial);
+      hardenPrivateDirWindows(partial);
+    }
     fs.cpSync(legacyDir, partial, {
       recursive: true,
       // Copy the file a symlink points at. Leaving the link would keep
@@ -243,6 +251,9 @@ export function getContinueGlobalPath(): string {
   if (!fs.existsSync(continuePath)) {
     // recursive: no EEXIST when another process makes it first
     fs.mkdirSync(continuePath, { recursive: true });
+    // Windows: a new global folder gets an ACL of its own (X15e). One outside
+    // the user profile would otherwise inherit whatever its parent grants.
+    hardenPrivateDirWindows(continuePath);
   }
   return continuePath;
 }
@@ -251,6 +262,7 @@ export function getSessionsFolderPath(): string {
   const sessionsPath = path.join(getContinueGlobalPath(), "sessions");
   if (!fs.existsSync(sessionsPath)) {
     fs.mkdirSync(sessionsPath, { mode: 0o700 });
+    hardenPrivateDirWindows(sessionsPath);
   }
   return sessionsPath;
 }
@@ -419,6 +431,7 @@ function getDevDataPath(): string {
   const sPath = path.join(getContinueGlobalPath(), "dev_data");
   if (!fs.existsSync(sPath)) {
     fs.mkdirSync(sPath, { mode: 0o700 });
+    hardenPrivateDirWindows(sPath);
   }
   return sPath;
 }
@@ -434,6 +447,7 @@ export function getDevDataFilePath(
   const versionPath = path.join(getDevDataPath(), schema);
   if (!fs.existsSync(versionPath)) {
     fs.mkdirSync(versionPath, { mode: 0o700 });
+    hardenPrivateDirWindows(versionPath);
   }
   return path.join(versionPath, `${String(eventName)}.jsonl`);
 }
@@ -728,6 +742,7 @@ export function getLogsDirPath(): string {
   const logsPath = path.join(getContinueGlobalPath(), "logs");
   if (!fs.existsSync(logsPath)) {
     fs.mkdirSync(logsPath, { mode: 0o700 });
+    hardenPrivateDirWindows(logsPath);
   }
   return logsPath;
 }

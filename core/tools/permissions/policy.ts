@@ -119,6 +119,7 @@ export type QuestionDelivery = "inbox" | "wait";
 
 export type BuiltinRuleId =
   | "protect-secrets"
+  | "protect-web-queries"
   | "protect-config"
   | "protect-network-paths"
   | "refuse-dangerous-commands"
@@ -172,6 +173,12 @@ export const BUILTIN_RULES: readonly {
     label: "Ask before touching credentials",
     description:
       "Key files, tokens and credentials, for every tool and command.",
+  },
+  {
+    id: "protect-web-queries",
+    label: "Never send a secret in a web search or URL",
+    description:
+      "A web search query or a fetch URL the agent wrote that carries a known key shape, or a secret from your environment, is not sent. Turning this off is a loosening.",
   },
   {
     id: "protect-config",
@@ -685,6 +692,32 @@ export const PRESET_FREE_RULES: ReadonlySet<BuiltinRuleId> = new Set([
   "steer-repeated-calls",
   "show-whole-command",
 ]);
+
+/** Built-in rules and the areas they act in: where the Permissions page lists each. */
+export const BUILTIN_AREAS: Record<BuiltinRuleId, PolicyArea[]> = {
+  "protect-secrets": ["context", "tools", "edits"],
+  "protect-web-queries": ["tools"],
+  "protect-config": ["tools", "edits"],
+  "protect-network-paths": ["context", "tools"],
+  "refuse-dangerous-commands": ["tools"],
+  "no-fetch-and-run": ["tools"],
+  "check-shell-commands": ["tools"],
+  "steer-repeated-calls": ["context", "tools", "edits"],
+  "ask-destructive-commands": ["tools"],
+  "ask-large-change": ["edits"],
+  "ask-dependency-change": ["tools", "edits"],
+  "ask-unknown-host": ["tools"],
+  "ask-outside-paths": ["context", "edits"],
+  "plan-keeps-checks": ["plan"],
+  "apply-rules": ["context", "tools", "edits"],
+  "protect-policy-files": ["tools", "edits"],
+  "hold-plan-mode": ["tools", "edits"],
+  "ask-odd-paths": ["context", "tools", "edits"],
+  "refuse-unsafe-urls": ["tools"],
+  "approve-mcp-tools": ["tools"],
+  "ask-runtime-writes": ["tools"],
+  "show-whole-command": ["context", "tools", "edits"],
+};
 
 /** Whether a rule is on, given the `builtin` map as the person has it. */
 export function builtinIsOn(

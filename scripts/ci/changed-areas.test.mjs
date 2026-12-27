@@ -135,3 +135,13 @@ test("job count of a full code push", () => {
     2 + 1 + 1 + 1 + 1 + 1 + 1 + 11 + 1 + 3 + 2,
   );
 });
+
+test("the bench files the token-count guards cover run the CLI checks", () => {
+  for (const f of [
+    "bench/src/common.mjs",
+    "bench/src/runFacts.test.mjs",
+    "bench/tier0/processedInput.test.ts",
+  ]) {
+    assert.deepEqual(on(classify([f])).sort(), ["cli", "prettier"], f);
+  }
+});

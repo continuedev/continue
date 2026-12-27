@@ -1,5 +1,7 @@
 package com.github.continuedev.continueintellijextension.`continue`
 
+import com.github.continuedev.continueintellijextension.attention.AttentionEvent
+import com.github.continuedev.continueintellijextension.attention.AttentionNotifier
 import com.github.continuedev.continueintellijextension.*
 import com.github.continuedev.continueintellijextension.activities.ContinuePluginDisposable
 import com.github.continuedev.continueintellijextension.activities.showTutorial
@@ -223,6 +225,16 @@ class IdeProtocolClient(
                         respond(null)
                     }
 
+                    // A LightVirtualFile is not on disk; `name` gives its language
+                    "openUntitledDocument" -> {
+                        val params = gsonService.gson.fromJson(
+                            dataElement.toString(),
+                            ShowVirtualFileParams::class.java
+                        )
+                        ide.showVirtualFile(params.name, params.content)
+                        respond(null)
+                    }
+
                     "showLines" -> {
                         val params = gsonService.gson.fromJson(
                             dataElement.toString(),
@@ -348,6 +360,12 @@ class IdeProtocolClient(
 
                         val result = ide.showToast(type, message, *otherParams)
                         respond(result)
+                    }
+
+                    "attention/notify" -> {
+                        project.service<AttentionNotifier>()
+                            .notify(gsonService.gson.fromJson(dataElement, AttentionEvent::class.java))
+                        respond(null)
                     }
 
                     "closeSidebar" -> {

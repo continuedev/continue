@@ -53,6 +53,21 @@ The risk is the one you accept by choosing it: a mistake, or text from a web pag
 
 An organisation cannot cap or disable this level yet.
 
+## What your settings remove
+
+The **Levels** view ends with **What your settings remove**: what the levels and safety checks in force no longer do for you, and, under **What each preset removes**, the same for every preset before you choose it. `continuous permissions list` prints the same lines for your saved levels.
+
+| Level               | Removes                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------- |
+| Manual, Cautious    | Nothing                                                                                             |
+| Automatic           | A reviewer model answers instead of you for calls that no rule decides                              |
+| Permissive          | Calls that no rule or safety check stops run without asking you                                     |
+| IDGAF               | The same as Permissive, and your Never, Ask and floor rules are not read                            |
+
+A Web level set by the older `web.policy` key in `config.yaml` is listed as Web's, the same as `levels.web`. A level never switches a safety check off; a preset can, and the list names each one that is off. No level or preset skips a question because a command is sandboxed: that skip is not built.
+
+An approval prompt shows one line when something is removed for that call: your rules not being read, or the number (up to three, the names) of the switched-off safety checks that act on that kind of call. A check's kinds are the areas it is listed under (a web call counts as Tool use); the path checks also act on an MCP tool's arguments, and the network path check on an edit. The two web checks, **Never send a secret in a web search or URL** and **Refuse unsafe fetch targets**, are listed only on a web call (a fetch or a web search), not on other Tool use calls such as a terminal command. In the extension, open it for the whole list; in the terminal agent, press `r`. With every check on and your rules read, the prompt says nothing extra.
+
 ## Five areas
 
 The **Rules** view has one tab for each policy area. Each tab shows the area's level (change it in the **Levels** view or the toolbar), how many built-in rules apply to it and which are off or exempted by an Always rule of yours (the rules and their switches are in the **Protections** view), and its rules. The locks, which no rule can turn into a yes, are listed in **Protections**.
@@ -256,7 +271,7 @@ The page shows grey placeholders while it reads your rules. If that takes more t
 
 ## First-run notices
 
-The first time you open the page, a short card explains the five areas, the five levels and the presets, using the same glyph and colour as the toolbar chips. Press **Got it** and it does not come back: the choice is saved as `permissionsIntroDismissed` in your own settings.
+The first time you open the page, a short card explains the five areas, the five levels and the presets, using the same glyph and colour as the toolbar chips. In a panel narrower than 400 px the card shows its heading and first sentence, and **Show how it works** opens the rest. Press **Got it** and it does not come back: the choice is saved as `permissionsIntroDismissed` in your own settings.
 
 An empty chat shows the same tip as one dismissible line: "New here? Each area has a level and a preset sets them all; locked rules apply first. Open Permissions". It shares `permissionsIntroDismissed` with the card, so dismissing either hides both.
 

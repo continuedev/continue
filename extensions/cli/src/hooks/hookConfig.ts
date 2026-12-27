@@ -31,7 +31,9 @@ import {
   isProjectHooksTrustedForRun,
   isProjectTrusted,
   listProjectHandlers,
+  projectKey,
   realPath,
+  scriptDigests,
 } from "./hookTrust.js";
 import type { ProjectHookFile } from "./hookTrust.js";
 import { READ_CLAUDE_SETTINGS_KEY } from "./types.js";
@@ -253,6 +255,123 @@ function markAsProject(hooks: HooksConfig): HooksConfig {
 }
 
 /**
+ * What a load last applied from a project: the fingerprint its hooks were
+ * trusted with, and one fingerprint per settings file so a later change can be
+ * named. Kept per project folder and home folder for the life of the process.
+ */
+interface ProjectHooksLock {
+  cwd: string;
+  homeDir: string | undefined;
+  fingerprint: string;
+  files: Map<string, string>;
+  scripts: Map<string, string>;
+}
+
+const projectHookLocks = new Map<string, ProjectHooksLock>();
+/** Goes up each time a lock is set to other content or removed. */
+let lockGeneration = 0;
+
+const lockKey = (cwd: string, homeDir?: string) =>
+  `${projectKey(cwd)}\0${homeDir ?? ""}`;
+
+function fileFingerprints(
+  cwd: string,
+  files: ProjectHookFile[],
+): Map<string, string> {
+  return new Map(
+    files.map((file) => [
+      path.relative(cwd, file.path).split(path.sep).join("/"),
+      fingerprintProjectHooks(cwd, [file]),
+    ]),
+  );
+}
+
+/** Keys whose value is not the same on both sides. */
+function differing(
+  before: Map<string, string>,
+  now: Map<string, string>,
+): string[] {
+  return [...new Set([...before.keys(), ...now.keys()])].filter(
+    (key) => before.get(key) !== now.get(key),
+  );
+}
+
+function lockProjectHooks(
+  cwd: string,
+  homeDir: string | undefined,
+  fingerprint: string,
+  files: ProjectHookFile[],
+): void {
+  const key = lockKey(cwd, homeDir);
+  if (projectHookLocks.get(key)?.fingerprint === fingerprint) return;
+  projectHookLocks.set(key, {
+    cwd,
+    homeDir,
+    fingerprint,
+    files: fileFingerprints(cwd, files),
+    scripts: scriptDigests(cwd, files),
+  });
+  lockGeneration++;
+}
+
+function unlockProjectHooks(cwd: string, homeDir?: string): void {
+  if (projectHookLocks.delete(lockKey(cwd, homeDir))) lockGeneration++;
+}
+
+export interface ProjectHooksChange {
+  /** The project's hooks, or a script they run, differ from what was trusted. */
+  changed: boolean;
+  /**
+   * Settings files, relative to the project, that changed, appeared or went
+   * away. A file is also listed when a script one of its commands runs changed.
+   */
+  files: string[];
+  /** Script files, relative to the project, that changed, appeared or went away. */
+  scripts: string[];
+  /** The content as it is now, when it differs: one value per distinct change. */
+  content?: string;
+  /** Differs from an earlier answer when a load applied other content since. */
+  generation: number;
+}
+
+/**
+ * Whether the project's hooks still are what the last load applied. The files
+ * and the scripts they run are read and hashed again on every call: a
+ * modification time is not good enough for this check. Without project hooks
+ * applied in this process, nothing is read and the answer is "unchanged".
+ */
+export function projectHooksChangedSinceLoad(
+  cwd: string = process.cwd(),
+  homeDir?: string,
+): ProjectHooksChange {
+  const lock = projectHookLocks.get(lockKey(cwd, homeDir));
+  const unchanged = () => ({
+    changed: false,
+    files: [],
+    scripts: [],
+    generation: lockGeneration,
+  });
+  if (!lock) return unchanged();
+  // A file that no longer parses is left out here, so it counts as changed.
+  const current = getProjectHookFiles(lock.cwd, lock.homeDir);
+  const content = fingerprintProjectHooks(lock.cwd, current);
+  if (content === lock.fingerprint) return unchanged();
+  return {
+    changed: true,
+    files: differing(lock.files, fileFingerprints(lock.cwd, current)),
+    scripts: differing(lock.scripts, scriptDigests(lock.cwd, current)),
+    content,
+    generation: lockGeneration,
+  };
+}
+
+/** For tests. */
+export function resetProjectHooksLock(): void {
+  projectHookLocks.clear();
+  lockGeneration = 0;
+}
+
+/**
  * Load hook configurations and merge them. The user's Continuous file always
  * loads; `~/.claude/settings.json` only with `hooks.readClaudeSettings: true`
  * there (its `managedHooksOnly: true` counts either way, since it only narrows
@@ -262,6 +381,12 @@ function markAsProject(hooks: HooksConfig): HooksConfig {
  * `disableAllHooks` that would silence the user's own hooks. With
  * `managedHooksOnly` in the user's own settings the project's files are not
  * looked at at all.
+ *
+ * What was applied from the project is remembered (see
+ * `projectHooksChangedSinceLoad`). --trust-project-hooks covers the content
+ * first seen in this process only: once the files or a script they run change,
+ * a reload applies them only if that new content was trusted with
+ * `continuous hooks trust`.
  */
 export function loadHooksConfig(
   cwd: string = process.cwd(),
@@ -315,22 +440,27 @@ export function loadHooksConfig(
   if (managedOnly) {
     // Nothing from the project is read, so not even a `disableAllHooks` in it
     // can silence the user's hooks, and there is nothing to ask about.
+    unlockProjectHooks(cwd, homeDir);
     return withBroken({ hooks: mergedHooks, disabled, managedOnly });
   }
 
+  // A lock is kept through the two returns below that apply nothing: hooks
+  // that were trusted and then removed or changed must still read as changed.
   const projectFiles = getProjectHookFiles(cwd, homeDir, broken);
   if (projectFiles.length === 0) {
     return withBroken({ hooks: mergedHooks, disabled });
   }
 
   const fingerprint = fingerprintProjectHooks(cwd, projectFiles);
-  if (
-    isProjectHooksTrustedForRun() ||
-    isProjectTrusted(cwd, fingerprint, homeDir)
-  ) {
+  const locked = projectHookLocks.get(lockKey(cwd, homeDir));
+  const trustedForRun =
+    isProjectHooksTrustedForRun() &&
+    (!locked || locked.fingerprint === fingerprint);
+  if (trustedForRun || isProjectTrusted(cwd, fingerprint, homeDir)) {
     projectFiles.forEach((file) =>
       apply({ ...file, hooks: markAsProject(file.hooks) }),
     );
+    lockProjectHooks(cwd, homeDir, fingerprint, projectFiles);
     return withBroken({ hooks: mergedHooks, disabled });
   }
 

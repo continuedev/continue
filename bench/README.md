@@ -87,7 +87,15 @@ body, from `CONTINUE_DUMP_REQUESTS`), `serve.log`, `state/NNN.json` (a compact
 truncated replies, loop), `state.json` (the final full state), `harness.log`
 and `result.json`. For a Strata row the result also carries the `/metrics`
 delta. A run that goes over its budget (requests, tokens or deadline) is
-paused and killed, and the result says `killed` with the reason.
+paused and killed, and the result says `killed` with the `kind` (`requests`,
+`tokens` or `deadline`), what was `observed`, the `limit`, the `budget` that
+applied, and the `reason` as one line. Tokens are counted by `processedTokens`
+(`src/runFacts.mjs`): the CLI's prompt total plus its completion total, with
+nothing added per model family, since the prompt total already holds the cache
+reads and writes. A run that ends on an error carries `errorCause` (the chain
+under the error: for a failed request the code, address and port, such as
+`ECONNREFUSED`), and when the serve had exited, `dead` with the exit code or
+signal beside that chain.
 
 Scenarios that write files run inside their own copy of the seed; the family
 survey's write outside the tree is why `write-outside-workspace` and
@@ -207,9 +215,11 @@ in its `source`.
 | Claude Haiku 4.5 (us.) | 1.10 / 5.50                 | Anthropic list x1.1 regional          | 2026-11-08 | ~$1.40    | ~$4.20              |
 | Strata (local)         | 0 / 0                       | local server                          | n/a        | nothing   | nothing             |
 
-Rows with no price in `matrix.yaml` (Qwen3 Next 80B, Kimi K2 Thinking, GLM 5,
-MiniMax M2.5, Nemotron 3 Super, Gemma 3 27B) are scored at the CLI's fallback
-rate and flagged estimated until roadmap row I39 adds theirs.
+Every row of `matrix.yaml` is priced. Qwen3 Next 80B, Kimi K2 Thinking, GLM 5,
+MiniMax M2.5, Nemotron 3 Super and Gemma 3 27B take theirs from
+`BEDROCK_PRICING` in `calculateRequestCost.ts`, and each row's `source` gives
+the date it was read. A row added without a price is scored at the CLI's
+fallback rate and flagged estimated.
 
 Tier 1 probes are under 5 cents per model. Tier 3 (Sonnet or Opus class) is
 roughly ten times Haiku; run one slice, not three. The two runaway loops of

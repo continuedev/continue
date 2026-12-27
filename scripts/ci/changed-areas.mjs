@@ -42,7 +42,8 @@ export function isDocsPath(f) {
 //  - binary/ is bundled into the plugin.
 //  - extensions/vscode, extensions/cli, extensions/intellij feed only themselves.
 //  - bench/ feeds nothing here but prettier (see its rule), except bench/screenshots, whose
-//    production render check is a step of the gui job.
+//    production render check is a step of the gui job, and bench/src and bench/tier0, whose
+//    token-count guards are a step of the CLI test job.
 const EVERYTHING = [...AREAS];
 const RULES = [
   { prefix: "packages/", touches: EVERYTHING },
@@ -58,8 +59,11 @@ const RULES = [
   // The gui job runs the production render check of bench/screenshots (render.mjs), so a change to
   // that harness has to run it. Before the bench/ rule: the first matching prefix wins.
   { prefix: "bench/screenshots/", touches: ["prettier", "gui"] },
+  // The CLI checks run the guards on how the bench counts the CLI's tokens (cli-pr-checks.yml).
+  { prefix: "bench/src/", touches: ["prettier", "cli"] },
+  { prefix: "bench/tier0/", touches: ["prettier", "cli"] },
   // The rest of bench/ consumes the product; nothing in the PR or CLI checks builds or tests it (its
-  // own tests run in Supply Chain, which has its own trigger). Prettier still covers its source.
+  // lab contract test runs in Supply Chain, which has its own trigger). Prettier covers its source.
   { prefix: "bench/", touches: ["prettier"] },
 ];
 

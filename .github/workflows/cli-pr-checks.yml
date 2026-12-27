@@ -31,6 +31,30 @@ env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
 jobs:
+  # CI38: a scheduled run of a commit that already has a green scheduled run tests nothing new.
+  # Scheduled runs only, so it takes no runner slot under the Merge Gate or on a manual dispatch.
+  # If it fails, `skip` is empty and every job runs. Its steps may fail without failing the job,
+  # which would turn the run red with no suite job at fault.
+  main-moved:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.moved.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+        continue-on-error: true
+      - name: Has main moved since the last green scheduled run?
+        id: moved
+        continue-on-error: true
+        run: node scripts/ci/nightly.mjs moved
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WORKFLOW_FILE: cli-pr-checks.yml
+
   track-rerun:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -41,6 +65,8 @@ jobs:
         uses: ./.github/actions/track-rerun
 
   lint:
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -78,6 +104,8 @@ jobs:
           npm run lint
 
   test:
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' }}
     strategy:
       matrix:
         os: ${{ fromJSON(contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
@@ -167,6 +195,15 @@ jobs:
           # Unset: shadow mode (select, report, run everything). `on`: run the selection.
           AFFECTED_TESTS: ${{ vars.CI_AFFECTED_TESTS }}
 
+      # The benchmark's token budget and prices read the CLI's session totals. changed-areas.mjs
+      # sends bench/src and bench/tier0 here; core and CLI changes arrive anyway.
+      - name: Bench token-count guards
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          node --test bench/src/runFacts.test.mjs
+          cd extensions/cli
+          npx vitest run --dir ../../bench/tier0 processedInput
+
       # e2e tests are failing on Windows specifically - likely due to stdout flush issues
       - name: Run e2e tests
         if: matrix.os != 'windows-latest'
@@ -176,7 +213,8 @@ jobs:
 
   smoke-api:
     # Only runs when secrets are available (not on fork PRs)
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -229,18 +267,40 @@ jobs:
   require-all-checks-to-pass-cli:
     # Nightly and dispatch runs only; under the Merge Gate the called workflow's result is evaluated
     # by the gate (docs/ci-merge-gate.md), and this job would be one more runner slot.
-    if: always() && github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: always() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.main-moved.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     needs:
+      - main-moved
       - lint
       - test
       - smoke-api
 
     steps:
+      # Only the report step needs the files. A failed checkout must not stop the judging step.
+      - uses: actions/checkout@v7
+        continue-on-error: true
+      # QA1: the legs, the failing tests and any leg that never got a runner, in the job summary.
+      # It decides nothing by itself; if it fails, the step below judges the run as before.
+      - name: Write the legs and failing tests to the job summary
+        id: report
+        continue-on-error: true
+        run: node scripts/ci/nightly.mjs report
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Repository variable, unset by default. `on`: this job passes when the only thing wrong
+          # is that legs never got a runner. An owner decision (docs/ci-merge-gate.md section 2).
+          ALLOW_UNRUN_LEGS: ${{ vars.CI_ALLOW_UNRUN_LEGS }}
+
       - name: Decide whether the needed jobs succeeded or failed
+        if: vars.CI_ALLOW_UNRUN_LEGS != 'on' || steps.report.outputs.only_unrun != 'true'
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # release/v1
         with:
-          # smoke-api is allowed to skip for fork PRs that lack secrets
-          allowed-skips: smoke-api
+          # smoke-api is allowed to skip for fork PRs that lack secrets; main-moved runs on
+          # the schedule only
+          allowed-skips: smoke-api, main-moved
           jobs: ${{ toJSON(needs) }}

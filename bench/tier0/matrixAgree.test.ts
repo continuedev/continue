@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { findBedrockPricing } from "../../core/llm/utils/calculateRequestCost";
 import { resolveToolDialectPreset } from "../../core/util/toolDialectPresets";
 import { loadMatrix } from "../src/common.mjs";
 import { loadProbes } from "../probe.mjs";
@@ -24,10 +25,14 @@ const EFFORTS = ["none", "low", "medium", "high", "default"];
 
 /**
  * Rows with no price, which the runner scores at the CLI's fallback rate and
- * flags "estimated" (roadmap row I39 adds the prices). A row not on this list
- * must carry one; a row on it that gains a price must leave it.
+ * flags "estimated". Empty since roadmap row I39 priced the last eight from
+ * BEDROCK_PRICING. A row not on this list must carry a price; a row on it
+ * that gains one must leave it.
  */
-const UNPRICED = new Set<string>([
+const UNPRICED = new Set<string>([]);
+
+/** The rows roadmap row I39 priced, which once made up the unpriced list. */
+const PRICED_BY_I39 = [
   "qwen3-next-80b",
   "kimi-k2-thinking",
   "glm5",
@@ -36,6 +41,21 @@ const UNPRICED = new Set<string>([
   "glm5-mantle",
   "minimax-m25-mantle",
   "gemma3-27b",
+];
+
+/**
+ * The measured rows priced from BEDROCK_PRICING before rows carried their own
+ * date: the date in matrix.yaml's header is theirs. Closed list: any other row
+ * priced from the table says when the price was read in its `source`.
+ */
+const DATED_BY_HEADER = new Set<string>([
+  "qwen3-32b",
+  "qwen3-coder-30b",
+  "qwen3-coder-next",
+  "mistral-large-3",
+  "deepseek-v32",
+  "gpt-oss-120b",
+  "kimi-k25",
 ]);
 
 /** Rows whose model id no preset pattern matches today. A new unmatched row fails the test. */
@@ -82,6 +102,32 @@ describe("the model matrix", () => {
       expect(typeof r.price.output, `${r.id} output`).toBe("number");
       expect(String(r.price.source ?? ""), `${r.id} source`).not.toBe("");
     }
+  });
+
+  it("carries the BEDROCK_PRICING figures on every row whose source names that table", () => {
+    const fromTable = rows.filter((r) =>
+      String(r.price?.source ?? "").includes("BEDROCK_PRICING"),
+    );
+    for (const id of PRICED_BY_I39)
+      expect(
+        fromTable.some((r) => r.id === id),
+        `${id} is not priced from BEDROCK_PRICING`,
+      ).toBe(true);
+    for (const r of fromTable) {
+      const table = findBedrockPricing(r.model);
+      expect(table, `${r.id} (${r.model}) has no table row`).not.toBeNull();
+      expect(r.price.input, `${r.id} input`).toBe(table!.input);
+      expect(r.price.output, `${r.id} output`).toBe(table!.output);
+    }
+  });
+
+  it("says when the price was read on every table-priced row the header's date does not cover", () => {
+    const undated = rows
+      .filter((r) => String(r.price?.source ?? "").includes("BEDROCK_PRICING"))
+      .filter((r) => !DATED_BY_HEADER.has(r.id))
+      .filter((r) => !/read \d{4}-\d{2}-\d{2}/.test(r.price.source))
+      .map((r) => r.id);
+    expect(undated).toEqual([]);
   });
 
   it("keeps the unpriced list to rows that exist", () => {

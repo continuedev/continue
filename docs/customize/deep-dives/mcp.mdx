@@ -187,7 +187,7 @@ MCP components include a few additional properties specific to MCP servers.
 - `cwd`: The folder the command starts in. Not set: the open workspace folder.
 - `envPassthrough`: Names of more of your own environment variables to give a local server. Not set: none beyond [what every server gets](#what-a-local-server-gets-from-your-environment).
 - `envDefaults`: `false` keeps the standard variables from this server. Not set: a server of your own gets them.
-- `envFile`: A `.env` file read each time the server starts; a relative path is looked up from `cwd`. A variable in `env` wins. Not set: no file is read.
+- `envFile`: A `.env` file read each time the server starts; a relative path is looked up from `cwd`, and a leading `~/` is your home folder. A variable in `env` wins. Not set: no file is read.
 - `requestOptions.caBundlePath`, `requestOptions.useSystemCa`: certificates for a local server, see [behind a proxy or TLS inspection](#how-to-use-mcp-servers-behind-a-proxy-or-tls-inspection).
 - `connectionTimeout`: How long to wait for the server to connect, in milliseconds. Not set: 20000 (20 seconds).
 - `toolTimeout`: How long one tool call may take, in milliseconds. Not set: tool calls follow `connectionTimeout` when you set that one, and otherwise may take 60000 (60 seconds).
@@ -367,7 +367,7 @@ mcpServers:
       caBundlePath: /path/to/all-roots.pem
 ```
 
-`caBundlePath` is put in `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` and `CURL_CA_BUNDLE`, unless you set that variable yourself. Python and curl then trust only what is in the file, so include every authority the server needs; Node adds it to its own.
+`caBundlePath` is put in `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` and `CURL_CA_BUNDLE`, unless you set that variable yourself. Python and curl then trust only what is in the file, so include every authority the server needs; Node adds it to its own. A local server takes one file: with a list of several the server is not started, and the error says to put the certificates in one PEM file. A relative path is looked up from `cwd`, and a leading `~/` is your home folder. Beside a bundle the server is not given your `SSL_CERT_DIR`, so it does not also trust a folder of certificates, unless you name `SSL_CERT_DIR` in `envPassthrough`, `envFile` or `env`.
 
 ### What a local server gets from your environment
 

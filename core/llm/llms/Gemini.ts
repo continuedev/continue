@@ -22,6 +22,8 @@ import {
   GeminiGenerationConfig,
   GeminiToolFunctionDeclaration,
   convertContinueToolToGeminiFunction,
+  geminiBlockedPrompt,
+  geminiStopProblem,
   mergeConsecutiveGeminiMessages,
 } from "./gemini-types";
 import { ChatCompletionCreateParams } from "openai/resources/index";
@@ -414,6 +416,13 @@ class Gemini extends BaseLLM {
           throw new Error(data.error.message);
         }
 
+        // This path has no finish reason to hand back, so a reply that did
+        // not end normally fails the request, after what it did send
+        const candidate = data?.candidates?.[0];
+        const problem =
+          geminiBlockedPrompt(data) ??
+          geminiStopProblem(candidate?.finishReason, candidate?.finishMessage);
+
         // In case of max tokens reached, gemini will sometimes return content with no parts, even though that doesn't match the API spec
         const contentParts = data?.candidates?.[0]?.content?.parts;
         if (contentParts) {
@@ -462,9 +471,12 @@ class Gemini extends BaseLLM {
           if (textParts.length || toolCalls.length) {
             yield assistantMessage;
           }
-        } else {
+        } else if (!problem && !candidate?.finishReason) {
           // Handle the case where the expected data structure is not found
           console.warn("Unexpected response format:", data);
+        }
+        if (problem) {
+          throw new Error(problem.message);
         }
       }
       if (foundIncomplete) {

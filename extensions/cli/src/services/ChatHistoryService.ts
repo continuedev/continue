@@ -1,6 +1,7 @@
 import type {
   ChatHistoryItem,
   ReadDedupNoteMeta,
+  ToolCallRecovery,
   ToolStatus,
 } from "core/index.js";
 import { createHistoryItem } from "core/util/messageConversion.js";
@@ -270,6 +271,7 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
     updates: Partial<{
       status: ToolStatus;
       output: any[];
+      recoveries: ToolCallRecovery[];
     }>,
   ): void {
     const newHistory = [...this.currentState.history];
@@ -352,6 +354,19 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
       });
     } else {
       logger.warn("Could not find message for tool result", { toolCallId });
+    }
+  }
+
+  /** What was repaired or reinterpreted in a call before it ran */
+  recordToolCallRecoveries(
+    toolCallId: string,
+    recoveries: ToolCallRecovery[],
+  ): void {
+    const index = this.currentState.history.findLastIndex((item) =>
+      item.toolCallStates?.some((ts) => ts.toolCallId === toolCallId),
+    );
+    if (index >= 0) {
+      this.updateToolCallState(index, toolCallId, { recoveries });
     }
   }
 

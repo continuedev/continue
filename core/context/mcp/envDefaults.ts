@@ -17,7 +17,8 @@ export const DEFAULT_ENV_PASSTHROUGH: readonly string[] = [
   "https_proxy",
   "no_proxy",
   "all_proxy",
-  // Certificate authorities
+  // Certificate authorities. A server with a `caBundlePath` gets the bundle
+  // in the file variables and no SSL_CERT_DIR (stdioEnv.ts)
   "SSL_CERT_FILE",
   "SSL_CERT_DIR",
   "REQUESTS_CA_BUNDLE",

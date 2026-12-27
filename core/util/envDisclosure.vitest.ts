@@ -238,3 +238,23 @@ describe("escapeMarkup", () => {
     );
   });
 });
+
+describe("a token with a wrong checksum", () => {
+  // ghp_ and 36 characters whose last six are not their checksum
+  const token = ["gh", "p_", "aB3dE5gH7jK9mN1pQ3sT5vX7zA9cD1fG3hJ5"].join("");
+
+  it("is replaced in a remote URL", () => {
+    const out = maskUrlCredentials(`https://example.com/org/${token}.git`);
+    expect(out).not.toContain(token);
+    expect(out).toContain("[REDACTED:github-token:");
+  });
+
+  it("is replaced in a branch name", () => {
+    const out = sanitiseEnvValue(`fix/${token}`, {
+      maxChars: 200,
+      singleLine: true,
+      secrets: true,
+    });
+    expect(out.text).not.toContain(token);
+  });
+});

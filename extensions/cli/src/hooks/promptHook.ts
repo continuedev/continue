@@ -1,5 +1,9 @@
 import { fireUserPromptSubmit } from "./fireHook.js";
 import { takeSessionStartContext } from "./sessionStartContext.js";
+import { HOOKS_NOT_RUN } from "./types.js";
+
+/** Starts every message about a prompt that was held, whatever held it. */
+export const PROMPT_NOT_SENT = "Your message was not sent:";
 
 export interface PromptHookOutcome {
   /** The prompt to send: the original, plus any context the hooks added. */
@@ -30,7 +34,8 @@ export async function runUserPromptSubmitHooks(
   return { prompt };
 }
 
-/** The message shown to the person when a hook stops their prompt. */
+/** The message shown to the person when their prompt is held. */
 export function describePromptBlocked(reason: string): string {
-  return `Your message was not sent: a hook blocked it. ${reason}`;
+  const by = reason.startsWith(HOOKS_NOT_RUN) ? "" : "a hook blocked it. ";
+  return `${PROMPT_NOT_SENT} ${by}${reason}`;
 }

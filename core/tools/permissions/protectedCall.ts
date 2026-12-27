@@ -35,6 +35,37 @@ export function pathWords(candidates: string[]): string[] {
   return [...words];
 }
 
+// A value attached to an option or assignment (`--path=`, `/p:Dir=`, `X=`) or
+// to a PowerShell parameter (`-Path:`). Not any `=`: `s/a=//;s/b//` is sed text.
+const ATTACHED_VALUE = [
+  /^(?:--?|\/)?[\w$.:-]+=(.+)$/,
+  /^[-\u2013-\u2015][A-Za-z_][\w-]*:(.+)$/,
+];
+
+// A host, not regex text: `\\d+\.` and `\\s*` name no computer
+const UNC_HOST =
+  /^(?:(?:\\\\|\/\/)(?:\?|(?:[\p{L}\p{N}_.$%@:-]|\$\{\w+\})+)[\\/]|\/net\/)/u;
+
+/**
+ * The network path a command names, if any. The raw text is read first: a POSIX
+ * reading unescapes `\\host` to `\host`. Then the candidate words, where a
+ * curly-quoted path has lost its quotes, and attached option values. Those are
+ * derived readings, so their host must also look like a host.
+ */
+function networkWord(command: string, list: string[]): string | undefined {
+  const raw = command.split(/\s+/).find(isNetworkPath);
+  if (raw) return strip(raw);
+  for (const word of wordsOf(list).flat()) {
+    const values = ATTACHED_VALUE.map((re) => re.exec(word)?.[1]);
+    for (const value of [word, ...values]) {
+      if (value === undefined) continue;
+      const path = strip(value);
+      if (isNetworkPath(path) && UNC_HOST.test(path)) return path;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Does a command mention a protected path anywhere in its words? Over-matches
  * on purpose, like deny rules: `echo .env` asks. A command can use a path in
@@ -86,11 +117,10 @@ export function protectedCommandHit(
       : undefined;
     if (hit) return hit;
   }
-  for (const word of skip.includes("network") ? [] : command.split(/\s+/)) {
-    if (isNetworkPath(word)) {
-      return { kind: "network", path: strip(word) };
-    }
-  }
+  const network = skip.includes("network")
+    ? undefined
+    : networkWord(command, [...list, ...heads]);
+  if (network) return { kind: "network", path: network };
   for (const words of skip.includes("secret") ? [] : wordsOf(list)) {
     const jq = jqEnvironmentLabel(words) ?? credentialCommandLabel(words);
     if (jq) return { kind: "secret", path: jq };

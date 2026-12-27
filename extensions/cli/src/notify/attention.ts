@@ -41,7 +41,9 @@ export const REPEAT_WINDOW_MS = 10_000;
 export type AttentionEvent =
   | { kind: "approval"; tool: string }
   | { kind: "question" }
-  | { kind: "turn-finished"; durationMs: number };
+  | { kind: "turn-finished"; durationMs: number }
+  /** A command the agent started in the background ended: its name and how, never its arguments or output. */
+  | { kind: "command-ended"; name: string; state: string };
 
 export type TerminalFocus = "focused" | "unfocused" | "unknown";
 
@@ -93,6 +95,16 @@ function textOf(event: AttentionEvent): {
         title: "Continuous: question",
         body: "A question is waiting for your answer.",
       };
+    case "command-ended": {
+      // The program's name only: no path, no argument, no control character
+      const first = event.name.trim().split(/\s+/)[0] ?? "";
+      const name = safeName(first.split(/[\\/]/).pop() ?? "");
+      return {
+        key: "command-ended",
+        title: "Continuous: command ended",
+        body: `${name === "a tool" ? "A command" : name} ${event.state.replace(/[^\w ().,:-]/g, "").slice(0, 60)}.`,
+      };
+    }
     case "turn-finished":
       return {
         key: "turn-finished",

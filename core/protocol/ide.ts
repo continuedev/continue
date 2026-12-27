@@ -16,6 +16,7 @@ import type {
   TerminalOptions,
   Thread,
 } from "../";
+import type { AttentionMessage } from "../util/attention";
 export interface GetGhTokenArgs {
   force?: boolean;
 }
@@ -83,6 +84,9 @@ export type ToIdeFromWebviewOrCoreProtocol = {
     Parameters<IDE["showToast"]>,
     Awaited<ReturnType<IDE["showToast"]>>,
   ];
+  /** The person may be wanted: see core/util/attention.ts. Sent only with
+   * `ui.notifyWhenWaiting` on; the IDE decides whether and when to notify. */
+  "attention/notify": [AttentionMessage, void];
   getGitRootPath: [{ dir: string }, string | undefined];
   listDir: [{ dir: string }, [string, FileType][]];
   getFileStats: [{ files: string[] }, FileStatsMap];

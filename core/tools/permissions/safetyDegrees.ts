@@ -19,6 +19,7 @@ export type SafetyDegree = "all" | "some" | "few" | "none";
 /** Credentials, config that runs later, network paths, dangerous commands, run-a-download. */
 export const HARD_PROTECTIONS: readonly BuiltinRuleId[] = [
   "protect-secrets",
+  "protect-web-queries",
   "protect-config",
   "protect-network-paths",
   "refuse-dangerous-commands",

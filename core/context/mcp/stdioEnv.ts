@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 
 import dotenv from "dotenv";
 
@@ -11,7 +12,9 @@ import { DEFAULT_ENV_PASSTHROUGH } from "./envDefaults";
  * the few common user variables, the standard ones (envDefaults.ts, for the
  * person's own servers only), the editor variables named in `envPassthrough`,
  * the `envFile`, then `env`. A CA bundle replaces what the first two gave and
- * yields to a variable named in any of the last three.
+ * yields to a variable named in any of the last three. Beside a bundle the
+ * inherited `SSL_CERT_DIR` goes too: OpenSSL reads the folder as well as the
+ * file, so the server would trust more than the bundle.
  */
 
 /** What a CA bundle is put in: OpenSSL and Python, requests, Node, curl. */
@@ -64,9 +67,50 @@ function setNamed(
   target[name] = value;
 }
 
-/** Where an `envFile` is read from: a relative one is under the working directory. */
-export function envFilePath(file: string, cwd: string | undefined): string {
-  return isAbsolute(file) ? file : resolve(cwd ?? process.cwd(), file);
+/**
+ * A path a person wrote for a server: a leading `~` is the home folder, and a
+ * relative one is under the server's working directory.
+ */
+function serverFilePath(
+  file: string,
+  cwd: string | undefined,
+  platform: NodeJS.Platform,
+): string {
+  const tilde =
+    file === "~" ||
+    file.startsWith("~/") ||
+    (platform === "win32" && file.startsWith("~\\"));
+  const expanded = tilde ? join(homedir(), file.slice(2)) : file;
+  return isAbsolute(expanded)
+    ? expanded
+    : resolve(cwd ?? process.cwd(), expanded);
+}
+
+/** Where an `envFile` is read from: `~` is the home folder, a relative one is under the working directory. */
+export function envFilePath(
+  file: string,
+  cwd: string | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return serverFilePath(file, cwd, platform);
+}
+
+/**
+ * The one CA bundle file of a local server, as a full path. The variables it
+ * goes in each take one file, so a list of several is refused, not cut short.
+ */
+function caBundleFile(
+  caBundlePath: string | string[] | undefined,
+  cwd: string | undefined,
+  platform: NodeJS.Platform,
+): string | undefined {
+  const listed = [caBundlePath ?? []].flat().filter((entry) => entry);
+  if (listed.length > 1) {
+    throw new Error(
+      `A local MCP server takes one CA bundle file, and caBundlePath lists ${listed.length}. Put the certificates in one PEM file and name that file.`,
+    );
+  }
+  return listed.length ? serverFilePath(listed[0], cwd, platform) : undefined;
 }
 
 /**
@@ -85,8 +129,9 @@ export function envFileStamp(full: string): string {
 function readEnvFile(
   file: string,
   cwd: string | undefined,
+  platform: NodeJS.Platform,
 ): Record<string, string> {
-  const full = envFilePath(file, cwd);
+  const full = envFilePath(file, cwd, platform);
   try {
     return dotenv.parse(readFileSync(full));
   } catch (error) {
@@ -157,15 +202,31 @@ export function stdioServerEnv(
     if (value !== undefined) chosen[name] = value;
   }
   if (options.envFile) {
-    Object.assign(chosen, readEnvFile(options.envFile, context.cwd));
+    Object.assign(chosen, readEnvFile(options.envFile, context.cwd, platform));
   }
   Object.assign(chosen, options.env ?? {});
   for (const [name, value] of Object.entries(chosen)) {
     setNamed(out, name, value, platform);
   }
 
-  const bundle = [options.requestOptions?.caBundlePath ?? []].flat()[0];
+  const bundle = caBundleFile(
+    options.requestOptions?.caBundlePath,
+    context.cwd,
+    platform,
+  );
   if (bundle) {
+    // The folder of certificates is not the bundle's: only the person's own stays
+    if (!hasNamed(chosen, "SSL_CERT_DIR", platform)) {
+      const wanted = "ssl_cert_dir";
+      for (const k of Object.keys(out)) {
+        if (
+          k === "SSL_CERT_DIR" ||
+          (platform === "win32" && k.toLowerCase() === wanted)
+        ) {
+          delete out[k];
+        }
+      }
+    }
     for (const name of CA_BUNDLE_VARS) {
       if (!hasNamed(chosen, name, platform)) {
         setNamed(out, name, bundle, platform);

@@ -1,5 +1,5 @@
 import { RUN_STOP_EXIT_CODE } from "../budget/runBudget.js";
-import { describePromptBlocked } from "../hooks/promptHook.js";
+import { PROMPT_NOT_SENT } from "../hooks/promptHook.js";
 import { describeNetworkFailure } from "../util/networkError.js";
 
 import type { RunErrorKind } from "./streamJsonEvents.js";
@@ -77,8 +77,6 @@ function httpStatusOf(error: unknown): number | undefined {
   return undefined;
 }
 
-const PROMPT_BLOCKED = describePromptBlocked("").trim();
-
 export interface HeadlessFailure {
   kind: RunErrorKind;
   exitCode: number;
@@ -106,7 +104,7 @@ export function classifyHeadlessFailure(error: unknown): HeadlessFailure {
     ...(code ? { code } : {}),
   });
   if (err instanceof HeadlessRunError) return of(err.kind);
-  if (message.startsWith(PROMPT_BLOCKED))
+  if (message.startsWith(PROMPT_NOT_SENT))
     return of("refused", "prompt_blocked");
   if (CONFIG_MESSAGES.some((re) => re.test(message))) return of("config");
   const network = describeNetworkFailure(err);

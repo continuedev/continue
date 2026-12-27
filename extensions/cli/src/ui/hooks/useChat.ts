@@ -1,6 +1,7 @@
 /* eslint-disable max-lines */
 /* eslint-disable max-statements   */
 import type { ChatHistoryItem, PromptProgress, Session } from "core/index.js";
+import { isBoundaryReport } from "core/util/boundaryReports.js";
 import { useApp } from "ink";
 import { useEffect, useRef, useState } from "react";
 
@@ -28,6 +29,8 @@ import {
   updateSessionHistory,
 } from "../../session.js";
 import { handleSlashCommands } from "../../slashCommands.js";
+import { deliverJobReports } from "../../stream/backgroundReports.js";
+import { onWakeRequested } from "../../stream/jobEndWatch.js";
 import {
   isQueuedCommand,
   mergeQueuedMessages,
@@ -1194,6 +1197,24 @@ export function useChat({
     setActiveQuizQuestion(null);
     services.quiz.answerQuestion(requestId, answer);
   };
+
+  // A background job ended while the agent was idle and the person's setting
+  // asks for the agent to react: start a turn on the report (jobEndWatch.ts)
+  const wakeRef = useRef<() => void>(() => {});
+  wakeRef.current = () => {
+    if (isWaitingForResponse || isRemoteMode) return;
+    const svc = services.chatHistory;
+    const current =
+      typeof svc?.isReady === "function" && svc.isReady()
+        ? svc.getHistory()
+        : chatHistory;
+    const next = deliverJobReports(current, true);
+    const last = next.at(-1)?.message;
+    if (!last || !isBoundaryReport(last)) return;
+    setChatHistory(next);
+    void executeStreamingResponse(next, compactionIndex);
+  };
+  useEffect(() => onWakeRequested(() => wakeRef.current()), []);
 
   return {
     chatHistory,

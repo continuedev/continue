@@ -1,31 +1,31 @@
 {
   "cli-agent": {
-    "tools.builtin@agent": "6a421d1d87eb",
+    "tools.builtin@agent": "e812f56d34d3",
     "preamble": "21f536640f57",
     "turn.act@full": "dc81e6a64288"
   },
   "cli-agent-plain": {
-    "tools.builtin@agent": "33c070f0f07a",
+    "tools.builtin@agent": "a169e7a77064",
     "preamble": "21f536640f57",
     "turn.act@full": "dc81e6a64288"
   },
   "cli-plan": {
-    "tools.builtin@plan": "6e16bb09ca54",
+    "tools.builtin@plan": "2cc354f389ce",
     "preamble": "21f536640f57",
     "turn.plan@full": "84edafbe30a5"
   },
   "cli-subagent": {
-    "tools.builtin@agent": "33c070f0f07a",
+    "tools.builtin@agent": "a169e7a77064",
     "preamble": "21f536640f57",
     "turn.act@full": "dc81e6a64288"
   },
   "cli-compaction": {
-    "tools.builtin@agent": "33c070f0f07a",
+    "tools.builtin@agent": "a169e7a77064",
     "preamble": "21f536640f57",
     "turn.act@full": "dc81e6a64288"
   },
   "cli-resume": {
-    "tools.builtin@agent": "33c070f0f07a",
+    "tools.builtin@agent": "a169e7a77064",
     "preamble": "21f536640f57",
     "turn.act@full": "dc81e6a64288"
   }

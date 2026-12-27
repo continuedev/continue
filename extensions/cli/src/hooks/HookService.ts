@@ -5,10 +5,12 @@
  * method that integration points call to trigger hooks.
  */
 
+import { safeStderr } from "../init.js";
 import { BaseService } from "../services/BaseService.js";
 import { logger } from "../util/logger.js";
 import { noticeBrokenConfig } from "../util/readPolicyFile.js";
 
+import { noticeHookFailure } from "./failureNotice.js";
 import { loadHooksConfig } from "./hookConfig.js";
 import { noticeSkippedClaudeHooks } from "./hookListing.js";
 import { runHooks } from "./hookRunner.js";
@@ -60,7 +62,7 @@ export class HookService extends BaseService<HookServiceState> {
       const count = loaded.untrustedProject.handlers.length;
       const [it, are, has] =
         count === 1 ? ["it", "is", "it has"] : ["them", "are", "they have"];
-      process.stderr.write(
+      safeStderr(
         `This project defines ${count} hook${count === 1 ? "" : "s"} that ${are} not running because ${has} not been trusted. Run \`continuous hooks\` to review ${it}.\n`,
       );
     }
@@ -105,7 +107,12 @@ export class HookService extends BaseService<HookServiceState> {
     }
 
     try {
-      const result = await runHooks(this.currentState.config, input, this.cwd);
+      const result = await runHooks(
+        this.currentState.config,
+        input,
+        this.cwd,
+        noticeHookFailure,
+      );
       return result;
     } catch (error) {
       logger.warn(`Hook event ${input.hook_event_name} failed:`, error);

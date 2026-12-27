@@ -14,6 +14,8 @@ import {
   consumeLoopGrant,
   describeHeldCall,
   endRunAtQuestionCap,
+  heldCallText,
+  loopGrantScope,
   FINISH_ITEM_TOOL_NAME,
   HOLD_QUESTION_TOOL_NAME,
   REMIND_ME_TOOL_NAME,
@@ -23,6 +25,7 @@ import {
   holdQuestion,
   loopBudgetStop,
   loopTokensFromUsage,
+  LOOP_LIMITS,
   LOOP_REPEAT_LIMIT,
   loopGrantKey,
   REPLAN_HOLD_RESULT,
@@ -38,22 +41,8 @@ import { AppThunkDispatch, RootState } from "../store";
 import { commitLoop } from "../util/loopCommit";
 import { EvaluatedPolicy } from "./evaluateToolPolicies";
 
-/** Characters of a held call the loop's inbox shows before it says there is more. */
-export const HELD_SUMMARY_LENGTH = 300;
-
-/**
- * What the inbox shows of a held call. Allow there covers the whole call, so a
- * text that was cut says so and says by how much: without the marker a long
- * command reads as if it ended at the cut.
- */
-export function heldCallSummary(
-  text: string,
-  max: number = HELD_SUMMARY_LENGTH,
-): string {
-  if (text.length <= max) return text;
-  const hidden = (text.length - max).toLocaleString("en-US");
-  return `${text.slice(0, max)}… [${hidden} more characters not shown; Allow covers the whole call]`;
-}
+// Shared with `cn` (extensions/cli/src/loop/loopHolds.ts)
+export { HELD_SUMMARY_LENGTH, heldCallSummary } from "core/util/loopMode";
 
 function refuse(
   dispatch: AppThunkDispatch,
@@ -75,6 +64,30 @@ function refuse(
         },
       ],
     }),
+  );
+}
+
+/**
+ * The text of a held call, secrets masked: the command, or every argument. A
+ * file's grant is keyed on the tool and the path, whatever is written, so
+ * arguments too long to show leave the path alone rather than a call that
+ * cannot be allowed (`cn` shows only the path: loopCallText).
+ */
+function heldDisplayText(
+  name: string,
+  args: Record<string, unknown> | undefined,
+  displayValue: string | undefined,
+): string {
+  const text = maskCommandForDisplay(
+    displayValue || describeHeldCall(name, maskNamedForDisplay(args)),
+  );
+  const over = text.length - LOOP_LIMITS.maxHeldDetailLength;
+  if (over <= 0 || loopGrantScope(args) !== "file") return text;
+  const file = [args?.filepath, args?.file_path, args?.path].find(
+    (value): value is string => typeof value === "string" && !!value.trim(),
+  )!;
+  return maskCommandForDisplay(
+    `${name}: ${file.trim()} (the rest of the call, ${text.length.toLocaleString("en-US")} characters in all, is not shown)`,
   );
 }
 
@@ -338,20 +351,24 @@ export function applyLoopHolds(
         reason: "You allowed this call from the loop's inbox.",
       };
     }
-    // Shown to the person in the inbox: the masked text is what is stored
-    const summary = heldCallSummary(
-      maskCommandForDisplay(
-        p.displayValue ||
-          describeHeldCall(name, maskNamedForDisplay(toolCallState.parsedArgs)),
-      ),
+    // Shown to the person in the inbox: the masked text is what is stored,
+    // in full when the question has to cut it
+    const shown = heldCallText(
+      heldDisplayText(name, toolCallState.parsedArgs, p.displayValue),
     );
+    const { summary } = shown;
     const held = holdQuestion(
       loop,
       {
         itemId: current.itemId,
         question: `Allow this call? ${summary}${p.reason ? ` (${p.reason})` : ""}`,
         kind: "approval",
-        approval: { toolName: name, summary, grantKey: grantFor },
+        approval: {
+          toolName: name,
+          grantKey: grantFor,
+          scope: loopGrantScope(toolCallState.parsedArgs),
+          ...shown,
+        },
       },
       new Date(),
     );

@@ -8,6 +8,7 @@ import {
   PLANS_DIR,
   type PlanDocument,
 } from "core/util/planFile.js";
+import { REUSED_TEXT_RULES } from "core/util/secretScan/scan.js";
 import { scrubForDisk } from "core/util/secretScan/scrubForDisk.js";
 import { TASK_STATUS_MARKERS } from "core/util/taskPlan.js";
 
@@ -160,7 +161,8 @@ export function resolvePlan(
 
 /** Plan files never hold a secret: the at-rest scrubber runs on every write. */
 export function writePlanText(file: string, text: string): void {
-  writeFileAtomicSync(file, scrubForDisk(text));
+  const rules = REUSED_TEXT_RULES;
+  writeFileAtomicSync(file, scrubForDisk(text, "at-rest", { rules }));
 }
 
 const CHECKBOX = /^(\s*(?:[-*+]|\d+\.)\s*)\[([ xX>!-])\](.*)$/;

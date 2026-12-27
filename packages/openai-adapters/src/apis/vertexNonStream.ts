@@ -3,7 +3,11 @@ import {
   ChatCompletionMessageToolCall,
 } from "openai/resources/index";
 
-import { geminiFinishReason } from "../util/gemini-types.js";
+import {
+  geminiBlockedPrompt,
+  geminiFinishReason,
+  geminiStopProblem,
+} from "../util/gemini-types.js";
 
 function completion(options: {
   model: string;
@@ -105,8 +109,20 @@ export function geminiResponseToChatCompletion(
   const meta = data?.usageMetadata;
   // A limit or a filter is reported as such; an ordinary stop keeps
   // "tool_calls" when the reply called a tool.
-  const finishReason = geminiFinishReason(data?.candidates?.[0]?.finishReason);
-  return completion({
+  const candidate = data?.candidates?.[0];
+  const problem =
+    geminiBlockedPrompt(data) ??
+    geminiStopProblem(candidate?.finishReason, candidate?.finishMessage);
+  if (problem?.kind === "error") {
+    throw new Error(problem.message);
+  }
+  let finishReason: ChatCompletion["choices"][number]["finish_reason"] = problem
+    ? "content_filter"
+    : geminiFinishReason(candidate?.finishReason);
+  if (finishReason === "length" && toolCalls.length > 0) {
+    finishReason = "tool_calls";
+  }
+  const response = completion({
     model,
     content: texts.join(""),
     toolCalls,
@@ -121,6 +137,9 @@ export function geminiResponseToChatCompletion(
         }
       : undefined,
   });
+  return problem
+    ? Object.assign(response, { stopDetail: problem.message })
+    : response;
 }
 
 /** Mistral rawPredict already speaks the OpenAI chat shape. */

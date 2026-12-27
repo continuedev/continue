@@ -49,3 +49,14 @@ test("a package `test` script runs vitest once, not in watch mode", () => {
     }
   }
 });
+
+// These two files guard how the bench counts and prices the CLI's tokens, which they do only if a
+// workflow the merge gate calls runs them (plans/ROADMAP.md row I16).
+test("the CLI checks run the bench token-count guards", () => {
+  const workflow = read(".github/workflows/cli-pr-checks.yml");
+  assert.match(workflow, /node --test bench\/src\/runFacts\.test\.mjs/);
+  assert.match(
+    workflow,
+    /npx vitest run --dir \.\.\/\.\.\/bench\/tier0 processedInput/,
+  );
+});

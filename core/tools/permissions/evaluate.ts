@@ -50,6 +50,7 @@ import {
   takePassedSize,
   tooNestedToRead,
 } from "./candidateStore";
+import { levelReadsRules } from "./removals";
 import { findProtected } from "./protectedCall";
 import type { ParsedRule, RuleSource, ToolPermissions } from "./rules";
 import { runtimeWriteTarget } from "./runtimeWriteTarget";
@@ -841,7 +842,7 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
   // The floor: deny rules the person wrote that bind at every other level
   const rulesOn =
     builtinRuleOn(input.approval, "apply-rules") &&
-    callLevel(input) !== "idgaf";
+    levelReadsRules(callLevel(input));
   const floorRules = rulesOn
     ? parsePermissions({ deny: input.approval?.floor }, "floor")
     : [];

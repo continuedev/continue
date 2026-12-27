@@ -9,7 +9,7 @@ import {
   randomFrom,
   seeded,
 } from "./fixtures";
-import { redact, scanText } from "./scan";
+import { redact, REUSED_TEXT_RULES, scanText } from "./scan";
 import {
   characterClasses,
   looksLikePath,
@@ -51,6 +51,29 @@ describe("env-secret-assignment: false-positive categories (X11a)", () => {
     expect(at("pkg/tests/data/env.txt")).toBe(0);
     expect(at(`docs${BS}examples${BS}a.env`)).toBe(0);
     expect(at("conf/prod.env")).toBe(1);
+  });
+
+  it("weighs the same assignment higher in a .env or credential file (X16k)", () => {
+    const text = `SERVICE_ACCESS_TOKEN=${rnd(ALNUM, 24)}`;
+    const at = (path?: string) =>
+      scanText(text, "at-rest", { salt: SALT, path }).map((f) => f.confidence);
+    expect(at()).toEqual(["medium"]);
+    expect(at("src/config/loader.ts")).toEqual(["medium"]);
+    expect(at("conf/prod.env")).toEqual(["high"]);
+    expect(at(`conf${BS}prod.env`)).toEqual(["high"]);
+    expect(at(".env.production")).toEqual(["high"]);
+    expect(at(`docs${BS}examples${BS}a.env`)).toEqual([]);
+    expect(at(".env.example")).toEqual([]);
+  });
+
+  it("keeps every false-positive shape out of a .env file too", () => {
+    for (const line of falsePositiveShapes(rnd, uuid)) {
+      const found = scanText(line, "at-rest", { salt: SALT, path: ".env" });
+      expect(
+        found.map((f) => f.ruleId),
+        line,
+      ).toEqual([]);
+    }
   });
 
   it("does not skip a provider key in a test path", () => {
@@ -191,6 +214,205 @@ describe("url-credential (X11c)", () => {
   it("wins over connection-string-password on the same span", () => {
     const found = scanText(url(rnd(ALNUM, 20)), "at-rest", { salt: SALT });
     expect(found.map((f) => f.ruleId)).toEqual(["url-credential"]);
+  });
+});
+
+describe("query-credential (X16i)", () => {
+  const RULE = "query-credential";
+  const word = () => rnd("abcdefghijklmnopqrstuvwxyz", 9);
+  /** A base64 signature as a URL carries it: `+`, `/` and `=` percent-encoded. */
+  const encodedSignature = () =>
+    encodeURIComponent(
+      `${rnd(ALNUM, 20)}+${rnd(ALNUM, 10)}/${rnd(ALNUM, 11)}=`,
+    );
+  const found = (text: string, path?: string) =>
+    scanText(text, "at-rest", { salt: SALT, path });
+
+  it("finds a shared access signature, percent-encoded, and stops at the ampersand", () => {
+    const sig = encodedSignature();
+    expect(sig).toMatch(/%2B.*%2F.*%3D$/);
+    const text = `https://acct.blob.internal/c/f.bin?sv=2022-11-02&sr=b&sig=${sig}&se=2030-01-01`;
+    const hits = found(text);
+    expect(hits.map((f) => f.ruleId)).toEqual([RULE]);
+    expect(text.slice(hits[0].start, hits[0].end)).toBe(sig);
+    expect(redact(text, hits)).toContain("&sig=[REDACTED:query-credential:");
+    expect(redact(text, hits)).toContain("&se=2030-01-01");
+  });
+
+  it("finds the signature and session names NAME_WORDS has no word for", () => {
+    const cases: [string, string][] = [
+      ["X-Amz-Signature", rnd(LOWER_HEX, 64)],
+      ["x-goog-signature", rnd(LOWER_HEX, 128)],
+      ["signature", rnd(B64, 43).replace(/[+/]/g, "A")],
+      ["key", rnd(ALNUM, 39)],
+      ["code", rnd(ALNUM, 32)],
+      ["auth", rnd(ALNUM, 32)],
+      ["sessionid", rnd(ALNUM, 32)],
+      ["sid", rnd(ALNUM, 32)],
+    ];
+    for (const [name, value] of cases) {
+      const text = `GET /v1/items?page=2&${name}=${value}&format=json`;
+      const hits = found(text);
+      expect(
+        hits.map((f) => f.ruleId),
+        name,
+      ).toEqual([RULE]);
+      expect(text.slice(hits[0].start, hits[0].end), name).toBe(value);
+    }
+    expect(ids(`/callback?code=${rnd(ALNUM, 40)}`)).toEqual([RULE]);
+  });
+
+  it("ends the value where a URL ends in markdown, JSON and HTML", () => {
+    const sig = encodedSignature();
+    for (const text of [
+      `[blob](https://acct.blob.internal/c/f?sv=1&sig=${sig})`,
+      `{"url":"https://acct.blob.internal/c/f?sig=${sig}${BS}n"}`,
+      `<a href='https://acct.blob.internal/c/f?sv=1&amp;sig=${sig}'>f</a>`,
+    ]) {
+      const hits = found(text);
+      expect(hits.map((f) => f.ruleId)).toEqual([RULE]);
+      expect(text.slice(hits[0].start, hits[0].end)).toBe(sig);
+    }
+  });
+
+  it("rejects values that are not generated", () => {
+    const bad = [
+      `?code=200`,
+      `?key=value`,
+      `?key=name&page=2`,
+      `?sig=${DOLLAR}{${word().toUpperCase()}_SIGNATURE_VALUE}`,
+      `?sig={{ ${word()}_signature_value }}`,
+      `?sid=${uuid()}`,
+      `?key=v12.${rnd("0123456789", 6)}.${rnd("0123456789", 6)}-rc1`,
+      `?code=${word()}_${word()}_${word()}`,
+      `?key=${word()}${word()}${word()}`,
+      `?key=${word()}-${word()}-${rnd("0123456789", 4)}`,
+      `?auth=${rnd("ab", 24)}`,
+    ];
+    for (const text of bad) expect(ids(text), text).toEqual([]);
+  });
+
+  it("applies the shape tests to the decoded value", () => {
+    const objectKey = encodeURIComponent(
+      `${word()}/2026/${word()}-${rnd("0123456789", 4)}.tar.gz`,
+    );
+    const variable = encodeURIComponent(
+      `${DOLLAR}{${word().toUpperCase()}_SIGNATURE_VALUE_1}`,
+    );
+    const json = encodeURIComponent(`{"a":"${rnd(ALNUM, 12)}","b":1}`);
+    for (const value of [objectKey, variable, json]) {
+      expect(ids(`/get?key=${value}&x=1`), value).toEqual([]);
+    }
+    // A malformed escape is not decoded, and does not throw.
+    expect(ids(`?sig=${rnd(ALNUM, 30)}%ZZ`)).toEqual([RULE]);
+  });
+
+  it("needs the whole parameter name, after a ? or an &", () => {
+    const v = () => rnd(ALNUM, 32);
+    expect(ids(`?monkey=${v()}`)).toEqual([]);
+    expect(ids(`?design=${v()}`)).toEqual([]);
+    expect(ids(`barcode=${v()}`)).toEqual([]);
+    expect(ids(`const key=${v()}`)).toEqual([]);
+  });
+
+  it("never runs in the outbound profile", () => {
+    const text = `https://b.internal/o?X-Amz-Signature=${rnd(LOWER_HEX, 64)}&sig=${encodedSignature()}`;
+    expect(ids(text)).toEqual([RULE, RULE]);
+    expect(ids(text, "outbound")).toEqual([]);
+  });
+
+  it("is skipped in test and example paths", () => {
+    const text = `https://b.internal/o?sig=${encodedSignature()}`;
+    expect(found(text, "src/storage/upload.ts")).toHaveLength(1);
+    expect(found(text, "src/storage/upload.test.ts")).toHaveLength(0);
+    expect(found(text, "docs/examples/upload.md")).toHaveLength(0);
+  });
+
+  it("leaves NAME_WORDS parameters to env-secret-assignment: one finding each", () => {
+    for (const name of ["auth_token", "x_amz_token", "api_key"]) {
+      expect(ids(`?${name}=${rnd(ALNUM, 40)}&page=2`), name).toEqual([
+        "env-secret-assignment",
+      ]);
+    }
+    expect(
+      ids(`?token=${rnd(ALNUM, 40)}&X-Amz-Signature=${rnd(LOWER_HEX, 64)}`),
+    ).toEqual(["env-secret-assignment", RULE]);
+  });
+
+  it("finds base64url signatures and tokens, with - and _ in them", () => {
+    const b64url = `${ALNUM}-_`;
+    const values: [string, string][] = [];
+    for (let i = 0; i < 100; i++) {
+      values.push(["signature", rnd(b64url, 43)], ["sig", rnd(b64url, 86)]);
+      values.push([
+        "jwt",
+        `${rnd(b64url, 20)}.${rnd(b64url, 40)}.${rnd(b64url, 43)}`,
+      ]);
+    }
+    const missed = values.filter(
+      ([name, v]) => ids(`/o?${name}=${v}&x=1`).join() !== RULE,
+    );
+    expect(missed.length).toBeLessThanOrEqual(3);
+    // Two separators between random parts: the shape the slug test took.
+    const fixed = `${rnd(ALNUM, 12)}-Q7${rnd(ALNUM, 12)}_Zk${rnd(ALNUM, 12)}`;
+    expect(ids(`?sig=${fixed}`)).toEqual([RULE]);
+  });
+
+  it("still rejects slugs of words, versions and dates", () => {
+    for (const value of [
+      "Quarterly-Report-Final-2026",
+      "user-guide_ProjectAtlas.v2rc1",
+      "2026-10-01-release-notes",
+      "EU-WEST-1-BACKUP-SET-07",
+    ]) {
+      expect(ids(`?key=${value}`), value).toEqual([]);
+    }
+  });
+
+  it("takes a parameter after a semicolon or a JSON-escaped ampersand", () => {
+    const sig = rnd(ALNUM, 43);
+    for (const text of [
+      `https://h.internal/o?sv=1;sig=${sig}`,
+      `{"u":"https://h.internal/o?sv=1${BS}u0026sig=${sig}${BS}u0026se=2"}`,
+    ]) {
+      const hits = found(text);
+      expect(
+        hits.map((f) => f.ruleId),
+        text,
+      ).toEqual([RULE]);
+      expect(text.slice(hits[0].start, hits[0].end)).toBe(sig);
+    }
+    expect(ids("for (;key=nextGeneratedKeyValue2;) {}")).toEqual([]);
+  });
+
+  it("leaves the punctuation that ends a sentence out of the value", () => {
+    const sig = rnd(ALNUM, 43);
+    const [plain] = found(`?sig=${sig} `);
+    for (const after of [".", "!", "?", ":", "**", "..."]) {
+      const text = `see https://h.internal/x?sig=${sig}${after}`;
+      const [hit] = found(text);
+      expect(text.slice(hit.start, hit.end), after).toBe(sig);
+      expect(hit.fingerprint, after).toBe(plain.fingerprint);
+    }
+  });
+
+  it("is not one of the rules for text that is used again", () => {
+    const text = `https://b.internal/o?sig=${encodedSignature()}`;
+    expect(
+      scanText(text, "at-rest", { salt: SALT, rules: REUSED_TEXT_RULES }),
+    ).toEqual([]);
+    const key = `AIza${"S"}y${rnd(`${ALNUM}-_`, 33)}`;
+    expect(
+      scanText(`?key=${key}`, "at-rest", {
+        salt: SALT,
+        rules: REUSED_TEXT_RULES,
+      }).map((f) => f.ruleId),
+    ).toEqual(["gcp-api-key"]);
+  });
+
+  it("gives way to a provider rule on the same value", () => {
+    const text = `https://maps.internal/api?key=AIza${"S"}y${rnd(`${ALNUM}-_`, 33)}`;
+    expect(ids(text)).toEqual(["gcp-api-key"]);
   });
 });
 

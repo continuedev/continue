@@ -1,3 +1,8 @@
+import { recoveryLine } from "core/tools/callRecovery.js";
+import {
+  isBoundaryReport,
+  reportSummaryLine,
+} from "core/util/boundaryReports.js";
 import { Box, Text } from "ink";
 import React, { memo } from "react";
 
@@ -72,6 +77,17 @@ export const MemoizedMessage = memo<MemoizedMessageProps>(
         expanded={thinkingDisplay === "expanded"}
       />
     ) : null;
+
+    // What the agent was told at the start of a request: one dim line
+    if (isUser && isBoundaryReport(message)) {
+      return (
+        <Box key={index} marginBottom={1}>
+          <Text color="dim" italic>
+            {reportSummaryLine(message)}
+          </Text>
+        </Box>
+      );
+    }
 
     // Handle system messages
     if (isSystem) {
@@ -152,6 +168,14 @@ export const MemoizedMessage = memo<MemoizedMessageProps>(
                     </Text>
                   </Box>
                 </Box>
+
+                {!!toolState.recoveries?.length && (
+                  <Box marginLeft={2}>
+                    <Text dimColor wrap="truncate-end">
+                      {recoveryLine(toolState.recoveries)}
+                    </Text>
+                  </Box>
+                )}
 
                 {isErrored ? (
                   <Box marginLeft={2}>

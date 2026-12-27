@@ -17,6 +17,48 @@ export function isExecForm(handler: CommandHookHandler): boolean {
   return Array.isArray(handler.args);
 }
 
+/** The handler as it runs on this platform: `command_windows` on Windows. */
+export function effectiveHandler(
+  handler: CommandHookHandler,
+  isWindows: boolean = process.platform === "win32",
+): CommandHookHandler {
+  const { command_windows: windows, ...rest } = handler;
+  return isWindows && typeof windows === "string" && windows.trim()
+    ? { ...rest, command: windows }
+    : rest;
+}
+
+/** `${CLAUDE_PROJECT_DIR}` and our two spellings of it, braces required. */
+const PROJECT_DIR_PLACEHOLDER =
+  /\$\{(?:CLAUDE|CONTINUOUS|CONTINUE)_PROJECT_DIR\}/g;
+
+/** What cmd.exe could read as more than part of a path. */
+const CMD_SPECIAL = /[&|<>^%"]/;
+
+/**
+ * The text with the project folder filled in where a placeholder stands. A
+ * function, so a `$` in the folder name is not read as a replacement pattern.
+ */
+function fillProjectDir(text: string, projectDir: string | undefined): string {
+  if (projectDir === undefined) return text;
+  return text.replace(PROJECT_DIR_PLACEHOLDER, () => projectDir);
+}
+
+/** `sh` or `bash` up to its `-c`: what follows is a script for that shell. */
+const POSIX_SHELL_SCRIPT =
+  /(?<![\w.-])(?:ba|da|z)?sh(?:\.exe)?"?(?:\s+-[\w-]+(?:\s+(?:pipefail|errexit|nounset))?)*?\s+-[A-Za-z]*c(?=\s)/i;
+
+/**
+ * A cmd.exe line with the project folder filled in, as far as a script that it
+ * hands to a POSIX shell. That shell reads a backslash as an escape and would
+ * lose the ones in the path; it expands the environment variable itself.
+ */
+function fillCmdLine(command: string, projectDir: string): string {
+  const shell = POSIX_SHELL_SCRIPT.exec(command);
+  const end = shell ? shell.index + shell[0].length : command.length;
+  return fillProjectDir(command.slice(0, end), projectDir) + command.slice(end);
+}
+
 /**
  * The file and arguments to spawn for a command hook.
  *
@@ -26,23 +68,40 @@ export function isExecForm(handler: CommandHookHandler): boolean {
  * `shell: true` uses: `cmd.exe /d /s /c "<command>"`, where /s strips exactly
  * the outer pair of quotes and keeps the rest as typed, and /d skips AutoRun
  * commands.
+ *
+ * The `${...PROJECT_DIR}` placeholders are filled in here in exec form, where
+ * there is no shell to expand them, and on Windows, where cmd.exe does not
+ * understand that spelling, except in a script for `sh -c` or `bash -c`. A
+ * folder whose name cmd.exe could read as a command is not filled into a shell
+ * line; the hook then fails, which is the safe way round. `sh` expands the
+ * environment variables itself.
  */
 export function commandInvocation(
   handler: CommandHookHandler,
   isWindows: boolean,
   comSpec: string | undefined,
+  projectDir?: string,
 ): CommandInvocation {
-  if (handler.args && isExecForm(handler)) {
-    return { file: handler.command, args: [...handler.args], verbatim: false };
+  const { command, args } = effectiveHandler(handler, isWindows);
+  if (args && isExecForm(handler)) {
+    return {
+      file: fillProjectDir(command, projectDir),
+      args: args.map((arg) => fillProjectDir(String(arg), projectDir)),
+      verbatim: false,
+    };
   }
   if (isWindows) {
+    const line =
+      projectDir !== undefined && !CMD_SPECIAL.test(projectDir)
+        ? fillCmdLine(command, projectDir)
+        : command;
     return {
       file: comSpec ?? "cmd.exe",
-      args: ["/d", "/s", "/c", `"${handler.command}"`],
+      args: ["/d", "/s", "/c", `"${line}"`],
       verbatim: true,
     };
   }
-  return { file: "/bin/sh", args: ["-c", handler.command], verbatim: false };
+  return { file: "/bin/sh", args: ["-c", command], verbatim: false };
 }
 
 function quoteWord(word: string): string {

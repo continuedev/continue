@@ -9,6 +9,7 @@ import { setToolCallTimer } from "../../../../redux/slices/sessionSlice";
 import { cancelToolCallThunk } from "../../../../redux/thunks/cancelToolCall";
 import { KeptOpenScope } from "../../../../hooks/useKeptOpenState";
 import { ToolCallArguments } from "../../../../pages/gui/ToolCallDiv/ToolCallArguments";
+import { RemovedNote } from "../../../PolicyControls/RemovedProtections";
 import { useApprovalFocus } from "../../../a11y/useApprovalFocus";
 import { useRestoreFocusOnResolve } from "../../../a11y/useRestoreFocusOnResolve";
 import { getMetaKeyLabel, isJetBrains } from "../../../../util";
@@ -134,6 +135,7 @@ export function PendingToolCallToolbar() {
           </Button>
         )}
       </div>
+      <RemovedNote calls={pendingToolCalls} />
       {/* In a short panel the list takes what the chat (100 px), the prompt
           with its rows (153 px at 300 wide) and the lines above (35 px)
           leave, and never under 96 px, a call with a one-line command. A

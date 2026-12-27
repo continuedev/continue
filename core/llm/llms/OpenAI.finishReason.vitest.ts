@@ -91,3 +91,92 @@ describe("the finish reason of an OpenAI-format reply", () => {
     expect(usage.response?.stopReason).toBe("content_filter");
   });
 });
+
+describe("an adapter's account of a stop", () => {
+  const usage = { prompt_tokens: 0, completion_tokens: 0 };
+  const choices = [{ index: 0, delta: {}, finish_reason: "content_filter" }];
+
+  it("is kept on the usage, streamed or not", async () => {
+    const streamed = await lastUsage([
+      chunk({ choices, usage, stopDetail: "why" }),
+    ]);
+    expect(streamed.response?.stopDetail).toBe("why");
+
+    const whole = await lastUsage(
+      [
+        {
+          id: "r1",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "content_filter",
+              message: { role: "assistant", content: "" },
+            },
+          ],
+          usage,
+          stopDetail: "why",
+        },
+      ],
+      false,
+    );
+    expect(whole.response?.stopDetail).toBe("why");
+  });
+});
+
+describe("an adapter's account of a stop that came with no token counts", () => {
+  async function messages(reply: object, stream: boolean) {
+    const llm = new OpenAI({
+      model: "some-model",
+      apiKey: "k",
+      apiBase: "https://example.invalid/v1/",
+    });
+    (llm as any).openaiAdapter = {
+      chatCompletionStream: async function* () {
+        yield reply;
+      },
+      chatCompletionNonStream: async () => reply,
+    };
+    const out: any[] = [];
+    for await (const m of llm.streamChat(
+      [{ role: "user", content: "hi" }],
+      new AbortController().signal,
+      { model: "some-model", stream },
+    )) {
+      out.push(m);
+    }
+    return out;
+  }
+
+  const blocked = { id: "r1", stopDetail: "why" };
+
+  it.each([
+    [
+      "streamed",
+      true,
+      chunk({
+        choices: [{ index: 0, delta: {}, finish_reason: "content_filter" }],
+        ...blocked,
+      }),
+    ],
+    [
+      "not streamed",
+      false,
+      {
+        ...blocked,
+        choices: [
+          {
+            index: 0,
+            finish_reason: "content_filter",
+            message: { role: "assistant", content: "" },
+          },
+        ],
+      },
+    ],
+  ])("is kept, and no counts are made up (%s)", async (_, stream, reply) => {
+    const out = await messages(reply, stream);
+    expect(out.map((m) => m.response).filter(Boolean)).toEqual([
+      { stopReason: "content_filter", stopDetail: "why" },
+    ]);
+    expect(out.filter((m) => m.usage)).toEqual([]);
+  });
+});

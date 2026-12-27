@@ -58,6 +58,7 @@ turn every area on.
 | `extensions/cli/**`                                              | cli                                                           |
 | `extensions/intellij/**`                                         | jetbrains                                                     |
 | `bench/screenshots/**`                                           | gui (its job runs the production render check)                |
+| `bench/src/**`, `bench/tier0/**`                                 | cli (its test job runs the token-count guards)                |
 | other `bench/**`                                                 | none besides prettier (nothing in the PR checks builds it)    |
 | anything else (`.github/**`, root files, `scripts/**`, new dirs) | all                                                           |
 
@@ -121,6 +122,22 @@ queue behind itself, cancel nothing useful, and report on a SHA that is already 
 With serial merges (below) plus the up-to-date requirement, the combination of two PRs is tested
 before it lands; the nightly run is the backstop for whatever slips through, and a failing nightly
 points at a window of at most one day of merges to bisect.
+
+**Hearing a red nightly (QA1).** The last job of each scheduled or dispatched run
+(`require-all-checks-to-pass` and `-cli`) fails when a leg failed, and writes each failed leg, its failed
+steps and the failing test names to the job summary (`scripts/ci/nightly.mjs report`). At the start of a
+session, run `node scripts/ci/merge-ready.mjs --nightly`; every other `merge-ready.mjs` run prints the
+same lines first.
+
+**Legs that did not run.** A leg no hosted runner took ("The job was not acquired by Runner of type
+hosted") is listed as "did not run", apart from passed and failed, and by default fails the last job.
+Whether it may count as acceptable is the owner's decision: setting the repository variable
+`CI_ALLOW_UNRUN_LEGS` to `on` lets the last job pass, with a warning, when that is the only thing wrong.
+It is unset by default. It changes that job's check only: GitHub still concludes the whole run as not
+successful.
+
+**Unchanged `main` (CI38).** A scheduled run whose commit already has a green scheduled run of the same
+workflow skips the suite and concludes green. A manual dispatch always runs.
 
 ## 3. Serial-merge protocol (CI3)
 

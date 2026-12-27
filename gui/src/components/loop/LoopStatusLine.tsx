@@ -12,6 +12,13 @@ import {
   openLoopItems,
 } from "core/util/loopMode";
 import { loopUsage } from "core/util/loopUsage";
+import {
+  formatWaited,
+  loopWaitingFor,
+  roundsAtMaximum,
+  roundsRaise,
+  type RoundsRaise,
+} from "core/util/loopWaiting";
 import { useEffect, useId, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { selectModeEntry } from "../../redux/selectors/selectModeEntry";
@@ -19,6 +26,7 @@ import { cancelStream } from "../../redux/thunks/cancelStream";
 import {
   endLoopThunk,
   resumeLoopThunk,
+  resumeLoopWithRounds,
   startFreshThunk,
   stopLoopThunk,
 } from "../../redux/thunks/loop";
@@ -31,6 +39,84 @@ const TEXT_BUTTON =
   "min-h-6 shrink-0 cursor-pointer border-none bg-transparent px-1 text-xs hover:underline";
 const ICON_BUTTON =
   "hover:bg-list-item-hover flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded border-none bg-transparent p-0 text-description";
+
+/**
+ * How long the loop has waited. Its own clock, so that a passing second
+ * redraws this text and nothing beside it.
+ */
+function WaitClock({ since }: { since: string }) {
+  const [text, setText] = useState(() => formatWaited(since, new Date()));
+  useEffect(() => {
+    const tick = () => setText(formatWaited(since, new Date()));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [since]);
+  return (
+    <span data-testid="loop-wait-clock" className="shrink-0">
+      {text}
+    </span>
+  );
+}
+
+/**
+ * A loop stopped at its rounds limit would stop again at once: the person is
+ * shown the limit and offered a higher one, and Resume goes with it.
+ */
+function RoundsRaiseForm({ raise }: { raise: RoundsRaise }) {
+  const dispatch = useAppDispatch();
+  const [rounds, setRounds] = useState(String(raise.proposed));
+  const [error, setError] = useState<string>();
+  useEffect(() => setRounds(String(raise.proposed)), [raise.proposed]);
+  if (raise.used >= raise.max) {
+    return (
+      <div data-testid="loop-rounds-raise" className="break-words">
+        {roundsAtMaximum(raise)}
+      </div>
+    );
+  }
+  return (
+    <form
+      noValidate
+      data-testid="loop-rounds-raise"
+      className="flex min-w-0 flex-wrap items-center gap-1 text-description"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const result = await dispatch(
+          resumeLoopWithRounds(Number(rounds)),
+        ).unwrap();
+        setError(result.error);
+      }}
+    >
+      <span>Rounds limit: {raise.current}, all used.</span>
+      <label className="flex shrink-0 items-center gap-1">
+        New limit
+        <input
+          type="number"
+          data-testid="loop-rounds-new"
+          min={raise.used + 1}
+          max={raise.max}
+          value={rounds}
+          onChange={(e) => setRounds(e.target.value)}
+          className="w-16 rounded border border-solid border-border bg-input px-1 py-0.5 text-xs text-foreground"
+        />
+      </label>
+      <button
+        type="submit"
+        data-testid="loop-rounds-resume"
+        title="Set this limit and resume; budgets restart from now"
+        className={`${TEXT_BUTTON} text-link`}
+      >
+        Raise and resume
+      </button>
+      {error && (
+        <span role="alert" className="w-full break-words text-error">
+          {error}
+        </span>
+      )}
+    </form>
+  );
+}
 
 /** Scrolls to the latest plan tile in the transcript. */
 export function jumpToPlan(): boolean {
@@ -73,7 +159,16 @@ export function LoopStatusLine({
   const menuButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (loop.status === "stopped") return;
+    // While the loop waits, its used time does not move, and WaitClock alone
+    // counts the wait
+    setNow(new Date());
+    if (
+      loop.status === "stopped" ||
+      loop.status === "waiting" ||
+      loop.status === "awaiting_plan"
+    ) {
+      return;
+    }
     const timer = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(timer);
   }, [loop.status]);
@@ -103,6 +198,8 @@ export function LoopStatusLine({
     now,
   });
   const model = loopStripModel(loop, taskPlan, usage);
+  const waiting = loopWaitingFor(loop);
+  const raise = roundsRaise(loop);
   const style = LOOP_VISUAL[model.state];
   const stopped = loop.status === "stopped";
   const paused = isLoopPaused(loop);
@@ -158,7 +255,7 @@ export function LoopStatusLine({
                   Start fresh
                 </button>
               )}
-              {loop.stopReason !== "done" && (
+              {loop.stopReason !== "done" && !raise && (
                 <button
                   type="button"
                   data-testid="loop-resume"
@@ -330,15 +427,39 @@ export function LoopStatusLine({
           {model.time} · {model.tokens}
         </span>
       </div>
-      {model.now && (
-        <div
-          data-testid="loop-now"
-          title={model.now}
-          className="min-w-0 truncate text-description"
-        >
-          Now: {model.now}
-        </div>
-      )}
+      {/* One reserved line for what runs or what is waited for, so that
+          neither a wait nor its end moves anything below */}
+      <div
+        data-testid="loop-activity-row"
+        className="flex h-4 min-w-0 items-center text-description"
+      >
+        {waiting ? (
+          <div
+            data-testid="loop-waiting-row"
+            title={waiting.text}
+            className="flex min-w-0 items-center gap-1"
+          >
+            <span className="min-w-0 truncate">{waiting.text}</span>
+            {waiting.since && (
+              <>
+                {" · "}
+                <WaitClock since={waiting.since} />
+              </>
+            )}
+          </div>
+        ) : (
+          model.now && (
+            <div
+              data-testid="loop-now"
+              title={model.now}
+              className="min-w-0 truncate"
+            >
+              Now: {model.now}
+            </div>
+          )
+        )}
+      </div>
+      {raise && <RoundsRaiseForm raise={raise} />}
     </section>
   );
 }

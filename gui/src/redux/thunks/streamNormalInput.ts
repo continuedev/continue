@@ -83,11 +83,13 @@ import {
   setRetryNotice,
   setSentToolList,
   setToolGenerated,
+  noteArrivedToolCall,
   dropPhantomToolCalls,
   endWait,
   streamUpdate,
 } from "../slices/sessionSlice";
 import { ThunkApiType } from "../store";
+import { arrivalRepair } from "../../util/toolCallState";
 import { buildChatRequest } from "../util/buildChatRequest";
 import { dumpPromptSegments } from "../util/promptSegmentDump";
 import { toolStepsOf } from "../util/toolSteps";
@@ -149,6 +151,7 @@ import {
   recordEnvironmentNotices,
 } from "./sessionEnvironment";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
+import { commandCallIds, deliverBackgroundReports } from "./backgroundReports";
 import { needsTurnContext, recordTurnContext } from "./turnContext";
 
 /** While an answer streams, it is saved this often (STOR6 checkpoints)... */
@@ -188,6 +191,11 @@ export const streamNormalInput = createAsyncThunk<
       if (turnSignal.aborted) return;
     }
     recordEnvironmentNotices(getState, dispatch);
+    // Background commands that ended since the last request: told as a new
+    // message, before the person's message that is about to be sent
+    if (commandCallIds(getState().session.history).size > 0) {
+      await deliverBackgroundReports(getState, dispatch, extra.ideMessenger);
+    }
     // On a message the person typed: the editor's state and the running
     // commands, when they changed since they were last told
     if (needsTurnContext(getState())) {
@@ -468,6 +476,7 @@ export const streamNormalInput = createAsyncThunk<
     // The reply's stop reason, from the usage on its last chunk: it tells a
     // tool call cut off at the output limit from one that arrived incomplete
     let lastStopReason: string | undefined;
+    let lastStopDetail: string | undefined;
     let lastUsage: { promptTokens?: number; completionTokens?: number } = {};
     // The activity line's clock for this request (util/streamActivity.ts)
     dispatch(
@@ -699,11 +708,14 @@ export const streamNormalInput = createAsyncThunk<
         // size so the cache button can say what throwing the cache away costs,
         // and check that a cache that should have been warm was read.
         for (const message of next.value) {
-          if (
-            message.role === "assistant" &&
-            message.usage?.response?.stopReason
-          ) {
-            lastStopReason = message.usage.response.stopReason;
+          // Without token counts the account comes on the message itself
+          const response =
+            message.role === "assistant"
+              ? (message.usage?.response ?? message.response)
+              : undefined;
+          if (response?.stopReason) {
+            lastStopReason = response.stopReason;
+            lastStopDetail = response.stopDetail;
           }
           if (message.role === "assistant" && message.usage) {
             lastUsage = message.usage;
@@ -908,6 +920,14 @@ export const streamNormalInput = createAsyncThunk<
       );
     }
 
+    // Broken argument text is repaired, and recorded, before anything reads it
+    for (const call of selectPendingToolCalls(getState())) {
+      const { recoveries } = arrivalRepair(call);
+      if (recoveries.length > 0) {
+        dispatch(noteArrivedToolCall({ toolCallId: call.toolCallId }));
+      }
+    }
+
     // A call written in the text tool format that could not be read is
     // answered with what to write instead, and not run
     refuseUnreadableTextToolCalls(dispatch, selectPendingToolCalls(getState()));
@@ -946,6 +966,7 @@ export const streamNormalInput = createAsyncThunk<
     const detail = emptyStopDetail({
       history: getState().session.history,
       stopReason: lastStopReason,
+      stopDetail: lastStopDetail,
       maxTokens: budget.maxTokens,
       askedMaxTokens: budget.asked,
       contextLength: selectedChatModel.contextLength,

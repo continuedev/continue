@@ -34,8 +34,10 @@ class MessageTypes {
             "getGitRootPath",
             "getFileStats",
             "insertAtCursor",
+            "openUntitledDocument",
             "applyToFile",
             "showToast",
+            "attention/notify",
             "openUrl",
             "isWorkspaceRemote",
             "readSecrets",
@@ -74,6 +76,7 @@ class MessageTypes {
             "mcp/elicit/notice",
             "mcp/states",
             "history/diverged",
+            "commands/changed",
         )
 
         // Note: If updating these values, make a corresponding update in
@@ -93,6 +96,10 @@ class MessageTypes {
             "history/rename",
             "environment/session",
             "environment/turnContext",
+            "commands/list",
+            "commands/endNotices",
+            "commands/stop",
+            "commands/output",
             "history/loadRemote",
             "history/clear",
             "history/trash",
@@ -203,6 +210,8 @@ class MessageTypes {
             "ollama/showHint",
             "config/getTerminalEnvironment",
             "config/setTerminalEnvironment",
+            "config/getWebSpotlight",
+            "config/setWebSpotlight",
             // policy/save asks in the IDE's own notification before a
             // change that loosens (core: policySave.ts)
             "policy/load",

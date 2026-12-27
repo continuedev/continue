@@ -14,6 +14,7 @@ import {
 } from "../";
 import type { InstructionFilesState } from "../config/markdown/instructionFiles";
 import type { EditNotAppliedReason } from "../edit/editFailure";
+import type { AttentionKind } from "../util/attention";
 
 export type ToIdeFromWebviewProtocol = ToIdeFromWebviewOrCoreProtocol & {
   /**
@@ -52,6 +53,14 @@ export type ToIdeFromWebviewProtocol = ToIdeFromWebviewOrCoreProtocol & {
   focusEditor: [undefined, void];
   toggleFullScreen: [{ newWindow?: boolean } | undefined, void];
   insertAtCursor: [{ text: string }, void];
+  /**
+   * Show text as a document that is not a file. VS Code opens an untitled
+   * document in `languageId`; JetBrains reads the language from `name`.
+   */
+  openUntitledDocument: [
+    { content: string; languageId: string; name: string },
+    void,
+  ];
   /** `html`, when set, is written beside the text as formatted text. */
   copyText: [{ text: string; html?: string }, void];
   "jetbrains/isOSREnabled": [undefined, boolean];
@@ -85,6 +94,8 @@ export type ToWebviewFromIdeProtocol = ToWebviewFromIdeOrCoreProtocol & {
   setInactive: [undefined, void];
   newSessionWithPrompt: [{ prompt: string }, void];
   userInput: [{ input: string }, void];
+  /** "Show" on an `attention/notify` notification: go to what is waiting. */
+  focusWaitingPrompt: [{ sessionId: string; kind: AttentionKind }, void];
   focusContinueInput: [undefined, void];
   focusContinueInputWithoutClear: [undefined, void];
   focusContinueInputWithNewSession: [undefined, void];
@@ -111,7 +122,7 @@ export type ToWebviewFromIdeProtocol = ToWebviewFromIdeOrCoreProtocol & {
   // Command Palette actions (NI13); each answers whether it applied
   stopResponse: [undefined, boolean];
   resumeResponse: [undefined, boolean];
-  startLoop: [undefined, "resumed" | "chosen" | "running"];
+  startLoop: [undefined, "resumed" | "chosen" | "running" | "needs-limit"];
   stopLoop: [undefined, boolean];
   showAgents: [undefined, boolean];
   testConnection: [undefined, boolean];

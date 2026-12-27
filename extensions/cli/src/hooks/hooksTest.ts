@@ -6,7 +6,7 @@
  * trusted, exactly as in a session.
  */
 
-import { commandLine } from "./commandInvocation.js";
+import { commandLine, effectiveHandler } from "./commandInvocation.js";
 import { loadHooksConfig } from "./hookConfig.js";
 import { getMatchingGroupsForInput } from "./hookMatch.js";
 import { getMatcherValue, runHooks } from "./hookRunner.js";
@@ -127,7 +127,7 @@ export function buildSampleInput(
 function describeHandler(handler: HookHandler): string {
   switch (handler.type) {
     case "command":
-      return `command: ${commandLine(handler)}`;
+      return `command: ${commandLine(effectiveHandler(handler))}`;
     case "http":
       return `http: ${handler.url}`;
     default:

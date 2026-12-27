@@ -129,4 +129,80 @@ describe("preprocessStreamedToolCalls reads strings as the schema's type", () =>
     expect(preprocessedCalls[0].arguments).toEqual({ enabled: false });
     expect(preprocessedCalls[0].argRepairs).toBeUndefined();
   });
+
+  it("records the tool name and the argument type it changed", async () => {
+    const tool: Tool = {
+      ...convertMcpToolToContinueTool({
+        name: "Read",
+        inputSchema: {
+          type: "object",
+          properties: {
+            filepath: { type: "string" },
+            limit: { type: "number" },
+          },
+        },
+      }),
+      run: async () => "ok",
+    };
+    offered.tools = [tool];
+
+    const { preprocessedCalls } = await preprocessStreamedToolCalls(true, [
+      call("read_file", { filepath: "a.ts" }),
+      call("Read", { limit: "3" }),
+      { ...call("Read", {}), id: "recovered_0_abc" },
+    ]);
+
+    expect(preprocessedCalls.map((c) => c.recoveries)).toEqual([
+      [{ kind: "tool-name", before: "read_file", after: "Read" }],
+      [{ kind: "argument-type", before: 'limit: "3"', after: "limit: 3" }],
+      [
+        {
+          kind: "text-call",
+          before: "text in the reply",
+          after: "a call to Read",
+        },
+      ],
+    ]);
+  });
+
+  it("leaves a MultiEdit unmarked whose edit keys are in another order", async () => {
+    const file = path.join(dir, "a.txt");
+    fs.writeFileSync(file, "one two\n");
+    markFileAsRead(file);
+    offered.tools = [multiEditTool];
+
+    const { preprocessedCalls, errorChatEntries } =
+      await preprocessStreamedToolCalls(true, [
+        call("MultiEdit", {
+          file_path: file,
+          edits: [{ new_string: "three", old_string: "one" }],
+        }),
+      ]);
+
+    expect(errorChatEntries).toEqual([]);
+    expect(preprocessedCalls[0].recoveries).toBeUndefined();
+  });
+
+  it("turns an object sent for a text argument into text before the check", async () => {
+    offered.tools = [
+      convertMcpToolToContinueTool({
+        name: "note",
+        inputSchema: {
+          type: "object",
+          properties: { contents: { type: "string" } },
+        },
+      }),
+    ];
+
+    const { preprocessedCalls } = await preprocessStreamedToolCalls(true, [
+      call("note", { contents: ["rm", "-rf"] }),
+    ]);
+
+    expect(preprocessedCalls[0].arguments).toEqual({
+      contents: '["rm","-rf"]',
+    });
+    expect(preprocessedCalls[0].recoveries?.map((r) => r.kind)).toEqual([
+      "argument-type",
+    ]);
+  });
 });

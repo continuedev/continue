@@ -205,6 +205,18 @@ describe("readSnapshot", () => {
     );
   });
 
+  it("attaches a file whose links carry ids under key, code or sid", async () => {
+    const id = "0AsaDhyyXNaFSdDJ2VUxtVGVWN1Yza1loU1RPVVU3OFE";
+    const file = textFile(
+      "notes.md",
+      `https://docs.example.org/spreadsheet/ccc?key=${id}&usp=sharing\n` +
+        `GET /cb?code=q7RmZ2xK9pLw4TnB6vHc8JdF3sYg5aUe\n`,
+    );
+    expect(await readSnapshot(file)).toEqual(
+      expect.objectContaining({ ok: true }),
+    );
+  });
+
   it("does not call ordinary code a secret", async () => {
     const code = [
       "import os",
@@ -214,6 +226,25 @@ describe("readSnapshot", () => {
       "sha = 'da39a3ee5e6b4b0d3255bfef95601890afd80709'",
     ].join("\n");
     expect((await readSnapshot(textFile("main.py", code))).ok).toBe(true);
+  });
+
+  it("weighs a name-based guess higher in a credential file than in a note", async () => {
+    // Built at run time: 32 and 11 characters, no fixed secret in the source.
+    const long = Array.from({ length: 32 }, (_, i) =>
+      "kQ7mZp2RxW9tLb4NvC6yHs1DgF8jUa3E".charAt((i * 7) % 32),
+    ).join("");
+    const quoted = `mySecretHolder = "${long}"\n`;
+    const short = `API_KEY=aB3${long.slice(0, 8)}\n`;
+    for (const text of [quoted, short]) {
+      expect((await readSnapshot(textFile("notes.txt", text))).ok).toBe(true);
+      for (const name of ["secrets.toml", "infra/prod.tfvars", ".npmrc"]) {
+        const result = await readSnapshot(textFile(name, text), name);
+        expect(result, name).toEqual(
+          expect.objectContaining({ ok: false, reason: "secret-content" }),
+        );
+        expect(JSON.stringify(result)).not.toContain(long.slice(0, 8));
+      }
+    }
   });
 
   it("makes the label one clean line", () => {

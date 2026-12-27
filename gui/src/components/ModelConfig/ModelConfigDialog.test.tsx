@@ -323,8 +323,8 @@ describe("ModelConfigDialog", () => {
   });
 
   it.each([
-    [{}, /\$4\.40? in \/ \$22(\.00)? out/],
-    [{ env: { crossRegionInference: "global" } }, /\$4(\.00)? in \/ \$20/],
+    [{}, /\$5\.50? in \/ \$33(\.00)? out/],
+    [{ env: { crossRegionInference: "global" } }, /\$5(\.00)? in \/ \$30/],
   ])(
     "prices a Bedrock model as its requests will be: %o",
     async (more, shown) => {
@@ -358,6 +358,23 @@ describe("ModelConfigDialog", () => {
     );
     expect(screen.getByTestId("price-note").textContent).toMatch(
       /per million tokens\. Prices: Anthropic list prices/,
+    );
+  });
+
+  it("shows the standard rate of a model with a long-context tier", async () => {
+    const { user } = await open({
+      ...BLOCK,
+      entry: {
+        name: "Qwen",
+        provider: "bedrock",
+        model: "openai.gpt-5.6-sol",
+      },
+    });
+    await user.click(
+      await screen.findByRole("tab", { name: "Context & cost" }),
+    );
+    expect(screen.getByTestId("price-note").textContent).toContain(
+      "$5.50 in / $33.00 out per million tokens",
     );
   });
 });

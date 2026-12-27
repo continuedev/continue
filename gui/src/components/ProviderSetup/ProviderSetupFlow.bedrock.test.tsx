@@ -90,6 +90,48 @@ describe("ProviderSetupFlow - Amazon Bedrock", () => {
     expect(saves[0].key).toBeUndefined();
   });
 
+  it("lists a GovCloud region's price as the ID it will send is costed", async () => {
+    const id = "anthropic.claude-sonnet-4-5-20250929-v1:0";
+    const messenger = new MockIdeMessenger();
+    messenger.responseHandlers["config/getProviderSetup"] = async () => ({
+      connections: [],
+      secureStorageAvailable: true,
+      preferredKeyStorage: "secure",
+      editable: true,
+    });
+    messenger.responseHandlers["bedrock/listModels"] = async () => ({
+      ok: true,
+      models: [
+        {
+          id,
+          name: "Claude Sonnet 4.5",
+          provider: "Anthropic",
+          kind: "on-demand",
+        },
+      ],
+    });
+
+    const { user } = await renderWithProviders(
+      <ProviderSetupFlow initialProvider="bedrock" onDone={vi.fn()} />,
+      { mockIdeMessenger: messenger },
+    );
+    await user.type(screen.getByLabelText("Bedrock API key"), "test-key");
+    await user.selectOptions(
+      screen.getByLabelText("AWS region"),
+      "us-gov-west-1",
+    );
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    await screen.findByText(/1 model available in us-gov-west-1/);
+    const next = screen.getByRole("button", { name: "Next" });
+    await waitFor(() =>
+      expect((next as HTMLButtonElement).disabled).toBe(false),
+    );
+    await user.click(next);
+    expect(
+      (await screen.findByTestId(`model-row-price-${id}`)).textContent,
+    ).toContain("$3 / $15");
+  });
+
   it("saves the API key it tested with", async () => {
     const messenger = new MockIdeMessenger();
     const saves: any[] = [];

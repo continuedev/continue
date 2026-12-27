@@ -1,6 +1,6 @@
 import fs from "fs";
 
-import type { ChatHistoryItem, LoopState } from "core/index.js";
+import type { ChatHistoryItem, LoopPlanFile, LoopState } from "core/index.js";
 import { overBudgetReport } from "core/util/itemBudget.js";
 import {
   decideNext,
@@ -31,7 +31,11 @@ import {
 import { finishItemNudge, presentPlanNudge } from "core/util/turnEnd.js";
 
 import { loopItemModelRecord, services } from "../services/index.js";
-import { getSessionLoop, getSessionTaskPlan } from "../session.js";
+import {
+  getSessionLoop,
+  getSessionPlanFile,
+  getSessionTaskPlan,
+} from "../session.js";
 import { logger } from "../util/logger.js";
 
 import { itemOverBudget } from "./loopBudget.js";
@@ -120,13 +124,16 @@ function markOverBudget(loop: LoopState): LoopState {
   };
 }
 
-function planTitle(): string | undefined {
-  const file = planFilePath();
-  if (!file) return undefined;
+/** The plan file as it is now, for a title and for Reject to put back. */
+function planFileNow(): LoopPlanFile | undefined {
+  const uri = getSessionPlanFile();
+  if (!uri) return undefined;
+  const file = planFilePath(uri);
+  if (!file) return { uri };
   try {
-    return parsePlanFile(fs.readFileSync(file, "utf-8")).title;
+    return { uri, markdown: fs.readFileSync(file, "utf-8") };
   } catch {
-    return undefined;
+    return { uri };
   }
 }
 
@@ -307,11 +314,15 @@ export function nextLoopTurn(
           now,
         );
         loop = taken.loop;
+        const before = planFileNow();
         const prompt = loopReplanTurnPrompt(action, {
           loop,
           plan,
           planFile,
-          planTitle: planTitle(),
+          planTitle:
+            before?.markdown === undefined
+              ? undefined
+              : parsePlanFile(before.markdown).title,
           toolNames: CLI_LOOP_TOOL_NAMES,
           reminders: taken.reminders,
         });
@@ -319,6 +330,7 @@ export function nextLoopTurn(
           plan,
           checkIn: action.checkIn,
           itemId: action.itemId,
+          file: before,
         });
         enterReplanMode();
         commitLoop(loop);

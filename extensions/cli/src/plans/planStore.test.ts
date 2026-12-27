@@ -136,6 +136,14 @@ describe("plan file writes", () => {
     expect(out).toBe("# T\n\n## To-dos\n\n- [ ] One\r\n- [x] Two\r\n");
   });
 
+  it("keeps a link whose query string holds a document id", () => {
+    const file = path.join(dir, "links.md");
+    const text =
+      "# S\n\nhttps://docs.internal/ccc?key=0AsaDhyyXNaFSdDJ2VUxtVGVWN1Yza1loU1RPVVU3OFE\n";
+    writePlanText(file, text);
+    expect(fs.readFileSync(file, "utf-8")).toBe(text);
+  });
+
   it("scrubs secrets on write", () => {
     const file = path.join(dir, "s.md");
     const token = `ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`;

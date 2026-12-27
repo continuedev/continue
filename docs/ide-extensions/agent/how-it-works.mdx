@@ -50,3 +50,30 @@ In Agent mode, all tools are available including the read-only tools above plus:
 - **Run terminal command** (`run_terminal_command`): Run commands from the workspace root, or from a folder inside it with `cwd`. The shell keeps nothing between calls, so a `cd` does not carry over to the next command. A command started with `waitForCompletion: false` runs in the background; `read_command_output` with `waitSeconds` (at most 60) waits for it to end instead of a sleep command. The model reads a command's output without terminal colour codes, which cost tokens and make identical lines look different; the chat still draws the colours, and the full output saved for `read_command_output` stays as the command wrote it. A command that a signal ended (the time limit, or a stop) has no exit code, so the [audit trail](/ide-extensions/agent/permissions-page#the-audit-trail) records the signal instead, and whether it was the time limit.
 - **Create Rule Block** (`create_rule_block`): Create a new rule block in `.continuous/rules`
 - All other write/execute tools for modifying the codebase
+
+## Background commands
+
+A command runs in the background when the agent starts it with `waitForCompletion: false`, or when you choose **Move to background** on a running one. The 2-minute limit of a foreground command does not apply to it.
+
+{/* What the agent is told: core/util/backgroundNotice.ts and core/util/boundaryReports.ts */}
+
+### What the agent is told
+
+When a background command ends, the agent is told at its next request: at your next message, or after the tool results if it is still working. The notice is a new message with the command, how it ended (exit code, signal, time limit, stopped, did not start), how long it ran and its last lines, with how to read the rest. Several endings arrive together, and each is told once, also after you resume the session. No earlier message is changed. The agent is not told of an end it has already read with `read_command_output` or `stop_command`. A command that was still running when the window closed is reported once as running then, with its state unknown.
+
+The notice carries command text and output, so the permission checks do not read it as something you wrote: a web address in it is not one you allowed.
+
+### Running commands
+
+While a chat has background commands, the chat toolbar has a **Running commands** button. It lists the running ones and those that ended in the last 5 minutes, with the state, the running time and the last line of output. **Show output** shows the last lines and **Stop** stops the command. Each chat sees and stops only its own commands.
+
+### When the agent is idle
+
+If a command ends while the agent is not working, a line appears above the input, for example `npm test finished (exit 1)`, with **Tell the agent** (starts a turn on the notice) and **Dismiss** (hides the line; the agent is still told at your next message).
+
+The setting **When a background command ends and the agent is idle** decides whether the agent starts by itself:
+
+| Choice | What happens |
+| ------ | ------------ |
+| Off: the agent is told at your next message (default) | The line is shown and nothing else happens |
+| On: the agent is woken to react | A turn starts on the notice. It is a model request, and it costs what one costs |

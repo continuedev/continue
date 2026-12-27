@@ -20,6 +20,7 @@ import {
   type PolicyLevels,
 } from "core/tools/permissions/policy.js";
 import { readRuleSources } from "core/tools/permissions/readRuleSources.js";
+import { removalLines } from "core/tools/permissions/removals.js";
 import {
   testToolCall,
   TESTABLE_TOOLS,
@@ -175,6 +176,11 @@ function listCommand(
   if (!area && report.unscoped.length) {
     io.out("No area");
     printRules(report.unscoped, io.out);
+    io.out("");
+  }
+  if (!area) {
+    io.out("What your levels and switches remove");
+    for (const line of removalLines(report.removals)) io.out(`  ${line}`);
     io.out("");
   }
   io.out(report.decisionOrder);

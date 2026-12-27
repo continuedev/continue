@@ -118,12 +118,15 @@ function turnHasReasoning(history: readonly TurnItem[]): boolean {
 export function emptyStopDetail(input: {
   history: readonly TurnItem[];
   stopReason?: string;
+  /** The provider's own account of the stop; shown even after a partial reply. */
+  stopDetail?: string;
   /** Cap that was sent. */
   maxTokens?: number;
   /** Configured cap, when it was higher than what was sent. */
   askedMaxTokens?: number;
   contextLength?: number;
 }): string | undefined {
+  if (input.stopDetail) return input.stopDetail;
   if (!modelTurnLacksReply(input.history)) return undefined;
   if (
     normalizeStopReason(input.stopReason) === "model_context_window_exceeded"

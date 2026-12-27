@@ -34,6 +34,7 @@ import { fromCheckpoint } from "./stream/checkpoint.js";
 import { streamChatResponse } from "./stream/streamChatResponse.js";
 import { StreamCallbacks } from "./stream/streamChatResponse.types.js";
 import { resetCliToolListHold } from "./tools/toolListHold.js";
+import { forgetWrittenFiles } from "./tools/writtenFiles.js";
 import { logger } from "./util/logger.js";
 import {
   countChatHistoryItemTokens,
@@ -311,6 +312,8 @@ export async function compactChatHistory(
     // Not after a stop: the caller then drops this summary
     if (!abortController?.signal.aborted) {
       rebaseLoopRun(end);
+      // What the agent wrote may only be in the summarised part now
+      forgetWrittenFiles();
       // The summary starts a new prompt: tool changes that waited apply now
       resetCliToolListHold();
     }

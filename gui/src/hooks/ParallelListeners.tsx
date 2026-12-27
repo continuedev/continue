@@ -60,6 +60,7 @@ import { setLocalStorage } from "../util/localStorage";
 import { mcpElicitationQueue } from "../util/mcpElicitationQueue";
 import { migrateLocalStorage } from "../util/migrateLocalStorage";
 import { currentWorkspaceDirs } from "../util/sessionWorkspace";
+import { refreshCommands } from "../util/commandsStore";
 import { useWebviewListener } from "./useWebviewListener";
 
 /** Coalesces quick queue edits into one save */
@@ -394,6 +395,20 @@ function ParallelListeners() {
       void dispatch(refreshSessionMetadata({}));
     },
     [ideMessenger, dispatch],
+  );
+  // This session's commands: at the start (a reload keeps the host's commands)
+  // and on a switch to another session
+  const commandSessionId = useAppSelector((state) => state.session.id);
+  useEffect(() => {
+    void refreshCommands(ideMessenger, commandSessionId);
+  }, [ideMessenger, commandSessionId]);
+  // A command the agent started began, ended or moved to the background
+  useWebviewListener(
+    "commands/changed",
+    async () => {
+      await refreshCommands(ideMessenger, commandSessionId);
+    },
+    [ideMessenger, commandSessionId],
   );
   useWebviewListener(
     "mcp/elicit/withdraw",

@@ -5,10 +5,12 @@
  * Spotlighting" (arXiv 2403.14720). It lowers the rate of the injections a
  * model would follow; it does not stop an adaptive attacker.
  *
- * Wired into one tool path: `fetch_url_content` wraps the page text
- * (`core/tools/implementations/fetchUrlContent.ts`) when
- * `experimental.spotlightUntrusted` is true or CONTINUOUS_SPOTLIGHT_UNTRUSTED=1
- * is set. Both are off by default. No other tool result is wrapped.
+ * Wired into two tools: `fetch_url_content` wraps the page text and
+ * `search_web` wraps each result
+ * (`core/tools/implementations/fetchUrlContent.ts`, `searchWeb.ts`). The CLI's
+ * `Fetch` goes through the first; it has no web search tool. On by default;
+ * `web.spotlight: false` in the person's own config.yaml turns it off. MCP results, `@url` and `@docs` are not
+ * wrapped.
  *
  * Pure: the only environment it touches is the random source, which a caller
  * can replace. No Node imports, so the webview may import it.
