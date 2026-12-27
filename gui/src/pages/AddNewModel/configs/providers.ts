@@ -1270,6 +1270,26 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     packages: [{ ...models.AUTODETECT }],
     apiKeyUrl: "https://app.tensorix.ai",
   },
+  getapi: {
+    title: "GetAPI",
+    provider: "getapi",
+    description:
+      "GetAPI is an OpenAI-compatible USD API gateway with pay-as-you-go billing, 0% top-up fee, and zero prompt data retention.",
+    longDescription:
+      "To get started with GetAPI, create an account and get an API key at [getapi.pro/keys](https://getapi.pro/keys).",
+    tags: [ModelProviderTags.RequiresApiKey],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your GetAPI API key",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://getapi.pro/keys",
+  },
   venice: {
     title: "Venice",
     provider: "venice",

@@ -1,0 +1,92 @@
+---
+title: "GetAPI"
+description: "Configure GetAPI with Continue to access GPT, DeepSeek, Qwen, and other models through a single OpenAI-compatible USD API gateway"
+---
+
+[GetAPI](https://getapi.pro) is an OpenAI-compatible API gateway providing pay-as-you-go USD access to frontier coding, reasoning, and embedding models with a 0% platform top-up fee and zero prompt data retention.
+
+<Info>
+  You can create an API key from [getapi.pro/keys](https://getapi.pro/keys).
+</Info>
+
+## Chat Model
+
+We recommend configuring **openai/gpt-6.3-astra** as your chat model.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: GPT-6.3 Astra
+        provider: getapi
+        model: openai/gpt-6.3-astra
+        apiKey: <YOUR_GETAPI_API_KEY>
+        roles:
+          - chat
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "GPT-6.3 Astra",
+          "provider": "getapi",
+          "model": "openai/gpt-6.3-astra",
+          "apiKey": "<YOUR_GETAPI_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Autocomplete Model
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: DeepSeek V4.1 Flash
+        provider: getapi
+        model: deepseek/deepseek-v4.1-flash-1214
+        apiKey: <YOUR_GETAPI_API_KEY>
+        roles:
+          - autocomplete
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "DeepSeek V4.1 Flash",
+          "provider": "getapi",
+          "model": "deepseek/deepseek-v4.1-flash-1214",
+          "apiKey": "<YOUR_GETAPI_API_KEY>"
+        }
+      ],
+      "tabAutocompleteModel": {
+        "title": "DeepSeek V4.1 Flash",
+        "provider": "getapi",
+        "model": "deepseek/deepseek-v4.1-flash-1214",
+        "apiKey": "<YOUR_GETAPI_API_KEY>"
+      }
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Embeddings Model
+
+GetAPI provides OpenAI-compatible embedding models such as `qwen/qwen3.7-text-embedding`. [Click here](https://getapi.pro/models) to see available models and live USD pricing.
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/GetAPI.ts)
