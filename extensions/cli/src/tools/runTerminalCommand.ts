@@ -135,7 +135,7 @@ export async function runCommandInBackground(command: string): Promise<{
   if (!job) {
     return {
       success: false,
-      error: "Cannot create background job: limit of 5 concurrent jobs reached",
+      error: backgroundJobService.limitMessage(),
     };
   }
 

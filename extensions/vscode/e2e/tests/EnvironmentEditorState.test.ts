@@ -333,7 +333,7 @@ describe("The editor state and the running commands", function () {
     const newest = textOf(lastUser(second).content);
     expect(newest.startsWith("CMD-E2E second"), newest).to.equal(true);
     expect(newest).to.match(
-      /<context name="commands">\nCommands you started that are still running: `sleep 600` \(started (less than a minute|\d+ minutes?) ago, id cmd-\d+\)\. Check them before starting another server or watcher; end one with stop_command\.\n<\/context>/,
+      /<context name="commands">\nCommands you started that are still running: `sleep 600` \(started (less than a minute|\d+ minutes?) ago, id cmd-\d+(?:-[a-z0-9]+)?\)\. Check them before starting another server or watcher; end one with stop_command\.\n<\/context>/,
     );
     for (const m of second.messages.filter((x) => x.role === "tool")) {
       expect(textOf(m.content)).not.to.include(COMMANDS_BLOCK);

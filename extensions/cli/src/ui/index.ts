@@ -4,8 +4,12 @@ import React from "react";
 import { enableSigintHandler, setTUIUnmount } from "../index.js";
 import { enableAttentionNotifications } from "../notify/attention.js";
 import { PermissionMode } from "../permissions/types.js";
-import { initializeServices } from "../services/index.js";
+import { initializeServices, services } from "../services/index.js";
 import { ServiceContainerProvider } from "../services/ServiceContainerContext.js";
+import {
+  startJobEndWatch,
+  wakeOnJobEndEnabled,
+} from "../stream/jobEndWatch.js";
 import { isHeadlessMode, isTTYless } from "../util/cli.js";
 import { logger } from "../util/logger.js";
 import { holdUserNotices } from "../util/userNotice.js";
@@ -98,6 +102,16 @@ export async function startTUIChat(
   } else if (!customStdin) {
     logger.warn("stdin is not a TTY or does not support setRawMode");
   }
+
+  // A background job that ends: the bell, the Notification hook, and a line
+  // (or a turn, with the setting on) while the agent is idle
+  startJobEndWatch(services.backgroundJobs, {
+    sessionId: () => services.chatHistory.getSessionId(),
+    wake: wakeOnJobEndEnabled,
+    addLine: (text) => {
+      services.chatHistory.addSystemMessage(text);
+    },
+  });
 
   // From here the screen belongs to Ink: lines for the person wait for the
   // chat instead of being written across it.

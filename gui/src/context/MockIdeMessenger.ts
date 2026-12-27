@@ -27,6 +27,8 @@ type MockResponseHandlers = Partial<{
 
 const DEFAULT_MOCK_CORE_RESPONSES: MockResponses = {
   fileExists: true,
+  "commands/list": [],
+  "commands/endNotices": { ended: [], known: [] },
   "instructionFiles/state": { withheld: [], notices: [] },
   "projectTrust/ask": { shown: "none" },
   getCurrentFile: {

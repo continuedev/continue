@@ -64,6 +64,7 @@ import {
   keepLatestPromptOnly,
   withoutPromptKeepingHash,
 } from "core/util/promptLogs";
+import { isBoundaryReport } from "core/util/boundaryReports";
 import { restoreLoop } from "core/util/loopMode";
 import {
   renderChatMessage,
@@ -1072,6 +1073,45 @@ export const sessionSlice = createSlice({
       { payload }: PayloadAction<string | undefined>,
     ) => {
       state.environmentOff = payload;
+    },
+    /**
+     * A report for the agent (core/util/boundaryReports.ts): a new user
+     * message at the start of the next request. It goes before the person's
+     * message that is about to be sent (which has not been sent yet), or
+     * after the tool results, and always before the empty reply placeholder.
+     */
+    addBoundaryReport: (
+      state,
+      {
+        payload,
+      }: PayloadAction<{
+        content: string;
+        metadata: Record<string, unknown>;
+      }>,
+    ) => {
+      const at = boundaryReportIndex(state.history);
+      state.history.splice(at, 0, {
+        message: {
+          id: uuidv4(),
+          role: "user",
+          content: payload.content,
+          metadata: payload.metadata,
+        },
+        contextItems: [],
+        createdAt: Date.now(),
+      });
+    },
+    /**
+     * The agent was idle and is woken by a report just added: the empty reply
+     * it streams into, and the stream state a request starts from.
+     */
+    startReportTurn: (state) => {
+      state.history.push({
+        message: { id: uuidv4(), role: "assistant", content: "" },
+        contextItems: [],
+        createdAt: Date.now(),
+      });
+      state.isStreaming = true;
     },
     setSessionEnvironment: (
       state,
@@ -2554,6 +2594,30 @@ export const selectApplyStateByToolCallId = createSelector(
   },
 );
 
+/** An assistant item that has no text and no call yet: the place a reply streams into. */
+function isReplyPlaceholder(item: ChatHistoryItem): boolean {
+  const m = item.message;
+  if (m.role !== "assistant") return false;
+  if (m.toolCalls?.length || item.toolCallStates?.length) return false;
+  return renderChatMessage(m).trim() === "";
+}
+
+/**
+ * Where a boundary report goes: before the person's message that is about to
+ * be sent, else after the tool results; never after the reply placeholder.
+ */
+export function boundaryReportIndex(
+  history: readonly ChatHistoryItem[],
+): number {
+  let end = history.length;
+  while (end > 0 && isReplyPlaceholder(history[end - 1])) end--;
+  const last = history[end - 1];
+  if (last?.message.role === "user" && !isBoundaryReport(last.message)) {
+    return end - 1;
+  }
+  return end;
+}
+
 export const {
   enqueueMessage,
   removeQueuedMessage,
@@ -2608,6 +2672,8 @@ export const {
   setTaskPlan,
   setPlanFile,
   setSessionEnvironment,
+  addBoundaryReport,
+  startReportTurn,
   setEnvironmentOff,
   clearToolCallArguments,
   setLoop,

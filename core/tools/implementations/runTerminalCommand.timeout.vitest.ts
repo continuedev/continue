@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDE, ToolExtras } from "../..";
+import { findCommand } from "../../util/commandOutputStore";
+import { markProcessAsBackgrounded } from "../../util/processTerminalStates";
 import { runTerminalCommandImpl } from "./runTerminalCommand";
 
 // Hoist mock function so it can be referenced in vi.mock factory
@@ -152,6 +154,20 @@ describe("runTerminalCommand timeout functionality", () => {
     expect(result[0].content).toContain(
       "[Timeout: process killed after 2 minutes]",
     );
+  });
+
+  it("does not kill a command the person moved to the background", async () => {
+    const extras = createMockExtras({ toolCallId: "moved-call" });
+    const args = { command: "npm run dev", waitForCompletion: true };
+    void runTerminalCommandImpl(args, extras);
+    await vi.advanceTimersByTimeAsync(0);
+    // What the editor's "move to background" does (core.ts process/markAsBackgrounded)
+    markProcessAsBackgrounded("moved-call");
+    const record = findCommand("moved-call");
+    expect(record).toBeDefined();
+    await vi.advanceTimersByTimeAsync(130_000);
+    expect(mockChildProc.kill).not.toHaveBeenCalled();
+    expect(record?.timedOut).toBeFalsy();
   });
 
   it("should clear timeout on normal process exit", async () => {

@@ -3348,6 +3348,12 @@ export interface ContinueUIConfig {
   /** Ask the model once to re-issue a tool call it wrote as text (H13). Default true. */
   nudgeLeakedToolCalls?: boolean;
   /**
+   * A background command ended while the agent is idle: false (the default)
+   * shows the person a line and tells the agent at their next message; true
+   * starts a turn so the agent can react.
+   */
+  wakeOnBackgroundCommandEnd?: boolean;
+  /**
    * A read of a file the conversation already holds unchanged returns a note
    * that points at that copy, or a diff when it changed (core/tools/readDedup.ts).
    * Default true.

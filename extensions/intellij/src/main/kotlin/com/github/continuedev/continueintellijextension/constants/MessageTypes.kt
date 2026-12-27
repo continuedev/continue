@@ -74,6 +74,7 @@ class MessageTypes {
             "mcp/elicit/notice",
             "mcp/states",
             "history/diverged",
+            "commands/changed",
         )
 
         // Note: If updating these values, make a corresponding update in
@@ -93,6 +94,10 @@ class MessageTypes {
             "history/rename",
             "environment/session",
             "environment/turnContext",
+            "commands/list",
+            "commands/endNotices",
+            "commands/stop",
+            "commands/output",
             "history/loadRemote",
             "history/clear",
             "history/trash",

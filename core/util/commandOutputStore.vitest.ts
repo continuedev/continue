@@ -13,6 +13,7 @@ import {
   recordOutput,
   registerCommand,
   setCommandOutputFolderForTests,
+  setWindowTagForTests,
 } from "./commandOutputStore";
 import {
   readCommandOutputImpl,
@@ -204,5 +205,52 @@ describe("stop_command", () => {
     finishCommand(r, 0);
     const [item] = await stopCommandImpl({ id: "cmd-1" }, {} as never);
     expect(item.status).toBe("Not running");
+  });
+});
+
+describe("whose command it is", () => {
+  const text = (r: { content: string }[]) => r.map((c) => c.content).join("\n");
+  const extras = (sessionId?: string) => ({ sessionId }) as never;
+
+  it("read_command_output with no id takes the newest command of its own session", async () => {
+    registerCommand({
+      toolCallId: "t-a",
+      command: "echo mine",
+      sessionId: "s1",
+      now: 1,
+    });
+    registerCommand({
+      toolCallId: "t-b",
+      command: "echo theirs",
+      sessionId: "s2",
+      now: 2,
+    });
+    const mine = await readCommandOutputImpl({}, extras("s1"));
+    expect(text(mine)).toContain("echo mine");
+    expect(text(mine)).not.toContain("echo theirs");
+  });
+
+  it("will not read or stop another session's command by id, and does not list it", async () => {
+    const other = registerCommand({
+      toolCallId: "t-b",
+      command: "echo theirs",
+      sessionId: "s2",
+      now: 2,
+    });
+    const read = await readCommandOutputImpl({ id: other.id }, extras("s1"));
+    expect(text(read)).toContain("No command");
+    expect(text(read)).not.toContain("echo theirs");
+    const stop = await stopCommandImpl({ id: other.id }, extras("s1"));
+    expect(text(stop)).toContain("No command");
+    expect(other.endedAt).toBeUndefined();
+    expect(other.stoppedFor).toBeUndefined();
+  });
+
+  it("ids carry a tag of the window, so another window's cmd-1 is not this one's", () => {
+    setWindowTagForTests("k3f");
+    const a = registerCommand({ toolCallId: "t1", command: "a" });
+    expect(a.id).toMatch(/^cmd-\d+-k3f$/);
+    expect(findCommand("cmd-1")).toBeUndefined();
+    expect(findCommand(a.id)).toBe(a);
   });
 });

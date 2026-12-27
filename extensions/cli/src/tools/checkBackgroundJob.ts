@@ -73,6 +73,9 @@ To wait for a job, pass wait_seconds instead of running a sleep command: the cal
       });
     }
 
+    // This answer carries the end: no end notice for it later
+    if (job.endTime) job.seenByAgent = true;
+
     const result: Record<string, unknown> = {
       job_id: job.id,
       status: job.status,

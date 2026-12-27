@@ -7,6 +7,7 @@ import {
 } from "../services/BackgroundJobService.js";
 import { truncateOutputFromStart } from "../util/truncateOutput.js";
 
+import { jobRows, orderJobs } from "./jobRows.js";
 import { defaultBoxStyles } from "./styles.js";
 
 interface JobsSelectorProps {
@@ -27,10 +28,25 @@ function formatDuration(job: BackgroundJob): string {
 }
 
 export function JobsSelector({ onCancel }: JobsSelectorProps) {
-  const [selectedIndex, setSelectedIndex] = useState(0);
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [selectedJob, setSelectedJob] = useState<BackgroundJob | null>(null);
-  const [jobs, setJobs] = useState(() => backgroundJobService.getAllJobs());
+  const [jobs, setJobs] = useState(() =>
+    orderJobs(backgroundJobService.getAllJobs()),
+  );
+
+  // The selection is a job, not a place: the list reorders as jobs end
+  const [selectedId, setSelectedId] = useState(() => jobs[0]?.id);
+  const ordered = orderJobs(jobs);
+  const selected = ordered.find((j) => j.id === selectedId) ?? ordered[0];
+  useEffect(() => {
+    if (selected && selected.id !== selectedId) setSelectedId(selected.id);
+  }, [selected, selectedId]);
+
+  const move = (by: number) => {
+    if (!selected) return;
+    const next = ordered.indexOf(selected) + by;
+    setSelectedId(ordered[(next + ordered.length) % ordered.length].id);
+  };
 
   // Refetch the job details every 1 second
   useEffect(() => {
@@ -41,7 +57,7 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
           setSelectedJob(freshJob);
         }
       } else {
-        setJobs(backgroundJobService.getAllJobs());
+        setJobs(orderJobs(backgroundJobService.getAllJobs()));
       }
     }, 1000);
 
@@ -74,19 +90,29 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
       return;
     }
 
+    // Stop the selected job from the list
+    if (input === "x" && selected) {
+      const job = selected;
+      if (job.status === "running" || job.status === "pending") {
+        backgroundJobService.cancelJob(job.id);
+        setJobs(orderJobs(backgroundJobService.getAllJobs()));
+      }
+      return;
+    }
+
     // Navigate up and down the job list
     if (key.upArrow) {
-      setSelectedIndex((prev) => (prev > 0 ? prev - 1 : jobs.length - 1));
+      move(-1);
       return;
     }
     if (key.downArrow) {
-      setSelectedIndex((prev) => (prev < jobs.length - 1 ? prev + 1 : 0));
+      move(1);
       return;
     }
 
     // Select a job to view its details
-    if (key.return && jobs[selectedIndex]) {
-      setSelectedJob(jobs[selectedIndex]);
+    if (key.return && selected) {
+      setSelectedJob(selected);
       setViewMode("detail");
       return;
     }
@@ -167,32 +193,44 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
   }
 
   // List screen
+  const rows = jobRows(jobs, Date.now());
   return (
     <Box {...defaultBoxStyles("blue")}>
       <Text color="blue" bold>
         Background Jobs ({jobs.length})
       </Text>
       <Text color="gray">
-        ↑/↓ to navigate, Enter to view details, Esc to exit
+        ↑/↓ to navigate, Enter to view details, x to stop a running job, Esc to
+        exit
       </Text>
       <Text> </Text>
 
-      {jobs.map((job, index) => {
-        const isSelected = index === selectedIndex;
+      {rows.map((row) => {
+        const isSelected = row.id === selected?.id;
         const prefix = isSelected ? "❯ " : "  ";
 
         return (
-          <Box key={job.id} flexDirection="row" gap={1}>
-            <Text color={isSelected ? "cyan" : undefined}>{prefix}</Text>
-            <Text color={getStatusColor(job.status)}>
-              {job.status.padEnd(10)}
-            </Text>
-            <Text color="cyan">{job.id}</Text>
-            <Text color="gray">({formatDuration(job)})</Text>
-            <Text>
-              {job.command.substring(0, 30)}
-              {job.command.length > 30 ? "..." : ""}
-            </Text>
+          <Box key={row.id} flexDirection="column">
+            <Box flexDirection="row" gap={1}>
+              <Text color={isSelected ? "cyan" : undefined}>{prefix}</Text>
+              <Text color={row.running ? "yellow" : "gray"}>
+                {row.state.padEnd(16)}
+              </Text>
+              <Text color="gray">{row.time.padStart(7)}</Text>
+              <Text color="cyan">{row.id}</Text>
+              <Text>
+                {row.command.substring(0, 40)}
+                {row.command.length > 40 ? "..." : ""}
+              </Text>
+            </Box>
+            {row.lastLine ? (
+              <Box paddingLeft={4}>
+                <Text color="gray">
+                  {row.lastLine.substring(0, 100)}
+                  {row.lastLine.length > 100 ? "..." : ""}
+                </Text>
+              </Box>
+            ) : null}
           </Box>
         );
       })}

@@ -62,6 +62,8 @@ export function UserSettingsSection() {
   const continueAfterToolRejection =
     config.ui?.continueAfterToolRejection ?? false;
   const nudgeLeakedToolCalls = config.ui?.nudgeLeakedToolCalls ?? true;
+  const wakeOnBackgroundCommandEnd =
+    config.ui?.wakeOnBackgroundCommandEnd ?? false;
   const dedupFileReads = config.ui?.dedupFileReads ?? DEDUP_FILE_READS_DEFAULT;
   const sessionLogStorage =
     config.ui?.sessionLogStorage ?? SESSION_LOG_STORAGE_DEFAULT;
@@ -361,6 +363,27 @@ export function UserSettingsSection() {
                     onChange={(value) =>
                       handleUpdate({ nudgeLeakedToolCalls: value })
                     }
+                  />
+                  <UserSetting
+                    type="select"
+                    title="When a background command ends and the agent is idle"
+                    description=" the agent started a command that keeps running, and it ended while no turn was running. Either way you see a line in the chat; this decides what the agent does."
+                    value={wakeOnBackgroundCommandEnd ? "on" : "off"}
+                    onChange={(value) =>
+                      handleUpdate({
+                        wakeOnBackgroundCommandEnd: value === "on",
+                      })
+                    }
+                    options={[
+                      {
+                        label: "Off: the agent is told at your next message",
+                        value: "off",
+                      },
+                      {
+                        label: "On: the agent is woken to react",
+                        value: "on",
+                      },
+                    ]}
                   />
                   <UserSetting
                     type="toggle"

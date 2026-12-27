@@ -71,6 +71,8 @@ export type ToWebviewFromIdeOrCoreProtocol = {
    * were saved as a new session (`copyId`), where this window's later turns
    * go too. `text` is the sentence to show.
    */
+  /** A command of this window started, ended or moved to the background: list again. */
+  "commands/changed": [undefined, void];
   "history/diverged": [
     { sessionId: string; copyId: string; copyTitle: string; text: string },
     void,
