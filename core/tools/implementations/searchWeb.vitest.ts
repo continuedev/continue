@@ -1,4 +1,7 @@
-import { expect, test, vi } from "vitest";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { searchWebImpl } from "./searchWeb";
 
 // Mock the fetchSearchResults function
@@ -12,6 +15,20 @@ const mockExtras = {
 
 import { ToolExtras } from "../..";
 import { fetchSearchResults } from "../../context/providers/webSearchBackend";
+import { resetWebConfigForTests } from "../../util/webConfig";
+
+// What is under test here is the text itself, so the untrusted markers
+// (on by default; fetchUrlContent.spotlight.vitest.ts) are off
+const configDir = fs.mkdtempSync(path.join(os.tmpdir(), "web-unmarked-"));
+beforeAll(() => {
+  const file = path.join(configDir, "config.yaml");
+  fs.writeFileSync(file, "web:\n  spotlight: false\n");
+  resetWebConfigForTests(file);
+});
+afterAll(() => {
+  resetWebConfigForTests();
+  fs.rmSync(configDir, { recursive: true, force: true });
+});
 
 test("searchWeb should not truncate results under character limit", async () => {
   const shortContent = "This is a short search result content";

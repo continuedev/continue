@@ -1,7 +1,9 @@
 import { ToolImpl } from ".";
 import { fetchSearchResults } from "../../context/providers/webSearchBackend";
+import { TRUNCATION_ITEM_NAME, toolNotice } from "../../util/fetchedText";
+import { getWebConfig } from "../../util/webConfig";
 import { getStringArg } from "../parseArgs";
-import { spotlightEnabled, spotlightItems } from "./fetchUrlContent";
+import { spotlightItems } from "./fetchUrlContent";
 
 const DEFAULT_WEB_SEARCH_CHAR_LIMIT = 8000;
 
@@ -13,14 +15,18 @@ export const searchWebImpl: ToolImpl = async (args, extras) => {
     callId: extras.toolCallId,
   });
 
+  const mark = getWebConfig().spotlight;
+
   // Track truncated results
   const truncatedResults: string[] = [];
 
   // Check and truncate each result
   const processedResults = webResults.map((result, index) => {
     if (result.content.length > DEFAULT_WEB_SEARCH_CHAR_LIMIT) {
+      // The warning is outside the markers, so it carries no page text
       truncatedResults.push(
-        result.name || result.description || `Result #${index + 1}`,
+        (!mark && (result.name || result.description)) ||
+          `Result #${index + 1}`,
       );
       return {
         ...result,
@@ -32,21 +38,40 @@ export const searchWebImpl: ToolImpl = async (args, extras) => {
 
   // Add truncation warning if needed
   if (truncatedResults.length > 0) {
-    processedResults.push({
-      name: "Truncation warning",
-      description: "",
-      content: `The content from the following search results was truncated because it exceeded the ${DEFAULT_WEB_SEARCH_CHAR_LIMIT} character limit: ${truncatedResults.join(", ")}. For more detailed information, consider refining your search query.`,
-    });
+    processedResults.push(
+      toolNotice({
+        name: TRUNCATION_ITEM_NAME,
+        description: "",
+        content: `The content from the following search results was truncated because it exceeded the ${DEFAULT_WEB_SEARCH_CHAR_LIMIT} character limit: ${truncatedResults.join(", ")}. For more detailed information, consider refining your search query.`,
+      }),
+    );
   }
 
   // Titles, URLs and snippets are the search engine's text, which anyone can
   // write into: they go between the session's markers like a fetched page
-  return spotlightEnabled(extras.config?.experimental?.spotlightUntrusted)
-    ? spotlightItems(
-        processedResults,
-        "web search results",
-        undefined,
-        "Web search result",
-      )
-    : processedResults;
+  if (!mark) return processedResults;
+  const wrapped = spotlightItems(processedResults, "web search results");
+  // The row the person sees: numbered, so no page text is in the name, with
+  // the hit's address to tell the rows apart and to open. Neither field is
+  // part of what the model reads (only `content` is).
+  return wrapped.map((item, index) => {
+    const hit = webResults[index];
+    if (!hit) return item; // the truncation warning
+    return {
+      ...item,
+      name: `Web search result ${index + 1}`,
+      description: hit.description,
+      ...(isWebAddress(hit.description) && {
+        uri: { type: "url" as const, value: hit.description },
+      }),
+    };
+  });
 };
+
+function isWebAddress(address: string): boolean {
+  try {
+    return ["http:", "https:"].includes(new URL(address).protocol);
+  } catch {
+    return false;
+  }
+}

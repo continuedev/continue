@@ -96,7 +96,7 @@ describe("web: schema", () => {
     });
     expect(WEB_DEFAULTS.enabled).toBe(true);
     expect(WEB_DEFAULTS.robots).toBe("ask");
-    expect(WEB_DEFAULTS.spotlight).toBe(false);
+    expect(WEB_DEFAULTS.spotlight).toBe(true);
     expect(WEB_DEFAULTS.userAgent).toEqual({ preset: "continuous" });
     expect(WEB_CEILINGS).toEqual({
       maxBytes: 64 * 1024 * 1024,

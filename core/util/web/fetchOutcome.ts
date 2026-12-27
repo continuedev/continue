@@ -1,5 +1,6 @@
 import type { ContextItem } from "../..";
 import { FetchDeadlineError } from "../boundedBody";
+import { toolNotice } from "../fetchedText";
 import {
   FetchRefusedError,
   provenanceLine,
@@ -156,11 +157,11 @@ export function outcomeItem(
   url: string,
 ): ContextItem & { status: WebOutcomeCode } {
   const where = record?.finalUrl ?? url;
-  return {
+  return toolNotice({
     name: OUTCOME_ITEM_NAME,
     description: where,
     content: outcomeContent(outcome, record),
     status: outcome.code,
     uri: { type: "url", value: where },
-  };
+  });
 }

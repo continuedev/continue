@@ -31,7 +31,7 @@ See [Web search](/customize/web-search) and [cn serve](/guides/cn-serve).
 | `CONTINUE_COMMAND_LINT`          | `off`                                                      | Turn off the command lint                                                                                                                          | `core/tools/permissions/commandLint.ts`         |
 | `CONTINUE_MISSING_BINARY_CHECK`  | `off`                                                      | Turn off the check for a program that is not installed                                                                                             | `core/tools/permissions/missingBinaryGate.ts`   |
 | `CONTINUE_AUDIT`                 | `off`, `0`, `false`, `no`, `disabled` / `on`, `1`, `true`, `yes`, `enabled` | Turn the audit trail off or on. Wins over `audit.enabled` in `config.yaml`. See [Audit trail](/ide-extensions/agent/audit-trail) | `core/tools/permissions/audit/global.ts`        |
-| `CONTINUOUS_SPOTLIGHT_UNTRUSTED` | `1`                                                        | Wrap fetched web pages in spotlight markers, as the setting does                                                                                   | `core/tools/implementations/fetchUrlContent.ts` |
+| `CONTINUOUS_SPOTLIGHT_UNTRUSTED` | `1`                                                        | Mark web results as untrusted, which is already the default; `web.spotlight: false` of yours wins over it                                          | `core/util/webConfig.ts` |
 
 ## Prompt caching
 

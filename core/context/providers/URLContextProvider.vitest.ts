@@ -133,6 +133,10 @@ describe("byte cap and deadline", () => {
     });
     expect(page(items[0]).length).toBeLessThanOrEqual(10_000);
     expect(items[1].name).toBe("Truncation warning");
+    // The warning is outside the untrusted markers, and a redirect chooses
+    // the address the page was read from
+    expect(items[1].content).not.toContain(base);
+    expect(items[1].content).toContain("longer than 10000 bytes");
     expect(items[1].content).toMatch(/longer than 10000 bytes/);
   });
 

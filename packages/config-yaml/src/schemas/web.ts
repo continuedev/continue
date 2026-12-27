@@ -250,7 +250,7 @@ export type WebConfig = z.infer<typeof webConfigSchema>;
 /**
  * The value each setting has when nobody sets it. Where a setting already has
  * a behaviour in the code, the default is that behaviour (the byte cap, the
- * deadline, five redirects, 20,000 characters, spotlight off); where it is
+ * deadline, five redirects, 20,000 characters); where it is
  * new, the default is the one the design decided.
  */
 export const WEB_DEFAULTS = {
@@ -259,9 +259,8 @@ export const WEB_DEFAULTS = {
   acceptLanguage: "",
   requireHttps: false,
   robots: "ask",
-  // Decided on (WB7), but the fetch tool still reads its own switch; this
-  // follows today's behaviour until the tool reads `web.spotlight`.
-  spotlight: false,
+  // WB7, decided 2026-11-15: web pages and search results are marked
+  spotlight: true,
   limits: {
     maxBytes: 2 * 1024 * 1024,
     timeoutSeconds: 20,

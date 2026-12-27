@@ -242,7 +242,8 @@ describe("fetch_url_content returns typed outcomes", () => {
       respond(200, { "content-type": "text/plain" }, "hello"),
     );
     expect(item.status).toBe("ok");
-    expect(item.content).toMatch(/hello$/);
+    // Read, so wrapped in the untrusted markers, which are on by default
+    expect(item.content).toMatch(/\nhello\nuntrusted-[0-9a-f]{32}>>$/);
   });
 
   it("covers every mappable code with a case", () => {

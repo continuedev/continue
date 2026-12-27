@@ -24,7 +24,7 @@ describe("resolveWebConfig: defaults", () => {
       acceptLanguage: "",
       requireHttps: false,
       robots: "ask",
-      spotlight: false,
+      spotlight: true,
       limits: {
         maxBytes: 2 * 1024 * 1024,
         timeoutSeconds: 20,
@@ -343,7 +343,9 @@ describe("resolveWebConfig: old keys and variables", () => {
       },
     });
     expect(config.limits.modelChars).toBe(20_000);
-    expect(config.spotlight).toBe(false);
+    // Only "1" counts: the value is the default, not the variable's
+    expect(config.spotlight).toBe(true);
+    expect(config.sources.spotlight).toBeUndefined();
   });
 });
 

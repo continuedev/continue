@@ -108,14 +108,13 @@ describe("the module header", () => {
       .split("*/")[0];
     expect(header).not.toMatch(/not\s+(\*\s+)?wired/);
     expect(header).toContain("fetchUrlContent.ts");
-    expect(header).toContain("experimental.spotlightUntrusted");
-    expect(header).toContain("CONTINUOUS_SPOTLIGHT_UNTRUSTED=1");
+    expect(header).toContain("web.spotlight: false");
+    expect(header).toContain("search_web");
     const wiring = fs.readFileSync(
       path.join(__dirname, "../implementations/fetchUrlContent.ts"),
       "utf8",
     );
     expect(wiring).toContain("createSpotlight");
-    expect(wiring).toContain("spotlightUntrusted");
-    expect(wiring).toContain("CONTINUOUS_SPOTLIGHT_UNTRUSTED");
+    expect(wiring).toContain("getWebConfig().spotlight");
   });
 });

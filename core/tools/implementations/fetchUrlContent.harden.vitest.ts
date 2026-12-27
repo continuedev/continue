@@ -8,6 +8,7 @@ import {
   readUserFetchLimits,
 } from "../../util/userFetchLimits";
 import { fetchUrlContentTool } from "../definitions/fetchUrlContent";
+import { toolNotice } from "../../util/fetchedText";
 import { createSpotlight } from "../permissions/spotlight";
 import { spotlightItems } from "./fetchUrlContent";
 
@@ -67,7 +68,11 @@ describe("spotlight wraps the title and the URL too (T24)", () => {
     const items = spotlightItems(
       [
         { name: "t", description: "u", content: "c" },
-        { name: "Truncation warning", description: "", content: "cut" },
+        toolNotice({
+          name: "Truncation warning",
+          description: "",
+          content: "cut",
+        }),
       ],
       "u",
       spotlight,

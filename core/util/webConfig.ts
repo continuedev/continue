@@ -366,7 +366,7 @@ export function resolveWebConfig(
       WEB_DEFAULTS.requireHttps,
     ),
     robots: personal("robots", user?.robots, WEB_DEFAULTS.robots),
-    // fetch_url_content still reads its own switch: not announced yet.
+    // The variable is not announced as deprecated: the CLI docs still name it.
     spotlight: personal("spotlight", user?.spotlight, WEB_DEFAULTS.spotlight, {
       value: env.CONTINUOUS_SPOTLIGHT_UNTRUSTED === "1" ? true : undefined,
       key: "CONTINUOUS_SPOTLIGHT_UNTRUSTED",

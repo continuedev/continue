@@ -74,7 +74,7 @@ Every key is optional. A malformed value is ignored with a notice in the config 
 | `acceptLanguage`             | none                     | an `Accept-Language` value for pages (the fetch tools, `@url`, the crawlers). None is sent by default, because it discloses your locale | **in force** (not yet for the Chromium crawler)                  |
 | `requireHttps`               | `false`                  | `true` refuses plain `http:` URLs                                                                                                    | accepted, not yet enforced (WB21)                                |
 | `robots`                     | `ask`                    | how the model's fetch tool treats a `robots.txt` disallow: `ask` you, `respect` (refuse), or `ignore`. URLs you typed are never checked | accepted; checked from WB20                                      |
-| `spotlight`                  | `false`                  | mark fetched text as untrusted for the model. Replaces `experimental.spotlightUntrusted`                                             | accepted; the tool still reads `CONTINUOUS_SPOTLIGHT_UNTRUSTED`  |
+| `spotlight`                  | `true`                   | mark fetched pages and search results as untrusted for the model, between random markers. Also in Settings > Permissions > Protections > Web results | **in force** for the fetch and search tools |
 | `limits.maxBytes`            | 2 MiB                    | largest body after decompression; ceiling 64 MiB                                                                                     | **in force** for the fetch tool and `@url`                       |
 | `limits.timeoutSeconds`      | 20                       | time for the whole fetch, body included; ceiling 300                                                                                 | **in force** for the fetch tool and `@url`                       |
 | `limits.maxRedirects`        | 5                        | redirects followed; ceiling 10                                                                                                       | **in force** for every path on the guarded fetch                 |
@@ -155,7 +155,7 @@ A repository must not be able to make the agent pretend to be a browser, send a 
 | ------------------------------------------------------- | ------------------------- | ------------------------------ |
 | `toolPermissions.auto.environment.fetchMaxBytes`        | `web.limits.maxBytes`     | yes; deprecation notice        |
 | `toolPermissions.auto.environment.fetchTimeoutSeconds`  | `web.limits.timeoutSeconds` | yes; deprecation notice      |
-| `CONTINUOUS_SPOTLIGHT_UNTRUSTED=1`                      | `web.spotlight: true`     | yes, by the fetch tool itself  |
+| `CONTINUOUS_SPOTLIGHT_UNTRUSTED=1`                      | `web.spotlight: true`     | yes; the default is already on |
 | `CONTINUE_CLI_FETCH_MAX_OUTPUT_LENGTH`                  | `web.limits.modelChars`   | yes, by `cn`'s `Fetch` itself  |
 | `CONTINUOUS_WEB_SEARCH_URL`, `CONTINUOUS_WEB_SEARCH_KEY` | `web.search.url`, `web.search.apiKey` | yes, while `web.search` names no provider and no URL; deprecation notice |
 
