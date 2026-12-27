@@ -816,10 +816,6 @@ function noCheckIsOn(mode: "normal" | "plan" | "auto" | undefined): boolean {
   }
 }
 
-/**
- * True when the CLI's own ask and exclude lists are not read for this call
- * (apply-rules off, or the call's area at IDGAF); never throws.
- */
 /** The prompt's line about removed protections; nothing when it cannot be worked out. */
 function removesFor(
   mode: "normal" | "plan" | "auto" | undefined,
@@ -842,6 +838,10 @@ function removesFor(
   }
 }
 
+/**
+ * True when the CLI's own ask and exclude lists are not read for this call
+ * (apply-rules off, or the call's area at IDGAF); never throws.
+ */
 function ownRulesOff(
   mode: "normal" | "plan" | "auto" | undefined,
   call: Parameters<typeof levelOfCliCall>[0],
