@@ -477,10 +477,20 @@ describe("Copy as patch", () => {
     // Where ToolTip draws its text
     const portal = document.body.appendChild(document.createElement("div"));
     portal.id = "tooltip-portal-div";
+    // What the webview asks JetBrains for when it starts
+    const ide = messenger();
+    ide.responses["jetbrains/getColors"] = {};
+    ide.responses["jetbrains/onLoad"] = {
+      windowId: "w",
+      serverUrl: "",
+      workspacePaths: [],
+      vscMachineId: "",
+      vscMediaUrl: "",
+    };
     try {
       const { user } = await renderWithProviders(
         <FindAndReplaceDisplay {...replace} />,
-        { mockIdeMessenger: messenger() },
+        { mockIdeMessenger: ide },
       );
       await user.hover(patchButton()!);
       expect(
