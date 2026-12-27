@@ -1789,9 +1789,8 @@ export async function executeStreamedToolCalls(
         } catch {}
         continue;
       }
-      if (hookOutcome.call !== call) {
-        call = noteHookRewrite(originalCall, hookOutcome.call);
-      }
+      // The same call when no hook changed it
+      call = noteHookRewrite(originalCall, hookOutcome.call);
 
       // Check tool permissions using helper
       const permissionState =

@@ -37,6 +37,8 @@ export function noteHookRewrite(
   original: PreprocessedToolCall,
   next: PreprocessedToolCall,
 ): PreprocessedToolCall {
+  // No hook changed the call
+  if (next === original) return next;
   const rewrite = hookRecovery(original.arguments, next.arguments);
   if (rewrite.length === 0) return next;
   const recoveries = withRecoveries(original.recoveries, rewrite);
