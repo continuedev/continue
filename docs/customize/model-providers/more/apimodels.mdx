@@ -1,0 +1,121 @@
+---
+title: "How to Configure APIMODELS with Continue"
+sidebarTitle: "APIMODELS"
+description: "Configure APIMODELS (apimodels.app) with Continue to access 190+ OpenAI-compatible chat and embedding models plus multimodal MCP tools from one API key."
+---
+
+<Info>
+  APIMODELS ([apimodels.app](https://apimodels.app)) provides an OpenAI-compatible endpoint (`https://api.apimodels.app/v1`) and a hosted MCP server (`https://api.apimodels.app/mcp`) covering 190+ chat, embedding, image, video, speech, and 3D models on prepaid pay-per-use billing. Create an API key in the [APIMODELS Console](https://apimodels.app/console/api-keys).
+</Info>
+
+## Chat & Coding Models
+
+Configure any chat model from the [APIMODELS catalog](https://apimodels.app/models) using Continue's `openai` provider with `apiBase: https://api.apimodels.app/v1`:
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: My Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: Claude Sonnet 5.5 (APIMODELS)
+      provider: openai
+      model: claude-sonnet-5-5
+      apiBase: https://api.apimodels.app/v1
+      apiKey: <YOUR_APIMODELS_API_KEY>
+      roles:
+        - chat
+        - edit
+        - apply
+    - name: Qwen 3.8 Flash (APIMODELS)
+      provider: openai
+      model: qwen3.8-flash
+      apiBase: https://api.apimodels.app/v1
+      apiKey: <YOUR_APIMODELS_API_KEY>
+      roles:
+        - chat
+        - autocomplete
+  ```
+  </Tab>
+  <Tab title="JSON (Deprecated)">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "Claude Sonnet 5.5 (APIMODELS)",
+        "provider": "openai",
+        "model": "claude-sonnet-5-5",
+        "apiBase": "https://api.apimodels.app/v1",
+        "apiKey": "<YOUR_APIMODELS_API_KEY>"
+      }
+    ],
+    "tabAutocompleteModel": {
+      "title": "Qwen 3.8 Flash (APIMODELS)",
+      "provider": "openai",
+      "model": "qwen3.8-flash",
+      "apiBase": "https://api.apimodels.app/v1",
+      "apiKey": "<YOUR_APIMODELS_API_KEY>"
+    }
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## Embeddings Model
+
+Use `text-embedding-3-small` or `text-embedding-3-large` on the same API key for codebase indexing:
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  models:
+    - name: Text Embedding 3 Small (APIMODELS)
+      provider: openai
+      model: text-embedding-3-small
+      apiBase: https://api.apimodels.app/v1
+      apiKey: <YOUR_APIMODELS_API_KEY>
+      roles:
+        - embed
+  ```
+  </Tab>
+  <Tab title="JSON (Deprecated)">
+  ```json title="config.json"
+  {
+    "embeddingsProvider": {
+      "provider": "openai",
+      "model": "text-embedding-3-small",
+      "apiBase": "https://api.apimodels.app/v1",
+      "apiKey": "<YOUR_APIMODELS_API_KEY>"
+    }
+  }
+  ```
+  </Tab>
+</Tabs>
+
+## Multimodal MCP Tools (Optional)
+
+To give Continue Agent tools for generating images (`nano-banana-3`, `doubao-seedream-5-5`), videos (`seedance-2.6`, `seedance-2.0-mini`, `kling-4.5`), and speech/transcription, add [`apimodels-mcp`](https://apimodels.app/docs/mcp) under `mcpServers`:
+
+```yaml title="config.yaml"
+mcpServers:
+  - name: APIMODELS
+    command: npx
+    args:
+      - -y
+      - apimodels-mcp
+    env:
+      APIMODELS_API_KEY: <YOUR_APIMODELS_API_KEY>
+```
+
+## Discovering Available Model IDs
+
+Query the live model list at any time (read-only, no charge):
+
+```bash
+curl https://api.apimodels.app/v1/models \
+  -H "Authorization: Bearer $APIMODELS_API_KEY"
+```
+
+Full parameter documentation and error codes are available at [apimodels.app/docs](https://apimodels.app/docs).
