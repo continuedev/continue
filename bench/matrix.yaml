@@ -1,8 +1,9 @@
 # The model rows the runner can be pointed at: `--model <id>` takes the short
 # id or the model id. Prices are USD per million tokens as the repository's
 # own tables have them (core/llm/utils/calculateRequestCost.ts, read
-# 2026-11-08), `source` says where; a row without `price` is scored at the
-# CLI's fallback rate and flagged "estimated". `efforts` are the levels the
+# 2026-11-08 unless the row's `source` gives a later date), `source` says
+# where. Every row is priced today; a row without `price` would be scored at
+# the CLI's fallback rate and flagged "estimated". `efforts` are the levels the
 # family accepts and `effort` says how the runner writes one into config.yaml:
 #   bedrock-reasoning   defaultCompletionOptions.reasoning + reasoningBudgetTokens
 #                       (budgetTokensToEffort: <=1024 low, <=4096 medium, else high;
@@ -107,9 +108,14 @@ models:
     provider: bedrock
     model: qwen.qwen3-next-80b-a3b
     family: qwen3
+    price:
+      {
+        input: 0.14,
+        output: 1.2,
+        source: "calculateRequestCost.ts (BEDROCK_PRICING), AWS Price List offer 20261222070400 read 2026-12-23",
+      }
     efforts: [none, low, medium, high]
     effort: bedrock-reasoning
-    notes: no price in the repository tables; totals are flagged estimated
 
   - id: mistral-large-3
     provider: bedrock
@@ -167,8 +173,8 @@ models:
 
   # --- Families not yet measured (plans/model-families-2026-11.md, rows I2 and
   # I4). Nothing below has been run. Prices are the AWS model cards read
-  # 2026-11-10 where the card has one (US CRIS, standard tier); a row without
-  # `price` is scored at the CLI's fallback rate and flagged "estimated".
+  # 2026-11-10 where the card has one (US CRIS, standard tier), and otherwise
+  # the repository's BEDROCK_PRICING table, with the date in `source`.
   # Run the Tier 1 probe (bench/probe.mjs) before the battery.
   - id: kimi-k3
     provider: bedrock
@@ -209,6 +215,12 @@ models:
     model: moonshot.kimi-k2-thinking
     family: kimi
     contextLength: 256000
+    price:
+      {
+        input: 0.6,
+        output: 2.5,
+        source: "calculateRequestCost.ts (BEDROCK_PRICING), AWS Price List offer 20261222070400 read 2026-12-23",
+      }
     efforts: [default]
     effort: none
     notes: unprobed; always reasons; Legacy, end of life 2027-03-30; the runtime id has no "ai" while the Mantle id is moonshotai.kimi-k2-thinking; 16K output cap
@@ -234,9 +246,15 @@ models:
     model: zai.glm-5
     family: glm
     contextLength: 200000
+    price:
+      {
+        input: 1.0,
+        output: 3.2,
+        source: "calculateRequestCost.ts (BEDROCK_PRICING), AWS Price List read 2026-11-08, compared with offer 20261222070400 on 2026-12-23",
+      }
     efforts: [default]
     effort: none
-    notes: unprobed; thinking on by default, vendor switch is thinking.type; no price in the repository tables
+    notes: unprobed; thinking on by default, vendor switch is thinking.type
 
   - id: minimax-m25
     provider: bedrock
@@ -244,15 +262,27 @@ models:
     family: minimax
     contextLength: 196000
     maxTokens: 4000
+    price:
+      {
+        input: 0.3,
+        output: 1.2,
+        source: "calculateRequestCost.ts (BEDROCK_PRICING), AWS Price List read 2026-11-08, compared with offer 20261222070400 on 2026-12-23",
+      }
     efforts: [default]
     effort: none
-    notes: unprobed; 8K output cap, thinking tokens count toward it; no price in the repository tables
+    notes: unprobed; 8K output cap, thinking tokens count toward it
 
   - id: nemotron3-super
     provider: bedrock
     model: nvidia.nemotron-super-3-120b
     family: nemotron
     contextLength: 256000
+    price:
+      {
+        input: 0.15,
+        output: 0.65,
+        source: "calculateRequestCost.ts (BEDROCK_PRICING), AWS Price List read 2026-11-08, compared with offer 20261222070400 on 2026-12-23",
+      }
     efforts: [default]
     effort: none
     notes: unprobed; effort none/low/medium/high on the AWS card with no field named; vLLM serves tools with the qwen3_coder parser (Qwen XML dialect)
@@ -266,7 +296,7 @@ models:
       {
         input: 0.15,
         output: 0.6,
-        source: calculateRequestCost.ts (BEDROCK_PRICING),
+        source: "calculateRequestCost.ts (BEDROCK_PRICING), AWS Price List read 2026-11-08",
       }
     efforts: [low, medium, high]
     effort: openai-effort
@@ -277,6 +307,12 @@ models:
     model: zai.glm-5
     family: glm
     contextLength: 200000
+    price:
+      {
+        input: 1.0,
+        output: 3.2,
+        source: "calculateRequestCost.ts (BEDROCK_PRICING), the mantle standard usage type carries the Converse price; AWS Price List read 2026-11-08, compared with offer 20261222070400 on 2026-12-23",
+      }
     efforts: [default]
     effort: none
     notes: unprobed; AWS lists it on Mantle, a March 2026 third-party test saw no answer (re-test)
@@ -287,6 +323,12 @@ models:
     family: minimax
     contextLength: 196000
     maxTokens: 4000
+    price:
+      {
+        input: 0.3,
+        output: 1.2,
+        source: "calculateRequestCost.ts (BEDROCK_PRICING), the mantle standard usage type carries the Converse price; AWS Price List read 2026-11-08, compared with offer 20261222070400 on 2026-12-23",
+      }
     efforts: [default]
     effort: none
     notes: unprobed; same re-test as glm5-mantle
@@ -295,9 +337,15 @@ models:
     provider: bedrock
     model: google.gemma-3-27b-it
     family: gemma
+    price:
+      {
+        input: 0.23,
+        output: 0.38,
+        source: "calculateRequestCost.ts (BEDROCK_PRICING), AWS Price List offer 20261222070400 read 2026-12-23",
+      }
     efforts: [default]
     effort: none
-    notes: no price in the repository tables; on 2026-11-09 it wrote every tool call as text and used no tool in four runs (research-qwen-tailoring.md), so it is a comparator for prose, not an agent row
+    notes: on 2026-11-09 it wrote every tool call as text and used no tool in four runs (research-qwen-tailoring.md), so it is a comparator for prose, not an agent row
 
   - id: strata
     provider: strata

@@ -215,9 +215,11 @@ in its `source`.
 | Claude Haiku 4.5 (us.) | 1.10 / 5.50                 | Anthropic list x1.1 regional          | 2026-11-08 | ~$1.40    | ~$4.20              |
 | Strata (local)         | 0 / 0                       | local server                          | n/a        | nothing   | nothing             |
 
-Rows with no price in `matrix.yaml` (Qwen3 Next 80B, Kimi K2 Thinking, GLM 5,
-MiniMax M2.5, Nemotron 3 Super, Gemma 3 27B) are scored at the CLI's fallback
-rate and flagged estimated until roadmap row I39 adds theirs.
+Every row of `matrix.yaml` is priced. Qwen3 Next 80B, Kimi K2 Thinking, GLM 5,
+MiniMax M2.5, Nemotron 3 Super and Gemma 3 27B take theirs from
+`BEDROCK_PRICING` in `calculateRequestCost.ts`, and each row's `source` gives
+the date it was read. A row added without a price is scored at the CLI's
+fallback rate and flagged estimated.
 
 Tier 1 probes are under 5 cents per model. Tier 3 (Sonnet or Opus class) is
 roughly ten times Haiku; run one slice, not three. The two runaway loops of
