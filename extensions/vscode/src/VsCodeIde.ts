@@ -9,6 +9,11 @@ import {
   defaultSearchIgnorePatterns,
 } from "core/indexing/ignore";
 import { EXTENSION_NAME } from "core/util/constants";
+import {
+  GREP_SEARCH_TIMEOUT_MARKER,
+  GREP_SEARCH_TIMEOUT_MS,
+  hasGrepSearchTimeoutMarker,
+} from "core/util/grepSearch";
 import { isLiteralQuery } from "core/util/regexValidator";
 import * as URI from "uri-js";
 import * as vscode from "vscode";
@@ -41,6 +46,21 @@ import type {
   TerminalOptions,
   Thread,
 } from "core";
+
+function appendLine(content: string, line: string): string {
+  if (!content) {
+    return line;
+  }
+  return content.endsWith("\n") ? `${content}${line}` : `${content}\n${line}`;
+}
+
+function trimIncompleteLastLine(content: string): string {
+  if (!content || content.endsWith("\n")) {
+    return content;
+  }
+  const lastNewline = content.lastIndexOf("\n");
+  return lastNewline === -1 ? "" : content.slice(0, lastNewline + 1);
+}
 
 class VsCodeIde implements IDE {
   ideUtils: VsCodeIdeUtils;
@@ -286,8 +306,10 @@ class VsCodeIde implements IDE {
     return this.ideUtils.getAvailableThreads();
   }
 
-  async getWorkspaceDirs(): Promise<string[]> {
-    return this.ideUtils.getWorkspaceDirectories().map((uri) => uri.toString());
+  getWorkspaceDirs(): Promise<string[]> {
+    return Promise.resolve(
+      this.ideUtils.getWorkspaceDirectories().map((uri) => uri.toString()),
+    );
   }
 
   async writeFile(fileUri: string, contents: string): Promise<void> {
@@ -313,15 +335,16 @@ class VsCodeIde implements IDE {
     await vscode.workspace.fs.createDirectory(vscode.Uri.parse(dirUri));
   }
 
-  async showVirtualFile(title: string, contents: string): Promise<void> {
+  showVirtualFile(title: string, contents: string): Promise<void> {
     this.ideUtils.showVirtualFile(title, contents);
+    return Promise.resolve();
   }
 
   async openFile(fileUri: string): Promise<void> {
     await this.ideUtils.openFile(vscode.Uri.parse(fileUri));
   }
 
-  async showLines(
+  showLines(
     fileUri: string,
     startLine: number,
     endLine: number,
@@ -341,9 +364,10 @@ class VsCodeIde implements IDE {
       .catch((err) => {
         console.error(`showLinesでファイルを開けませんでした: ${fileUri}`, err);
       });
+    return Promise.resolve();
   }
 
-  async runCommand(
+  runCommand(
     command: string,
     options: TerminalOptions = { reuseTerminal: true },
   ): Promise<void> {
@@ -361,6 +385,7 @@ class VsCodeIde implements IDE {
     terminal ??= vscode.window.createTerminal(options?.terminalName);
     terminal.show();
     terminal.sendText(command, false);
+    return Promise.resolve();
   }
 
   async saveFile(fileUri: string): Promise<void> {
@@ -426,34 +451,45 @@ class VsCodeIde implements IDE {
     return externalUri.toString(true);
   }
 
-  async getOpenFiles(): Promise<string[]> {
-    return this.ideUtils.getOpenFiles().map((uri) => uri.toString());
+  getOpenFiles(): Promise<string[]> {
+    return Promise.resolve(
+      this.ideUtils.getOpenFiles().map((uri) => uri.toString()),
+    );
   }
 
-  async getCurrentFile() {
+  getCurrentFile() {
     if (!vscode.window.activeTextEditor) {
-      return undefined;
+      return Promise.resolve(undefined);
     }
-    return {
+    return Promise.resolve({
       isUntitled: vscode.window.activeTextEditor.document.isUntitled,
       path: vscode.window.activeTextEditor.document.uri.toString(),
       contents: vscode.window.activeTextEditor.document.getText(),
-    };
+    });
   }
 
-  async getPinnedFiles(): Promise<string[]> {
+  getPinnedFiles(): Promise<string[]> {
     const tabArray = vscode.window.tabGroups.all[0].tabs;
 
-    return tabArray
-      .filter((t) => t.isPinned)
-      .map((t) => (t.input as vscode.TabInputText).uri.toString());
+    return Promise.resolve(
+      tabArray
+        .filter((t) => t.isPinned)
+        .map((t) => (t.input as vscode.TabInputText).uri.toString()),
+    );
   }
 
   async runRipgrepQuery(
     dirUri: string,
     args: string[],
-    killAfterLines?: number,
+    options?: {
+      killAfterLines?: number;
+      timeoutMs?: number;
+      timeoutMarker?: string;
+    },
   ) {
+    const killAfterLines = options?.killAfterLines;
+    const timeoutMs = options?.timeoutMs;
+    const timeoutMarker = options?.timeoutMarker;
     const relativeDir = vscode.Uri.parse(dirUri).fsPath;
     // ripgrep searches its cwd, so a missing or non-directory cwd surfaces as a
     // misleading "spawn rg.exe ENOENT" from child_process
@@ -483,7 +519,17 @@ class VsCodeIde implements IDE {
     // arrived we can terminate the process early instead of walking the whole
     // tree. ripgrep has no global "stop after N results" flag, hence this kill.
     let killed = false;
+    let timedOut = false;
     let lineCount = 0;
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+
+    if (timeoutMs !== undefined && timeoutMs > 0) {
+      timeoutHandle = setTimeout(() => {
+        timedOut = true;
+        killed = true;
+        p.kill();
+      }, timeoutMs);
+    }
 
     p.stdout.on("data", (data) => {
       const chunk = data.toString();
@@ -492,6 +538,10 @@ class VsCodeIde implements IDE {
         lineCount += (chunk.match(/\r?\n/g) ?? []).length;
         if (lineCount >= killAfterLines) {
           killed = true;
+          if (timeoutHandle) {
+            clearTimeout(timeoutHandle);
+            timeoutHandle = undefined;
+          }
           p.kill();
         }
       }
@@ -502,10 +552,24 @@ class VsCodeIde implements IDE {
     });
 
     return new Promise<string>((resolve, reject) => {
-      p.on("error", reject);
+      p.on("error", (error) => {
+        if (timeoutHandle) {
+          clearTimeout(timeoutHandle);
+        }
+        reject(error);
+      });
       p.on("close", (code) => {
+        if (timeoutHandle) {
+          clearTimeout(timeoutHandle);
+        }
+        const finalOutput = killed ? trimIncompleteLastLine(output) : output;
+
         if (killed || code === 0) {
-          resolve(output);
+          resolve(
+            timedOut && timeoutMarker
+              ? appendLine(finalOutput, timeoutMarker)
+              : finalOutput,
+          );
         } else if (code === 1) {
           // No matches
           resolve(
@@ -630,14 +694,23 @@ class VsCodeIde implements IDE {
             query, // Pattern to search for
             ".", // Directory to search in
           ],
-          // With -l each match is one line, so stop ripgrep once we have
-          // maxResults matches instead of walking the whole tree (option B).
-          maxResults,
+          {
+            // With -l each match is one line, so stop ripgrep once we have
+            // maxResults matches instead of walking the whole tree (option B).
+            killAfterLines: maxResults,
+            // Keep ripgrep bounded even when no match is found. The caller must
+            // treat marker-present partial output as truncated, not as no match.
+            timeoutMs: GREP_SEARCH_TIMEOUT_MS,
+            timeoutMarker: GREP_SEARCH_TIMEOUT_MARKER,
+          },
         ),
       ),
     );
     results.push(...dirResultsList);
 
+    const searchTimedOut = dirResultsList.some((result) =>
+      hasGrepSearchTimeoutMarker(result),
+    );
     const allResults: string[] = [];
     const seen = new Set<string>();
 
@@ -658,29 +731,35 @@ class VsCodeIde implements IDE {
       }
     }
 
+    if (searchTimedOut) {
+      allResults.push(GREP_SEARCH_TIMEOUT_MARKER);
+    }
+
     return allResults.join("\n");
   }
 
-  async getProblems(fileUri?: string): Promise<Problem[]> {
+  getProblems(fileUri?: string): Promise<Problem[]> {
     const uri = fileUri
       ? vscode.Uri.parse(fileUri)
       : vscode.window.activeTextEditor?.document.uri;
     if (!uri) {
-      return [];
+      return Promise.resolve([]);
     }
-    return vscode.languages.getDiagnostics(uri).map((d) => {
-      return {
-        filepath: uri.toString(),
-        range: {
-          start: {
-            line: d.range.start.line,
-            character: d.range.start.character,
+    return Promise.resolve(
+      vscode.languages.getDiagnostics(uri).map((d) => {
+        return {
+          filepath: uri.toString(),
+          range: {
+            start: {
+              line: d.range.start.line,
+              character: d.range.start.character,
+            },
+            end: { line: d.range.end.line, character: d.range.end.character },
           },
-          end: { line: d.range.end.line, character: d.range.end.character },
-        },
-        message: d.message,
-      };
-    });
+          message: d.message,
+        };
+      }),
+    );
   }
 
   async subprocess(command: string, cwd?: string): Promise<[string, string]> {
@@ -733,9 +812,9 @@ class VsCodeIde implements IDE {
     return ideSettings;
   }
 
-  async getIdeSettings(): Promise<IdeSettings> {
+  getIdeSettings(): Promise<IdeSettings> {
     const ideSettings = this.getIdeSettingsSync();
-    return ideSettings;
+    return Promise.resolve(ideSettings);
   }
 }
 

@@ -8,7 +8,7 @@ import type { VsCodeWebviewProtocol } from "../webviewProtocol";
 import type EditDecorationManager from "./EditDecorationManager";
 import type { QuickEditShowParams } from "./QuickEditQuickPick";
 
-export async function addCurrentSelectionToEdit({
+export function addCurrentSelectionToEdit({
   webviewProtocol,
   verticalDiffManager,
   args,

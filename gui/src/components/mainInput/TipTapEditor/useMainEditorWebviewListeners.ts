@@ -72,7 +72,7 @@ export function useMainEditorWebviewListeners({
 
   useWebviewListener(
     "isContinueInputFocused",
-    async () => {
+    () => {
       return !!editorFocusedRef.current;
     },
     [editorFocusedRef],
@@ -80,7 +80,7 @@ export function useMainEditorWebviewListeners({
 
   useWebviewListener(
     "userInput",
-    async (data) => {
+    (data) => {
       if (!editor) return;
       editor.commands.insertContent(data.input);
       onEnterRef.current({ useCodebase: false, noContext: true });
@@ -109,7 +109,7 @@ export function useMainEditorWebviewListeners({
 
   useWebviewListener(
     "focusContinueInputWithoutClear",
-    async () => {
+    () => {
       focusWhenReady(editor, "end");
     },
     [editor],
@@ -132,7 +132,7 @@ export function useMainEditorWebviewListeners({
 
   useWebviewListener(
     "highlightedCode",
-    async (data) => {
+    (data) => {
       if (!editor) return;
 
       const contextItem = rifWithContentsToContextItem(
@@ -187,7 +187,7 @@ export function useMainEditorWebviewListeners({
 
   useWebviewListener(
     "isContinueInputFocused",
-    async () => {
+    () => {
       return !!editorFocusedRef.current;
     },
     [editorFocusedRef],
@@ -210,7 +210,7 @@ export function useMainEditorWebviewListeners({
 
   useWebviewListener(
     "newSession",
-    async () => {
+    () => {
       // do not insert current file context mention if we are in edit mode or if addFileContext is disabled
       if (!editor || isInEdit || !useCurrentFileAsContext) return;
       insertCurrentFileContextMention(editor, activeContextProviders);
@@ -220,7 +220,7 @@ export function useMainEditorWebviewListeners({
 
   useWebviewListener(
     "addToChat",
-    async (data) => {
+    (data) => {
       if (!editor) return;
       const chain = editor.chain();
 

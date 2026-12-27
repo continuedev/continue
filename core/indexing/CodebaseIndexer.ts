@@ -206,13 +206,16 @@ export class CodebaseIndexer {
       ContextIndexingType,
       () => Promise<CodebaseIndex | null>
     > = {
-      chunk: async () =>
-        new ChunkCodebaseIndex(
-          this.ide.readFile.bind(this.ide),
-          continueServerClient,
-          embeddingsModel.maxEmbeddingChunkSize,
+      chunk: () =>
+        Promise.resolve(
+          new ChunkCodebaseIndex(
+            this.ide.readFile.bind(this.ide),
+            continueServerClient,
+            embeddingsModel.maxEmbeddingChunkSize,
+          ),
         ),
-      codeSnippets: async () => new CodeSnippetsCodebaseIndex(this.ide),
+      codeSnippets: () =>
+        Promise.resolve(new CodeSnippetsCodebaseIndex(this.ide)),
       embeddings: async () => {
         const lanceDbIndex = await LanceDbIndex.create(
           embeddingsModel,
@@ -682,12 +685,15 @@ export class CodebaseIndexer {
     }
   }
 
-  private async sendIndexingErrorTelemetry(update: IndexingProgressUpdate) {
+  private sendIndexingErrorTelemetry(
+    update: IndexingProgressUpdate,
+  ): Promise<void> {
     console.debug(
       "Indexing failed with error: ",
       update.desc,
       update.debugInfo,
     );
+    return Promise.resolve();
   }
 
   /**
@@ -808,7 +814,7 @@ export class CodebaseIndexer {
     }
   }
 
-  public async handleIndexingError(e: unknown) {
+  public handleIndexingError(e: unknown): Promise<void> {
     if (e instanceof LLMError && this.messenger) {
       // Need to report this specific error to the IDE for special handling
       void this.messenger.request("reportError", e);
@@ -823,6 +829,7 @@ export class CodebaseIndexer {
 
     this.updateProgress(updateToSend);
     void this.sendIndexingErrorTelemetry(updateToSend);
+    return Promise.resolve();
   }
 
   public get currentIndexingState(): IndexingProgressUpdate {

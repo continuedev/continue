@@ -14,9 +14,8 @@ import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
  * This thunk is used to move a terminal command to the background
  * when the user clicks the "Move to background" link in the UI
  *
- * It preserves all existing terminal output, marks the command as
- * visually complete, and stops listening to further output from
- * the already running process
+ * Marks the command as visually complete while the process keeps streaming
+ * output to the card (the same behaviour as waitForCompletion: false)
  */
 export const moveTerminalProcessToBackground = createAsyncThunk<
   void,
@@ -40,8 +39,7 @@ export const moveTerminalProcessToBackground = createAsyncThunk<
     );
     const existingContent = existingOutput?.content || "";
 
-    const status =
-      "コマンドをバックグラウンドに移動しました。以降の出力は無視されます。";
+    const status = "コマンドをバックグラウンドへ移動しました。";
 
     const contextItems: ContextItem[] = [
       {
@@ -63,7 +61,7 @@ export const moveTerminalProcessToBackground = createAsyncThunk<
       }),
     );
 
-    // Mark the process as backgrounded so we ignore future events
+    // core 側を出力保持へ切り替える（UI への配信は続く）
     await extra.ideMessenger.request("process/markAsBackgrounded", {
       toolCallId,
     });

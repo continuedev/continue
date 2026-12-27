@@ -13,7 +13,7 @@ const MIN_TIMEOUT_SECONDS = 1;
 const MAX_TIMEOUT_SECONDS = 3_600;
 
 // maxOutputBytes 未指定時の、LLM へ返す出力のバイト上限
-const DEFAULT_MAX_OUTPUT_BYTES = 65_536;
+const DEFAULT_MAX_OUTPUT_BYTES = 8_192;
 
 // SIGTERM 後の猶予期間に SIGKILL へのエスカレーションと stream 破棄を行う。
 // 孫プロセスが stdio を掴んだままだと close が発火しないため、
@@ -37,6 +37,44 @@ interface CommandCompletion {
   succeeded: boolean;
   status: string;
   reason: string;
+}
+
+interface OutputFilter {
+  includeRegex: RegExp | undefined;
+  tailLines: number | undefined;
+  maxOutputBytes: number;
+}
+
+/** 出力に includePattern → tailLines → maxOutputBytes の絞込みを適用する */
+function applyOutputFilter(output: string, filter: OutputFilter): string {
+  return filterOutput(
+    output,
+    filter.includeRegex,
+    filter.tailLines,
+    filter.maxOutputBytes,
+  );
+}
+
+/**
+ * partial output を UI へ送る。history の tool メッセージへ入るため、
+ * 完走返却と同じ上限で切る。status 省略時は stderr からの配信
+ */
+function sendPartialOutput(
+  onPartialOutput: ToolExtras["onPartialOutput"],
+  toolCallId: string,
+  terminalOutput: string,
+  filter: OutputFilter,
+  status?: string,
+): void {
+  const item: ContextItem = {
+    name: "端末",
+    description: "端末コマンド出力",
+    content: applyOutputFilter(terminalOutput, filter),
+  };
+  if (status !== undefined) {
+    item.status = status;
+  }
+  onPartialOutput?.({ toolCallId, contextItems: [item] });
 }
 
 function getCompletionStatus(
@@ -88,9 +126,9 @@ function getDecodedOutput(data: Buffer): string {
 } // Simple helper function to use login shell on Unix/macOS and PowerShell on Windows
 function getShellCommand(command: string): { shell: string; args: string[] } {
   if (process.platform === "win32") {
-    // Windows: Use PowerShell
+    // Windows: pwsh.exe の無い環境（PowerShell 5.1 のみ）では powershell.exe へ落ちる
     return {
-      shell: "pwsh.exe",
+      shell: resolveWindowsShell(),
       args: ["-NoLogo", "-ExecutionPolicy", "Bypass", "-Command", command],
     };
   } else {
@@ -194,8 +232,11 @@ function filterOutput(
 
 import { fileURLToPath } from "node:url";
 import type { ToolImpl } from ".";
+import type { ContextItem, ToolExtras } from "../..";
 import { resolveInputPath } from "../../util/pathResolver";
 import {
+  appendBackgroundOutput,
+  completeBackgroundProcess,
   isProcessBackgrounded,
   isStopRequested,
   killProcessTree,
@@ -204,6 +245,7 @@ import {
   removeRunningProcess,
   updateProcessOutput,
 } from "../../util/processTerminalStates";
+import { resolveWindowsShell } from "../../util/windowsShell";
 import { getBooleanArg, getStringArg } from "../parseArgs";
 
 /**
@@ -267,9 +309,8 @@ const LOCAL_ONLY = ["", "local"];
 
 export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
   const command = getStringArg(args, "command");
-  // Default to waiting for completion if not specified
-  const waitForCompletion =
-    getBooleanArg(args, "waitForCompletion", false) ?? true;
+  // 既定は待機しない。完了まで待つ側が waitForCompletion: true を明示する
+  const waitForCompletion = getBooleanArg(args, "waitForCompletion") ?? false;
 
   const timeoutMs = getTimeoutMs(args);
   const timeoutMsg = `\n[タイムアウト: ${formatDuration(timeoutMs)}経過しました]\n`;
@@ -277,6 +318,12 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
   const tailLines = getOptionalNumberArg(args, "tailLines");
   const maxOutputBytes =
     getOptionalNumberArg(args, "maxOutputBytes") ?? DEFAULT_MAX_OUTPUT_BYTES;
+  // 返却と partial output で同一の絞込みを適用する
+  const outputFilter: OutputFilter = {
+    includeRegex,
+    tailLines,
+    maxOutputBytes,
+  };
 
   const ideInfo = await extras.ide.getIdeInfo();
   const toolCallId = extras.toolCallId || "";
@@ -358,19 +405,13 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
               terminalOutput += timeoutMsg;
 
               // Update UI with timeout message
-              if (extras.onPartialOutput) {
-                extras.onPartialOutput({
-                  toolCallId,
-                  contextItems: [
-                    {
-                      name: "端末",
-                      description: "端末コマンド出力",
-                      content: terminalOutput,
-                      status: "コマンドタイムアウト",
-                    },
-                  ],
-                });
-              }
+              sendPartialOutput(
+                extras.onPartialOutput,
+                toolCallId,
+                terminalOutput,
+                outputFilter,
+                "コマンドタイムアウト",
+              );
 
               // Try graceful termination first, then escalate after grace period
               killProcessTree(childProc, "SIGTERM");
@@ -380,11 +421,13 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
         }
 
         childProc.stdout?.on("data", (data) => {
-          // Skip if this process has been backgrounded
-          if (isProcessBackgrounded(toolCallId)) return;
-
           const newOutput = getDecodedOutput(data);
           terminalOutput += newOutput;
+
+          // background 化後は UI へ流すのと併せて、入手用に core へ残す
+          if (isProcessBackgrounded(toolCallId)) {
+            appendBackgroundOutput(toolCallId, newOutput);
+          }
 
           // Update the tracked output for potential cancellation notifications
           if (toolCallId && waitForCompletion) {
@@ -392,30 +435,28 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           }
 
           // Send partial output to UI
-          if (extras.onPartialOutput) {
-            const status = waitForCompletion
+          // background 化された待機実行も、待機しない実行と同じ status で流す
+          const status =
+            waitForCompletion && !isProcessBackgrounded(toolCallId)
               ? ""
               : "コマンドはバックグラウンドで実行中……";
-            extras.onPartialOutput({
-              toolCallId,
-              contextItems: [
-                {
-                  name: "端末",
-                  description: "端末コマンド出力",
-                  content: terminalOutput,
-                  status: status,
-                },
-              ],
-            });
-          }
+          sendPartialOutput(
+            extras.onPartialOutput,
+            toolCallId,
+            terminalOutput,
+            outputFilter,
+            status,
+          );
         });
 
         childProc.stderr?.on("data", (data) => {
-          // Skip if this process has been backgrounded
-          if (isProcessBackgrounded(toolCallId)) return;
-
           const newOutput = getDecodedOutput(data);
           terminalOutput += newOutput;
+
+          // background 化後は UI へ流すのと併せて、入手用に core へ残す
+          if (isProcessBackgrounded(toolCallId)) {
+            appendBackgroundOutput(toolCallId, newOutput);
+          }
 
           // Update the tracked output for potential cancellation notifications
           if (toolCallId && waitForCompletion) {
@@ -423,18 +464,12 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           }
 
           // Send partial output to UI, status is not required
-          if (extras.onPartialOutput) {
-            extras.onPartialOutput({
-              toolCallId,
-              contextItems: [
-                {
-                  name: "端末",
-                  description: "端末コマンド出力",
-                  content: terminalOutput,
-                },
-              ],
-            });
-          }
+          sendPartialOutput(
+            extras.onPartialOutput,
+            toolCallId,
+            terminalOutput,
+            outputFilter,
+          );
         });
 
         // If we don't need to wait for completion, resolve immediately
@@ -461,16 +496,6 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
             clearTimeout(sigkillTimeoutId);
           }
 
-          // Clean up process tracking
-          if (toolCallId) {
-            if (isProcessBackgrounded(toolCallId)) {
-              removeBackgroundedProcess(toolCallId);
-              return;
-            }
-            // Remove from foreground tracking if it was tracked
-            removeRunningProcess(toolCallId);
-          }
-
           const completion = getCompletionStatus(
             code,
             signal,
@@ -478,38 +503,49 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
             childProc.killed || isStopRequested(childProc),
             timeoutMs,
           );
+
+          // background 化の有無で変わらない完走文言。UI と次ターンへ届ける
+          const completionStatus = completion.succeeded
+            ? "\nバックグラウンド処理完了"
+            : `\nバックグラウンド処理が${completion.reason}`;
+
+          // Clean up process tracking
+          if (toolCallId) {
+            if (isProcessBackgrounded(toolCallId)) {
+              // 出力と完了状態を保持し、寿命管理へ委ねる（get_terminal_output で読む）
+              completeBackgroundProcess(toolCallId, completion);
+              // UI と次ターンへは waitForCompletion: false と同じく完走を届ける
+              sendPartialOutput(
+                extras.onPartialOutput,
+                toolCallId,
+                terminalOutput,
+                outputFilter,
+                completionStatus,
+              );
+              return;
+            }
+            // Remove from foreground tracking if it was tracked
+            removeRunningProcess(toolCallId);
+          }
+
           if (waitForCompletion) {
             resolve([
               {
                 name: "端末",
                 description: "端末コマンド出力",
-                content: filterOutput(
-                  terminalOutput,
-                  includeRegex,
-                  tailLines,
-                  maxOutputBytes,
-                ),
+                content: applyOutputFilter(terminalOutput, outputFilter),
                 status: completion.status,
               },
             ]);
           } else {
             // Already resolved, just update the UI with final output
-            if (extras.onPartialOutput) {
-              const status = completion.succeeded
-                ? "\nバックグラウンド処理完了"
-                : `\nバックグラウンド処理が${completion.reason}`;
-              extras.onPartialOutput({
-                toolCallId,
-                contextItems: [
-                  {
-                    name: "端末",
-                    description: "端末コマンド出力",
-                    content: terminalOutput,
-                    status: status,
-                  },
-                ],
-              });
-            }
+            sendPartialOutput(
+              extras.onPartialOutput,
+              toolCallId,
+              terminalOutput,
+              outputFilter,
+              completionStatus,
+            );
           }
         });
 

@@ -2,6 +2,7 @@
 import type { ToolImpl } from ".";
 import type { RangeInFile } from "../..";
 import { retrieveContextItemsFromEmbeddings } from "../../context/retrieval/retrieval";
+import { deduplicateArray } from "../../util/index";
 import { getStringArg } from "../parseArgs";
 
 export const codebaseToolImpl: ToolImpl = async (args, extras) => {
@@ -31,9 +32,12 @@ export const codebaseToolImpl: ToolImpl = async (args, extras) => {
     // 1 件目のファイルが直接開かれてしまう。grep 系と同じく uri なしの単一 Item へ
     // 集約し、クリックで開かれる仮想ファイルの中身を assistant へ渡る tool result
     // (全 output[].content の \n 結合) と一致させる。
-    const filePaths = results
-      .filter((result) => result.uri?.type === "file")
-      .map((result) => result.content);
+    // 並びは retrieval の関連度順を保持し、同一ファイルは初出（最も関連度の高いチャンク）だけ残す。
+    const fileItems = deduplicateArray(
+      results.filter((result) => result.uri?.type === "file"),
+      (a, b) => a.uri?.value === b.uri?.value,
+    );
+    const filePaths = fileItems.map((result) => result.content);
 
     // If no results found, return helpful message
     if (filePaths.length === 0) {

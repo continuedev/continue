@@ -18,7 +18,7 @@ function useOpenGUIListener(messageType: OpenGUIType) {
 
   useWebviewListener(
     messageType,
-    async (data) => {
+    (data) => {
       // 既に会話欄(設定パネル併存を含む)が表示されている場合は遷移不要
       if (isChatVisiblePath(location.pathname)) {
         return;

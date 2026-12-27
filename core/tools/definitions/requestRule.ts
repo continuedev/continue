@@ -55,34 +55,35 @@ function getRequestRuleSystemMessageDescription(
   return prefix + availableRules + suffix;
 }
 
-export const requestRuleTool: GetTool = async ({ rules }) => ({
-  type: "function",
-  displayTitle: "Request Rules",
-  wouldLikeTo: "{{{ name }}}を取得します",
-  isCurrently: "{{{ name }}}を取得中",
-  hasAlready: "{{{ name }}}の取得に成功",
-  hasFailed: "{{{ name }}}の取得に失敗",
-  hasCanceled: "ルールの取得を中止しました",
-  group: BUILT_IN_GROUP_NAME,
-  readonly: true,
-  function: {
-    name: BuiltInToolNames.RequestRule,
-    description: getRequestRuleDescription(rules),
-    parameters: {
-      type: "object",
-      required: ["name"],
-      properties: {
-        name: {
-          type: "string",
-          description:
-            "ルール名。利用可能なルールの名前と一致する必要があります。",
+export const requestRuleTool: GetTool = ({ rules }) =>
+  Promise.resolve({
+    type: "function",
+    displayTitle: "Request Rules",
+    wouldLikeTo: "{{{ name }}}を取得します",
+    isCurrently: "{{{ name }}}を取得中",
+    hasAlready: "{{{ name }}}の取得に成功",
+    hasFailed: "{{{ name }}}の取得に失敗",
+    hasCanceled: "ルールの取得を中止しました",
+    group: BUILT_IN_GROUP_NAME,
+    readonly: true,
+    function: {
+      name: BuiltInToolNames.RequestRule,
+      description: getRequestRuleDescription(rules),
+      parameters: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: {
+            type: "string",
+            description:
+              "ルール名。利用可能なルールの名前と一致する必要があります。",
+          },
         },
       },
     },
-  },
-  systemMessageDescription: {
-    prefix: getRequestRuleSystemMessageDescription(rules),
-    exampleArgs: [["name", "rule_name"]],
-  },
-  defaultToolPolicy: "allowedWithoutPermission",
-});
+    systemMessageDescription: {
+      prefix: getRequestRuleSystemMessageDescription(rules),
+      exampleArgs: [["name", "rule_name"]],
+    },
+    defaultToolPolicy: "allowedWithoutPermission",
+  });

@@ -984,7 +984,7 @@ export class NextEditWindowManager {
     this.disposables.push(deleteDecorationType);
   }
 
-  async getExactCharacterWidth(): Promise<number> {
+  getExactCharacterWidth(): Promise<number> {
     // For VS Code extensions, you can sometimes access the editor's text metrics
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor) {
@@ -995,15 +995,15 @@ export class NextEditWindowManager {
       const editorInstance = activeEditor as any;
       if (editorInstance._modelData?.viewModel) {
         const viewModel = editorInstance._modelData.viewModel;
-        return (
+        return Promise.resolve(
           viewModel.getLineWidth(0) /
-          activeEditor.document.lineAt(0).text.length
+            activeEditor.document.lineAt(0).text.length,
         );
       }
     }
 
     // If all else fails, return a reasonable default
-    return SVG_CONFIG.fontSize * 0.6;
+    return Promise.resolve(SVG_CONFIG.fontSize * 0.6);
   }
 
   public hasAccepted() {
@@ -1015,7 +1015,7 @@ export class NextEditWindowManager {
 
     manager.registerListener(
       "nextEditWindowManager",
-      async (e, state) => {
+      (e, state) => {
         if (state.nextEditWindowAccepted) {
           console.debug(
             "NextEditWindowManager: Edit was just accepted, preserving chain",

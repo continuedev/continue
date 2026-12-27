@@ -114,11 +114,12 @@ export class SecretStorage {
     return undefined;
   }
 
-  async delete(key: string): Promise<void> {
+  delete(key: string): Promise<void> {
     const filePath = this.keyToFilepath(key);
     if (fs.existsSync(filePath)) {
       fs.unlinkSync(filePath);
       console.log(`Successfully deleted cache file: ${filePath}`);
     }
+    return Promise.resolve();
   }
 }

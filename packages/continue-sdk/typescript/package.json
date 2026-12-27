@@ -1,0 +1,29 @@
+{
+  "name": "@continuedev/sdk",
+  "version": "0.0.13",
+  "description": "SDK for Continue.dev",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "type": "module",
+  "scripts": {
+    "build": "bash ./build.sh",
+    "build:portable": "npm --prefix api install --ignore-scripts && npm --prefix api run build && tsc && node ./scripts/postbuild.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "author": "Continue Dev, Inc.",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@continuedev/config-yaml": "file:../../config-yaml",
+    "node-fetch": "^3.3.2",
+    "openai": "^4.104.0"
+  },
+  "devDependencies": {
+    "dotenv": "^16.5.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.1"
+  },
+  "files": [
+    "dist"
+  ]
+}

@@ -37,7 +37,7 @@ export const getAutocompleteContext = async (
   pos: Position,
   ide: IDE,
   configHandler: ConfigHandler,
-  getDefinitionsFromLsp: GetLspDefinitionsFunction = async () => [],
+  getDefinitionsFromLsp: GetLspDefinitionsFunction = () => Promise.resolve([]),
   recentlyEditedRanges: RecentlyEditedRange[],
   recentlyVisitedRanges: AutocompleteCodeSnippet[],
   maxPromptTokens: number,

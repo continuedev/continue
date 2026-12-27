@@ -15,10 +15,7 @@ export const updateSelectedModelByRole = createAsyncThunk<
   ThunkApiType
 >(
   "config/updateSelectedModel",
-  async (
-    { role, modelTitle, selectedProfile },
-    { dispatch, extra, getState },
-  ) => {
+  ({ role, modelTitle, selectedProfile }, { dispatch, extra, getState }) => {
     if (!selectedProfile) {
       return;
     }

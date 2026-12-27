@@ -125,7 +125,7 @@ export class GhostTextAcceptanceTracker {
 
     manager.registerListener(
       "ghostTextTracker",
-      async (e, state) => {
+      (e, state) => {
         if (!state.document || !state.cursorPosition) {
           return false;
         }

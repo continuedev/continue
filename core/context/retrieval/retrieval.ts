@@ -1,11 +1,11 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { BranchAndDir, ContextItem, ContextProviderExtras } from "../../";
-import { getUriDescription } from "../../util/uri";
 import { INSTRUCTIONS_BASE_ITEM } from "../providers/utils";
 
 import type { RetrievalPipelineOptions } from "./pipelines/BaseRetrievalPipeline";
 import NoRerankerRetrievalPipeline from "./pipelines/NoRerankerRetrievalPipeline";
 import RerankerRetrievalPipeline from "./pipelines/RerankerRetrievalPipeline";
+import { chunksToContextItems } from "./util";
 
 const DEFAULT_N_FINAL = 25;
 
@@ -105,34 +105,13 @@ export async function retrieveContextItemsFromEmbeddings(
     return [];
   }
 
+  // pipeline.run の戻り値は関連度順（LanceDB の _distance 昇順、reranker はスコア降順）
+  // であり、ここで名前の整列順へ並べ替えると関連度が失われるため sort しない。
   return [
     {
       ...INSTRUCTIONS_BASE_ITEM,
       content: "以下の質問に関連があるファイルは上記です。",
     },
-    ...results
-      .sort((a, b) => a.filepath.localeCompare(b.filepath))
-      .map((r) => {
-        const { relativePathOrBasename, last2Parts, baseName } =
-          getUriDescription(r.filepath, workspaceDirs);
-
-        if (baseName === "package.json") {
-          console.warn("Retrieval pipeline: package.json detected");
-        }
-
-        return {
-          // Don't show line numbers for tool calls where startLine = -1
-          name:
-            r.startLine === -1
-              ? baseName
-              : `${baseName} (${r.startLine + 1}-${r.endLine + 1})`,
-          description: last2Parts,
-          content: `${relativePathOrBasename}`,
-          uri: {
-            type: "file" as const,
-            value: r.filepath,
-          },
-        };
-      }),
+    ...chunksToContextItems(results, workspaceDirs),
   ];
 }

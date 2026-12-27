@@ -58,11 +58,6 @@ export function remarkTables() {
         positions.push({ start, end: bufferString.length, node: item });
       });
 
-      console.log(
-        "[remarkTables] bufferString to test:",
-        JSON.stringify(bufferString),
-      );
-
       // 分離行は `:?-+:?` の後続スペースをまとめて消費する必要がある。
       // 旧パターン `(?:\| *:?-+ *:?)+` ではコロンが末尾(`---:`, `:---:`)の場合に
       // コロンの後のスペースを消費できず、`| ---: |` でマッチ全体が失敗していた。
@@ -80,7 +75,6 @@ export function remarkTables() {
       let failed = false;
 
       while ((match = tableRegex.exec(bufferString)) !== null) {
-        console.log("[remarkTables] Table match found!", match[0]);
         const fullTableString = match[0];
         const headerGroup = match[1];
         const separatorGroup = match[2];

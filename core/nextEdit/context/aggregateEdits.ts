@@ -402,11 +402,12 @@ export class EditAggregator {
 
       // If user quickly jumped far away, finalize this cluster before continuing
       if (isOutsideLineRange && isWithinTimeWindow) {
-        void this.finalizeCluster(
-          cluster.edits[0].filepath,
-          cluster,
-          fileState,
-        );
+        const filePath = cluster.edits[0].filepath;
+        void Promise.resolve()
+          .then(() => this.finalizeCluster(filePath, cluster, fileState))
+          .catch((error) => {
+            console.error(`Error finalizing cluster for ${filePath}:`, error);
+          });
       }
     }
 
@@ -484,7 +485,9 @@ export class EditAggregator {
     return clustersToFinalize;
   }
 
-  private async finalizeCluster(
+  // Promise 契約は保ちつつ、本体は同期処理であるため async を置かない。
+  // fire-and-forget 呼び出し側は Promise.resolve().then() で例外を捕捉する。
+  private finalizeCluster(
     filePath: string,
     cluster: ClusterState,
     fileState: FileState,
@@ -500,7 +503,7 @@ export class EditAggregator {
       fileState.activeClusters = fileState.activeClusters.filter(
         (c) => c !== cluster,
       );
-      return;
+      return Promise.resolve();
     }
 
     const diff = createDiff({
@@ -517,7 +520,7 @@ export class EditAggregator {
       fileState.activeClusters = fileState.activeClusters.filter(
         (c) => c !== cluster,
       );
-      return;
+      return Promise.resolve();
     }
 
     fileState.priorComparisons.push(diff);
@@ -544,6 +547,7 @@ export class EditAggregator {
       cluster.firstEditBeforeCursor,
       this.previousEditFinalCursorPosition,
     );
+    return Promise.resolve();
   }
 
   private countChangedLines(diff: string): number {

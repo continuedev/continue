@@ -111,14 +111,16 @@ export default defineConfig(
       "@typescript-eslint/no-for-in-array": "error",
       "@typescript-eslint/unbound-method": "error",
       // recommended-type-checked のうち未採用だった群。2026-12-26 実測で 6 ルールとも違反 0 件。
-      // `require-await` は同一計測で gui 132 件（3 pkg 計 428 件）あり、await 除去は microtask の
-      // 段数を変えるためあなた様の判断待ちとし、ここでは有効化しない。
       "@typescript-eslint/no-array-delete": "error",
       "@typescript-eslint/no-duplicate-type-constituents": "error",
       "@typescript-eslint/no-implied-eval": "error",
       "@typescript-eslint/only-throw-error": "error",
       "@typescript-eslint/prefer-promise-reject-errors": "error",
       "@typescript-eslint/restrict-plus-operands": "error",
+      // async なのに await を含まない関数を指摘する。2026-12-27 実測 132 件（82 件はテスト由来）。
+      // ルールの suggestion は `async` 除去と同時に戻り値注釈を `Promise<T>` → `T` へ書き換える
+      // ため適用せず、本番は「async 除去 + 戻り値を `Promise.resolve()`」で型契約を保つ定型で是正する。
+      "@typescript-eslint/require-await": "error",
 
       // 未使用の変数・引数・catch 引数・型パラメータを検出する。
       // `_` 接頭辞は「意図的な未使用」（rest 除外の destructuring など）を示す
@@ -194,6 +196,20 @@ export default defineConfig(
       // すべてテスト由来）。
       "max-lines-per-function": "off",
       "max-nested-callbacks": "off",
+      // テストのスタブ関数は mock 対象の interface 契約に合わせて async を付ける
+      // （async を外すと mock の型契約が変わる）。読みやすさの基準には寄与しないため off。
+      "@typescript-eslint/require-await": "off",
+    },
+  },
+  {
+    files: ["src/context/MockIdeMessenger.ts"],
+    plugins: {
+      "@typescript-eslint": tseslint.plugin,
+    },
+    rules: {
+      // テスト用 mock messenger は実体の protocol 契約（戻り値が Promise）を満たすためだけ
+      // async を持つ。実体側の型契約を mock 側から外す意味はないため off。
+      "@typescript-eslint/require-await": "off",
     },
   },
   {

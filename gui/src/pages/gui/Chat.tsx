@@ -333,7 +333,7 @@ export function Chat() {
 
   useWebviewListener(
     "newSession",
-    async () => {
+    () => {
       // unwrapResult(response) // errors if session creation failed
       mainTextInputRef.current?.focus?.();
     },
@@ -343,7 +343,7 @@ export function Chat() {
   // Handle partial tool call output for streaming updates
   useWebviewListener(
     "toolCallPartialOutput",
-    async (data) => {
+    (data) => {
       // Update tool call output in Redux store
       dispatch(
         updateToolCallOutput({

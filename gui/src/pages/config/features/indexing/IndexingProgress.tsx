@@ -37,7 +37,7 @@ function IndexingProgress() {
   // render 変数だと毎 render で false に戻り意味がないため ref で保持する。
   const initializedRef = useRef(false);
 
-  useWebviewListener("indexProgress", async (data) => {
+  useWebviewListener("indexProgress", (data) => {
     setUpdate(data);
   });
 

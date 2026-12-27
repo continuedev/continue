@@ -74,14 +74,16 @@ async function loadConfigYaml(options: {
   ).flat();
 
   // Registry client is only used if local blocks are present, but logic same for hub/local assistants
-  const getRegistryClient = async () => {
+  const getRegistryClient = (): Promise<RegistryClient> => {
     const rootPath =
       packageIdentifier.uriType === "file"
         ? dirname(getCleanUriPath(packageIdentifier.fileUri))
         : undefined;
-    return new RegistryClient({
-      rootPath,
-    });
+    return Promise.resolve(
+      new RegistryClient({
+        rootPath,
+      }),
+    );
   };
 
   const errors: ConfigValidationError[] = [];

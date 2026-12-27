@@ -2,8 +2,47 @@
 import type { ChildProcess } from "child_process";
 import { spawn } from "node:child_process";
 
-// Track which processes have been backgrounded
-const processTerminalBackgroundStates = new Map<string, boolean>();
+// background 化後の出力と完了状態を保持する
+// （get_terminal_output で入手するための足場。UI へは流さない）
+export interface BackgroundCompletion {
+  succeeded: boolean;
+  status: string;
+  reason: string;
+}
+
+export interface BackgroundProcessInfo {
+  toolCallId: string;
+  childProc?: ChildProcess;
+  output: string;
+  droppedFrontBytes: number;
+  completion?: BackgroundCompletion;
+  startedAt: number;
+  endedAt?: number;
+}
+
+// 保持上限。runTerminalCommand の返却上限 DEFAULT_MAX_OUTPUT_BYTES と揃える。
+// 超過時は末尾を残して先頭を捨てる（filterOutput と同じ「重要なのは末尾」思想）。
+// バイト境界でマルチバイト文字を分割し得る点は filterOutput と同じ許容。
+const MAX_BACKGROUND_OUTPUT_BYTES = 8_192;
+
+// 完走後の保持期間。定期タイマーは作らず、登録と完走のタイミングで期限切れを sweep する。
+const BACKGROUND_RETENTION_MS = 30 * 60 * 1000;
+
+const processTerminalBackgroundStates = new Map<
+  string,
+  BackgroundProcessInfo
+>();
+
+function sweepExpiredBackgroundProcesses(now: number = Date.now()): void {
+  for (const [toolCallId, info] of processTerminalBackgroundStates) {
+    if (
+      info.endedAt !== undefined &&
+      now - info.endedAt > BACKGROUND_RETENTION_MS
+    ) {
+      processTerminalBackgroundStates.delete(toolCallId);
+    }
+  }
+}
 
 // Track which foreground processes are currently running
 interface RunningProcessInfo {
@@ -17,9 +56,24 @@ interface RunningProcessInfo {
 
 const processTerminalForegroundStates = new Map<string, RunningProcessInfo>();
 
-// Background process functions (existing)
+// Background process functions
+/** foreground の実行状態を background へ移す。foreground に無い場合は空で開始する */
 export function markProcessAsBackgrounded(toolCallId: string): void {
-  processTerminalBackgroundStates.set(toolCallId, true);
+  if (processTerminalBackgroundStates.has(toolCallId)) {
+    return;
+  }
+  sweepExpiredBackgroundProcesses();
+  const foreground = processTerminalForegroundStates.get(toolCallId);
+  processTerminalBackgroundStates.set(toolCallId, {
+    toolCallId,
+    childProc: foreground?.process,
+    output: foreground?.currentOutput ?? "",
+    droppedFrontBytes: 0,
+    startedAt: Date.now(),
+  });
+  if (foreground) {
+    processTerminalForegroundStates.delete(toolCallId);
+  }
 }
 
 export function isProcessBackgrounded(toolCallId: string): boolean {
@@ -28,6 +82,48 @@ export function isProcessBackgrounded(toolCallId: string): boolean {
 
 export function removeBackgroundedProcess(toolCallId: string): void {
   processTerminalBackgroundStates.delete(toolCallId);
+}
+
+/** background 化後の出力を蓄積する。上限超過では先頭を捨てる */
+export function appendBackgroundOutput(
+  toolCallId: string,
+  chunk: string,
+): void {
+  const info = processTerminalBackgroundStates.get(toolCallId);
+  if (!info) {
+    return;
+  }
+  info.output += chunk;
+  const byteLength = Buffer.byteLength(info.output, "utf8");
+  if (byteLength > MAX_BACKGROUND_OUTPUT_BYTES) {
+    const excess = byteLength - MAX_BACKGROUND_OUTPUT_BYTES;
+    info.output = Buffer.from(info.output, "utf8")
+      .subarray(excess)
+      .toString("utf8");
+    info.droppedFrontBytes += excess;
+  }
+}
+
+/** 完走で完了状態を記録し、保持寿命を開始する */
+export function completeBackgroundProcess(
+  toolCallId: string,
+  completion?: BackgroundCompletion,
+): void {
+  const info = processTerminalBackgroundStates.get(toolCallId);
+  if (!info) {
+    return;
+  }
+  if (completion) {
+    info.completion = completion;
+  }
+  info.endedAt = Date.now();
+  sweepExpiredBackgroundProcesses();
+}
+
+export function getBackgroundProcess(
+  toolCallId: string,
+): BackgroundProcessInfo | undefined {
+  return processTerminalBackgroundStates.get(toolCallId);
 }
 
 // Foreground process functions (new)
@@ -116,7 +212,7 @@ export function killProcessTree(
   }
 }
 
-export async function killTerminalProcess(toolCallId: string): Promise<void> {
+export function killTerminalProcess(toolCallId: string): Promise<void> {
   const processInfo = processTerminalForegroundStates.get(toolCallId);
   if (processInfo && !processInfo.process.killed) {
     const { process } = processInfo;
@@ -132,6 +228,7 @@ export async function killTerminalProcess(toolCallId: string): Promise<void> {
 
     processTerminalForegroundStates.delete(toolCallId);
   }
+  return Promise.resolve();
 }
 
 // Function to cancel multiple terminal commands at once

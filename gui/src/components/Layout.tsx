@@ -82,7 +82,7 @@ const Layout = () => {
 
   useWebviewListener(
     "isContinueInputFocused",
-    async () => {
+    () => {
       return false;
     },
     [isChatVisible],
@@ -117,7 +117,7 @@ const Layout = () => {
 
   useWebviewListener(
     "addModel",
-    async () => {
+    () => {
       // /models はルートとして存在しないため、設定パネルのモデルタブへ遷移する
       void navigate(buildConfigRoute("models"));
     },
@@ -126,7 +126,7 @@ const Layout = () => {
 
   useWebviewListener(
     "navigateTo",
-    async (data) => {
+    (data) => {
       if (data.toggle && location.pathname === data.path) {
         void navigate("/");
       } else {
@@ -138,7 +138,7 @@ const Layout = () => {
 
   useWebviewListener(
     "setupLocalConfig",
-    async () => {
+    () => {
       onboardingCard.open(OnboardingModes.LOCAL);
     },
     [],
@@ -146,7 +146,7 @@ const Layout = () => {
 
   useWebviewListener(
     "setupApiKey",
-    async () => {
+    () => {
       onboardingCard.open(OnboardingModes.API_KEY);
     },
     [],
@@ -164,7 +164,7 @@ const Layout = () => {
 
   useWebviewListener(
     "setCodeToEdit",
-    async (payload) => {
+    (payload) => {
       dispatch(
         setCodeToEdit({
           codeToEdit: payload,

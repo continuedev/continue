@@ -25,8 +25,8 @@ import { localPathOrUriToPath } from "./pathToUri";
 class FileSystemIde implements IDE {
   constructor(private readonly workspaceDir: string) {}
 
-  async readSecrets(_keys: string[]): Promise<Record<string, string>> {
-    return {};
+  readSecrets(_keys: string[]): Promise<Record<string, string>> {
+    return Promise.resolve({});
   }
 
   async writeSecrets(_secrets: { [key: string]: string }): Promise<void> {
@@ -74,17 +74,17 @@ class FileSystemIde implements IDE {
     return Promise.resolve(false);
   }
 
-  async getIdeSettings(): Promise<IdeSettings> {
-    return {
+  getIdeSettings(): Promise<IdeSettings> {
+    return Promise.resolve({
       remoteConfigServerUrl: undefined,
       remoteConfigSyncPeriod: 60,
       userToken: "",
       continueTestEnvironment: "none",
       pauseCodebaseIndexOnStart: false,
-    };
+    });
   }
 
-  async getFileStats(fileUris: string[]): Promise<FileStatsMap> {
+  getFileStats(fileUris: string[]): Promise<FileStatsMap> {
     const result: FileStatsMap = {};
     for (const uri of fileUris) {
       try {
@@ -98,7 +98,7 @@ class FileSystemIde implements IDE {
         console.error(`Error getting last modified time for ${uri}:`, error);
       }
     }
-    return result;
+    return Promise.resolve(result);
   }
 
   getGitRootPath(dir: string): Promise<string | undefined> {
@@ -283,20 +283,20 @@ class FileSystemIde implements IDE {
     return Promise.resolve([]);
   }
 
-  async getSearchResults(
+  getSearchResults(
     _query: string,
     _maxResults?: number,
     _dirUri?: string,
   ): Promise<string> {
-    return "";
+    return Promise.resolve("");
   }
 
-  async getFileResults(
+  getFileResults(
     _pattern: string,
     _maxResults?: number,
     _dirUri?: string,
   ): Promise<string[]> {
-    return [];
+    return Promise.resolve([]);
   }
 
   async getProblems(_fileUri?: string): Promise<Problem[]> {

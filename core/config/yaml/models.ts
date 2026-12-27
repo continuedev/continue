@@ -46,7 +46,7 @@ function getModelClass(
   return LLMClasses.find((llm) => llm.providerName === model.provider);
 }
 
-async function modelConfigToBaseLLM({
+function modelConfigToBaseLLM({
   model,
   uniqueId,
   llmLogger,
@@ -62,7 +62,7 @@ async function modelConfigToBaseLLM({
   const cls = getModelClass(model);
 
   if (!cls) {
-    return undefined;
+    return Promise.resolve(undefined);
   }
 
   const { capabilities, ...rest } = model;
@@ -144,7 +144,7 @@ async function modelConfigToBaseLLM({
   }
 
   const llm = new cls(options);
-  return llm;
+  return Promise.resolve(llm);
 }
 
 async function autodetectModels({

@@ -184,7 +184,7 @@ const getCommandsMap: (
   }
 
   return {
-    "continue.acceptDiff": async (newFileUri?: string, streamId?: string) => {
+    "continue.acceptDiff": (newFileUri?: string, streamId?: string) => {
       void processDiff(
         "accept",
         sidebar,
@@ -196,7 +196,7 @@ const getCommandsMap: (
       );
     },
 
-    "continue.rejectDiff": async (newFileUri?: string, streamId?: string) => {
+    "continue.rejectDiff": (newFileUri?: string, streamId?: string) => {
       void processDiff(
         "reject",
         sidebar,
@@ -221,10 +221,10 @@ const getCommandsMap: (
         index,
       );
     },
-    "continue.defaultQuickAction": async (args: QuickEditShowParams) => {
+    "continue.defaultQuickAction": (args: QuickEditShowParams) => {
       vscode.commands.executeCommand("continue.focusEdit", args);
     },
-    "continue.customQuickActionSendToChat": async (
+    "continue.customQuickActionSendToChat": (
       prompt: string,
       range: vscode.Range,
     ) => {
@@ -232,22 +232,22 @@ const getCommandsMap: (
 
       vscode.commands.executeCommand("schwarzemona.continueGUIView.focus");
     },
-    "continue.customQuickActionStreamInlineEdit": async (
+    "continue.customQuickActionStreamInlineEdit": (
       prompt: string,
       range: vscode.Range,
     ) => {
       void streamInlineEdit("docstring", prompt, range);
     },
-    "continue.codebaseForceReIndex": async () => {
+    "continue.codebaseForceReIndex": () => {
       core.invoke("index/forceReIndex", undefined);
     },
-    "continue.rebuildCodebaseIndex": async () => {
+    "continue.rebuildCodebaseIndex": () => {
       core.invoke("index/forceReIndex", { shouldClearIndexes: true });
     },
-    "continue.docsIndex": async () => {
+    "continue.docsIndex": () => {
       core.invoke("context/indexDocs", { reIndex: false });
     },
-    "continue.docsReIndex": async () => {
+    "continue.docsReIndex": () => {
       core.invoke("context/indexDocs", { reIndex: true });
     },
     "continue.focusContinueInput": async () => {
@@ -291,7 +291,7 @@ const getCommandsMap: (
           undefined,
           false,
         );
-        void addHighlightedCodeToContext(sidebar.webviewProtocol);
+        addHighlightedCodeToContext(sidebar.webviewProtocol);
       }
     },
     "continue.focusContinueInputWithoutClear": async () => {
@@ -322,50 +322,50 @@ const getCommandsMap: (
           undefined,
         );
 
-        void addHighlightedCodeToContext(sidebar.webviewProtocol);
+        addHighlightedCodeToContext(sidebar.webviewProtocol);
       }
     },
     // QuickEditShowParams are passed from CodeLens, temp fix
     // until we update to new params specific to Edit
-    "continue.focusEdit": async (_args?: QuickEditShowParams) => {
+    "continue.focusEdit": (_args?: QuickEditShowParams) => {
       focusGUI();
       void sidebar.webviewProtocol?.request("focusEdit", undefined);
     },
-    "continue.exitEditMode": async () => {
+    "continue.exitEditMode": () => {
       editDecorationManager.clear();
       void sidebar.webviewProtocol?.request("exitEditMode", undefined);
     },
-    "continue.writeCommentsForCode": async () => {
+    "continue.writeCommentsForCode": () => {
       void streamInlineEdit(
         "comment",
         "このコードにコメントを書いてください。コード自体は変更しないでください。",
       );
     },
-    "continue.writeDocstringForCode": async () => {
+    "continue.writeDocstringForCode": () => {
       void streamInlineEdit(
         "docstring",
         "このコードにdocstringを書いてください。コード自体は変更しないでください。",
       );
     },
-    "continue.fixCode": async () => {
+    "continue.fixCode": () => {
       void streamInlineEdit(
         "fix",
         "このコードを修正してください。もし既に100%正しい場合は、単にコードを書き直してください。",
       );
     },
-    "continue.optimizeCode": async () => {
+    "continue.optimizeCode": () => {
       void streamInlineEdit("optimize", "このコードを最適化してください");
     },
-    "continue.fixGrammar": async () => {
+    "continue.fixGrammar": () => {
       void streamInlineEdit(
         "fixGrammar",
         "この文章に文法や綴りの間違いがあれば修正してください。それ以外の大きな変更はしないでください。",
       );
     },
-    "continue.clearConsole": async () => {
+    "continue.clearConsole": () => {
       consoleView.clearLog();
     },
-    "continue.viewLogs": async () => {
+    "continue.viewLogs": () => {
       vscode.commands.executeCommand("workbench.action.toggleDevTools");
     },
     "continue.debugTerminal": async () => {
@@ -724,7 +724,7 @@ const getCommandsMap: (
         );
       }
     },
-    "continue.toggleNextEditEnabled": async () => {
+    "continue.toggleNextEditEnabled": () => {
       const config = vscode.workspace.getConfiguration(EXTENSION_NAME);
       const tabAutocompleteEnabled = config.get<boolean>(
         ContinueSettingKey.ENABLE_TAB_AUTOCOMPLETE,

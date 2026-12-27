@@ -294,9 +294,7 @@ export function rejectAllSuggestionsCommand() {
   handleAllSuggestions(false);
 }
 
-export async function rejectSuggestionCommand(
-  key: SuggestionRanges | null = null,
-) {
+export function rejectSuggestionCommand(key: SuggestionRanges | null = null) {
   selectSuggestion("old", key);
 }
 

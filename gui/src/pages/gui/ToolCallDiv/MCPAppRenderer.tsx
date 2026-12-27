@@ -159,14 +159,14 @@ export function McpAppRenderer({
       setIsInitialized(true);
     };
 
-    bridge.onopenlink = async (params: { url: string }) => {
+    bridge.onopenlink = (params: { url: string }) => {
       if (params.url) {
         ideMessenger.post("openUrl", params.url);
       }
-      return {};
+      return Promise.resolve({});
     };
 
-    bridge.onmessage = async (params: { role: string; content: any[] }) => {
+    bridge.onmessage = (params: { role: string; content: any[] }) => {
       const text = params.content
         .filter((item: any) => item.type === "text" && item.text)
         .map((item: any) => item.text)
@@ -176,7 +176,7 @@ export function McpAppRenderer({
         console.warn(
           "[McpAppRenderer] onMessage received with no text content",
         );
-        return {};
+        return Promise.resolve({});
       }
 
       const editorState = {
@@ -196,7 +196,7 @@ export function McpAppRenderer({
         }),
       );
 
-      return {};
+      return Promise.resolve({});
     };
 
     bridge.oncalltool = async (params: any) => {
@@ -227,11 +227,11 @@ export function McpAppRenderer({
       };
     };
 
-    bridge.onlistresources = async () => {
-      return { resources: [] };
+    bridge.onlistresources = () => {
+      return Promise.resolve({ resources: [] });
     };
 
-    bridge.onreadresource = async () => {
+    bridge.onreadresource = () => {
       throw new Error(
         "このコンテキストではリソースの読み取りはサポートされていません",
       );
@@ -260,8 +260,8 @@ export function McpAppRenderer({
       }
     };
 
-    bridge.onupdatemodelcontext = async () => {
-      return {};
+    bridge.onupdatemodelcontext = () => {
+      return Promise.resolve({});
     };
 
     appBridgeRef.current = bridge;

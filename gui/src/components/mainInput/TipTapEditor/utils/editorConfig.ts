@@ -121,7 +121,7 @@ export function useEditorConfig(options: {
   );
   const { prevRef, nextRef, addRef } = useInputHistory(props.historyKey);
 
-  const enterSubmenu = async (editor: Editor, providerId: string) => {
+  const enterSubmenu = (editor: Editor, providerId: string) => {
     const contents = editor.getText();
     const indexOfAt = contents.lastIndexOf("@");
     if (indexOfAt === -1) {
@@ -376,7 +376,7 @@ export function useEditorConfig(options: {
           getSubmenuContextItemsRef,
           // 外側の `editor`（useEditor の戻り値）を shadow しないため、mentionEditor と呼ぶ。
           (mentionEditor, providerId) => {
-            void enterSubmenu(mentionEditor, providerId);
+            enterSubmenu(mentionEditor, providerId);
           },
           onClose,
           onOpen,

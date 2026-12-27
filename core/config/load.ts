@@ -636,11 +636,11 @@ function llmToSerializedModelDescription(llm: ILLM): ModelDescription {
   };
 }
 
-async function finalToBrowserConfig(
+function finalToBrowserConfig(
   final: ContinueConfig,
   _ide: IDE,
 ): Promise<BrowserSerializedContinueConfig> {
-  return {
+  const browserConfig: BrowserSerializedContinueConfig = {
     completionOptions: final.completionOptions,
     slashCommands: final.slashCommands?.map(({ run, ...rest }) => ({
       ...rest,
@@ -671,6 +671,7 @@ async function finalToBrowserConfig(
     ) as Record<ModelRole, ModelDescription | null>, // TODO better types here
     // data not included here because client doesn't need
   };
+  return Promise.resolve(browserConfig);
 }
 
 function escapeSpacesInPath(p: string): string {
@@ -720,7 +721,7 @@ async function handleEsbuildInstallation(
 async function tryBuildConfigTs() {
   try {
     if (process.env.IS_BINARY === "true") {
-      await buildConfigTsWithBinary();
+      buildConfigTsWithBinary();
     } else {
       await buildConfigTsWithNodeModule();
     }
@@ -731,7 +732,7 @@ async function tryBuildConfigTs() {
   }
 }
 
-async function buildConfigTsWithBinary() {
+function buildConfigTsWithBinary() {
   const cmd = [
     escapeSpacesInPath(getEsbuildBinaryPath()),
     escapeSpacesInPath(getConfigTsPath()),

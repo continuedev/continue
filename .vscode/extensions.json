@@ -3,7 +3,6 @@
     "schwarzemona.sukedachi",
     "dbaeumer.vscode-eslint",
     "esbenp.prettier-vscode",
-    "bradlc.vscode-tailwindcss",
-    "YoavBls.pretty-ts-errors"
+    "bradlc.vscode-tailwindcss"
   ]
 }

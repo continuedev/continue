@@ -20,7 +20,8 @@ import { TIPPY_DIV_ID } from "../TipTapEditor";
 import { SlashCommand } from "../extensions/SlashCommand";
 
 function getSuggestion(
-  items: (props: { query: string }) => Promise<ComboBoxItem[]>,
+  // TipTap の suggestion.items は同期配列と Promise の両方を受け付ける
+  items: (props: { query: string }) => ComboBoxItem[] | Promise<ComboBoxItem[]>,
   enterSubmenu: (editor: Editor, providerId: string) => void = (_editor) => {
     // no-op: 既定値ではサブメニューを開かない
   },
@@ -138,7 +139,7 @@ export function getContextProviderDropdownOptions(
   inSubmenu: RefObject<string | undefined>,
   ideMessenger: IIdeMessenger,
 ) {
-  const items = async ({ query }: { query: string }) => {
+  const items = ({ query }: { query: string }) => {
     if (inSubmenu.current) {
       const results = getSubmenuContextItemsRef.current(
         inSubmenu.current,
@@ -212,7 +213,7 @@ export function getSlashCommandDropdownOptions(
   _dispatch: AppDispatch,
   _inputId: string,
 ) {
-  const items = async ({ query }: { query: string }) => {
+  const items = ({ query }: { query: string }) => {
     const options = [...availableSlashCommandsRef.current];
 
     const filteredCommands =

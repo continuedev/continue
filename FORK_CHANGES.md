@@ -791,6 +791,7 @@ gui/src/components/ui/TabGroup.tsx
 gui/src/components/ui/Toggle.tsx
 gui/src/components/UnifiedTerminal/UnifiedTerminal.test.tsx
 gui/src/components/UnifiedTerminal/UnifiedTerminal.tsx
+gui/src/console.tsx
 gui/src/context/Auth.tsx
 gui/src/context/IdeMessenger.tsx
 gui/src/context/LocalStorage.tsx
@@ -862,6 +863,7 @@ gui/src/pages/gui/chat-tests/ParallelToolCallsBasic.test.tsx
 gui/src/pages/gui/chat-tests/ParallelToolCallsStreaming.test.tsx
 gui/src/pages/gui/Chat.tsx
 gui/src/pages/gui/EmptyChatBody.tsx
+gui/src/pages/gui/ExploreDialogWatcher.tsx
 gui/src/pages/gui/index.tsx
 gui/src/pages/gui/StreamError.tsx
 gui/src/pages/gui/ToolCallDiv/EditFile.tsx
@@ -1127,6 +1129,8 @@ core/util/nameOrder.ts
 core/util/nameOrder.vitest.ts
 core/util/treeSitter.vitest.ts
 core/util/tts.vitest.ts
+core/util/windowsShell.ts
+core/util/windowsShell.vitest.ts
 core/vendor/modules/@huggingface/tokenizers/dist/tokenizers.cjs
 core/vendor/modules/@huggingface/tokenizers/LICENSE
 core/vendor/modules/@huggingface/tokenizers/package.json

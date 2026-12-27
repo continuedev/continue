@@ -9,7 +9,7 @@ import type { ThunkApiType } from "../store";
 
 export const cancelStream = createAsyncThunk<void, undefined, ThunkApiType>(
   "chat/cancelStream",
-  async (messages, { dispatch, extra: _extra, getState: _getState }) => {
+  (messages, { dispatch, extra: _extra, getState: _getState }) => {
     dispatch(setInactive());
     dispatch(abortStream());
 

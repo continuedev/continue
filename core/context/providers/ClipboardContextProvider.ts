@@ -23,7 +23,7 @@ class ClipboardContextProvider extends BaseContextProvider {
     return "クリップボードのコンテキストプロバイダーは使用されていないため非推奨です。将来のバージョンで削除されます。";
   }
 
-  async getContextItems(
+  getContextItems(
     query: string,
     _extras: ContextProviderExtras,
   ): Promise<ContextItem[]> {
@@ -33,29 +33,29 @@ class ClipboardContextProvider extends BaseContextProvider {
 
     if (content) {
       clipboardCache.select(id);
-      return [
+      return Promise.resolve([
         {
           name: "クリップボード項目",
           description: content.slice(0, 20),
           content,
         },
-      ];
+      ]);
     }
-    return [];
+    return Promise.resolve([]);
   }
 
-  async loadSubmenuItems(
-    _args: LoadSubmenuItemsArgs,
-  ): Promise<ContextSubmenuItem[]> {
+  loadSubmenuItems(_args: LoadSubmenuItemsArgs): Promise<ContextSubmenuItem[]> {
     const recentClipboardItems = clipboardCache.getNItems(MAX_CLIPBOARD_ITEMS);
     console.log(recentClipboardItems);
-    return recentClipboardItems.map((item, index) => {
-      return {
-        id: item.id,
-        title: item.content.slice(0, 20),
-        description: `#${index + 1}`,
-      };
-    });
+    return Promise.resolve(
+      recentClipboardItems.map((item, index) => {
+        return {
+          id: item.id,
+          title: item.content.slice(0, 20),
+          description: `#${index + 1}`,
+        };
+      }),
+    );
   }
 }
 

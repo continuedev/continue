@@ -27,3 +27,4 @@ AGENTS.md
 core/test/.continue-test/
 extensions/vscode/config-yaml-schema.json
 packages/config-yaml/schema/
+packages/continue-sdk/typescript
