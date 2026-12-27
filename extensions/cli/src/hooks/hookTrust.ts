@@ -166,6 +166,20 @@ export function fingerprintProjectHooks(
   return hash.digest("hex");
 }
 
+/** Each script the files' commands run, relative to the project, with its hash. */
+export function scriptDigests(
+  cwd: string,
+  files: ProjectHookFile[],
+): Map<string, string> {
+  const commands = files.flatMap((file) => commandsOf(file.hooks));
+  return new Map(
+    commands
+      .flatMap((command) => scriptFingerprint(command, cwd).split("\n"))
+      .filter(Boolean)
+      .map((line) => line.split("\0") as [string, string]),
+  );
+}
+
 /** A one-line description of a handler, for showing what would run. */
 function describeHandlerForTrust(handler: HookHandler, cwd?: string): string {
   switch (handler.type) {
