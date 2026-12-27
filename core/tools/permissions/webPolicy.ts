@@ -15,6 +15,13 @@ import {
   type PolicyLevels,
   type WebLevel,
 } from "./policy";
+import {
+  effectiveWebLevel,
+  webLevelOptions,
+  type EffectiveWebLevel,
+  type WebLevelOptions,
+  type WebLevelSource,
+} from "./webLevel";
 import type { WebGrantView } from "./webGrants";
 import { hostRuleMatches } from "./webHostRules";
 
@@ -93,75 +100,8 @@ export function withholdWebTools<T extends { function: { name: string } }>(
 // ---------------------------------------------------------------------------
 // The level in force
 
-/** Where the Web level in force came from. */
-export type WebLevelSource =
-  /** `web.enabled: false` in some config.yaml: Off, locked */
-  | "web.enabled"
-  /** `levels.web` was set */
-  | "levels.web"
-  /** `web.policy`, WB27's placeholder, read as `levels.web` */
-  | "web.policy"
-  /** Unset: Web follows Tool use */
-  | "tools";
-
-export interface EffectiveWebLevel {
-  level: WebLevel;
-  source: WebLevelSource;
-}
-
-export interface WebLevelOptions {
-  /** `web.enabled` as resolved (core/util/webConfig.ts); absent is on. */
-  enabled?: boolean;
-  /** `web.policy` from the person's own config.yaml, if it holds a level. */
-  policyAlias?: unknown;
-}
-
-/**
- * The Web level in force. `web.enabled: false` from any config is Off;
- * otherwise `levels.web`; otherwise `web.policy` if it names a level;
- * otherwise Tool use's level (the five shared levels map one to one), so no
- * setting saved before Web existed changes meaning. No levels at all is
- * Cautious, as for every area.
- */
-export function effectiveWebLevel(
-  levels: Partial<PolicyLevels> | undefined,
-  options: WebLevelOptions = {},
-): EffectiveWebLevel {
-  if (options.enabled === false) return { level: "off", source: "web.enabled" };
-  if (levels?.web) return { level: levels.web, source: "levels.web" };
-  const alias = webPolicyAlias(options.policyAlias);
-  if (alias.level) return { level: alias.level, source: "web.policy" };
-  // Tool use is never `delegate` (a Questions level), so it is a Web level too
-  const tools = levels?.tools;
-  return {
-    level: tools && tools !== "delegate" ? tools : "cautious",
-    source: "tools",
-  };
-}
-
-/**
- * WB27's placeholder `web.policy`, read as `levels.web` when it holds a level
- * (`idgaf` is one, and so is its old alias), with the notice that names
- * the new home. Anything else is ignored.
- */
-export function webPolicyAlias(raw: unknown): {
-  level?: WebLevel;
-  notice?: string;
-} {
-  if (raw === undefined || raw === null) return {};
-  const level = parseWebLevel(raw);
-  if (!level) {
-    return {
-      notice:
-        "web.policy in your config.yaml is not a Web level and was ignored. Set levels.web in permissions.yaml instead.",
-    };
-  }
-  return {
-    level,
-    notice:
-      "web.policy is deprecated: set levels.web in permissions.yaml instead. The old key still works for now.",
-  };
-}
+export { effectiveWebLevel, webPolicyAlias } from "./webLevel";
+export type { EffectiveWebLevel, WebLevelOptions, WebLevelSource };
 
 /** The Web level written in permissions.yaml, or a notice when it cannot be used. */
 export function storedWebLevel(raw: unknown): {
@@ -591,10 +531,7 @@ export function webCallContext(args: {
   hostAllow?: readonly string[];
 }): WebCallContext {
   return {
-    ...(args.config?.enabled === false ? { enabled: false } : {}),
-    ...(args.config?.policy === undefined
-      ? {}
-      : { policyAlias: args.config.policy }),
+    ...webLevelOptions(args.config ?? {}),
     ...(args.grants ? { grants: args.grants } : {}),
     ...(args.userMessages?.length
       ? { userUrls: urlsInUserMessages(args.userMessages) }

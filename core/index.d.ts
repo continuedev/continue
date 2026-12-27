@@ -3872,6 +3872,8 @@ export interface BrowserSerializedContinueConfig {
    * results may be masked in a request (util/contextAgeing.ts). Absent when off.
    */
   historyAgeing?: boolean;
+  /** `web.enabled: false` and the deprecated `web.policy`, which can set Web's level */
+  webLevel?: import("./tools/permissions/webLevel").WebLevelOptions;
   mcpServerStatuses: MCPServerStatus[];
   rules: RuleWithSource[];
   tabAutocompleteOptions?: Partial<TabAutocompleteOptions>;

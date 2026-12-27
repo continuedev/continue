@@ -34,6 +34,7 @@ import {
 import { FirstRunOverview } from "./FirstRunOverview";
 import { PolicyCard } from "../../../../components/PolicyControls";
 import { PermissionsError, PermissionsSkeleton } from "./PermissionsStates";
+import { RemovedProtections } from "../../../../components/PolicyControls/RemovedProtections";
 import { ProtectionsView } from "./ProtectionsView";
 import { BuiltinList, RuleList } from "./RuleList";
 import { RuleTester } from "./RuleTester";
@@ -506,6 +507,7 @@ export function PermissionsSection() {
           aria-labelledby="permissions-view-tab-levels"
         >
           <PolicyCard />
+          <RemovedProtections />
         </div>
       )}
       {view === "protections" && (

@@ -19,8 +19,8 @@ import {
   type ToolPolicyResult,
 } from "core/tools/permissions/evaluate.js";
 import { mcpRuleName } from "core/tools/permissions/names.js";
-import type { BuiltinRuleId } from "core/tools/permissions/policy.js";
 import { readUserTrustedDomains } from "core/tools/permissions/readRuleSources.js";
+import { rulesUnread } from "core/tools/permissions/removals.js";
 import type { ToolPermissions as CoreToolPermissions } from "core/tools/permissions/rules.js";
 import { taintInput } from "core/tools/permissions/taint/taintWiring.js";
 import { readUserEnvNames } from "core/tools/permissions/userEnvNames.js";
@@ -568,11 +568,11 @@ export function levelOfCliCall(
  */
 export function ownRulesAreOff(
   mode: PermissionMode | undefined,
-  builtin: Partial<Record<BuiltinRuleId, boolean>> | undefined,
+  builtin: Parameters<typeof rulesUnread>[0],
   callLevel?: string,
 ): boolean {
   if (mode === "plan") return false;
-  return builtin?.["apply-rules"] === false || callLevel === "idgaf";
+  return rulesUnread(builtin, callLevel);
 }
 
 /**

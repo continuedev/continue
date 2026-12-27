@@ -67,8 +67,10 @@ import {
 import { beginTrustCheck } from "./projectTrust";
 import CustomContextProviderClass from "../context/providers/CustomContextProvider";
 import { getBaseToolDefinitions, serializeTool } from "../tools";
+import { webLevelOptions } from "../tools/permissions/webLevel";
 import { historyAgeingEnabled } from "../util/contextAgeing";
 import { resolveRelativePathInDir } from "../util/ideUtils";
+import { getWebConfig } from "../util/webConfig";
 import { getWorkspaceRcConfigs } from "./json/loadRcConfigs";
 import { loadConfigContextProviders } from "./loadContextProviders";
 import { modifyAnyConfigWithSharedConfig } from "./sharedConfig";
@@ -689,6 +691,8 @@ async function finalToBrowserConfig(
     tools: final.tools.map(serializeTool),
     // CONTINUE_HISTORY_AGEING, which only this process can read
     ...(historyAgeingEnabled() && { historyAgeing: true }),
+    // `web:` is read by this process too (removals.ts)
+    webLevel: webLevelOptions(getWebConfig()),
     mcpServerStatuses: final.mcpServerStatuses.map(mcpStatusForWebview),
     tabAutocompleteOptions: final.tabAutocompleteOptions,
     modelsByRole: Object.fromEntries(
