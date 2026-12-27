@@ -1011,6 +1011,26 @@ export type LoopCostMark = Record<
   }
 >;
 
+/** The plan file's content, to put back when a re-plan is rejected. */
+export interface LoopPlanFile {
+  uri: string;
+  /** Missing when the file could not be read, so Reject cannot put it back */
+  markdown?: string;
+}
+
+/** The plan a re-plan started from. */
+export interface LoopPreviousPlan {
+  plan: TaskPlan;
+  /** The history index where the re-plan turn began */
+  historyIndex: number;
+  /** The session's plan file; missing when it had none */
+  file?: LoopPlanFile;
+  /** When the re-plan started: the reminders it took carry this time */
+  startedAt?: string;
+  /** The notes about the plan it was given, to hand back on Reject */
+  answerIds?: string[];
+}
+
 export interface LoopState {
   status: LoopStatus;
   /** 1 for the plan the loop started with, +1 at each accepted re-plan */
@@ -1100,6 +1120,8 @@ export interface LoopState {
     questionCap?: boolean;
     /** A re-plan: the to-dos it started from, to tell whether it adds scope */
     planTexts?: string[];
+    /** A re-plan: the plan it started from, to go back to on Reject */
+    previous?: LoopPreviousPlan;
     /**
      * A re-plan: the check of each to-do it started from, by item id, so a
      * re-plan that changes the check of an item that ended stuck (its check
@@ -1129,7 +1151,17 @@ export interface LoopState {
     checkIn?: string;
     itemId?: string;
     itemText?: string;
+    previous?: LoopPreviousPlan;
   };
+  /**
+   * A re-plan was rejected: the one item of the kept plan that still runs
+   * before the loop stops
+   */
+  lastItemId?: string;
+  /** The tool calls of the plans the person rejected, so their cards say so */
+  rejectedPlanCalls?: string[];
+  /** When the loop stopped, to say how long it has waited */
+  stoppedAt?: string;
   /** Check in: items done since the start or the last accepted re-plan */
   doneSinceReplan?: number;
   /** Check in: an event (a redo, a failed item) asks for a check-in now */

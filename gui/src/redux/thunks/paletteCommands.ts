@@ -10,6 +10,7 @@ import { ThunkApiType } from "../store";
 import { logToolUsage } from "../util";
 import { cancelStream } from "./cancelStream";
 import { chooseLoopMode, resumeLoopThunk, stopLoopThunk } from "./loop";
+import { roundsRaise } from "core/util/loopWaiting";
 import { resumeTurn } from "./resumeTurn";
 import { boundText, isTimedOut, requestWithin } from "./toolCheck";
 import { selectTurnBusy } from "./turnWaits";
@@ -103,7 +104,7 @@ export const resumeResponseThunk = createAsyncThunk<
   return true;
 });
 
-export type StartLoopResult = "resumed" | "chosen" | "running";
+export type StartLoopResult = "resumed" | "chosen" | "running" | "needs-limit";
 
 /**
  * Start Loop: a stopped loop that can go on is resumed (the loop strip's
@@ -117,6 +118,9 @@ export const startLoopFromPaletteThunk = createAsyncThunk<
 >("palette/startLoop", async (_, { dispatch, getState }) => {
   const { loop } = getState().session;
   if (loop && loop.status !== "stopped") return "running";
+  // Stopped at its rounds limit: a plain resume would stop again at once, so
+  // the panel (already shown) offers the higher limit
+  if (loop && roundsRaise(loop)) return "needs-limit";
   if (loop && loop.stopReason !== "done") {
     await dispatch(resumeLoopThunk());
     return "resumed";

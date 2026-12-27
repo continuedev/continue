@@ -1,12 +1,6 @@
-import type {
-  LoopQuestion,
-  LoopState,
-  TaskItem,
-  TaskPlan,
-} from "core/index.js";
+import type { LoopQuestion, LoopState } from "core/index.js";
 import {
   formatLoopStatus,
-  taskPlanWithLoop,
   LOOP_AUTONOMY,
   LOOP_AUTONOMY_LEVELS,
   LOOP_STRATEGIES,
@@ -14,7 +8,7 @@ import {
   loopStrategy,
   standingInstructions,
 } from "core/util/loopMode.js";
-import { TASK_STATUS_MARKERS } from "core/util/taskPlan.js";
+import { loopWaitingFor } from "core/util/loopWaiting.js";
 import { Box, Text, useInput } from "ink";
 import React, { useEffect, useState } from "react";
 
@@ -36,15 +30,27 @@ import { defaultBoxStyles } from "../styles.js";
 
 import { AutoAnswerTally } from "./AutoAnswerTally.js";
 import { ChecklistDisplay } from "./ChecklistDisplay.js";
+import { loopChecklist } from "./loopChecklist.js";
 import {
   applyLimitsText,
   limitsDraft,
-  loopControlActions,
-  loopControlLabel,
   runLoopControl,
-  type LoopControlAction,
 } from "./loopControls.js";
+import {
+  actionLabel,
+  inboxActions,
+  type InboxAction,
+} from "./loopInboxActions.js";
+import {
+  LoopWaitingLine,
+  LoopWaitingNotes,
+  roundsPrompt,
+  runWaitingAction,
+  WaitClock,
+} from "./loopWaiting.js";
 import { useTaskPlan } from "./TaskProgressStrip.js";
+
+export { LOOP_CHECKLIST_LINES, loopChecklist } from "./loopChecklist.js";
 
 /** The session's loop, re-rendering when it changes. */
 export function useLoopState(): LoopState | undefined {
@@ -70,6 +76,7 @@ export const LoopStrip: React.FC = () => {
   const open = loop.questions.some((q) => !q.answerId);
   const needsYou =
     open || loop.status === "awaiting_plan" || loop.status === "stopped";
+  const since = loopWaitingFor(loop)?.since;
   return (
     <Box flexDirection="column" paddingBottom={plan ? 1 : 0}>
       <Box paddingLeft={1}>
@@ -78,6 +85,12 @@ export const LoopStrip: React.FC = () => {
           <Text color={needsYou ? "yellow" : "dim"}>
             {needsYou ? "(/loop to answer)" : "(/loop)"}
           </Text>
+          {since && (
+            <Text color="yellow">
+              {" "}
+              waiting <WaitClock since={since} /> ·
+            </Text>
+          )}
           <Text color={needsYou ? "yellow" : "cyan"}>
             {" "}
             {formatLoopStatus(loop)}
@@ -93,66 +106,15 @@ export const LoopStrip: React.FC = () => {
   );
 };
 
-/** How many lines the checklist above the prompt shows before folding. */
-export const LOOP_CHECKLIST_LINES = 8;
-
-/**
- * The loop's items as a checklist (the task list's markers): what the TUI
- * shows above the prompt while a loop runs, and in full in the inbox.
- * Compact folds the finished items but the last into a count and shows the
- * next open items up to LOOP_CHECKLIST_LINES, with notes only for items
- * that wait on the person or failed. In full, every item has its note (what
- * its run reported, or the questions it waits on) and the model its to-do
- * names (TaskItem.model).
- */
-export function loopChecklist(
-  loop: LoopState,
-  plan: TaskPlan,
-  { compact = false }: { compact?: boolean } = {},
-): string {
-  const items: TaskItem[] = taskPlanWithLoop(plan, loop).items;
-  const line = (item: TaskItem) => {
-    const showNote = !!item.note && (!compact || item.status === "blocked");
-    const model = !compact && item.model ? ` [model: ${item.model}]` : "";
-    return `- ${TASK_STATUS_MARKERS[item.status]} ${item.text}${model}${showNote ? ` (${item.note})` : ""}`;
-  };
-  if (!compact) return items.map(line).join("\n");
-
-  const finished = items.filter(
-    (i) => i.status === "completed" || i.status === "cancelled",
-  );
-  const folded = new Set(finished.slice(0, -1).map((i) => i.id));
-  const shown = items.filter((i) => !folded.has(i.id));
-  const lines: string[] = [];
-  if (folded.size > 0) {
-    lines.push(
-      `${folded.size} earlier item${folded.size === 1 ? "" : "s"} done`,
-    );
-  }
-  const room = Math.max(1, LOOP_CHECKLIST_LINES - lines.length);
-  for (const item of shown.slice(0, room)) lines.push(line(item));
-  if (shown.length > room) lines.push(`… ${shown.length - room} more`);
-  return lines.join("\n");
-}
-
-type InboxAction =
-  | { kind: "answer"; question: LoopQuestion }
-  | { kind: "choose"; question: LoopQuestion; option: string }
-  | { kind: "confirm"; question: LoopQuestion }
-  | { kind: "approve"; question: LoopQuestion; approve: boolean }
-  | { kind: "note" }
-  | { kind: "continue" }
-  | { kind: "resume" }
-  | { kind: "level" }
-  | { kind: "strategy" }
-  | { kind: "parallel" }
-  | { kind: "stop" }
-  | { kind: "control"; control: LoopControlAction }
-  | { kind: "close" };
-
 type InboxMode =
   | { kind: "menu" }
-  | { kind: "text"; question?: LoopQuestion; limits?: boolean }
+  | {
+      kind: "text";
+      question?: LoopQuestion;
+      limits?: boolean;
+      /** Resume with another rounds limit: the prompt */
+      rounds?: string;
+    }
   | { kind: "planRoute"; text: string };
 
 const PLAN_ROUTES = [
@@ -164,77 +126,6 @@ const PLAN_ROUTES = [
 function itemText(itemId: string | undefined): string | undefined {
   if (!itemId) return undefined;
   return getSessionTaskPlan()?.items.find((i) => i.id === itemId)?.text;
-}
-
-function actionLabel(action: InboxAction, loop: LoopState): string {
-  switch (action.kind) {
-    case "choose":
-      return `Choose "${action.option}" (${action.question.id})`;
-    case "answer":
-      return action.question.options?.length
-        ? `Other: answer ${action.question.id} in your own words`
-        : `Answer ${action.question.id}`;
-    case "confirm":
-      return `Keep the default (${action.question.id})`;
-    case "approve":
-      return action.approve
-        ? `Allow once (${action.question.id})`
-        : `Don't allow (${action.question.id})`;
-    case "note":
-      return "Write a note about the plan";
-    case "continue":
-      return "Continue the loop with the new plan";
-    case "resume":
-      return "Resume the loop";
-    case "level":
-      return `Level: ${LOOP_AUTONOMY[loop.autonomy ?? "auto"].label} (Enter to change)`;
-    case "strategy":
-      return `Strategy: ${LOOP_STRATEGIES[loopStrategy(loop)].label} (Enter to change)`;
-    case "parallel":
-      return `Parallel waves: ${loop.parallelOn ? "on" : "off"} (Enter to change)`;
-    case "stop":
-      return "Stop after this item";
-    case "control":
-      return loopControlLabel(action.control, loop, getSessionTaskPlan());
-    case "close":
-      return "Close";
-  }
-}
-
-function inboxActions(loop: LoopState): InboxAction[] {
-  const actions: InboxAction[] = [];
-  for (const question of loop.questions.filter((q) => !q.answerId)) {
-    if (question.kind === "approval") {
-      actions.push({ kind: "approve", question, approve: true });
-      actions.push({ kind: "approve", question, approve: false });
-    } else if (question.kind === "assumption") {
-      actions.push({ kind: "confirm", question });
-    }
-    // The choices the agent offered come first, then "Other"
-    if (question.kind !== "approval") {
-      for (const option of question.options ?? []) {
-        actions.push({ kind: "choose", question, option });
-      }
-    }
-    actions.push({ kind: "answer", question });
-  }
-  actions.push({ kind: "note" });
-  if (loop.status === "awaiting_plan") actions.push({ kind: "continue" });
-  if (loop.status === "stopped") actions.push({ kind: "resume" });
-  actions.push({ kind: "level" });
-  actions.push({ kind: "strategy" });
-  actions.push({ kind: "parallel" });
-  const controls = loopControlActions(loop, getSessionTaskPlan()).map(
-    (control) => ({ kind: "control" as const, control }),
-  );
-  const stopNow = controls.filter((c) => c.control.kind === "stopNow");
-  actions.push(...controls.filter((c) => c.control.kind !== "stopNow"));
-  if (loop.status !== "stopped" && !loop.stopRequested) {
-    actions.push({ kind: "stop" });
-  }
-  actions.push(...stopNow);
-  actions.push({ kind: "close" });
-  return actions;
 }
 
 const KIND_LABEL: Record<LoopQuestion["kind"], string> = {
@@ -317,6 +208,18 @@ export const LoopInbox: React.FC<{
       case "resume":
         setFeedback(resumeStoppedLoop() ? "Resumed." : "Nothing to resume.");
         return;
+      case "defaults":
+      case "reject":
+      case "raise":
+        setFeedback(runWaitingAction(action));
+        return;
+      case "rounds": {
+        const prompt = loop && roundsPrompt(loop);
+        if (!prompt) return;
+        setText(prompt.value);
+        setMode({ kind: "text", rounds: prompt.label });
+        return;
+      }
       case "level": {
         const current = loop?.autonomy ?? "auto";
         const next =
@@ -375,7 +278,10 @@ export const LoopInbox: React.FC<{
       if (key.return) {
         const answer = text.trim();
         if (!answer) return;
-        if (mode.limits) {
+        if (mode.rounds) {
+          setFeedback(runWaitingAction({ kind: "raise", to: Number(answer) }));
+          setMode({ kind: "menu" });
+        } else if (mode.limits) {
           setFeedback(applyLimitsText(text));
           setMode({ kind: "menu" });
         } else if (mode.question) {
@@ -440,6 +346,7 @@ export const LoopInbox: React.FC<{
   return (
     <Box {...defaultBoxStyles("cyan")} flexDirection="column" marginBottom={1}>
       <Text bold>Loop · {formatLoopStatus(loop)}</Text>
+      <LoopWaitingLine loop={loop} />
       {loop.status === "awaiting_plan" && loop.replanReason && (
         <Text color="yellow">
           A new plan waits for you: {loop.replanReason}
@@ -498,14 +405,18 @@ export const LoopInbox: React.FC<{
         </Box>
       )}
 
+      {mode.kind === "menu" && <LoopWaitingNotes loop={loop} />}
+
       {mode.kind === "text" && (
         <Box flexDirection="column">
           <Text>
-            {mode.limits
-              ? "Limits: rounds, tokens and minutes (0: no limit):"
-              : mode.question
-                ? `Your answer to ${mode.question.id}:`
-                : "Your note about the plan:"}
+            {mode.rounds
+              ? mode.rounds
+              : mode.limits
+                ? "Limits: rounds, tokens and minutes (0: no limit):"
+                : mode.question
+                  ? `Your answer to ${mode.question.id}:`
+                  : "Your note about the plan:"}
           </Text>
           <Box>
             <Text color="cyan">❯ </Text>

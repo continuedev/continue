@@ -111,7 +111,7 @@ export type ToWebviewFromIdeProtocol = ToWebviewFromIdeOrCoreProtocol & {
   // Command Palette actions (NI13); each answers whether it applied
   stopResponse: [undefined, boolean];
   resumeResponse: [undefined, boolean];
-  startLoop: [undefined, "resumed" | "chosen" | "running"];
+  startLoop: [undefined, "resumed" | "chosen" | "running" | "needs-limit"];
   stopLoop: [undefined, boolean];
   showAgents: [undefined, boolean];
   testConnection: [undefined, boolean];
