@@ -516,6 +516,8 @@ export function ProviderSetupFlow({
     provider: provider.provider,
     localServer: isLocal,
     apiBase: connection.apiBase,
+    crossRegionInference: values.crossRegionInference,
+    region: connection.region,
   };
   /** "yes", "9 of 14" or "not reported" for the ids a server listed. */
   function toolsFor(ids: string[]): string {

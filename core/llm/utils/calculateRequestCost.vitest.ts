@@ -502,8 +502,8 @@ describe("Claude 5 and 5.5 prices", () => {
   });
 
   it("does not price a later minor version at an earlier one's price", () => {
-    expect(findModelPricing("claude-sonnet-5-6")).toBeNull();
-    expect(findModelPricing("claude-opus-5-6")).toBeNull();
+    expect(findModelPricing("claude-sonnet-5-7")).toBeNull();
+    expect(findModelPricing("claude-opus-5-7")).toBeNull();
     expect(findModelPricing("claude-sonnet-5-5")).not.toBeNull();
     // A dated release of the same version still matches
     expect(findModelPricing("claude-sonnet-5-20261001")).not.toBeNull();

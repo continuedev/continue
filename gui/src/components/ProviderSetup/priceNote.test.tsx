@@ -56,7 +56,7 @@ describe("ProviderSetupFlow: prices from the downloaded list", () => {
     // No figure is not a blank and not $0
     expect(
       screen.getByTestId("model-row-facts-zz-test/unpriced").textContent,
-    ).toContain("Price: no price known");
+    ).toContain("Price: unspecified");
     // The column (a wide panel) leaves the unit to its heading
     expect(
       screen.getByTestId("model-row-price-zz-test/priced").textContent,

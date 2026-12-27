@@ -17,7 +17,8 @@ describe("Bedrock OpenAI and xAI profiles", () => {
     ["us.openai.gpt-6.1-sol", 2.2 + 11],
     ["us.openai.gpt-6-sol", 2.2 + 11],
     ["us.openai.gpt-6-luna", 0.11 + 0.55],
-    ["us.openai.gpt-5.6-sol", 4.4 + 22],
+    // 1M in is over 272K, so the long-context rows: $11 in, $49.50 out
+    ["us.openai.gpt-5.6-sol", 11 + 49.5],
     ["us.openai.gpt-5.6-terra", 2.2 + 13.2],
     ["us.openai.gpt-5.6-luna", 0.22 + 1.32],
     ["us.xai.grok-4.6", 2.2 + 6.6],

@@ -61,8 +61,17 @@ export const AWS_PRICE_LIST_SOURCE: PriceSource = {
   label: "AWS Price List, us-east-1 on-demand",
   url: "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json",
   // Offer version 20261222070400 (published 2026-12-22): every row of NOVA_PRICING
-  // and BEDROCK_PRICING was compared with it on this date
+  // and BEDROCK_PRICING that names no `source` was compared with it on this date
   asOf: "2026-12-23",
+};
+
+/** The BEDROCK_PRICING rows read from the Price List's other Bedrock offer. */
+export const AWS_FOUNDATION_MODELS_PRICE_SOURCE: PriceSource = {
+  kind: "curated",
+  label: "AWS Price List, us-east-1 on-demand",
+  url: "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
+  // Offer version 20261222182239
+  asOf: "2026-12-25",
 };
 
 export interface CostBreakdown {
@@ -144,6 +153,13 @@ export const ANTHROPIC_PRICING: Record<string, ModelPricing> = {
   // Claude 5 and 5.5, list prices checked 2026-11-03 at
   // platform.claude.com/docs/en/about-claude/pricing. These are list prices;
   // `findModelPricing` adds the Bedrock `us.` profile premium.
+  // Opus and Sonnet 5.6, read 2026-12-25: the pricing page, and the `-global-standard`
+  // rows of the AWS Price List (offer AmazonBedrockFoundationModels
+  // 20261222182239, us-east-1). Opus: SKUs SPPE9AHUW3DCNCCR in,
+  // AU2BG5S4UYKXSUBY out, KP68VFUPGT6Q43HF and 2K3UARNTXKWJMTP9 writes,
+  // SA2GK3SVVE8ST4VK read. Sonnet: RYQZPZSUGDRVKBNM in, NW3T3SVPJ225U2CK out,
+  // TWGTJ98YU52BYQ4F and 57YJZTAYG329B86E writes, CDX7TCBPZNKGZTKM read.
+  "claude-opus-5-6": anthropicPricing(4, 20, 0.05),
   "claude-opus-5-5": anthropicPricing(4, 20, 0.05),
   "claude-opus-5": anthropicPricing(5, 25),
   // Fable and Mythos: $10 / $50, 5m write 1.25x, 1h write 2x. Reads are 0.025x
@@ -156,6 +172,7 @@ export const ANTHROPIC_PRICING: Record<string, ModelPricing> = {
   "claude-fable-5": anthropicPricing(10, 50),
   "claude-mythos-5-1": anthropicPricing(10, 50, 0.025),
   "claude-mythos-5": anthropicPricing(10, 50),
+  "claude-sonnet-5-6": anthropicPricing(2, 10, 0.05),
   "claude-sonnet-5-5": anthropicPricing(2, 10, 0.05),
   "claude-sonnet-5": anthropicPricing(2, 10),
   "claude-haiku-5-5": {
@@ -584,6 +601,32 @@ function tokenPricing(input: number, output: number): ModelPricing {
 }
 
 /**
+ * A GPT row of BEDROCK_PRICING with a long-context tier. Each list is input,
+ * output, cache read, cache write; one write rate covers both lifetimes.
+ */
+function openAIBedrockPricing(
+  short: [number, number, number, number],
+  long: [number, number, number, number],
+): ModelPricing {
+  const rates = ([
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+  ]: typeof short): ModelPricing => ({
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    cacheWrite1h: cacheWrite,
+  });
+  return {
+    ...rates(short),
+    longContext: { aboveTokens: 272_000, pricing: rates(long) },
+  };
+}
+
+/**
  * Other model families on Bedrock, USD per million tokens, standard on-demand
  * rates for US East (N. Virginia) from the AWS Price List API (offer
  * AmazonBedrock, region us-east-1, fetched 2026-11-08): the `-input-tokens`
@@ -598,34 +641,57 @@ function tokenPricing(input: number, output: number): ModelPricing {
  * offer version 20261222070400, and is priced. Every Bedrock model ID the repository knows that has no row
  * here is listed, with the reason, in bedrockCataloguePrices.vitest.ts.
  */
-const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
+const BEDROCK_PRICING: {
+  id: string;
+  pricing: ModelPricing;
+  /** Where the row was read, when not AWS_PRICE_LIST_SOURCE. */
+  source?: PriceSource;
+}[] = [
   { id: "deepseek.v3.2", pricing: tokenPricing(0.62, 1.85) },
   { id: "openai.gpt-oss-120b", pricing: tokenPricing(0.15, 0.6) },
   { id: "openai.gpt-oss-20b", pricing: tokenPricing(0.07, 0.3) },
-  // Daybreak Blue: GPT-5.6 Sol. Model card (read 2026-12-01), Standard tier,
-  // commercial in-region: $4.40 in, $22 out, 30-minute cache write $5.50, cache
-  // read $0.44; over 272K input tokens, for the whole request, $8.80 / $33 /
-  // $11 / $0.88. That includes AWS's 10% regional fee, so the row holds the
-  // rate without it (the `global.` one) and bedrockRegionalPriceFactor adds it.
+  // OpenAI GPT rows from the AWS Price List, offer AmazonBedrockFoundationModels
+  // 20261222182239 (us-east-1), read 2026-12-25: the `-global-standard` rows, per
+  // 1M tokens. The in-region and geographic rows are 1.1 times these
+  // (bedrockRegionalPriceFactor). Arguments: input, output, cache read,
+  // 30-minute cache write; then the same four for the `long_ctx` rows. The
+  // offer does not give the limit; the AWS model cards say 272K input tokens.
+  // Daybreak Blue: GPT-5.6 Sol. SKUs PHDYBEK8VDYBGV4S in, DR7MABAWPA4A7JF9
+  // out; long EYE9DCFDE8TMD8TB, ZXZXNS64N7NBR4NK. Its model card (read the same
+  // day) still shows $4.40 / $22 in-region against the offer's $5.50 / $33.
   {
     id: "openai.gpt-daybreak-blue-5.6-sol",
-    pricing: {
-      input: 4,
-      output: 20,
-      cacheWrite: 5,
-      cacheWrite1h: 5,
-      cacheRead: 0.4,
-      longContext: {
-        aboveTokens: 272_000,
-        pricing: {
-          input: 8,
-          output: 30,
-          cacheWrite: 10,
-          cacheWrite1h: 10,
-          cacheRead: 0.8,
-        },
-      },
-    },
+    source: AWS_FOUNDATION_MODELS_PRICE_SOURCE,
+    pricing: openAIBedrockPricing([5, 30, 0.5, 6.25], [10, 45, 1, 12.5]),
+  },
+  // SKUs 8YP2KSUSNXBJ47RW in, FQYAE3RBH7FQNJ94 out; long VJPKGEVS6RYBQBC7,
+  // 4GP9YPRGBK54F6WR. Its model card (read the same day) shows $4 / $20 for
+  // global, which is OpenAI's list; the offer, which bills, says $5 / $30.
+  {
+    id: "openai.gpt-5.6-sol",
+    source: AWS_FOUNDATION_MODELS_PRICE_SOURCE,
+    pricing: openAIBedrockPricing([5, 30, 0.5, 6.25], [10, 45, 1, 12.5]),
+  },
+  // SKUs D4SNFBR3JYEFC3AZ in, TUKWDB5Q6E9TA2Z3 out; long FEZAUMDYZZK7CAAH,
+  // AA6K2RPFJSRQB5YV
+  {
+    id: "openai.gpt-6.2-sol",
+    source: AWS_FOUNDATION_MODELS_PRICE_SOURCE,
+    pricing: openAIBedrockPricing([2, 10, 0.1, 2.5], [4, 15, 0.2, 5]),
+  },
+  // SKUs 23MPM5MDBU4UVX93 in, KR4TKSCTDTKESDJD out; long FRJ38BBXPYR44P9N,
+  // VFY7HGMTPXD3QUH4
+  {
+    id: "openai.gpt-6.2-astra",
+    source: AWS_FOUNDATION_MODELS_PRICE_SOURCE,
+    pricing: openAIBedrockPricing([8, 40, 0.4, 10], [16, 60, 0.8, 20]),
+  },
+  // SKUs YW65A8Q5HNAYPSTH in, GB7M45WDQG3C95X6 out; long A4DY63Z92CJVKNMJ,
+  // HZ4VHDHT8KACN5D3
+  {
+    id: "openai.gpt-6.3-astra",
+    source: AWS_FOUNDATION_MODELS_PRICE_SOURCE,
+    pricing: openAIBedrockPricing([8, 40, 0.4, 10], [16, 60, 0.8, 20]),
   },
   // xAI Grok: the AWS Price List's `xai.grok-4.x-mantle-*-global-standard`
   // rows ($0.002 and $0.006 per 1K tokens, cache read $0.0005; offer version
@@ -752,11 +818,13 @@ function escapeRegExp(s: string): string {
  * `deepseek.v3.2`). `deepseek.v3.2` does not match `deepseek.v3.1`.
  */
 export function findBedrockPricing(model: string): ModelPricing | null {
-  for (const row of BEDROCK_PRICING) {
-    const match = new RegExp(`(^|\\.)${escapeRegExp(row.id)}([-:]|$)`, "i");
-    if (match.test(model)) return row.pricing;
-  }
-  return null;
+  return findBedrockRow(model)?.pricing ?? null;
+}
+
+function findBedrockRow(model: string) {
+  return BEDROCK_PRICING.find((row) =>
+    new RegExp(`(^|\\.)${escapeRegExp(row.id)}([-:]|$)`, "i").test(model),
+  );
 }
 
 /**
@@ -790,8 +858,9 @@ function calculateBedrockCost(
       priceSource: AWS_PRICE_LIST_SOURCE,
     };
   }
-  const other = findBedrockPricing(model);
-  if (other) {
+  const listedRow = findBedrockRow(model);
+  if (listedRow) {
+    const other = listedRow.pricing;
     const factor = bedrockRegionalPriceFactor(model, sent);
     // A prompt over the row's long-context limit bills every token at the
     // tier's prices (the whole prompt, cache reads and writes included)
@@ -811,7 +880,7 @@ function calculateBedrockCost(
               "Prices: AWS Price List, us-east-1 on-demand")
           : `Prices: AWS Price List, us-east-1 on-demand × ${factor} (Bedrock regional endpoint)`,
       ),
-      priceSource: AWS_PRICE_LIST_SOURCE,
+      priceSource: listedRow.source ?? AWS_PRICE_LIST_SOURCE,
     };
   }
   // OpenAI's GPT models on Bedrock (us.openai.gpt-6.1-sol and the like) bill
@@ -834,6 +903,25 @@ function calculateBedrockCost(
     };
   }
   return calculateCachedModelCost(model, usage, undefined, sent);
+}
+
+/**
+ * The table price of a Bedrock (or bedrock-mantle) model for the ID a request
+ * is expected to carry (`bedrockExpectedModelId`), with the regional premium
+ * that ID takes. For showing a price before a model is added; the cost of a
+ * request goes through `calculateRequestCost`. Null when no table has it.
+ */
+export function findBedrockListPricing(
+  sentModelId: string,
+): ModelPricing | null {
+  const listed =
+    findNovaPricing(sentModelId) ??
+    findBedrockPricing(sentModelId) ??
+    findBedrockOpenAIPricing(sentModelId);
+  if (!listed) {
+    return findModelPricing(sentModelId, undefined, sentModelId);
+  }
+  return scalePricing(listed, bedrockRegionalPriceFactor(sentModelId, true));
 }
 
 /**

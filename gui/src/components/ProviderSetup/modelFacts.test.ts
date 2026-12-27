@@ -44,6 +44,42 @@ describe("modelFacts", () => {
     expect(facts.tools).toBe("yes");
   });
 
+  it("shows the rate of the Bedrock endpoint the choice leads to", () => {
+    const price = (model: string, crossRegionInference?: string) =>
+      modelFacts(
+        { provider: "bedrock", crossRegionInference },
+        undefined,
+        model,
+      ).priceCell;
+    const bare = "anthropic.claude-sonnet-4-5-20250929-v1:0";
+    // Regional: in-region, or the geography "auto" adds
+    expect(price(bare, "auto")).toBe("$3.3 / $16.5");
+    expect(price(bare)).toBe("$3.3 / $16.5");
+    expect(price(bare, "off")).toBe("$3.3 / $16.5");
+    expect(price(`us.${bare}`)).toBe("$3.3 / $16.5");
+    expect(price(bare, "global")).toBe("$3 / $15");
+    expect(price(`global.${bare}`, "auto")).toBe("$3 / $15");
+    expect(price("us.xai.grok-4.7")).toBe("$2.2 / $6.6");
+    expect(price("us.openai.gpt-6.2-sol")).toBe("$2.2 / $11");
+    expect(price("openai.gpt-6.2-sol", "global")).toBe("$2 / $10");
+    // Nova has one rate for in-region and geographic requests
+    expect(price("us.amazon.nova-pro-v1:0")).toBe("$0.8 / $3.2");
+  });
+
+  it("shows the table rate where Automatic sends a GovCloud us-gov. ID", () => {
+    const price = (region: string, crossRegionInference?: string) =>
+      modelFacts(
+        { provider: "bedrock", crossRegionInference, region },
+        undefined,
+        "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      ).priceCell;
+    expect(price("us-gov-west-1", "auto")).toBe("$3 / $15");
+    expect(price("us-gov-east-1", "auto")).toBe("$3 / $15");
+    expect(price("us-east-1", "auto")).toBe("$3.3 / $16.5");
+    // "off" sends the bare ID, which request cost prices in-region
+    expect(price("us-gov-west-1")).toBe("$3.3 / $16.5");
+  });
+
   it("says in words what is not known, never a blank and never $0", () => {
     const facts = modelFacts(
       { provider: "anthropic" },
@@ -54,7 +90,7 @@ describe("modelFacts", () => {
       context: CONTEXT_UNKNOWN,
       contextCell: "not published",
       price: PRICE_UNKNOWN,
-      priceCell: "no price known",
+      priceCell: "unspecified",
       // The name table says no for any name it does not know
       tools: "not reported",
     });
@@ -243,10 +279,10 @@ describe("the automatic test's inputs", () => {
 
 describe("Bedrock prices in the setup list are those of the ID sent", () => {
   it.each([
-    ["bedrock", "openai.gpt-daybreak-blue-5.6-sol", "$4.4 / $22"],
-    ["bedrock-mantle", "openai.gpt-daybreak-blue-5.6-sol", "$4.4 / $22"],
-    ["bedrock", "us.openai.gpt-daybreak-blue-5.6-sol", "$4.4 / $22"],
-    ["bedrock", "global.openai.gpt-daybreak-blue-5.6-sol", "$4 / $20"],
+    ["bedrock", "openai.gpt-daybreak-blue-5.6-sol", "$5.5 / $33"],
+    ["bedrock-mantle", "openai.gpt-daybreak-blue-5.6-sol", "$5.5 / $33"],
+    ["bedrock", "us.openai.gpt-daybreak-blue-5.6-sol", "$5.5 / $33"],
+    ["bedrock", "global.openai.gpt-daybreak-blue-5.6-sol", "$5 / $30"],
     ["bedrock", "anthropic.claude-sonnet-4-6", "$3.3 / $16.5"],
   ])("%s %s", (provider, model, cell) => {
     expect(modelFacts({ provider }, undefined, model).priceCell).toBe(cell);
