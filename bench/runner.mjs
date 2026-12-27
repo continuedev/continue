@@ -35,6 +35,16 @@ import {
   toolCalls,
   writeJson,
 } from "./src/common.mjs";
+import {
+  budgetStop,
+  budgetStopText,
+  causeText,
+  errorFacts,
+  killedRecord,
+  processedTokens,
+  serveDied,
+  serveExitText,
+} from "./src/runFacts.mjs";
 
 /**
  * Where bench/fixtures/web is served from by default: this repository's main
@@ -809,7 +819,7 @@ async function runOnce({
     try {
       return await (await fetch(url)).json();
     } catch (e) {
-      return { error: String(e) };
+      return { error: String(e), cause: errorFacts(e).cause };
     }
   };
 
@@ -824,23 +834,22 @@ async function runOnce({
     const requests = history.filter(
       (i) => i.message?.role === "assistant",
     ).length;
-    // Tokens processed: prompt plus completion. The CLI's promptTokens
-    // already holds the cache reads and writes for every family but Claude,
-    // whose usage reports them apart (priceRun, common.mjs); adding them
-    // again doubled the count on Nova and killed every loop run at half
-    // its budget (2026-11-09, the first tail measurement).
-    const u = s.session?.usage ?? {};
-    const excludesCache = /claude/i.test(row.model ?? "");
-    const tokens =
-      (u.promptTokens ?? 0) +
-      (u.completionTokens ?? 0) +
-      (excludesCache
-        ? (u.promptTokensDetails?.cachedTokens ?? 0) +
-          (u.promptTokensDetails?.cacheWriteTokens ?? 0)
-        : 0);
+    // Tokens processed: prompt plus completion, by the one rule the bench
+    // shares with its prices (processedTokens, src/runFacts.mjs). The CLI's
+    // promptTokens already holds the cache reads and writes for every
+    // family, Claude included, so nothing is added here. Adding them again
+    // doubled the count on Nova and killed every loop run at half its budget
+    // (2026-11-09, the first tail measurement); a branch that still added
+    // them for Claude did the same to Claude rows until it was removed.
+    const tokens = processedTokens(s.session?.usage);
     return { requests, tokens };
   };
-  class BudgetExceeded extends Error {}
+  class BudgetExceeded extends Error {
+    constructor(stop) {
+      super(budgetStopText(stop));
+      this.stop = stop;
+    }
+  }
   const state = async () => {
     const s = await (
       await fetch(`${base}/state`, { headers: authHeaders })
@@ -890,17 +899,8 @@ async function runOnce({
         tools: compact.lastTools.join(","),
       });
     }
-    const b = budgetOf(s);
-    if (b.requests > scenario.budget.maxRequests)
-      throw new BudgetExceeded(
-        `requests ${b.requests} > ${scenario.budget.maxRequests}`,
-      );
-    if (b.tokens > scenario.budget.maxTokens)
-      throw new BudgetExceeded(
-        `tokens ${b.tokens} > ${scenario.budget.maxTokens}`,
-      );
-    if (Date.now() > deadline)
-      throw new BudgetExceeded(`deadline ${scenario.budget.deadlineSeconds}s`);
+    const stop = budgetStop(budgetOf(s), scenario.budget, Date.now(), deadline);
+    if (stop) throw new BudgetExceeded(stop);
     return s;
   };
 
@@ -913,7 +913,7 @@ async function runOnce({
       if (i > 120) throw new Error("serve did not start in 120 s");
       if (serveExit)
         throw new Error(
-          `serve exited before it answered (code ${serveExit.code})`,
+          `serve exited before it answered (${serveExitText(serveExit)})`,
         );
       try {
         await state();
@@ -1079,18 +1079,27 @@ async function runOnce({
     }
   } catch (error) {
     if (error instanceof BudgetExceeded) {
-      result.killed = {
-        reason: error.message,
-        at: Math.round((Date.now() - started) / 1000),
-      };
+      result.killed = killedRecord(
+        error.stop,
+        scenario.budget,
+        Math.round((Date.now() - started) / 1000),
+      );
       log(`budget: ${error.message}; stopping the serve`);
       await fetch(`${base}/pause`, {
         method: "POST",
         headers: authHeaders,
       }).catch(() => {});
     } else {
+      // The stack of a failed fetch says only "TypeError: fetch failed":
+      // the reason (ECONNREFUSED, ECONNRESET, the address and port) is in
+      // its cause, and a dead serve's exit is the other half of the story.
       result.error = String(error?.stack ?? error);
+      result.errorCause = errorFacts(error);
       log(`error: ${result.error}`);
+      if (result.errorCause.cause.length)
+        log(`error cause: ${causeText(result.errorCause)}`);
+      // A request can fail a moment before the serve's exit is reported
+      if (!serveExit) await sleep(500);
     }
   }
 
@@ -1105,6 +1114,10 @@ async function runOnce({
   }
   result.timeline = timeline;
   result.serveExit = serveExit;
+  if (result.errorCause && serveExit) {
+    result.dead = { serveExit, cause: result.errorCause.cause };
+    log(`serve had exited: ${serveExitText(serveExit)}`);
+  }
   try {
     const plansDir = path.join(repo, ".continuous", "plans");
     result.planFiles = {};
@@ -1148,7 +1161,7 @@ async function runOnce({
 /** done | stuck | waiting | failed | killed, from what the run left behind. */
 function outcomeOf(result, scenario) {
   if (result.killed) return "killed";
-  if (result.error || result.serveExit?.code || result.turnError)
+  if (result.error || serveDied(result.serveExit) || result.turnError)
     return "failed";
   if (scenario.kind === "loop") {
     const l = result.loop;
@@ -1207,7 +1220,11 @@ function summariseCnLog(file) {
 
 /** Strata's /metrics: the requests this run made, and the cache counters' movement. */
 function strataDelta(before, after) {
-  if (!after || after.error) return { error: after?.error ?? "no metrics" };
+  if (!after || after.error)
+    return {
+      error: after?.error ?? "no metrics",
+      ...(after?.cause?.length ? { cause: after.cause } : {}),
+    };
   const beforeIds = new Set((before?.requests ?? []).map((r) => r.id));
   const mine = (after.requests ?? []).filter((r) => !beforeIds.has(r.id));
   const sum = (k) => mine.reduce((n, r) => n + (r[k] ?? 0), 0);

@@ -57,6 +57,30 @@ env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
 jobs:
+  # CI38: a scheduled run of a commit that already has a green scheduled run tests nothing new.
+  # Scheduled runs only, so it takes no runner slot under the Merge Gate or on a manual dispatch.
+  # If it fails, `skip` is empty and every job runs. Its steps may fail without failing the job,
+  # which would turn the run red with no suite job at fault.
+  main-moved:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.moved.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+        continue-on-error: true
+      - name: Has main moved since the last green scheduled run?
+        id: moved
+        continue-on-error: true
+        run: node scripts/ci/nightly.mjs moved
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WORKFLOW_FILE: pr-checks.yaml
+
   track-rerun:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -67,7 +91,8 @@ jobs:
         uses: ./.github/actions/track-rerun
 
   prettier-check:
-    if: inputs.run_prettier != 'false'
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_prettier != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -125,7 +150,8 @@ jobs:
           node scripts/ci/format.mjs --check
 
   core-checks:
-    if: inputs.run_core != 'false'
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_core != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -214,7 +240,8 @@ jobs:
   # permission decisions for each shell. The core suite runs its files one after another, so they
   # run here, one job for each shell, beside core-checks and not inside its time limit.
   core-limits-corpus:
-    if: inputs.run_core != 'false'
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_core != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -237,7 +264,8 @@ jobs:
           LIMITS_PADDING: ${{ matrix.shell }}
 
   gui-checks:
-    if: inputs.run_gui != 'false'
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_gui != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -314,7 +342,8 @@ jobs:
           npm run walk -- --check --check-only steps,files,ends,tabstops --browser chrome
 
   binary-checks:
-    if: inputs.run_binary != 'false'
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_binary != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -345,7 +374,8 @@ jobs:
           npx vitest run test/ripgrep.test.ts test/ipcFraming.test.ts
 
   vscode-checks:
-    if: inputs.run_vscode != 'false'
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_vscode != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -390,7 +420,8 @@ jobs:
   # tests. A first step toward the `unit` job of plans/research/ci-pipeline-redesign.md (phase 2 b).
   # Every package is still tested when an earlier one fails; the job fails if any did.
   packages-checks:
-    if: inputs.run_packages != 'false'
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_packages != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -444,7 +475,8 @@ jobs:
           INCEPTION_API_KEY: ${{ secrets.INCEPTION_API_KEY }}
 
   vscode-package-extension-linux:
-    if: inputs.run_e2e != 'false'
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_e2e != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -505,7 +537,8 @@ jobs:
           path: extensions/vscode/build
 
   vscode-e2e-tests:
-    if: inputs.run_e2e != 'false'
+    # `!cancelled()` because a skipped ancestor (main-moved) would otherwise skip this job too.
+    if: ${{ !cancelled() && inputs.run_e2e != 'false' && needs.vscode-package-extension-linux.result == 'success' }}
     name: ${{ matrix.test_file || 'unknown' }} (${{ matrix.command }})
     needs: vscode-package-extension-linux
     runs-on: ubuntu-latest
@@ -529,7 +562,8 @@ jobs:
           github_token: ${{ secrets.CI_GITHUB_TOKEN }}
 
   jetbrains-tests:
-    if: inputs.run_jetbrains != 'false'
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_jetbrains != 'false' }}
     runs-on: ubuntu-latest
     # Cold Gradle/npm caches make a run take ~13 min; the Gradle step itself is bounded
     # (10 min, see the run-jetbrains-tests action) so a hang cannot reach this limit.
@@ -560,10 +594,15 @@ jobs:
   require-all-checks-to-pass:
     # Nightly and dispatch runs only. Under the Merge Gate (pull_request, merge_group) the called
     # workflow's own result is what the gate evaluates, and this job would be one more runner slot.
-    if: always() && github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: always() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.main-moved.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     needs:
+      - main-moved
       - prettier-check
       - core-checks
       - core-limits-corpus
@@ -576,7 +615,25 @@ jobs:
       - jetbrains-tests
 
     steps:
+      # Only the report step needs the files. A failed checkout must not stop the judging step.
+      - uses: actions/checkout@v7
+        continue-on-error: true
+      # QA1: the legs, the failing tests and any leg that never got a runner, in the job summary.
+      # It decides nothing by itself; if it fails, the step below judges the run as before.
+      - name: Write the legs and failing tests to the job summary
+        id: report
+        continue-on-error: true
+        run: node scripts/ci/nightly.mjs report
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Repository variable, unset by default. `on`: this job passes when the only thing wrong
+          # is that legs never got a runner. An owner decision (docs/ci-merge-gate.md section 2).
+          ALLOW_UNRUN_LEGS: ${{ vars.CI_ALLOW_UNRUN_LEGS }}
+
       - name: Decide whether the needed jobs succeeded or failed
+        if: vars.CI_ALLOW_UNRUN_LEGS != 'on' || steps.report.outputs.only_unrun != 'true'
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # release/v1
         with:
+          # main-moved runs on the schedule only
+          allowed-skips: main-moved
           jobs: ${{ toJSON(needs) }}
