@@ -58,6 +58,45 @@ test("codebaseToolImpl aggregates file results into a single uri-less item", asy
   expect(results[0].uri).toBeUndefined();
 });
 
+test("codebaseToolImpl keeps the relevance order and collapses a repeated file to its first occurrence", async () => {
+  retrieveMock.mockResolvedValue([
+    INSTRUCTIONS_ITEM,
+    {
+      name: "zeta.ts (1-10)",
+      description: "core/zeta.ts",
+      content: "core/zeta.ts",
+      uri: { type: "file", value: "file:///w/core/zeta.ts" },
+    },
+    {
+      name: "alpha.ts (1-10)",
+      description: "gui/alpha.ts",
+      content: "gui/alpha.ts",
+      uri: { type: "file", value: "file:///w/gui/alpha.ts" },
+    },
+    {
+      // 同一ファイルの別チャンク（関連度は下位）
+      name: "zeta.ts (40-77)",
+      description: "core/zeta.ts",
+      content: "core/zeta.ts",
+      uri: { type: "file", value: "file:///w/core/zeta.ts" },
+    },
+    {
+      // 別ディレクトリの同名ファイルは区別する
+      name: "zeta.ts (1-10)",
+      description: "packages/zeta.ts",
+      content: "packages/zeta.ts",
+      uri: { type: "file", value: "file:///w/packages/zeta.ts" },
+    },
+  ]);
+
+  const results = await codebaseToolImpl({ query: "foo" }, makeExtras());
+
+  // 関連度順を保持し、同一 uri は初出だけ残す。
+  expect(results[0].content).toBe(
+    "core/zeta.ts\ngui/alpha.ts\npackages/zeta.ts",
+  );
+});
+
 test("codebaseToolImpl reports no results when retrieval finds no file", async () => {
   retrieveMock.mockResolvedValue([
     { ...INSTRUCTIONS_ITEM, content: "結果が見つかりませんでした" },
