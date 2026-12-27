@@ -35,7 +35,12 @@ export const skillsTool = async (): Promise<Tool> => {
     ...SKILLS_TOOL_META,
 
     description: `このツールでスキル名を指定して内容を読み取ります。スキルには特定のタスクに関する詳細な手順が含まれています。スキル名は以下の一覧に記載されたいずれかの名前と一致する必要があります:
-${skills.map((skill) => `\nname: ${skill.name}\ndescription: ${skill.description}\n`)}`,
+${skills
+  .map(
+    (skill) =>
+      `\nname: ${skill.name}\ndescription: ${Array.isArray(skill.description) ? skill.description.join(" ") : skill.description}\n`,
+  )
+  .join("")}`,
 
     preprocess: async (args: any) => {
       const { skill_name } = args;

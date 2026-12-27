@@ -237,7 +237,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
 
     // Process messages if not already processing
     if (!state.isProcessing) {
-      processMessages(state, llmApi);
+      void processMessages(state, llmApi);
     }
   });
 
@@ -357,84 +357,94 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       inactivityChecker = null;
     }
 
-    // Give a moment for the response to be sent
-    const handleExitResponse = async () => {
-      server.close(async () => {
-        // Update metadata one final time before exiting (with completion flag)
-        try {
-          const history = services.chatHistory?.getHistory();
-          await updateAgentMetadata({ history, isComplete: true });
-        } catch (err) {
-          logger.debug("Failed to update metadata (non-critical)", err as any);
-        }
+    const handleExitResponse = () => {
+      server.close(() => {
+        void (async () => {
+          // Update metadata one final time before exiting (with completion flag)
+          try {
+            const history = services.chatHistory?.getHistory();
+            await updateAgentMetadata({ history, isComplete: true });
+          } catch (err) {
+            logger.debug(
+              "Failed to update metadata (non-critical)",
+              err as any,
+            );
+          }
 
-        gracefulExit(0).catch((err) => {
-          logger.error(`Graceful exit failed: ${formatError(err)}`);
-          process.exit(1);
-        });
+          gracefulExit(0).catch((err) => {
+            logger.error(`Graceful exit failed: ${formatError(err)}`);
+            process.exit(1);
+          });
+        })();
       });
     };
-    setTimeout(handleExitResponse, 100);
+    setTimeout(() => {
+      handleExitResponse();
+    }, 100);
   });
 
-  const server = app.listen(port, async () => {
-    console.log(chalk.green(`Server started on http://localhost:${port}`));
-    console.log(chalk.dim("Endpoints:"));
-    console.log(chalk.dim("  GET  /state      - Get current agent state"));
-    console.log(
-      chalk.dim(
-        "  POST /message    - Send a message (body: { message: string })",
-      ),
-    );
-    console.log(
-      chalk.dim(
-        "  POST /permission - Approve/reject tool (body: { requestId, approved })",
-      ),
-    );
-    console.log(chalk.dim("  POST /pause      - Pause the current agent run"));
-    console.log(
-      chalk.dim("  GET  /diff       - Get git diff against main branch"),
-    );
-    console.log(
-      chalk.dim("  POST /exit       - Gracefully shut down the server"),
-    );
-    console.log(
-      chalk.dim(
-        `\nServer will shut down after ${timeoutSeconds} seconds of inactivity`,
-      ),
-    );
+  const server = app.listen(port, () => {
+    void (async () => {
+      console.log(chalk.green(`Server started on http://localhost:${port}`));
+      console.log(chalk.dim("Endpoints:"));
+      console.log(chalk.dim("  GET  /state      - Get current agent state"));
+      console.log(
+        chalk.dim(
+          "  POST /message    - Send a message (body: { message: string })",
+        ),
+      );
+      console.log(
+        chalk.dim(
+          "  POST /permission - Approve/reject tool (body: { requestId, approved })",
+        ),
+      );
+      console.log(
+        chalk.dim("  POST /pause      - Pause the current agent run"),
+      );
+      console.log(
+        chalk.dim("  GET  /diff       - Get git diff against main branch"),
+      );
+      console.log(
+        chalk.dim("  POST /exit       - Gracefully shut down the server"),
+      );
+      console.log(
+        chalk.dim(
+          `\nServer will shut down after ${timeoutSeconds} seconds of inactivity`,
+        ),
+      );
 
-    // Run environment install script after server startup
-    runEnvironmentInstallSafe();
+      // Run environment install script after server startup
+      void runEnvironmentInstallSafe();
 
-    // If initial prompt provided, queue it for processing
-    const initialPrompt = prependPrompt(
-      agentFileState?.agentFile?.prompt,
-      actualPrompt,
-    );
+      // If initial prompt provided, queue it for processing
+      const initialPrompt = prependPrompt(
+        agentFileState?.agentFile?.prompt,
+        actualPrompt,
+      );
 
-    if (initialPrompt) {
-      const existingHistory =
-        (() => {
-          try {
-            return services.chatHistory.getHistory();
-          } catch {
-            return state.session.history;
-          }
-        })() ?? [];
+      if (initialPrompt) {
+        const existingHistory =
+          (() => {
+            try {
+              return services.chatHistory.getHistory();
+            } catch {
+              return state.session.history;
+            }
+          })() ?? [];
 
-      if (shouldQueueInitialPrompt(existingHistory, initialPrompt)) {
-        logger.info(chalk.dim("\nProcessing initial prompt..."));
-        await messageQueue.enqueueMessage(initialPrompt);
-        processMessages(state, llmApi);
-      } else {
-        logger.info(
-          chalk.dim(
-            "Skipping initial prompt because existing conversation history was found.",
-          ),
-        );
+        if (shouldQueueInitialPrompt(existingHistory, initialPrompt)) {
+          logger.info(chalk.dim("\nProcessing initial prompt..."));
+          await messageQueue.enqueueMessage(initialPrompt);
+          void processMessages(state, llmApi);
+        } else {
+          logger.info(
+            chalk.dim(
+              "Skipping initial prompt because existing conversation history was found.",
+            ),
+          );
+        }
       }
-    }
+    })();
   });
 
   async function processMessages(state: ServerState, llmApi: any) {
@@ -545,19 +555,24 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       );
       state.serverRunning = false;
       stopStorageSync();
-      server.close(async () => {
-        // Update metadata one final time before exiting (with completion flag)
-        try {
-          const history = services.chatHistory?.getHistory();
-          await updateAgentMetadata({ history, isComplete: true });
-        } catch (err) {
-          logger.debug("Failed to update metadata (non-critical)", err as any);
-        }
+      server.close(() => {
+        void (async () => {
+          // Update metadata one final time before exiting (with completion flag)
+          try {
+            const history = services.chatHistory?.getHistory();
+            await updateAgentMetadata({ history, isComplete: true });
+          } catch (err) {
+            logger.debug(
+              "Failed to update metadata (non-critical)",
+              err as any,
+            );
+          }
 
-        gracefulExit(0).catch((err) => {
-          logger.error(`Graceful exit failed: ${formatError(err)}`);
-          process.exit(1);
-        });
+          gracefulExit(0).catch((err) => {
+            logger.error(`Graceful exit failed: ${formatError(err)}`);
+            process.exit(1);
+          });
+        })();
       });
       if (inactivityChecker) {
         clearInterval(inactivityChecker);
@@ -575,19 +590,21 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       clearInterval(inactivityChecker);
       inactivityChecker = null;
     }
-    server.close(async () => {
-      // Update metadata one final time before exiting (with completion flag)
-      try {
-        const history = services.chatHistory?.getHistory();
-        await updateAgentMetadata({ history, isComplete: true });
-      } catch (err) {
-        logger.debug("Failed to update metadata (non-critical)", err as any);
-      }
+    server.close(() => {
+      void (async () => {
+        // Update metadata one final time before exiting (with completion flag)
+        try {
+          const history = services.chatHistory?.getHistory();
+          await updateAgentMetadata({ history, isComplete: true });
+        } catch (err) {
+          logger.debug("Failed to update metadata (non-critical)", err as any);
+        }
 
-      gracefulExit(0).catch((err) => {
-        logger.error(`Graceful exit failed: ${formatError(err)}`);
-        process.exit(1);
-      });
+        gracefulExit(0).catch((err) => {
+          logger.error(`Graceful exit failed: ${formatError(err)}`);
+          process.exit(1);
+        });
+      })();
     });
   });
 }

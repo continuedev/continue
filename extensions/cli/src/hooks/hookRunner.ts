@@ -1,27 +1,27 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { execFile } from "child_process";
 
 import { logger } from "../util/logger.js";
 
 import { getMatchingHookGroups } from "./hookConfig.js";
-import { MATCHER_FIELD_MAP, NO_MATCHER_EVENTS } from "./types.js";
 import type {
   CommandHookHandler,
-  HookEventName,
   HookEventResult,
   HookExecutionResult,
   HookHandler,
   HookInput,
   HookOutput,
+  HooksConfig,
   HttpHookHandler,
 } from "./types.js";
-import type { HooksConfig } from "./types.js";
+import { MATCHER_FIELD_MAP, NO_MATCHER_EVENTS } from "./types.js";
 
 const DEFAULT_COMMAND_TIMEOUT_SECONDS = 600;
 const DEFAULT_HTTP_TIMEOUT_SECONDS = 30;
 
 function tryParseJson(str: string): HookOutput | null {
   const trimmed = str.trim();
-  if (!trimmed || !trimmed.startsWith("{")) return null;
+  if (!trimmed?.startsWith("{")) return null;
   try {
     return JSON.parse(trimmed) as HookOutput;
   } catch {
@@ -152,7 +152,9 @@ async function executeHttpHook(
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
 
     const response = await fetch(handler.url, {
       method: "POST",
@@ -258,7 +260,7 @@ function getHandlerDedupeKey(handler: HookHandler): string {
 }
 
 function getMatcherValue(input: HookInput): string | undefined {
-  const eventName = input.hook_event_name as HookEventName;
+  const eventName = input.hook_event_name;
 
   if (NO_MATCHER_EVENTS.includes(eventName)) {
     return undefined;

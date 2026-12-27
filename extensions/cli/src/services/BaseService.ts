@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { EventEmitter } from "events";
 
 import { logger } from "../util/logger.js";
@@ -38,7 +39,7 @@ export abstract class BaseService<TState> extends EventEmitter {
       this.currentState = state;
       this.isInitialized = true;
       logger.debug(`${this.serviceName} initialized successfully`, {
-        stateKeys: state ? Object.keys(state as any) : [],
+        stateKeys: state ? Object.keys(state) : [],
         isNowInitialized: this.isInitialized,
       });
       this.emit("initialized", state);

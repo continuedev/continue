@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import chalk from "chalk";
 
 // Track if we're in headless mode (default to false)
@@ -60,15 +61,22 @@ export function warn(message: any, forceLog = false): void {
  * Colored logging helpers that respect headless mode
  */
 export const loggers = {
-  success: (message: string, forceLog = false) =>
-    log(chalk.green(message), forceLog),
-  info: (message: string, forceLog = false) =>
-    log(chalk.blue(message), forceLog),
-  warning: (message: string, forceLog = false) =>
-    log(chalk.yellow(message), forceLog),
-  error: (message: string, forceLog = true) =>
-    error(chalk.red(message), forceLog),
-  debug: (message: string, forceLog = false) =>
-    log(chalk.gray(message), forceLog),
-  command: (message: string) => log(message, true), // Always show command outputs
+  success: (message: string, forceLog = false) => {
+    log(chalk.green(message), forceLog);
+  },
+  info: (message: string, forceLog = false) => {
+    log(chalk.blue(message), forceLog);
+  },
+  warning: (message: string, forceLog = false) => {
+    log(chalk.yellow(message), forceLog);
+  },
+  error: (message: string, forceLog = true) => {
+    error(chalk.red(message), forceLog);
+  },
+  debug: (message: string, forceLog = false) => {
+    log(chalk.gray(message), forceLog);
+  },
+  command: (message: string) => {
+    log(message, true);
+  }, // Always show command outputs
 };

@@ -66,7 +66,9 @@ export function processSlashCommandResult({
   onClear,
 }: ProcessSlashCommandResultOptions): string | null {
   if (result.exit) {
-    import("../../util/exit.js").then(({ gracefulExit }) => gracefulExit(0));
+    void import("../../util/exit.js").then(({ gracefulExit }) =>
+      gracefulExit(0),
+    );
   }
 
   if (result.openMcpSelector) {

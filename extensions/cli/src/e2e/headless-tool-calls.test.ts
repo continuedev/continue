@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import * as http from "http";
 
 import {
@@ -33,9 +34,9 @@ describe("E2E: Headless Mode with Tool Calls", () => {
     mockServer = await setupMockLLMTest(context, {
       customHandler: (req: http.IncomingMessage, res: http.ServerResponse) => {
         // Collect request body first
-        let body = "";
+        let _body = "";
         req.on("data", (chunk) => {
-          body += chunk.toString();
+          _body += chunk.toString();
         });
 
         req.on("end", () => {

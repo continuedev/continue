@@ -1,5 +1,6 @@
-// @ts-ignore
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+/* eslint-disable-next-line @typescript-eslint/ban-ts-comment -- fork: upstream module resolution requires ignoring this import error */
+// @ts-ignore
 import { ChatCompletionTool } from "openai/resources.mjs";
 import { isModelCapable } from "src/utils/modelCapability.js";
 

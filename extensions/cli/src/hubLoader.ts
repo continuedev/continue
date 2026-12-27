@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * Rule/package processing utilities.
  *
@@ -101,6 +102,7 @@ export async function processRule(ruleSpec: string): Promise<string> {
     } catch (error: any) {
       throw new Error(
         `Failed to read rule file "${ruleSpec}": ${error.message}`,
+        { cause: error },
       );
     }
   }

@@ -90,6 +90,7 @@ export const fetchTool: Tool = {
       }
       throw new Error(
         `Error: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     }
   },

@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { useCallback, useEffect, useState } from "react";
 
 import { useServiceContainer } from "../services/ServiceContainerContext.js";
@@ -162,7 +163,9 @@ export function useServices<T extends Record<string, any>>(
 
     // Cleanup
     return () => {
-      listeners.forEach((cleanup) => cleanup());
+      listeners.forEach((cleanup) => {
+        cleanup();
+      });
     };
   }, [serviceNamesKey, container, getServiceStates]);
 

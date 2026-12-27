@@ -1,11 +1,12 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { render } from "ink-testing-library";
 import React from "react";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CONTINUE_CLI_TIPS,
   TipsDisplay,
   shouldShowTip,
-  CONTINUE_CLI_TIPS,
 } from "./TipsDisplay.js";
 
 describe("TipsDisplay", () => {
@@ -120,7 +121,7 @@ describe("CONTINUE_CLI_TIPS", () => {
   });
 
   it("all tips are non-empty strings", () => {
-    CONTINUE_CLI_TIPS.forEach((tip, index) => {
+    CONTINUE_CLI_TIPS.forEach((tip, _index) => {
       expect(typeof tip).toBe("string");
       expect(tip.trim().length).toBeGreaterThan(0);
     });

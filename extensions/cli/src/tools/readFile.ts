@@ -139,6 +139,7 @@ export const readFileTool: Tool = {
         `Error reading file: ${
           error instanceof Error ? error.message : String(error)
         }`,
+        { cause: error },
       );
     }
   },

@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import * as fs from "fs/promises";
 import * as path from "path";
 
@@ -50,7 +51,7 @@ describe("E2E: Resume Flag", () => {
     // Ensure session directory exists
     try {
       await fs.mkdir(sessionDir, { recursive: true });
-    } catch (error) {
+    } catch (_error) {
       // Directory already exists, continue
     }
 
@@ -125,7 +126,7 @@ describe("E2E: Resume Flag", () => {
 
     // Create new server with dynamic response
     mockServer = await setupMockLLMTest(context, {
-      response: (prompt: string) => {
+      response: (_prompt: string) => {
         responseCount++;
         if (responseCount === 1) {
           return "First response";
@@ -156,19 +157,14 @@ describe("E2E: Resume Flag", () => {
     // Ensure session directory exists
     try {
       await fs.mkdir(sessionDir, { recursive: true });
-    } catch (error) {
+    } catch (_error) {
       // Directory already exists, continue
     }
 
-    let sessionFiles = (await fs.readdir(sessionDir)).filter(
+    const sessionFiles = (await fs.readdir(sessionDir)).filter(
       (f) => f.endsWith(".json") && f !== "sessions.json",
     );
     expect(sessionFiles).toHaveLength(1);
-
-    let sessionFile = sessionFiles[0];
-    let sessionPath = path.join(sessionDir, sessionFile);
-    let sessionContent = await fs.readFile(sessionPath, "utf-8");
-    let sessionData = JSON.parse(sessionContent);
 
     // Resume and add a new message with the SAME session ID
     const resumeResult = await runCLI(context, {
@@ -194,13 +190,16 @@ describe("E2E: Resume Flag", () => {
     expect(mockServer.requests).toHaveLength(2);
 
     // Check that the session file contains both messages
-    sessionFiles = (await fs.readdir(sessionDir)).filter(
+    const updatedSessionFiles = (await fs.readdir(sessionDir)).filter(
       (f) => f.endsWith(".json") && f !== "sessions.json",
     );
-    sessionFile = sessionFiles[0];
-    sessionPath = path.join(sessionDir, sessionFile);
-    sessionContent = await fs.readFile(sessionPath, "utf-8");
-    sessionData = JSON.parse(sessionContent);
+    const updatedSessionFile = updatedSessionFiles[0];
+    const updatedSessionPath = path.join(sessionDir, updatedSessionFile);
+    const updatedSessionContent = await fs.readFile(
+      updatedSessionPath,
+      "utf-8",
+    );
+    const sessionData = JSON.parse(updatedSessionContent);
 
     const userMessages = sessionData.history.filter(
       (msg: any) => msg.message?.role === "user",

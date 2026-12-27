@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ToolPermissionManager } from "./permissionManager.js";
 import { ToolCallRequest } from "./types.js";
 
@@ -138,7 +139,7 @@ describe("ToolPermissionManager", () => {
           resolve();
         });
 
-        manager.requestPermission(toolCall);
+        void manager.requestPermission(toolCall);
       });
     });
 
@@ -155,7 +156,7 @@ describe("ToolPermissionManager", () => {
           resolve();
         });
 
-        const promise = manager.requestPermission(toolCall);
+        const _promise = void manager.requestPermission(toolCall);
         const requestId = manager.getPendingRequestIds()[0];
         manager.approveRequest(requestId);
       });
@@ -174,7 +175,7 @@ describe("ToolPermissionManager", () => {
           resolve();
         });
 
-        const promise = manager.requestPermission(toolCall);
+        const _promise = void manager.requestPermission(toolCall);
         const requestId = manager.getPendingRequestIds()[0];
         manager.rejectRequest(requestId);
       });

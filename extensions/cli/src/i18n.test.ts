@@ -1,3 +1,5 @@
+// File name: i18n.test.ts
+// © 2026 Schwarzemona All rights reserved.
 import { detectLang, resetLangCache, t } from "./i18n.js";
 
 describe("i18n", () => {

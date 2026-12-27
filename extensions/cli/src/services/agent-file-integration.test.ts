@@ -180,7 +180,7 @@ describe("Agent file Integration Tests", () => {
       // Test that ConfigService processes the agent file model
       const baseOptions = {}; // No --model flag
 
-      const { injected, additional } =
+      const { injected, additional: _additional } =
         configService.getAdditionalBlocksFromOptions(
           baseOptions,
           agentFileState,
@@ -219,7 +219,7 @@ describe("Agent file Integration Tests", () => {
 
       // Should not have processed any models
       expect(injected).toHaveLength(0);
-      expect(additional.models || []).toHaveLength(0);
+      expect(additional.models ?? []).toHaveLength(0);
     });
 
     it("should process both --model flag and agent file model", async () => {
@@ -242,7 +242,7 @@ describe("Agent file Integration Tests", () => {
       // Test that --model flag and agent file model are both processed
       const baseOptions = { model: ["user-specified-model"] }; // User specified --model
 
-      const { injected, additional } =
+      const { injected, additional: _additional } =
         configService.getAdditionalBlocksFromOptions(
           baseOptions,
           agentFileService.getState(),
@@ -270,7 +270,7 @@ describe("Agent file Integration Tests", () => {
 
       const baseOptions = {};
 
-      const { injected, additional } =
+      const { injected, additional: _additional } =
         configService.getAdditionalBlocksFromOptions(
           baseOptions,
           agentFileStateWithRules,
@@ -483,7 +483,7 @@ describe("Agent file Integration Tests", () => {
       const baseOptions = {};
       const agentFileState = agentFileService.getState();
 
-      const { injected, additional } =
+      const { injected: _injected, additional } =
         configService.getAdditionalBlocksFromOptions(
           baseOptions,
           agentFileState,
@@ -518,7 +518,7 @@ describe("Agent file Integration Tests", () => {
       const baseOptions = {};
       const agentFileState = agentFileService.getState();
 
-      const { injected, additional } =
+      const { injected: _injected, additional } =
         configService.getAdditionalBlocksFromOptions(
           baseOptions,
           agentFileState,
@@ -560,7 +560,7 @@ describe("Agent file Integration Tests", () => {
 
       const baseOptions = {};
 
-      const { injected, additional } =
+      const { injected: _injected, additional } =
         configService.getAdditionalBlocksFromOptions(
           baseOptions,
           agentFileStateWithoutPrompt,
@@ -593,7 +593,7 @@ describe("Agent file Integration Tests", () => {
       const agentFileState = agentFileService.getState();
 
       // Process options with ConfigService
-      const { injected, additional } =
+      const { injected: _injected, additional } =
         configService.getAdditionalBlocksFromOptions(
           baseOptions,
           agentFileState,
@@ -635,7 +635,7 @@ describe("Agent file Integration Tests", () => {
       const baseOptions = { prompt: ["Tell me about TypeScript"] };
 
       // Process with ConfigService
-      const { injected, additional } =
+      const { injected: _injected, additional } =
         configService.getAdditionalBlocksFromOptions(
           baseOptions,
           agentFileState,
@@ -729,7 +729,7 @@ describe("Agent file Integration Tests", () => {
 
       const baseOptions = {};
 
-      const { injected, additional } =
+      const { injected, additional: _additional } =
         configService.getAdditionalBlocksFromOptions(
           baseOptions,
           agentFileStateWithTools,
@@ -785,7 +785,7 @@ describe("Agent file Integration Tests", () => {
 
       const baseOptions = {};
 
-      const { injected, additional } =
+      const { injected, additional: _additional } =
         configService.getAdditionalBlocksFromOptions(
           baseOptions,
           agentFileStateWithDuplicateTools,

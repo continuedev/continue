@@ -46,7 +46,7 @@ export interface ServiceEvents {
  * Core service types
  */
 export interface AuthServiceState {
-  authConfig: AuthConfig | null;
+  authConfig: AuthConfig;
   isAuthenticated: boolean;
   organizationId?: string;
 }
@@ -60,7 +60,7 @@ export interface ModelServiceState {
   llmApi: BaseLlmApi | null;
   model: ModelConfig | null;
   assistant: AssistantUnrolled | null;
-  authConfig: AuthConfig | null;
+  authConfig: AuthConfig;
 }
 
 export type MCPServerStatus = "idle" | "connecting" | "connected" | "error";

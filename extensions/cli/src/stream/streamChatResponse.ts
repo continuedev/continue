@@ -89,7 +89,9 @@ function refreshChatHistoryFromService(
       if (!isCompacting) {
         return chatHistorySvc.getHistory();
       }
-    } catch {}
+    } catch {
+      /* noop */
+    }
   }
   return chatHistory;
 }
@@ -153,7 +155,7 @@ function processChunk(options: ProcessChunkOptions): {
     isHeadless,
   } = options;
   // Safety check: ensure chunk has the expected structure
-  if (!chunk.choices || !chunk.choices[0]) {
+  if (!chunk.choices?.[0]) {
     return { aiResponse, shouldContinue: true };
   }
 
@@ -196,7 +198,7 @@ interface ProcessStreamingResponseOptions {
 }
 
 // Process a single streaming response and return whether we need to continue
-// eslint-disable-next-line max-statements
+
 export async function processStreamingResponse(
   options: ProcessStreamingResponseOptions,
 ): Promise<{
@@ -270,7 +272,7 @@ export async function processStreamingResponse(
       messageCount: chatHistory.length,
       toolCount: tools?.length || 0,
     });
-    return await chatCompletionStreamWithBackoff(
+    return chatCompletionStreamWithBackoff(
       llmApi,
       {
         model: model.model,
@@ -284,7 +286,6 @@ export async function processStreamingResponse(
   };
 
   let aiResponse = "";
-  let finalContent = "";
   const toolCallsMap = new Map<string, ToolCall>();
   const indexToIdMap = new Map<number, string>(); // Track index to ID mapping
   let firstTokenTime: number | null = null;
@@ -378,6 +379,7 @@ export async function processStreamingResponse(
           `Context length exceeded: ${error}`,
           `コンテキスト長を超えています: ${error}`,
         ),
+        { cause: error },
       );
     }
 
@@ -401,11 +403,11 @@ export async function processStreamingResponse(
   });
 
   // Always preserve the content - it should be displayed regardless of tool calls
-  finalContent = aiResponse;
+  const finalContent = aiResponse;
 
   return {
     content: aiResponse,
-    finalContent: finalContent,
+    finalContent,
     toolCalls: validToolCalls,
     shouldContinue: validToolCalls.length > 0,
     usage: fullUsage,
@@ -413,7 +415,7 @@ export async function processStreamingResponse(
 }
 
 // Main function that handles the conversation loop
-// eslint-disable-next-line max-params
+
 export async function streamChatResponse(
   chatHistory: ChatHistoryItem[],
   model: ModelConfig,

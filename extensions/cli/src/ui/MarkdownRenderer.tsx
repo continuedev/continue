@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Text } from "ink";
 import React from "react";
 
@@ -130,18 +131,19 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
         const regex = new RegExp(pattern.regex.source, pattern.regex.flags);
 
         while ((match = regex.exec(text)) !== null) {
+          const currentMatch = match;
           // Skip if this match is inside a code block
           const isInCodeBlock = codeBlocks.some(
             (block) =>
-              match!.index >= block.index &&
-              match!.index < block.index + block.length,
+              currentMatch.index >= block.index &&
+              currentMatch.index < block.index + block.length,
           );
 
           if (!isInCodeBlock) {
             allMatches.push({
-              index: match.index,
-              length: match[0].length,
-              content: match[2] || match[1], // Use second capture group for headings, first for others
+              index: currentMatch.index,
+              length: currentMatch[0].length,
+              content: currentMatch[2] || currentMatch[1], // Use second capture group for headings, first for others
               render: pattern.render,
             });
           }
@@ -149,15 +151,22 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
       });
 
       // Combine code blocks and other matches
-      const combinedMatches: Array<{
-        index: number;
-        length: number;
-        type: "code" | "other";
-        content?: string;
-        render?: (content: string, key: string) => React.ReactNode;
-        language?: string;
-        code?: string;
-      }> = [
+      type Match =
+        | {
+            index: number;
+            length: number;
+            type: "code";
+            language?: string;
+            code: string;
+          }
+        | {
+            index: number;
+            length: number;
+            type: "other";
+            content: string;
+            render: (content: string, key: string) => React.ReactNode;
+          };
+      const combinedMatches: Match[] = [
         ...codeBlocks.map((block) => ({
           index: block.index,
           length: block.length,
@@ -178,7 +187,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
       combinedMatches.sort((a, b) => a.index - b.index);
 
       // Process matches, avoiding overlaps
-      const processedMatches: typeof combinedMatches = [];
+      const processedMatches: Match[] = [];
       for (const match of combinedMatches) {
         const overlaps = processedMatches.some(
           (processed) =>
@@ -203,8 +212,8 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
         // Add the formatted match
         if (match.type === "code") {
           const highlightedCode = highlightCode(
-            match.code!,
-            match.language!,
+            match.code,
+            match.language,
             theme,
           );
           parts.push(
@@ -212,7 +221,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
           );
         } else {
           parts.push(
-            match.render!(match.content!, `format-${idx}-${match.index}`),
+            match.render(match.content, `format-${idx}-${match.index}`),
           );
         }
 

@@ -66,6 +66,7 @@ export const listFilesTool: Tool = {
         `Error listing files: ${
           error instanceof Error ? error.message : String(error)
         }`,
+        { cause: error },
       );
     }
   },

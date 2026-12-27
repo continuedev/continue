@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { execSync } from "child_process";
 
 import { logger } from "../../util/logger.js";
@@ -84,7 +85,7 @@ export function computeDiffContext(baseBranch?: string): DiffContext {
   }
 
   // Get changed file list
-  let changedFiles: string[] = [];
+  let changedFiles: string[];
   try {
     const fileList = execSync(`git diff --name-only ${mergeBase}`, {
       encoding: "utf-8",
@@ -96,7 +97,7 @@ export function computeDiffContext(baseBranch?: string): DiffContext {
   }
 
   // Get diff stat
-  let stat = "";
+  let stat: string;
   try {
     stat = execSync(`git diff --stat ${mergeBase}`, {
       encoding: "utf-8",

@@ -219,9 +219,9 @@ function countParameterFieldTokens(
   }
 
   let tokens = 0;
-  const fieldType = fields["type"];
-  const fieldDesc = fields["description"];
-  const fieldEnum = fields["enum"];
+  const fieldType = fields.type;
+  const fieldDesc = fields.description;
+  const fieldEnum = fields.enum;
 
   if (fieldType && typeof fieldType === "string") {
     tokens += 2; // Structure overhead for type

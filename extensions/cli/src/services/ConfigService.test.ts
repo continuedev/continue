@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import {
   decodePackageIdentifier,
   mergeUnrolledAssistants,
@@ -10,7 +11,7 @@ import * as configLoader from "../configLoader.js";
 
 import { ConfigService } from "./ConfigService.js";
 import { serviceContainer } from "./ServiceContainer.js";
-import { ToolPermissionServiceState } from "./ToolPermissionService.js";
+
 import { AgentFileServiceState, SERVICE_NAMES } from "./types.js";
 vi.mock("../auth/workos.js");
 vi.mock("../configLoader.js", () => ({
@@ -58,8 +59,8 @@ describe("ConfigService", () => {
     service = new ConfigService();
 
     // Setup mocks
-    vi.mocked(mergeUnrolledAssistants).mockReturnValue(mockConfig as any);
-    vi.mocked(decodePackageIdentifier).mockImplementation((id) => ({
+    vi.mocked(mergeUnrolledAssistants).mockReturnValue(mockConfig);
+    vi.mocked(decodePackageIdentifier).mockImplementation((_id) => ({
       uriType: "slug",
       fullSlug: {
         ownerSlug: "owner",
@@ -81,7 +82,7 @@ describe("ConfigService", () => {
   describe("State Management", () => {
     test("should initialize with config from path", async () => {
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
-        config: mockConfig as any,
+        config: mockConfig,
         source: { type: "cli-flag", path: "/path/to/config.yaml" } as any,
       });
 
@@ -93,7 +94,7 @@ describe("ConfigService", () => {
       });
 
       expect(state).toEqual({
-        config: mockConfig as any,
+        config: mockConfig,
         configPath: "/path/to/config.yaml",
       });
       expect(vi.mocked(mergeUnrolledAssistants)).toHaveBeenCalledWith(
@@ -110,7 +111,7 @@ describe("ConfigService", () => {
 
     test("should initialize with undefined config path", async () => {
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
-        config: mockConfig as any,
+        config: mockConfig,
         source: { type: "remote-default-config" } as any,
       });
 
@@ -122,14 +123,14 @@ describe("ConfigService", () => {
       });
 
       expect(state).toEqual({
-        config: mockConfig as any,
+        config: mockConfig,
         configPath: undefined,
       });
     });
 
     test("should inject rules into config using mergeUnrolledAssistants", async () => {
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
-        config: mockConfig as any,
+        config: mockConfig,
         source: { type: "cli-flag", path: "/config.yaml" } as any,
       });
 
@@ -168,7 +169,7 @@ describe("ConfigService", () => {
     test("should switch to new configuration", async () => {
       // Initialize first
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
-        config: mockConfig as any,
+        config: mockConfig,
         source: { type: "cli-flag", path: "/old.yaml" } as any,
       });
       await service.doInitialize({
@@ -179,7 +180,7 @@ describe("ConfigService", () => {
       });
 
       // Switch to new config
-      const newConfig = { ...mockConfig, name: "new-assistant" } as any;
+      const newConfig = { ...mockConfig, name: "new-assistant" };
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
         config: newConfig,
         source: { type: "cli-flag", path: "/new.yaml" } as any,
@@ -227,7 +228,7 @@ describe("ConfigService", () => {
     test("should reload current configuration", async () => {
       // Initialize with a config
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
-        config: mockConfig as any,
+        config: mockConfig,
         source: { type: "cli-flag", path: "/config.yaml" } as any,
       });
       await service.doInitialize({
@@ -238,7 +239,7 @@ describe("ConfigService", () => {
       });
 
       // Modify mock to return updated config
-      const updatedConfig = { ...mockConfig, name: "updated-assistant" } as any;
+      const updatedConfig = { ...mockConfig, name: "updated-assistant" };
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
         config: updatedConfig,
         source: { type: "cli-flag", path: "/config.yaml" } as any,
@@ -260,7 +261,7 @@ describe("ConfigService", () => {
     test("should throw error if no config path available", async () => {
       // Initialize without config path
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
-        config: mockConfig as any,
+        config: mockConfig,
         source: { type: "remote-default-config" } as any,
       });
       await service.doInitialize({
@@ -284,7 +285,7 @@ describe("ConfigService", () => {
     test("should update config path and reload dependent services", async () => {
       // Initialize service first
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
-        config: mockConfig as any,
+        config: mockConfig,
         source: { type: "cli-flag", path: "/old.yaml" } as any,
       });
       await service.doInitialize({
@@ -301,10 +302,10 @@ describe("ConfigService", () => {
         .mockResolvedValueOnce(mockAgentFileState)
         .mockResolvedValueOnce({
           isHeadless: false,
-        } as ToolPermissionServiceState);
+        });
 
       // Mock new config load
-      const newConfig = { ...mockConfig, name: "new-assistant" } as any;
+      const newConfig = { ...mockConfig, name: "new-assistant" };
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
         config: newConfig,
         source: { type: "cli-flag", path: "/new.yaml" } as any,
@@ -438,7 +439,7 @@ describe("ConfigService", () => {
   describe("Event Emission", () => {
     test("should emit stateChanged when switching config", async () => {
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
-        config: mockConfig as any,
+        config: mockConfig,
         source: { type: "cli-flag", path: "/old.yaml" } as any,
       });
       await service.doInitialize({
@@ -451,7 +452,7 @@ describe("ConfigService", () => {
       const listener = vi.fn();
       service.on("stateChanged", listener);
 
-      const newConfig = { ...mockConfig, name: "new-assistant" } as any;
+      const newConfig = { ...mockConfig, name: "new-assistant" };
       vi.mocked(configLoader.loadConfiguration).mockResolvedValue({
         config: newConfig,
         source: { type: "cli-flag", path: "/new.yaml" } as any,

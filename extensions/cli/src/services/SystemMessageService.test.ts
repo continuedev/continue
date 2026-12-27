@@ -1,9 +1,7 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SystemMessageService } from "./SystemMessageService.js";
-
-import { services } from "./index.js";
-const toolPermissionService = services.toolPermissions;
 
 // Mock the systemMessage module
 vi.mock("../systemMessage.js", () => ({

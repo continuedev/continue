@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Box, Text } from "ink";
 import React, { useEffect, useState } from "react";
 
@@ -143,7 +144,9 @@ export function ResourceDebugDetails({ visible }: { visible: boolean }) {
     updateData();
     const intervalId = setInterval(updateData, 3000);
 
-    return () => clearInterval(intervalId);
+    return () => {
+      clearInterval(intervalId);
+    };
   }, [visible]);
 
   if (!visible || !summary) {

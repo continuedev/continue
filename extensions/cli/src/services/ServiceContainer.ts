@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { EventEmitter } from "events";
 
 import { logger } from "../util/logger.js";
@@ -140,7 +141,7 @@ export class ServiceContainer extends EventEmitter {
 
     try {
       // Load dependencies first
-      const deps = this.dependencies.get(serviceName) || [];
+      const deps = this.dependencies.get(serviceName) ?? [];
       await Promise.all(deps.map((dep) => this.load(dep)));
 
       // Load the service
@@ -170,14 +171,18 @@ export class ServiceContainer extends EventEmitter {
 
     // Reset this service and all dependents to ensure fresh reload
     this.resetService(serviceName);
-    dependents.forEach((dep) => this.resetService(dep));
+    dependents.forEach((dep) => {
+      this.resetService(dep);
+    });
 
     // Now reload ALL services that were reset, starting with the root service
     // This ensures proper dependency order and that all dependents get reloaded
     const allToReload = [serviceName, ...dependents];
 
     // Reset ALL services first to ensure clean state
-    allToReload.forEach((name) => this.resetService(name));
+    allToReload.forEach((name) => {
+      this.resetService(name);
+    });
 
     // Load all services in dependency order - starting with the root service
     // will naturally load its dependents when they're requested
@@ -279,7 +284,7 @@ export class ServiceContainer extends EventEmitter {
    * Private helper methods
    */
   private setServiceState(serviceName: string, state: ServiceState): void {
-    const current = this.services.get(serviceName) || {
+    const current = this.services.get(serviceName) ?? {
       value: null,
       state: "idle",
       error: null,

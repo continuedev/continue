@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import {
   isRunningInWsl,
   runTerminalCommandTool,
@@ -73,7 +74,7 @@ describe("runTerminalCommandTool", () => {
     it("should handle non-existent commands", async () => {
       const command = "definitely-not-a-real-command-xyz123";
 
-      await expect(runTerminalCommandTool.run({ command })).rejects.toMatch(
+      await expect(runTerminalCommandTool.run({ command })).rejects.toThrow(
         /Error \(exit code|Command timed out|not found|not recognized/,
       );
     });

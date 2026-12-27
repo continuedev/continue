@@ -96,6 +96,7 @@ export class AgentFileService
           `Failed to load agent from ${agentPath}: ${getErrorString(e)}`,
           `エージェントを ${agentPath} から読み込めませんでした: ${getErrorString(e)}`,
         ),
+        { cause: e },
       );
     }
   }

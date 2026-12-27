@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { AssistantUnrolled, ModelConfig } from "@continuedev/config-yaml";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -31,23 +32,23 @@ describe("ModelService", () => {
           name: "GPT-4",
           apiKey: "test-key",
           roles: ["chat"],
-        } as ModelConfig,
+        },
         {
           provider: "anthropic",
           model: "claude-3",
           name: "Claude 3",
           apiKey: "test-key",
           roles: ["chat"],
-        } as ModelConfig,
+        },
         {
           provider: "openai",
           model: "gpt-3.5",
           name: "GPT-3.5",
           apiKey: "test-key",
           roles: ["embed"],
-        } as ModelConfig,
+        },
       ],
-    } as AssistantUnrolled;
+    };
 
     mockAuthConfig = null;
   });
@@ -205,7 +206,7 @@ describe("ModelService", () => {
 
       vi.mocked(config.getLlmApi).mockReturnValue([
         mockLlmApi as any,
-        assistantWithUndefinedRoles.models![0] as ModelConfig,
+        assistantWithUndefinedRoles.models[0] as ModelConfig,
       ]);
       await service.initialize(assistantWithUndefinedRoles, mockAuthConfig);
 
@@ -358,7 +359,7 @@ describe("ModelService", () => {
       const errorListener = vi.fn();
       service.on("error", errorListener);
 
-      vi.mocked(config.createLlmApi).mockReturnValue(null as any);
+      vi.mocked(config.createLlmApi).mockReturnValue(null);
 
       await expect(service.switchModel(1)).rejects.toThrow(
         "Failed to initialize LLM",

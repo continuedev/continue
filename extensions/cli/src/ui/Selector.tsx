@@ -136,7 +136,7 @@ export function Selector<T extends SelectorOption>({
         {options.map((option, index) => {
           const isSelected = index === selectedIndex;
           const isCurrent = currentId === option.id;
-          const render = renderOption || defaultRenderOption;
+          const render = renderOption ?? defaultRenderOption;
 
           return (
             <Box key={option.id}>{render(option, isSelected, isCurrent)}</Box>

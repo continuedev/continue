@@ -93,7 +93,7 @@ describe("streamChatResponse - Mode Switch During Streaming", () => {
     // This test demonstrates that the fix prevents the original race condition
 
     // Mock a multi-turn conversation scenario
-    const mockLlmApi = {
+    const _mockLlmApi = {
       chatCompletions: {
         create: vi.fn().mockImplementation(() => {
           // Return a mock stream that would trigger multiple iterations
@@ -145,12 +145,12 @@ describe("streamChatResponse - Mode Switch During Streaming", () => {
       },
     };
 
-    const mockModel = {
+    const _mockModel = {
       model: "gpt-4",
       defaultCompletionOptions: {},
     };
 
-    const abortController = new AbortController();
+    const _abortController = new AbortController();
 
     // Start in normal mode - tools should include Write
     const initialTools = await getRequestTools(false);

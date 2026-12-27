@@ -15,7 +15,7 @@ global.fetch = vi
       return {
         ok: true,
         status: 200,
-        json: async () => ({
+        json: () => ({
           configResult: {
             config: {
               name: "Default Config",

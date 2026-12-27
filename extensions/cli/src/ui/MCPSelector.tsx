@@ -248,47 +248,49 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
 
   const maxIndex = Math.max(0, items.length - 1);
 
-  useInput(async (input, key) => {
-    // Always allow escape/Ctrl+C so users can cancel even when loading
-    if (key.escape || (key.ctrl && input === "c")) {
-      handleBack();
-      return;
-    }
-
-    if (isLoading) return;
-
-    if (key.upArrow) {
-      setSelectedIndex(selectedIndex <= 0 ? maxIndex : selectedIndex - 1);
-      return;
-    }
-
-    if (key.downArrow) {
-      setSelectedIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
-      return;
-    }
-
-    if (key.return) {
-      const selectedItem = items[selectedIndex];
-      if (!selectedItem) return;
-
-      setIsLoading(true);
-      setMessage(null);
-
-      try {
-        switch (menuState) {
-          case "main":
-            await handleMainMenuSelect(selectedItem.value);
-            break;
-          case "server-detail":
-            await handleServerAction(selectedItem.value);
-            break;
-        }
-      } catch (error: any) {
-        setMessage(`${t("Error:", "エラー:")} ${error.message}`);
-      } finally {
-        setIsLoading(false);
+  useInput((input, key) => {
+    void (async () => {
+      // Always allow escape/Ctrl+C so users can cancel even when loading
+      if (key.escape || (key.ctrl && input === "c")) {
+        handleBack();
+        return;
       }
-    }
+
+      if (isLoading) return;
+
+      if (key.upArrow) {
+        setSelectedIndex(selectedIndex <= 0 ? maxIndex : selectedIndex - 1);
+        return;
+      }
+
+      if (key.downArrow) {
+        setSelectedIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
+        return;
+      }
+
+      if (key.return) {
+        const selectedItem = items[selectedIndex];
+        if (!selectedItem) return;
+
+        setIsLoading(true);
+        setMessage(null);
+
+        try {
+          switch (menuState) {
+            case "main":
+              await handleMainMenuSelect(selectedItem.value);
+              break;
+            case "server-detail":
+              await handleServerAction(selectedItem.value);
+              break;
+          }
+        } catch (error: any) {
+          setMessage(`${t("Error:", "エラー:")} ${error.message}`);
+        } finally {
+          setIsLoading(false);
+        }
+      }
+    })();
   });
 
   const handleMainMenuSelect = async (value: string) => {
@@ -310,7 +312,7 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
         await mcpService?.shutdownConnections();
         setMessage(t("All servers stopped", "全サーバーを停止しました"));
         break;
-      case "explore-mcp-servers":
+      case "explore-mcp-servers": {
         // Open the MCP servers hub in the default browser
         const open = (await import("open")).default;
         await open("https://continue.dev/hub?type=mcpServers");
@@ -321,6 +323,7 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
           ),
         );
         break;
+      }
       case "back":
         onCancel();
         return;

@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { services } from "../services/index.js";
@@ -5,7 +6,7 @@ const toolPermissionService = services.toolPermissions;
 describe("UserInput Keyboard Shortcuts", () => {
   beforeEach(() => {
     // Reset to normal mode for each test
-    toolPermissionService.initialize({});
+    void toolPermissionService.initialize({});
   });
 
   describe("mode cycling logic", () => {

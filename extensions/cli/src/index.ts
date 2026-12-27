@@ -7,6 +7,8 @@ import "./silence-dotenv.js";
 // MUST be after silence-dotenv.js - intercepts console/stdout/stderr before any dependencies load
 import "./init.js";
 
+import { inspect } from "util";
+
 import { Command } from "commander";
 
 import { chat } from "./commands/chat.js";
@@ -65,33 +67,35 @@ export function enableSigintHandler() {
   // Remove all existing SIGINT listeners first
   process.removeAllListeners("SIGINT");
 
-  process.on("SIGINT", async () => {
-    const now = Date.now();
-    const timeSinceLastCtrlC = now - lastCtrlCTime;
+  process.on("SIGINT", () => {
+    void (async () => {
+      const now = Date.now();
+      const timeSinceLastCtrlC = now - lastCtrlCTime;
 
-    if (timeSinceLastCtrlC <= 1000 && lastCtrlCTime !== 0) {
-      // Second Ctrl+C within 1 second - exit
-      showExitMessage = false;
-      if (tuiUnmount) {
-        tuiUnmount();
-      }
-      await gracefulExit(0);
-    } else {
-      // First Ctrl+C or too much time elapsed - show exit message
-      lastCtrlCTime = now;
-      showExitMessage = true;
-      if (exitMessageCallback) {
-        exitMessageCallback();
-      }
-
-      // Hide message after 1 second
-      setTimeout(() => {
+      if (timeSinceLastCtrlC <= 1000 && lastCtrlCTime !== 0) {
+        // Second Ctrl+C within 1 second - exit
         showExitMessage = false;
+        if (tuiUnmount) {
+          tuiUnmount();
+        }
+        await gracefulExit(0);
+      } else {
+        // First Ctrl+C or too much time elapsed - show exit message
+        lastCtrlCTime = now;
+        showExitMessage = true;
         if (exitMessageCallback) {
           exitMessageCallback();
         }
-      }, 1000);
-    }
+
+        // Hide message after 1 second
+        setTimeout(() => {
+          showExitMessage = false;
+          if (exitMessageCallback) {
+            exitMessageCallback();
+          }
+        }, 1000);
+      }
+    })();
   });
 }
 
@@ -128,7 +132,7 @@ process.on("unhandledRejection", (reason, promise) => {
 
   // Extract useful information from the reason
   const errorDetails = {
-    promiseString: String(promise),
+    promiseString: inspect(promise),
     reasonType: typeof reason,
     reasonConstructor: reason?.constructor?.name,
   };
@@ -169,8 +173,8 @@ process.on("uncaughtException", (error) => {
 });
 
 // keyboard interruption handler for non-TUI flows
-process.on("SIGINT", async () => {
-  await gracefulExit(130);
+process.on("SIGINT", () => {
+  void gracefulExit(130);
 });
 
 const program = new Command();
@@ -254,7 +258,7 @@ addCommonOptions(program)
 
         // We have piped input but want to use TUI mode
         // Store a flag to pass custom stdin to TUI
-        (options as any).hasPipedInput = true;
+        options.hasPipedInput = true;
       }
     }
 
@@ -490,7 +494,7 @@ export async function runCli(): Promise<void> {
     process.exit(1);
   }
 
-  process.on("SIGTERM", async () => {
-    await gracefulExit(0);
+  process.on("SIGTERM", () => {
+    void gracefulExit(0);
   });
 }

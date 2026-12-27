@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { execSync, fork } from "child_process";
 
 import chalk from "chalk";
@@ -208,9 +209,12 @@ async function mountProgressUI(
   const { render } = await import("ink");
   const instance = render(React.createElement(ReviewProgress, props));
   return {
-    rerender: () =>
-      instance.rerender(React.createElement(ReviewProgress, props)),
-    unmount: () => instance.unmount(),
+    rerender: () => {
+      instance.rerender(React.createElement(ReviewProgress, props));
+    },
+    unmount: () => {
+      instance.unmount();
+    },
   };
 }
 

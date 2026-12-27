@@ -9,7 +9,6 @@ import {
   type MockedFunction,
 } from "vitest";
 
-import type { ConfigServiceState } from "./services/types.js";
 import { handleSlashCommands } from "./slashCommands.js";
 
 // Mock the services
@@ -133,7 +132,7 @@ describe("slashCommands", () => {
       ).mockReturnValue({
         config: null,
         configPath: "/test/config.yaml",
-      } as ConfigServiceState);
+      });
 
       const result = await handleSlashCommands("/info", mockAssistant);
 
@@ -155,7 +154,7 @@ describe("slashCommands", () => {
       ).mockReturnValue({
         config: null,
         configPath: undefined,
-      } as ConfigServiceState);
+      });
 
       const result = await handleSlashCommands("/info", mockAssistant);
 
@@ -175,7 +174,7 @@ describe("slashCommands", () => {
       ).mockReturnValue({
         config: null,
         configPath: "/custom/config.yaml",
-      } as ConfigServiceState);
+      });
 
       const result = await handleSlashCommands("/info", mockAssistant);
 
@@ -223,7 +222,7 @@ describe("slashCommands", () => {
       ).mockReturnValue({
         config: null,
         configPath: undefined,
-      } as ConfigServiceState);
+      });
 
       const result = await handleSlashCommands("/info", mockAssistant);
 

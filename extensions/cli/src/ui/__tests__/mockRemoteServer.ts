@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Server } from "http";
 
 import express from "express";
@@ -21,7 +22,7 @@ export class MockRemoteServer {
   constructor(config: MockRemoteServerConfig = {}) {
     this.app = express();
     this.app.use(express.json());
-    this.responses = config.responses || ["Mock response"];
+    this.responses = config.responses ?? ["Mock response"];
     this.setupRoutes();
   }
 
@@ -76,7 +77,7 @@ export class MockRemoteServer {
         success: true,
       });
 
-      this.stop();
+      void this.stop();
     });
   }
 

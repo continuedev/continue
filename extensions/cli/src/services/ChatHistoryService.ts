@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem, ToolStatus } from "core/index.js";
 import { createHistoryItem } from "core/util/messageConversion.js";
 
@@ -186,7 +187,7 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
             arguments: rawArgStr,
           },
         },
-        status: "generated" as ToolStatus,
+        status: "generated",
         parsedArgs,
       };
     });
@@ -465,14 +466,16 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
 
   undo(): void {
     if (!this.canUndo()) return;
-    const prev = this.past.pop()!;
+    const prev = this.past.pop();
+    if (!prev) return;
     this.future.push([...this.currentState.history]);
     this.setHistoryInternal(prev, { recordUndo: false });
   }
 
   redo(): void {
     if (!this.canRedo()) return;
-    const next = this.future.pop()!;
+    const next = this.future.pop();
+    if (!next) return;
     this.past.push([...this.currentState.history]);
     this.setHistoryInternal(next, { recordUndo: false });
   }

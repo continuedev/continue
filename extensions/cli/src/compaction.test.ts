@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem } from "core/index.js";
@@ -21,13 +22,13 @@ describe("compaction", () => {
     name: "test-model",
     provider: "test",
     model: "test-model",
-  } as ModelConfig;
+  };
 
-  const claudeModel: ModelConfig = {
+  const _claudeModel: ModelConfig = {
     name: "claude-3-5-sonnet",
     provider: "anthropic",
     model: "claude-3-5-sonnet-20241022",
-  } as ModelConfig;
+  };
 
   const mockLlmApi = {} as BaseLlmApi;
 
@@ -626,7 +627,7 @@ describe("compaction", () => {
     });
 
     it("getHistoryForLLM should always include system message if it exists at index 0", () => {
-      const systemMessage: ChatHistoryItem = {
+      const _systemMessage: ChatHistoryItem = {
         message: {
           role: "system",
           content: "System",

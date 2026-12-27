@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import {
   AUTO_MODE_POLICIES,
   PLAN_MODE_POLICIES,
@@ -121,10 +122,12 @@ export class ToolPermissionService
         const notMentioned = server.tools.filter(
           (t) => !specificSet.has(t.name),
         );
-        const allowed: ToolPermissionPolicy[] = specificTools.map((t) => ({
-          tool: t.toolName!,
-          permission: "allow",
-        }));
+        const allowed: ToolPermissionPolicy[] = specificTools
+          .filter((t) => t.toolName !== undefined)
+          .map((t) => ({
+            tool: t.toolName ?? "",
+            permission: "allow",
+          }));
         policies.push(...allowed);
         const disallowed: ToolPermissionPolicy[] = notMentioned.map((t) => ({
           tool: t.name,
@@ -138,8 +141,8 @@ export class ToolPermissionService
     // then we only inclue listed built-in tools and exclude all others
     const hasMcp = !!parsedTools.mcpServers?.length;
     const specificBuiltIns = parsedTools.tools
-      .filter((t) => !t.mcpServer)
-      .map((t) => t.toolName!);
+      .filter((t) => !t.mcpServer && t.toolName !== undefined)
+      .map((t) => t.toolName ?? "");
     if (specificBuiltIns.length || (hasMcp && !parsedTools.allBuiltIn)) {
       const allowed: ToolPermissionPolicy[] = specificBuiltIns.map((tool) => ({
         tool,

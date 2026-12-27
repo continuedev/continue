@@ -104,12 +104,14 @@ export const statusTool: Tool = {
         logger.error(error.message);
         throw new Error(
           t("Error: Authentication required", "エラー: 認証が必要です"),
+          { cause: error },
         );
       }
 
       if (error instanceof ApiRequestError) {
         throw new Error(
-          `Error setting status: ${error.status} ${error.response || error.statusText}`,
+          `Error setting status: ${error.status} ${error.response ?? error.statusText}`,
+          { cause: error },
         );
       }
 
@@ -126,6 +128,7 @@ export const statusTool: Tool = {
           `Error setting status: ${errorMessage}`,
           `ステータスの設定に失敗しました: ${errorMessage}`,
         ),
+        { cause: error },
       );
     }
   },

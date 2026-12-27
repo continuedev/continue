@@ -1,10 +1,11 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import React from "react";
 import { vi } from "vitest";
 import { ServiceContainer } from "../../services/ServiceContainer.js";
 
 // Create a mock service container
 const mockServiceContainer = {
-  getSync: vi.fn((serviceName: string) => ({
+  getSync: vi.fn((_serviceName: string) => ({
     state: "ready",
     value: {},
     error: null,

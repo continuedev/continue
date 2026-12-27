@@ -64,7 +64,9 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
       }
     }, 1000);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+    };
   }, [viewMode, selectedJob]);
 
   useInput((input, key) => {

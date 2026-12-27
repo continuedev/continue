@@ -1,5 +1,5 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-import { ChildProcess, spawn } from "child_process";
+import { spawn } from "child_process";
 import fs from "fs";
 
 import {
@@ -250,7 +250,7 @@ export const runTerminalCommandTool: Tool = {
 
         const job = backgroundJobService.createJobWithProcess(
           command,
-          child as ChildProcess,
+          child,
           stdout,
         );
 
@@ -347,9 +347,11 @@ export const runTerminalCommandTool: Tool = {
         // Only reject on non-zero exit code if there's also stderr
         if (code !== 0 && stderr) {
           reject(
-            t(
-              `Error (exit code ${code}): ${stderr}`,
-              `エラー (終了コード ${code}): ${stderr}`,
+            new Error(
+              t(
+                `Error (exit code ${code}): ${stderr}`,
+                `エラー (終了コード ${code}): ${stderr}`,
+              ),
             ),
           );
           return;
@@ -378,7 +380,11 @@ export const runTerminalCommandTool: Tool = {
           clearTimeout(timeoutId);
         }
         backgroundSignalManager.off("backgroundRequested", moveToBackground);
-        reject(t(`Error: ${error.message}`, `エラー: ${error.message}`));
+        reject(
+          new Error(t(`Error: ${error.message}`, `エラー: ${error.message}`), {
+            cause: error,
+          }),
+        );
       });
     });
 

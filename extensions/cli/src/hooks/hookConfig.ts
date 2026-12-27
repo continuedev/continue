@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * Hook configuration loader.
  *
@@ -57,7 +58,7 @@ function mergeHooksConfigs(
   for (const [eventName, matcherGroups] of Object.entries(overlay)) {
     const key = eventName as keyof HooksConfig;
     if (merged[key]) {
-      merged[key] = [...merged[key]!, ...matcherGroups!];
+      merged[key] = [...merged[key], ...matcherGroups];
     } else {
       merged[key] = matcherGroups;
     }

@@ -1,4 +1,4 @@
-/* eslint-disable max-classes-per-file */
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { env } from "../env.js";
 
 import { logger } from "./logger.js";
@@ -94,7 +94,7 @@ export async function makeAuthenticatedRequest<T = any>(
 
     let data: T;
     const contentType = response.headers.get("content-type");
-    if (contentType && contentType.includes("application/json")) {
+    if (contentType?.includes("application/json")) {
       data = await response.json();
     } else {
       data = (await response.text()) as T;
@@ -117,7 +117,7 @@ export async function makeAuthenticatedRequest<T = any>(
 
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error(`Network/request error: ${errorMessage}`);
-    throw new Error(`Request failed: ${errorMessage}`);
+    throw new Error(`Request failed: ${errorMessage}`, { cause: error });
   }
 }
 

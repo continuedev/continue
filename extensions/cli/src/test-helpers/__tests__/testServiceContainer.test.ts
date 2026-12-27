@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { vi } from "vitest";
 
 import { createTestServiceContainer } from "../testServiceContainer.js";
@@ -73,14 +74,20 @@ describe("TestServiceContainer", () => {
     container.register("service3", () => Promise.resolve());
 
     // Load all services
-    container.load("service1");
-    container.load("service2");
-    container.load("service3");
+    void container.load("service1");
+    void container.load("service2");
+    void container.load("service3");
 
     // Resolve them in different order
-    setTimeout(() => container.resolveService("service2", "value2"), 10);
-    setTimeout(() => container.resolveService("service1", "value1"), 20);
-    setTimeout(() => container.resolveService("service3", "value3"), 30);
+    setTimeout(() => {
+      container.resolveService("service2", "value2");
+    }, 10);
+    setTimeout(() => {
+      container.resolveService("service1", "value1");
+    }, 20);
+    setTimeout(() => {
+      container.resolveService("service3", "value3");
+    }, 30);
 
     // Wait for all to be ready
     await container.waitForReady("service1", "service2", "service3");
@@ -108,7 +115,7 @@ describe("TestServiceContainer", () => {
 
     // Register and load a service
     container.register("async", () => Promise.resolve());
-    container.load("async");
+    void container.load("async");
 
     // Set up the wait before resolving
     const waitPromise = container.waitForService("async");

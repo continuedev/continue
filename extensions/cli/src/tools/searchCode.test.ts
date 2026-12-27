@@ -1,13 +1,15 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import * as nodeUtil from "util";
 
 import { vi } from "vitest";
 
 const execMock: any = vi.fn();
-(execMock as any)[(nodeUtil as any).promisify.custom] = (cmd: any) =>
+execMock[(nodeUtil as any).promisify.custom] = (cmd: any) =>
   new Promise((resolve, reject) => {
     execMock(cmd, (err: any, stdout: any, stderr: any) => {
-      if (err) reject(err);
-      else resolve({ stdout, stderr });
+      if (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+      } else resolve({ stdout, stderr });
     });
   });
 

@@ -1,3 +1,5 @@
+// File name: i18n.ts
+// © 2026 Schwarzemona All rights reserved.
 /**
  * Lightweight i18n: user-visible strings are written inline as
  * `t("English text", "日本語テキスト")` so both locales live next to each

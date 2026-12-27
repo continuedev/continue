@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Agent as HttpsAgent } from "https";
 
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
@@ -74,7 +75,7 @@ export function constructStdioTransport(
   serverConfig: StdioMcpServer,
   connection: MCPConnectionInfo,
 ): StdioClientTransport {
-  const env: Record<string, string> = serverConfig.env || {};
+  const env: Record<string, string> = serverConfig.env ?? {};
   if (process.env) {
     for (const [key, value] of Object.entries(process.env)) {
       if (!(key in env) && !!value) {
@@ -85,7 +86,7 @@ export function constructStdioTransport(
 
   const transport = new StdioClientTransport({
     command: serverConfig.command,
-    args: serverConfig.args || [],
+    args: serverConfig.args ?? [],
     env,
     cwd: serverConfig.cwd,
     stderr: "pipe",

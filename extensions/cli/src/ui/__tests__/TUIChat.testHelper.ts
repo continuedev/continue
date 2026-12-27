@@ -101,7 +101,7 @@ export function runTest(
           try {
             renderResult = render(
               React.createElement(TUIChat, { remoteUrl, ...props }),
-            ) as RenderResult;
+            );
 
             await testFn({
               mode: "remote",
@@ -167,9 +167,7 @@ export function runTest(
 
           let renderResult: RenderResult | null = null;
           try {
-            renderResult = render(
-              React.createElement(TUIChat, { ...props }),
-            ) as RenderResult;
+            renderResult = render(React.createElement(TUIChat, { ...props }));
 
             await testFn({
               mode: "normal",
@@ -257,7 +255,7 @@ export function runTestSuite(
                       remoteUrl,
                       ...options.props,
                     }),
-                  ) as RenderResult;
+                  );
 
                   await testFn({
                     mode: "remote",
@@ -325,7 +323,7 @@ export function runTestSuite(
                 try {
                   renderResult = render(
                     React.createElement(TUIChat, { ...options.props }),
-                  ) as RenderResult;
+                  );
 
                   await testFn({
                     mode: "normal",

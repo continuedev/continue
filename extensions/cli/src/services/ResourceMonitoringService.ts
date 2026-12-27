@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { exec } from "child_process";
 import * as os from "os";
 import { promisify } from "util";
@@ -56,9 +57,9 @@ class ResourceMonitoringService {
     }
 
     // Cleanup on exit
-    process.on("exit", () => this.cleanup());
-    process.on("SIGINT", () => this.cleanup());
-    process.on("SIGTERM", () => this.cleanup());
+    process.on("exit", () => void this.cleanup());
+    process.on("SIGINT", () => void this.cleanup());
+    process.on("SIGTERM", () => void this.cleanup());
   }
 
   async cleanup(): Promise<void> {
@@ -222,7 +223,7 @@ class ResourceMonitoringService {
       // Issue: https://github.com/continuedev/continue/issues/9422
       const now = Date.now();
       if (now - this.lastFdCheckTime >= this.fdCheckIntervalMs) {
-        this.updateFileDescriptorCount();
+        void this.updateFileDescriptorCount();
         this.lastFdCheckTime = now;
       }
 

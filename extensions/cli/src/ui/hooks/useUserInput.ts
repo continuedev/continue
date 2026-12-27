@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { PermissionMode } from "../../permissions/types.js";
 import { backgroundSignalManager } from "../../util/backgroundSignalManager.js";
 import {
@@ -77,7 +78,9 @@ export function handleControlKeys(options: ControlKeysOptions): boolean {
   // Handle Ctrl+D to exit
   if (key.ctrl && input === "d") {
     exit();
-    import("../../util/exit.js").then(({ gracefulExit }) => gracefulExit(0));
+    void import("../../util/exit.js").then(({ gracefulExit }) =>
+      gracefulExit(0),
+    );
   }
 
   // Handle Ctrl+L to refresh screen (clear terminal artifacts)

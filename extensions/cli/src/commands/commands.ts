@@ -202,7 +202,7 @@ export async function getAllSlashCommands(
       name: prompt?.name || "",
       description: prompt?.description || "",
       category: "assistant" as const,
-    })) || [];
+    })) ?? [];
 
   // Get invokable rule commands
   const invokableRuleCommands = getInvokableRuleSlashCommands(assistant);
@@ -229,7 +229,7 @@ export function getAssistantSlashCommands(
       name: prompt?.name || "",
       description: prompt?.description || "",
       category: "assistant" as const,
-    })) || []
+    })) ?? []
   );
 }
 

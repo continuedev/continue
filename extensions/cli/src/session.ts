@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -156,16 +157,14 @@ class SessionManager {
 
     // Accumulate cache tokens if present
     if (usage.promptTokensDetails?.cachedTokens) {
-      this.sessionUsage.promptTokensDetails =
-        this.sessionUsage.promptTokensDetails || {};
+      this.sessionUsage.promptTokensDetails ??= {};
       this.sessionUsage.promptTokensDetails.cachedTokens =
         (this.sessionUsage.promptTokensDetails.cachedTokens || 0) +
         usage.promptTokensDetails.cachedTokens;
     }
 
     if (usage.promptTokensDetails?.cacheWriteTokens) {
-      this.sessionUsage.promptTokensDetails =
-        this.sessionUsage.promptTokensDetails || {};
+      this.sessionUsage.promptTokensDetails ??= {};
       this.sessionUsage.promptTokensDetails.cacheWriteTokens =
         (this.sessionUsage.promptTokensDetails.cacheWriteTokens || 0) +
         usage.promptTokensDetails.cacheWriteTokens;

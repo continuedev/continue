@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { render } from "ink-testing-library";
 import React from "react";
 
@@ -165,7 +166,7 @@ ${lines}
     expect(frame).toContain("new");
 
     // Verify we don't have corrupted or missing content
-    const lineMatches = frame?.match(/return "/g) || [];
+    const lineMatches = frame?.match(/return "/g) ?? [];
     expect(lineMatches.length).toBeGreaterThanOrEqual(2); // Should appear in both - and + lines
   });
 

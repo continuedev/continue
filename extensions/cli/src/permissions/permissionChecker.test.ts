@@ -28,7 +28,7 @@ const mockBashTool = {
 
 // Replace the array contents with our mock tool
 ALL_BUILT_IN_TOOLS.length = 0;
-ALL_BUILT_IN_TOOLS.push(mockBashTool as any);
+ALL_BUILT_IN_TOOLS.push(mockBashTool);
 
 describe("Permission Checker", () => {
   describe("matchesToolPattern", () => {

@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -158,7 +159,7 @@ name: "Incomplete Config"
 // Separate describe block with its own mocking for BEDROCK tests
 describe("CONTINUE_USE_BEDROCK environment variable", () => {
   const mockConsoleLog = vi.fn();
-  let mockAuthConfig: AuthConfig;
+  let _mockAuthConfig: AuthConfig;
   const originalEnv = process.env.CONTINUE_USE_BEDROCK;
 
   // Mock initialize for these tests only
@@ -180,7 +181,7 @@ describe("CONTINUE_USE_BEDROCK environment variable", () => {
     // Mock the config module
     vi.doMock("./config.js", () => ({ initialize: mockInitialize }));
 
-    mockAuthConfig = null;
+    _mockAuthConfig = null;
   });
 
   afterEach(() => {

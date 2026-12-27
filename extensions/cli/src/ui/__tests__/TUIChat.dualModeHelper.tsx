@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { render } from "ink-testing-library";
 import React from "react";
 
@@ -65,7 +66,7 @@ export function testBothModes(
 /**
  * Helper to render TUIChat in the specified mode
  */
-export function renderInMode(mode: TestMode, props?: any) {
+export function renderInMode(mode: TestMode, props?: any): any {
   return render(
     mode === "remote"
       ? React.createElement(AppRoot, {
@@ -73,7 +74,7 @@ export function renderInMode(mode: TestMode, props?: any) {
           ...props,
         })
       : React.createElement(AppRoot, props),
-  ) as ReturnType<typeof render>; // Explicit type to avoid TypeScript issues
+  ); // Explicit type to avoid TypeScript issues
 }
 
 /**

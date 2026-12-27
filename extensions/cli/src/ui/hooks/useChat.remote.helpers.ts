@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem } from "core/index.js";
 
 import { services } from "../../services/index.js";
@@ -71,10 +72,10 @@ export function setupRemotePolling({
   };
 
   // Start polling immediately
-  pollServerState();
+  void pollServerState();
 
   // Set up interval for continuous polling
-  pollInterval = setInterval(pollServerState, 500);
+  pollInterval = setInterval(() => void pollServerState(), 500);
 
   return () => {
     isMounted = false;
@@ -101,8 +102,8 @@ function updateStateFromRemote({
   setResponseStartTime,
 }: UpdateStateFromRemoteOptions): void {
   // Update chat history from server - now using session.history directly
-  if (state.session && state.session.history) {
-    const newHistory = state.session.history as ChatHistoryItem[];
+  if (state.session?.history) {
+    const newHistory = state.session.history;
     // Let ChatHistoryService own the history and emit updates to UI
     if (!services.chatHistory.isRemoteMode()) {
       services.chatHistory.setRemoteMode(true);
@@ -147,7 +148,9 @@ export async function handleRemoteExit(
       } catch (err) {
         logger.error("Failed to add system message", err);
       }
-      setTimeout(() => exit(), 1000);
+      setTimeout(() => {
+        exit();
+      }, 1000);
     } else {
       const text = await response.text();
       logger.error("Remote shutdown failed:", text);
@@ -155,7 +158,9 @@ export async function handleRemoteExit(
         services.chatHistory.addSystemMessage(
           "Failed to shutdown remote environment",
         );
-      } catch {}
+      } catch {
+        /* noop */
+      }
     }
   } catch (error) {
     logger.error("Failed to send exit request to remote server:", error);
@@ -163,7 +168,9 @@ export async function handleRemoteExit(
       services.chatHistory.addSystemMessage(
         "Error: Failed to connect to remote server for shutdown",
       );
-    } catch {}
+    } catch {
+      /* noop */
+    }
   }
 }
 
@@ -194,7 +201,9 @@ export async function handleRemoteMessage({
         services.chatHistory.addSystemMessage(
           `Error: ${error.error || "Failed to send message"}`,
         );
-      } catch {}
+      } catch {
+        /* noop */
+      }
     }
     // State will be updated by polling
   } catch (error) {
@@ -203,7 +212,9 @@ export async function handleRemoteMessage({
       services.chatHistory.addSystemMessage(
         "Error: Failed to connect to remote server",
       );
-    } catch {}
+    } catch {
+      /* noop */
+    }
   }
 }
 
@@ -223,20 +234,26 @@ export async function handleRemoteDiff(remoteUrl: string): Promise<void> {
     if (!diffContent || diffContent.trim() === "") {
       try {
         services.chatHistory.addSystemMessage("No changes to display");
-      } catch {}
+      } catch {
+        /* noop */
+      }
       return;
     }
 
     try {
       services.chatHistory.addSystemMessage(`Diff:\n${diffContent}`);
-    } catch {}
+    } catch {
+      /* noop */
+    }
   } catch (error: any) {
     logger.error("Failed to fetch diff from remote server:", error);
     try {
       services.chatHistory.addSystemMessage(
         `Failed to fetch diff: ${error.message}`,
       );
-    } catch {}
+    } catch {
+      /* noop */
+    }
   }
 }
 
@@ -256,7 +273,9 @@ export async function handleRemoteApply(remoteUrl: string): Promise<void> {
     if (!diffContent || diffContent.trim() === "") {
       try {
         services.chatHistory.addSystemMessage("No changes to apply");
-      } catch {}
+      } catch {
+        /* noop */
+      }
       return;
     }
 
@@ -273,13 +292,17 @@ export async function handleRemoteApply(remoteUrl: string): Promise<void> {
         services.chatHistory.addSystemMessage(
           "Successfully applied diff to local working tree",
         );
-      } catch {}
+      } catch {
+        /* noop */
+      }
     } catch (gitError: any) {
       try {
         services.chatHistory.addSystemMessage(
           `Failed to apply diff: ${gitError.message}`,
         );
-      } catch {}
+      } catch {
+        /* noop */
+      }
     }
   } catch (error: any) {
     logger.error("Failed to fetch diff from remote server:", error);
@@ -287,6 +310,8 @@ export async function handleRemoteApply(remoteUrl: string): Promise<void> {
       services.chatHistory.addSystemMessage(
         `Failed to fetch diff: ${error.message}`,
       );
-    } catch {}
+    } catch {
+      /* noop */
+    }
   }
 }

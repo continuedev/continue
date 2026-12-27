@@ -88,19 +88,19 @@ export class ConfigService
       prompts: [],
     };
 
-    const options = injectedConfigOptions || {};
+    const options = injectedConfigOptions ?? {};
 
-    this.processModels(options.model || [], agentFileState, packageIdentifiers);
+    this.processModels(options.model ?? [], agentFileState, packageIdentifiers);
     this.processMcpServers(
-      options.mcp || [],
+      options.mcp ?? [],
       agentFileState,
       packageIdentifiers,
       additional,
     );
     this.processAgentFileRules(agentFileState, packageIdentifiers);
     this.processRulesAndPrompts(
-      options.rule || [],
-      options.prompt || [],
+      options.rule ?? [],
+      options.prompt ?? [],
       packageIdentifiers,
       additional,
     );
@@ -139,13 +139,13 @@ export class ConfigService
   ): void {
     const allMcps = [
       ...mcps,
-      ...(agentFileState?.parsedTools?.mcpServers || []),
+      ...(agentFileState?.parsedTools?.mcpServers ?? []),
     ];
 
     for (const mcp of allMcps) {
       try {
         if (this.isUrl(mcp)) {
-          additional.mcpServers!.push({
+          (additional.mcpServers ??= []).push({
             name: new URL(mcp).hostname,
             url: mcp,
           });
@@ -162,7 +162,7 @@ export class ConfigService
     agentFileState: AgentFileServiceState | undefined,
     packageIdentifiers: PackageIdentifier[],
   ): void {
-    for (const rule of agentFileState?.parsedRules || []) {
+    for (const rule of agentFileState?.parsedRules ?? []) {
       try {
         packageIdentifiers.push(decodePackageIdentifier(rule));
       } catch (e) {
@@ -184,7 +184,7 @@ export class ConfigService
     for (const item of allRulesAndPrompts) {
       try {
         if (isStringRule(item)) {
-          additional.rules!.push(item);
+          (additional.rules ??= []).push(item);
         } else {
           packageIdentifiers.push(decodePackageIdentifier(item));
         }
@@ -201,7 +201,7 @@ export class ConfigService
     additional: AssistantUnrolled,
   ): void {
     if (agentFileState?.agentFile?.prompt) {
-      additional.prompts!.push({
+      (additional.prompts ??= []).push({
         name: `Agent prompt (${agentFileState.agentFile.name})`,
         prompt: agentFileState.agentFile.prompt,
         description: agentFileState.agentFile.description,
@@ -239,7 +239,7 @@ export class ConfigService
             ),
           );
         }
-        config.models = [...(config.models || []), defaultModel];
+        config.models = [...(config.models ?? []), defaultModel];
       } catch (e) {
         if (isHeadless) {
           throw new Error(
@@ -247,6 +247,7 @@ export class ConfigService
               "No model specified in headless mode (and failed to load default model)",
               "headless モードでモデルが指定されていません(デフォルトモデルの読み込みにも失敗しました)",
             ),
+            { cause: e },
           );
         } else {
           logger.error(

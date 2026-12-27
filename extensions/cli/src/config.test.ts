@@ -1,5 +1,6 @@
-import { AssistantUnrolled, ModelConfig } from "@continuedev/config-yaml";
-import { describe, expect, test, vi, beforeEach } from "vitest";
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import { AssistantUnrolled } from "@continuedev/config-yaml";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 // Mock dependencies
 vi.mock("./auth/workos.js");
@@ -39,7 +40,7 @@ describe("config", () => {
             model: "text-embedding-ada-002",
             name: "Ada Embeddings",
             roles: ["embed"],
-          } as ModelConfig,
+          },
         ],
       };
 

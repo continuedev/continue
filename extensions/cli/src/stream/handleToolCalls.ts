@@ -1,5 +1,5 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-import type { ChatHistoryItem, ToolStatus } from "core/index.js";
+import type { ChatHistoryItem } from "core/index.js";
 import { stripImages } from "core/util/messageContent.js";
 import { createHistoryItem } from "core/util/messageConversion.js";
 import { checkToolPermission } from "src/permissions/permissionChecker.js";
@@ -72,7 +72,7 @@ export async function handleToolCalls(
         arguments: JSON.stringify(tc.arguments),
       },
     },
-    status: "generated" as ToolStatus,
+    status: "generated",
     parsedArgs: tc.arguments,
   }));
 

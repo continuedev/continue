@@ -1,16 +1,30 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { inspect } from "util";
 
 import chalk from "chalk";
 import winston from "winston";
 
 import { env } from "../env.js";
 
+import { formatError } from "./formatError.js";
+
 const { combine, timestamp, printf, errors } = winston.format;
 
 // Generate a unique session ID for this process
 const SESSION_ID = crypto.randomBytes(4).toString("hex");
+
+function formatMessage(message: unknown): string {
+  if (typeof message === "string") {
+    return message;
+  }
+  if (message instanceof Error) {
+    return message.message;
+  }
+  return inspect(message);
+}
 
 // Get log directory
 function getLogDir(): string {
@@ -73,7 +87,7 @@ function createReplacer() {
 // Custom format for log output
 const logFormat = printf(
   ({ level, message, timestamp, stack, ...metadata }) => {
-    let msg = `${timestamp} [${SESSION_ID}] [${level}]: ${message}`;
+    let msg = `${formatMessage(timestamp)} [${SESSION_ID}] [${level}]: ${formatMessage(message)}`;
 
     // Add metadata if present
     if (Object.keys(metadata).length > 0) {
@@ -81,13 +95,13 @@ const logFormat = printf(
         msg += ` ${JSON.stringify(metadata, createReplacer())}`;
       } catch (err) {
         // Fallback if stringify still fails somehow
-        msg += ` [Failed to stringify metadata: ${err}]`;
+        msg += ` [Failed to stringify metadata: ${formatError(err)}]`;
       }
     }
 
     // Add stack trace for errors
     if (stack) {
-      msg += `\n${stack}`;
+      msg += `\n${formatMessage(stack)}`;
     }
 
     return msg;
@@ -150,7 +164,7 @@ export const logger = {
   warn: (message: string, meta?: any) => {
     winstonLogger.warn(message, meta);
   },
-  error: (message: string, error?: Error | any, meta?: any) => {
+  error: (message: string, error?: any, meta?: any) => {
     if (error instanceof Error) {
       winstonLogger.error(message, {
         ...meta,

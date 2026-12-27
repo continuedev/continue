@@ -38,7 +38,7 @@ export const SessionSelectorWithLoading: React.FC<
       }
     };
 
-    loadSessions();
+    void loadSessions();
 
     return () => {
       isMounted = false;
@@ -54,6 +54,10 @@ export const SessionSelectorWithLoading: React.FC<
   }
 
   return (
-    <SessionSelector sessions={sessions} onSelect={onSelect} onExit={onExit} />
+    <SessionSelector
+      sessions={sessions}
+      onSelect={(sessionId) => void onSelect(sessionId)}
+      onExit={onExit}
+    />
   );
 };

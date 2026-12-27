@@ -84,7 +84,7 @@ export const ScreenContent: React.FC<ScreenContentProps> = ({
   if (isScreenActive("config")) {
     return (
       <ConfigSelector
-        onSelect={handleConfigSelect}
+        onSelect={(configPath) => void handleConfigSelect(configPath)}
         onCancel={closeCurrentScreen}
       />
     );
@@ -98,7 +98,7 @@ export const ScreenContent: React.FC<ScreenContentProps> = ({
   if (isScreenActive("model")) {
     return (
       <ModelSelector
-        onSelect={handleModelSelect}
+        onSelect={(index) => void handleModelSelect(index)}
         onCancel={closeCurrentScreen}
       />
     );

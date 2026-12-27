@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { exec } from "child_process";
 import { existsSync, readFileSync } from "fs";
 import path from "path";
@@ -54,7 +55,7 @@ function findEnvironmentFile(): EnvironmentConfig | null {
 export async function runEnvironmentInstall(): Promise<void> {
   const environmentConfig = findEnvironmentFile();
 
-  if (!environmentConfig || !environmentConfig.install) {
+  if (!environmentConfig?.install) {
     logger.debug("No install script found in environment.json, skipping...");
     return;
   }
@@ -79,6 +80,7 @@ export async function runEnvironmentInstall(): Promise<void> {
     logger.error(`Environment install script failed: ${formatError(error)}`);
     throw new Error(
       `Failed to run environment install script: ${formatError(error)}`,
+      { cause: error },
     );
   }
 }
@@ -90,7 +92,7 @@ export async function runEnvironmentInstall(): Promise<void> {
 export async function runEnvironmentInstallSafe(): Promise<void> {
   const environmentConfig = findEnvironmentFile();
 
-  if (!environmentConfig || !environmentConfig.install) {
+  if (!environmentConfig?.install) {
     logger.debug("No environment install script to run");
     return;
   }

@@ -1,6 +1,5 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-/* eslint-disable max-lines */
-/* eslint-disable max-statements   */
+
 import type { ChatHistoryItem, Session } from "core/index.js";
 import { useApp } from "ink";
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +10,8 @@ import { services } from "../../services/index.js";
 import {
   createSession,
   loadSession,
+  loadSessionById,
+  startNewSession,
   updateSessionHistory,
 } from "../../session.js";
 import { handleSlashCommands } from "../../slashCommands.js";
@@ -80,7 +81,6 @@ export function useChat({
 
     // Fork from an existing session if fork flag is used
     if (fork) {
-      const { loadSessionById, startNewSession } = require("../../session.js");
       const sessionToFork = loadSessionById(fork);
       if (sessionToFork) {
         return startNewSession(sessionToFork.history);
@@ -253,7 +253,7 @@ export function useChat({
       setIsChatHistoryInitialized(true);
     };
 
-    initializeHistory();
+    void initializeHistory();
     // Note: Using initialRules instead of additionalRules to prevent re-initialization
     // when rules change during the conversation
   }, [

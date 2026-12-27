@@ -14,6 +14,7 @@ import {
   getApiKeyValidationError,
   isValidAnthropicApiKey,
 } from "./util/apiKeyValidation.js";
+import { formatError } from "./util/formatError.js";
 import { question } from "./util/prompt.js";
 import {
   type ModelConfig,
@@ -286,12 +287,14 @@ export async function initializeWithOnboarding(
         [],
         false,
       );
-    } catch (errorMessage) {
+    } catch (error) {
+      const errorMessage = formatError(error);
       throw new Error(
         t(
           `Failed to load config from "${configPath}": ${errorMessage}`,
           `"${configPath}" から設定を読み込めませんでした: ${errorMessage}`,
         ),
+        { cause: error },
       );
     }
   }

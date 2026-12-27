@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
@@ -158,9 +159,7 @@ export async function createTestRule(
 /**
  * Reads the session file if it exists
  */
-export async function readSession(
-  context: CLITestContext,
-): Promise<any | null> {
+export async function readSession(context: CLITestContext): Promise<any> {
   try {
     const sessionDir = path.join(context.testDir, ".continue", "sessions");
     const files = await fs.readdir(sessionDir);

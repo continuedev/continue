@@ -92,19 +92,23 @@ export const reportFailureTool: Tool = {
         logger.error(error.message);
         throw new Error(
           t("Error: Authentication required", "エラー: 認証が必要です"),
+          { cause: error },
         );
       }
 
       if (error instanceof ApiRequestError) {
         throw new Error(
-          `Error reporting failure: ${error.status} ${error.response || error.statusText}`,
+          `Error reporting failure: ${error.status} ${error.response ?? error.statusText}`,
+          { cause: error },
         );
       }
 
       const errorMessage =
         error instanceof Error ? error.message : String(error);
       logger.error(`Error reporting failure: ${errorMessage}`);
-      throw new Error(`Error reporting failure: ${errorMessage}`);
+      throw new Error(`Error reporting failure: ${errorMessage}`, {
+        cause: error,
+      });
     }
   },
 };

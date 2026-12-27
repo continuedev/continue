@@ -224,7 +224,9 @@ export function createStreamCallbacks(
           svc.addSystemMessage(message);
           return;
         }
-      } catch {}
+      } catch {
+        /* noop */
+      }
       // Fallback to local state if service unavailable
       setChatHistory((prev) => [
         ...prev,

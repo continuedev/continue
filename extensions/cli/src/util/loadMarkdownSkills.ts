@@ -9,6 +9,8 @@ import { z } from "zod";
 
 import { env } from "../env.js";
 
+import { formatError } from "./formatError.js";
+
 export interface Skill {
   name: string;
   description: string;
@@ -110,10 +112,7 @@ export async function loadMarkdownSkills(): Promise<LoadSkillsResult> {
       skillFilePaths.map(async (skillFilePath): Promise<Skill | null> => {
         try {
           const content = await fsPromises.readFile(skillFilePath, "utf-8");
-          const { frontmatter, markdown } = parseMarkdownRule(content) as {
-            frontmatter: { name?: string; description?: string };
-            markdown: string;
-          };
+          const { frontmatter, markdown } = parseMarkdownRule(content);
 
           const validatedFrontmatter =
             skillFrontmatterSchema.parse(frontmatter);
@@ -132,7 +131,7 @@ export async function loadMarkdownSkills(): Promise<LoadSkillsResult> {
         } catch (error) {
           errors.push({
             fatal: false,
-            message: `Failed to parse markdown skill file: ${error instanceof Error ? error.message : error}`,
+            message: `Failed to parse markdown skill file: ${formatError(error)}`,
           });
           return null;
         }
@@ -145,7 +144,7 @@ export async function loadMarkdownSkills(): Promise<LoadSkillsResult> {
   } catch (err) {
     errors.push({
       fatal: false,
-      message: `Error loading markdown skill files: ${err instanceof Error ? err.message : err}`,
+      message: `Error loading markdown skill files: ${formatError(err)}`,
     });
   }
 

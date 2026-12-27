@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem } from "core/index.js";
@@ -812,10 +813,8 @@ describe.skip("executeStreamedToolCalls", () => {
       onToolError: vi.fn(),
     };
 
-    const { chatHistoryEntries, hasRejection } = await executeStreamedToolCalls(
-      preprocessedCalls,
-      callbacks,
-    );
+    const { chatHistoryEntries, hasRejection: _hasRejection } =
+      await executeStreamedToolCalls(preprocessedCalls, callbacks);
 
     // Verify results
     expect(chatHistoryEntries).toHaveLength(1);

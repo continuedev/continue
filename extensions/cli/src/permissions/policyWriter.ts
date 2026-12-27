@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import fs from "fs";
 
 import YAML from "yaml";
@@ -40,12 +41,10 @@ export function generatePolicyRule(toolName: string, toolArgs: any): string {
 export async function addPolicyToYaml(policyRule: string): Promise<void> {
   try {
     // Load existing config or create empty one
-    const config: PermissionsYamlConfig = loadPermissionsYaml() || {};
+    const config: PermissionsYamlConfig = loadPermissionsYaml() ?? {};
 
     // Ensure allow array exists
-    if (!config.allow) {
-      config.allow = [];
-    }
+    config.allow ??= [];
 
     // Add the policy if it doesn't already exist
     if (config.allow.includes(policyRule)) {

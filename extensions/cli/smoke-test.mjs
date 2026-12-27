@@ -3,7 +3,7 @@
 
 import { execSync } from "child_process";
 import { existsSync, readFileSync } from "fs";
-import { resolve, dirname } from "path";
+import { dirname, resolve } from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -167,7 +167,9 @@ runTest("CLI can be invoked", () => {
     const nullDevice = isWindows ? "nul" : "/dev/null";
     execCommand(`${getCLICommand("--help")} > ${nullDevice} 2>&1`);
   } catch (error) {
-    throw new Error(`CLI invocation failed: ${error.message}`);
+    throw new Error(`CLI invocation failed: ${error.message}`, {
+      cause: error,
+    });
   }
 });
 
@@ -212,7 +214,9 @@ runTest("CLI works via npm link", () => {
       throw new Error("Version not found when running via node");
     }
   } catch (error) {
-    throw new Error(`npm link scenario failed: ${error.message}`);
+    throw new Error(`npm link scenario failed: ${error.message}`, {
+      cause: error,
+    });
   }
 });
 

@@ -19,7 +19,7 @@ export class ModelService
 {
   private availableModels: ModelConfig[] = [];
   private assistant: AssistantUnrolled | null = null;
-  private authConfig: AuthConfig | null = null;
+  private authConfig: AuthConfig = null;
 
   constructor() {
     super("ModelService", {
@@ -56,7 +56,7 @@ export class ModelService
     this.availableModels = (assistant.models?.filter(
       (model) =>
         model && (model.roles?.includes("chat") || model.roles === undefined),
-    ) || []) as ModelConfig[];
+    ) ?? []) as ModelConfig[];
 
     let preferredModelName: string | null | undefined = null;
     let modelSource = "default";
@@ -165,7 +165,7 @@ export class ModelService
   }> {
     // Get assistant from state to ensure we have the latest data
     const { assistant } = this.getState();
-    if (!assistant || !assistant.models) {
+    if (!assistant?.models) {
       return [];
     }
 
@@ -173,7 +173,7 @@ export class ModelService
     const chatModels = (assistant.models.filter(
       (model) =>
         model && (model.roles?.includes("chat") || model.roles === undefined),
-    ) || []) as ModelConfig[];
+    ) ?? []) as ModelConfig[];
 
     return chatModels.map((model, index) => ({
       provider: model.provider,
@@ -189,8 +189,8 @@ export class ModelService
     // Get assistant and authConfig from state, but fall back to instance properties
     // This is needed during initialization when state isn't set yet
     const stateValues = this.getState();
-    const assistant = stateValues.assistant || this.assistant;
-    const authConfig = stateValues.authConfig || this.authConfig;
+    const assistant = stateValues.assistant ?? this.assistant;
+    const authConfig = stateValues.authConfig ?? this.authConfig;
 
     // Debug logging to understand the state
     logger.debug("switchModel: Checking state", {
@@ -227,7 +227,7 @@ export class ModelService
     const availableModels = (assistant.models?.filter(
       (model) =>
         model && (model.roles?.includes("chat") || model.roles === undefined),
-    ) || []) as ModelConfig[];
+    ) ?? []) as ModelConfig[];
 
     if (modelIndex < 0 || modelIndex >= availableModels.length) {
       throw new Error(
@@ -290,7 +290,7 @@ export class ModelService
     const availableModels = (state.assistant.models?.filter(
       (model) =>
         model && (model.roles?.includes("chat") || model.roles === undefined),
-    ) || []) as ModelConfig[];
+    ) ?? []) as ModelConfig[];
 
     return availableModels.findIndex(
       (model) =>
@@ -312,7 +312,7 @@ export class ModelService
     const availableModels = (state.assistant.models?.filter(
       (model) =>
         model && (model.roles?.includes("chat") || model.roles === undefined),
-    ) || []) as ModelConfig[];
+    ) ?? []) as ModelConfig[];
 
     return availableModels.findIndex((model) => {
       const name = (model as any).name || (model as any).model;

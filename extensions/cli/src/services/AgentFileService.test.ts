@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -117,7 +118,7 @@ describe("AgentFileService", () => {
     prompt: "You are an assistant.",
   };
 
-  const mockAssistant = {
+  const _mockAssistant = {
     models: [
       {
         provider: "openai",

@@ -59,7 +59,7 @@ describe("MCPService", () => {
           env: { TEST: "value" },
         },
       ],
-    } as AssistantConfig;
+    };
   });
 
   afterEach(async () => {
@@ -191,7 +191,7 @@ describe("MCPService", () => {
             url: "https://example.com/sse",
           },
         ],
-      } as AssistantConfig;
+      };
 
       await expect(mcpService.initialize(sseAssistant)).resolves.not.toThrow();
     });
@@ -207,7 +207,7 @@ describe("MCPService", () => {
             url: "https://example.com/http",
           },
         ],
-      } as AssistantConfig;
+      };
 
       await expect(mcpService.initialize(httpAssistant)).resolves.not.toThrow();
     });
@@ -223,7 +223,7 @@ describe("MCPService", () => {
             args: ["-v"],
           },
         ],
-      } as AssistantConfig;
+      };
 
       await expect(
         mcpService.initialize(defaultAssistant),
@@ -248,7 +248,7 @@ describe("MCPService", () => {
             },
           },
         ],
-      } as AssistantConfig;
+      };
 
       await mcpService.initialize(sseAssistant);
 
@@ -286,7 +286,7 @@ describe("MCPService", () => {
             },
           },
         ],
-      } as AssistantConfig;
+      };
 
       await mcpService.initialize(sseAssistant);
 
@@ -330,7 +330,7 @@ describe("MCPService", () => {
             },
           },
         ],
-      } as AssistantConfig;
+      };
 
       await mcpService.initialize(httpAssistant);
 
@@ -365,7 +365,7 @@ describe("MCPService", () => {
             },
           },
         ],
-      } as AssistantConfig;
+      };
 
       await mcpService.initialize(httpAssistant);
 
@@ -403,7 +403,7 @@ describe("MCPService", () => {
             url: "https://example.com/http",
           },
         ],
-      } as AssistantConfig;
+      };
 
       await mcpService.initialize(httpAssistant);
 

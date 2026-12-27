@@ -95,7 +95,7 @@ export async function requestUserPermission(
         handlePermissionRequested,
       );
       // Notify UI about permission request
-      callbacks.onToolPermissionRequest!(
+      callbacks.onToolPermissionRequest?.(
         event.toolCall.name,
         event.toolCall.arguments,
         event.requestId,
@@ -463,19 +463,17 @@ export async function executeStreamedToolCalls(
           status: "canceled",
         };
         entriesByIndex.set(index, deniedEntry);
-        callbacks?.onToolResult?.(
-          String(deniedEntry.content),
-          call.name,
-          "canceled",
-        );
+        callbacks?.onToolResult?.(deniedMessage, call.name, "canceled");
         // Immediate service update for UI feedback
         try {
           services.chatHistory.addToolResult(
             call.id,
-            String(deniedEntry.content),
+            deniedMessage,
             "canceled",
           );
-        } catch {}
+        } catch {
+          /* noop */
+        }
         hasRejection = true;
         // Remaining items will be auto-cancelled in subsequent iterations
         continue;
@@ -484,7 +482,9 @@ export async function executeStreamedToolCalls(
       // Immediately mark as calling for instant UI feedback
       try {
         services.chatHistory.updateToolStatus(call.id, "calling");
-      } catch {}
+      } catch {
+        /* noop */
+      }
 
       // Start execution immediately for approved calls
       execPromises.push(
@@ -513,7 +513,9 @@ export async function executeStreamedToolCalls(
                 String(toolResult),
                 "done",
               );
-            } catch {}
+            } catch {
+              /* noop */
+            }
           } catch (error) {
             const errorMessage = `Error executing tool ${call.name}: ${
               error instanceof Error ? error.message : String(error)
@@ -533,10 +535,12 @@ export async function executeStreamedToolCalls(
             try {
               services.chatHistory.addToolResult(
                 call.id,
-                errorMessage as string,
+                errorMessage,
                 "errored",
               );
-            } catch {}
+            } catch {
+              /* noop */
+            }
           }
         })(),
       );
@@ -557,12 +561,10 @@ export async function executeStreamedToolCalls(
       callbacks?.onToolError?.(errorMessage, call.name);
       // Treat permission errors like execution errors but do not stop the batch
       try {
-        services.chatHistory.addToolResult(
-          call.id,
-          errorMessage as string,
-          "errored",
-        );
-      } catch {}
+        services.chatHistory.addToolResult(call.id, errorMessage, "errored");
+      } catch {
+        /* noop */
+      }
     }
   }
 

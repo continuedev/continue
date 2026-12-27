@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Text } from "ink";
 import React, { useEffect, useState } from "react";
 
@@ -16,7 +17,9 @@ const Timer: React.FC<TimerProps> = ({ startTime, color = "dim" }) => {
       setElapsed(elapsedSeconds);
     }, 1000); // Update every 1000ms for efficient display
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+    };
   }, [startTime]);
 
   return <Text color={color}>{elapsed}s</Text>;

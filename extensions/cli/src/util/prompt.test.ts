@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import * as readline from "readline";
 
 import {
@@ -37,9 +38,9 @@ describe("prompt utilities", () => {
     consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
     // Mock process.exit
-    processExitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
+    processExitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
       throw new Error("Process exit");
-    }) as any);
+    });
   });
 
   afterEach(() => {
@@ -56,7 +57,9 @@ describe("prompt utilities", () => {
       // Setup mock to call the callback with user input
       mockInterface.question.mockImplementation(
         (prompt: string, callback: (answer: string) => void) => {
-          setTimeout(() => callback(userInput), 0);
+          setTimeout(() => {
+            callback(userInput);
+          }, 0);
         },
       );
 
@@ -75,7 +78,9 @@ describe("prompt utilities", () => {
 
       mockInterface.question.mockImplementation(
         (prompt: string, callback: (answer: string) => void) => {
-          setTimeout(() => callback(""), 0);
+          setTimeout(() => {
+            callback("");
+          }, 0);
         },
       );
 
@@ -90,7 +95,9 @@ describe("prompt utilities", () => {
 
       mockInterface.question.mockImplementation(
         (prompt: string, callback: (answer: string) => void) => {
-          setTimeout(() => callback(userInput), 0);
+          setTimeout(() => {
+            callback(userInput);
+          }, 0);
         },
       );
 
@@ -137,7 +144,9 @@ describe("prompt utilities", () => {
 
       mockInterface.question.mockImplementationOnce(
         (prompt: string, callback: (answer: string) => void) => {
-          setTimeout(() => callback(userChoice), 0);
+          setTimeout(() => {
+            callback(userChoice);
+          }, 0);
         },
       );
 
@@ -152,7 +161,9 @@ describe("prompt utilities", () => {
 
       mockInterface.question.mockImplementationOnce(
         (prompt: string, callback: (answer: string) => void) => {
-          setTimeout(() => callback(""), 0);
+          setTimeout(() => {
+            callback("");
+          }, 0);
         },
       );
 
@@ -251,7 +262,9 @@ describe("prompt utilities", () => {
 
       mockInterface.question.mockImplementationOnce(
         (prompt: string, callback: (answer: string) => void) => {
-          setTimeout(() => callback(""), 0);
+          setTimeout(() => {
+            callback("");
+          }, 0);
         },
       );
 
@@ -266,7 +279,9 @@ describe("prompt utilities", () => {
 
       mockInterface.question.mockImplementationOnce(
         (prompt: string, callback: (answer: string) => void) => {
-          setTimeout(() => callback(userChoice), 0);
+          setTimeout(() => {
+            callback(userChoice);
+          }, 0);
         },
       );
 

@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { useEffect, useRef } from "react";
 
 import {
@@ -59,12 +60,12 @@ export function useClipboardMonitor({
 
     // Start monitoring
     const intervalId: NodeJS.Timeout = setInterval(
-      checkClipboard,
+      () => void checkClipboard(),
       pollInterval,
     );
 
     // Initial check
-    checkClipboard();
+    void checkClipboard();
 
     // Cleanup
     return () => {

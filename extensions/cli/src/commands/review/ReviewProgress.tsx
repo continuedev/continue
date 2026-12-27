@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Box, Text } from "ink";
 import React, { useEffect, useState } from "react";
 
@@ -42,8 +43,12 @@ function ElapsedTime({ check }: { check: ReviewState }) {
 
   useEffect(() => {
     if (check.status !== "running") return;
-    const interval = setInterval(() => setTick((t) => t + 1), 1000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      setTick((t) => t + 1);
+    }, 1000);
+    return () => {
+      clearInterval(interval);
+    };
   }, [check.status]);
 
   if (check.status === "pending") {

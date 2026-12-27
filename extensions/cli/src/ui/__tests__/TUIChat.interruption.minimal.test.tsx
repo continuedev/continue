@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { render } from "ink-testing-library";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -171,7 +172,7 @@ describe("TUIChat - Interruption UI (Minimal Test)", () => {
       expect(frame).toBeDefined();
 
       // The interruption message should appear before the input box
-      const frameLines = frame?.split("\n") || [];
+      const frameLines = frame?.split("\n") ?? [];
 
       let foundInterruptionLine = -1;
       let foundInputBoxLine = -1;

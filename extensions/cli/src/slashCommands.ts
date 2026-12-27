@@ -342,7 +342,7 @@ export async function handleSlashCommands(
 
   const handler = commandHandlers[command];
   if (handler) {
-    return await handler(args, assistant);
+    return handler(args, assistant);
   }
 
   // Check for custom assistant prompts

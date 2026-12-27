@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * Review worker - runs in a forked process.
  *
@@ -9,10 +10,10 @@
 import * as fs from "fs";
 
 import {
-  initializeServices,
   getService,
-  services,
+  initializeServices,
   SERVICE_NAMES,
+  services,
 } from "../../services/index.js";
 import type { ModelServiceState } from "../../services/types.js";
 import { streamChatResponse } from "../../stream/streamChatResponse.js";
@@ -106,101 +107,103 @@ export async function runReviewWorker(): Promise<void> {
     process.exit(1);
   }
 
-  process.on("message", async (msg: { type: string; config: WorkerConfig }) => {
-    if (msg.type !== "run-review") return;
+  process.on("message", (msg: { type: string; config: WorkerConfig }) => {
+    void (async () => {
+      if (msg.type !== "run-review") return;
 
-    const { config } = msg;
-    const startTime = Date.now();
+      const { config } = msg;
+      const startTime = Date.now();
 
-    try {
-      // Change working directory to the worktree
-      process.chdir(config.worktreePath);
+      try {
+        // Change working directory to the worktree
+        process.chdir(config.worktreePath);
 
-      // Initialize services in auto mode (full tool access)
-      await initializeServices({
-        options: {
-          config: config.options.config,
-          org: config.options.org,
-          rule: config.options.rule,
-        },
-        headless: true,
-        toolPermissionOverrides: {
-          mode: "auto",
-        },
-      });
+        // Initialize services in auto mode (full tool access)
+        await initializeServices({
+          options: {
+            config: config.options.config,
+            org: config.options.org,
+            rule: config.options.rule,
+          },
+          headless: true,
+          toolPermissionOverrides: {
+            mode: "auto",
+          },
+        });
 
-      // Get model service
-      const modelState = await getService<ModelServiceState>(
-        SERVICE_NAMES.MODEL,
-      );
+        // Get model service
+        const modelState = await getService<ModelServiceState>(
+          SERVICE_NAMES.MODEL,
+        );
 
-      if (!modelState.model || !modelState.llmApi) {
-        throw new Error("Failed to initialize model service");
+        if (!modelState.model || !modelState.llmApi) {
+          throw new Error("Failed to initialize model service");
+        }
+
+        // Build the review prompt
+        const reviewPrompt = buildReviewPrompt(config.diffContext);
+
+        // Load agent-specific instructions if it's a local file
+        let agentInstructions = "";
+        if (
+          config.agentSource.endsWith(".md") &&
+          fs.existsSync(config.agentSource)
+        ) {
+          agentInstructions = loadLocalAgentInstructions(config.agentSource);
+        }
+
+        // Build the user prompt parts and add to ChatHistoryService
+        // so streamChatResponse picks them up via refreshChatHistoryFromService
+        const chatHistorySvc = services.chatHistory;
+
+        const promptParts: string[] = [];
+        if (agentInstructions) {
+          promptParts.push(`## Agent Instructions\n\n${agentInstructions}`);
+        }
+        promptParts.push(reviewPrompt);
+
+        const userMessage = promptParts.join("\n\n");
+        chatHistorySvc.addUserMessage(userMessage);
+
+        const chatHistory = chatHistorySvc.getHistory();
+
+        // Collect agent text output
+        let agentOutput = "";
+
+        // Run the agent
+        const abortController = new AbortController();
+        const response = await streamChatResponse(
+          chatHistory,
+          modelState.model,
+          modelState.llmApi,
+          abortController,
+        );
+
+        agentOutput = response || "";
+
+        // Capture the diff of changes the agent made
+        const patch = captureWorktreeDiff(config.worktreePath);
+
+        const result: WorkerResult = {
+          patch,
+          agentOutput,
+          duration: (Date.now() - startTime) / 1000,
+        };
+
+        process.send?.({ type: "result", result });
+      } catch (e: any) {
+        const result: WorkerResult = {
+          patch: "",
+          agentOutput: "",
+          duration: (Date.now() - startTime) / 1000,
+          error: e.message || String(e),
+        };
+
+        process.send?.({ type: "result", result });
       }
-
-      // Build the review prompt
-      const reviewPrompt = buildReviewPrompt(config.diffContext);
-
-      // Load agent-specific instructions if it's a local file
-      let agentInstructions = "";
-      if (
-        config.agentSource.endsWith(".md") &&
-        fs.existsSync(config.agentSource)
-      ) {
-        agentInstructions = loadLocalAgentInstructions(config.agentSource);
-      }
-
-      // Build the user prompt parts and add to ChatHistoryService
-      // so streamChatResponse picks them up via refreshChatHistoryFromService
-      const chatHistorySvc = services.chatHistory;
-
-      const promptParts: string[] = [];
-      if (agentInstructions) {
-        promptParts.push(`## Agent Instructions\n\n${agentInstructions}`);
-      }
-      promptParts.push(reviewPrompt);
-
-      const userMessage = promptParts.join("\n\n");
-      chatHistorySvc.addUserMessage(userMessage);
-
-      const chatHistory = chatHistorySvc.getHistory();
-
-      // Collect agent text output
-      let agentOutput = "";
-
-      // Run the agent
-      const abortController = new AbortController();
-      const response = await streamChatResponse(
-        chatHistory,
-        modelState.model,
-        modelState.llmApi,
-        abortController,
-      );
-
-      agentOutput = response || "";
-
-      // Capture the diff of changes the agent made
-      const patch = captureWorktreeDiff(config.worktreePath);
-
-      const result: WorkerResult = {
-        patch,
-        agentOutput,
-        duration: (Date.now() - startTime) / 1000,
-      };
-
-      process.send!({ type: "result", result });
-    } catch (e: any) {
-      const result: WorkerResult = {
-        patch: "",
-        agentOutput: "",
-        duration: (Date.now() - startTime) / 1000,
-        error: e.message || String(e),
-      };
-
-      process.send!({ type: "result", result });
-    }
+    })();
   });
 
   // Signal ready
-  process.send!({ type: "ready" });
+  process.send({ type: "ready" });
 }

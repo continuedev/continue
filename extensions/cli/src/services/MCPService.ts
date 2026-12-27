@@ -52,9 +52,9 @@ export class MCPService
     });
 
     // Register shutdown handler
-    process.on("exit", () => this.cleanup());
-    process.on("SIGINT", () => this.cleanup());
-    process.on("SIGTERM", () => this.cleanup());
+    process.on("exit", () => void this.cleanup());
+    process.on("SIGINT", () => void this.cleanup());
+    process.on("SIGTERM", () => void this.cleanup());
   }
 
   /**
@@ -74,7 +74,8 @@ export class MCPService
 
     const connectionPromises = assistant.mcpServers?.map(async (config) => {
       if (config) {
-        return await this.connectServer(config);
+        await this.connectServer(config);
+        return;
       }
     });
 
@@ -180,11 +181,11 @@ export class MCPService
     const serverConfig = connection.config;
     if (!serverConfig || "command" in serverConfig) {
       // For stdio connections, just execute normally (no token refresh possible)
-      return await operation();
+      return operation();
     }
 
     // No auth/token refresh available - just execute the operation directly
-    return await operation();
+    return operation();
   }
 
   /**
@@ -195,8 +196,8 @@ export class MCPService
       if (connection.status === "connected" && connection.client) {
         const tool = connection.tools.find((t) => t.name === name);
         if (tool) {
-          const serverName = connection.config!.name;
-          return await this.withTokenRefresh(serverName, async () => {
+          const serverName = connection.config.name;
+          return this.withTokenRefresh(serverName, async () => {
             const conn = this.connections.get(serverName);
             if (!conn?.client) {
               throw new Error(
@@ -206,7 +207,7 @@ export class MCPService
                 ),
               );
             }
-            return await conn.client.callTool({
+            return conn.client.callTool({
               name,
               arguments: args,
             });
@@ -233,7 +234,7 @@ export class MCPService
    * Restart a specific server
    */
   public async restartServer(serverName: string): Promise<void> {
-    if (!this.assistant || !this.assistant.mcpServers) return;
+    if (!this.assistant?.mcpServers) return;
 
     const serverConfig = this.assistant.mcpServers.find(
       (s, index) => s && (s.name || `server-${index}`) === serverName,
@@ -282,10 +283,10 @@ export class MCPService
         const message = t(
           `${serverConfig.name} MCP Server has unresolved secrets: ${unrendered.join(", ")}
 For personal use you can set the secret in the hub at https://continue.dev/settings/secrets or pass it to the CLI environment.
-Org-level secrets can only be used for MCP by Background Agents (https://docs.continue.dev/hub/agents/overview) when \"Include in Env\" is enabled for the secret.`,
+Org-level secrets can only be used for MCP by Background Agents (https://docs.continue.dev/hub/agents/overview) when "Include in Env" is enabled for the secret.`,
           `${serverConfig.name} の MCP サーバーに未解決の secrets があります: ${unrendered.join(", ")}
 個人利用の場合は https://continue.dev/settings/secrets で hub に secret を設定するか、CLI の環境変数に渡してください。
-組織レベルの secret は MCP では Background Agents（https://docs.continue.dev/hub/agents/overview）でのみ使用できます。使用には secret の \"Include in Env\" を有効にする必要があります。`,
+組織レベルの secret は MCP では Background Agents（https://docs.continue.dev/hub/agents/overview）でのみ使用できます。使用には secret の "Include in Env" を有効にする必要があります。`,
         );
         if (this.isHeadless) {
           throw new Error(message);

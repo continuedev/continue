@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { render } from "ink-testing-library";
 import React from "react";
 
@@ -28,7 +29,7 @@ export function renderWithServices(
   ui: React.ReactElement,
   options?: RenderWithServicesOptions,
 ): RenderWithServicesResult {
-  const container = options?.container || createTestServiceContainer();
+  const container = options?.container ?? createTestServiceContainer();
 
   // Register default services if provided
   if (options?.services) {

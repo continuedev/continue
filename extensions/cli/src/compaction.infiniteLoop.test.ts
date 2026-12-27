@@ -27,7 +27,7 @@ describe("compaction infinite loop prevention", () => {
       maxTokens: 1000,
       contextLength: 4000,
     },
-  } as ModelConfig;
+  };
 
   const mockLlmApi = {} as BaseLlmApi;
 

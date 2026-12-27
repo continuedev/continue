@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * E2E test for headless mode permission errors
  * Verifies that when a tool requires permission in headless mode,
@@ -37,9 +38,9 @@ describe("E2E: Headless Mode Permission Errors", () => {
     // Set up mock LLM to return a Write tool call
     mockServer = await setupMockLLMTest(context, {
       customHandler: (req: http.IncomingMessage, res: http.ServerResponse) => {
-        let body = "";
+        let _body = "";
         req.on("data", (chunk) => {
-          body += chunk.toString();
+          _body += chunk.toString();
         });
 
         req.on("end", () => {
@@ -95,9 +96,9 @@ describe("E2E: Headless Mode Permission Errors", () => {
     // Set up mock LLM to return a Write tool call
     mockServer = await setupMockLLMTest(context, {
       customHandler: (req: http.IncomingMessage, res: http.ServerResponse) => {
-        let body = "";
+        let _body = "";
         req.on("data", (chunk) => {
-          body += chunk.toString();
+          _body += chunk.toString();
         });
 
         req.on("end", () => {

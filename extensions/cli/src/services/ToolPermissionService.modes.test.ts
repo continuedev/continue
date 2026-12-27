@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { ToolPermissionService } from "./ToolPermissionService.js";
@@ -124,7 +125,7 @@ describe("ToolPermissionService - Mode Functionality", () => {
       });
 
       const initialPolicies = service.getPermissions().policies;
-      const nonModePolicyCount = initialPolicies.length;
+      const _nonModePolicyCount = initialPolicies.length;
 
       service.switchMode("plan");
       const newPolicies = service.getPermissions().policies;

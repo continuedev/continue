@@ -22,7 +22,7 @@ export const ChecklistDisplay: React.FC<ChecklistDisplayProps> = ({
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const checkboxMatch = line.match(/^(\s*)-\s*\[([ x])\]\s*(.*)$/);
-    if (checkboxMatch && checkboxMatch[2] === " ") {
+    if (checkboxMatch?.[2] === " ") {
       firstIncompleteIndex = i;
       break;
     }

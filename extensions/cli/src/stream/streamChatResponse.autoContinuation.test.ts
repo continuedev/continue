@@ -79,13 +79,13 @@ describe("streamChatResponse - auto-continuation after compaction", () => {
       contextLength: 8192,
       maxTokens: 2048,
     },
-  } as any;
+  };
 
   let mockLlmApi: BaseLlmApi;
   let mockAbortController: AbortController;
   let chatHistory: ChatHistoryItem[];
   let chunks: ChatCompletionChunk[];
-  let responseCount: number;
+  let _responseCount: number;
 
   function contentChunk(content: string): ChatCompletionChunk {
     return {
@@ -105,13 +105,13 @@ describe("streamChatResponse - auto-continuation after compaction", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    responseCount = 0;
+    _responseCount = 0;
     chunks = [contentChunk("Initial response")];
     chatHistory = convertToUnifiedHistory([{ role: "user", content: "Hello" }]);
 
     mockLlmApi = {
       chatCompletionStream: vi.fn().mockImplementation(async function* () {
-        responseCount++;
+        _responseCount++;
         for (const chunk of chunks) {
           yield chunk;
         }

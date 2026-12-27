@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import {
   parseEnvNumber,
   truncateByLinesAndChars,
@@ -154,7 +155,7 @@ describe("truncateOutputFromStart", () => {
       expect(result.output).toContain("characters removed");
 
       // Should NOT have separate line truncation message
-      const truncationNoteCount = (result.output.match(/\(previous/g) || [])
+      const truncationNoteCount = (result.output.match(/\(previous/g) ?? [])
         .length;
       expect(truncationNoteCount).toBe(1);
     });

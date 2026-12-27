@@ -45,7 +45,7 @@ describe("Rule duplication integration test", () => {
     configService = new ConfigService();
 
     // Reset mocks to their default behavior
-    vi.mocked(decodePackageIdentifier).mockImplementation((id) => ({
+    vi.mocked(decodePackageIdentifier).mockImplementation((_id) => ({
       uriType: "slug",
       fullSlug: {
         ownerSlug: "owner",

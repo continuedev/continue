@@ -1,4 +1,5 @@
-import { diffWordsWithSpace, Change } from "diff";
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import { Change, diffWordsWithSpace } from "diff";
 import { Box, Text } from "ink";
 import React, { useMemo } from "react";
 
@@ -217,8 +218,8 @@ export const ColoredDiff: React.FC<{ diffContent: string }> = ({
         if (group.type === "single") {
           const line = group.lines[0];
           const lineKey = `diff-line-${groupIndex}`;
-          let gutterNumStr = "";
-          let prefixSymbol = " ";
+          let gutterNumStr: string;
+          let prefixSymbol: string;
           let dim = false;
           let backgroundColor: string | undefined = undefined;
 

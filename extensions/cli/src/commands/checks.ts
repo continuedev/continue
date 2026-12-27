@@ -1,7 +1,9 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import chalk from "chalk";
 
 import { get, post } from "../util/apiClient.js";
 import { gracefulExit } from "../util/exit.js";
+import { formatError } from "../util/formatError.js";
 import { getGitBranch, getGitRemoteUrl } from "../util/git.js";
 import { logger } from "../util/logger.js";
 
@@ -31,12 +33,12 @@ function parseOwnerRepo(
   const httpsMatch = remoteUrl.match(
     /github\.com\/([^/]+)\/([^/.]+?)(?:\.git)?$/,
   );
-  if (httpsMatch && httpsMatch[1] && httpsMatch[2]) {
+  if (httpsMatch?.[1] && httpsMatch[2]) {
     return { owner: httpsMatch[1], repo: httpsMatch[2] };
   }
   // SSH: git@github.com:owner/repo.git
   const sshMatch = remoteUrl.match(/github\.com:([^/]+)\/([^/.]+?)(?:\.git)?$/);
-  if (sshMatch && sshMatch[1] && sshMatch[2]) {
+  if (sshMatch?.[1] && sshMatch[2]) {
     return { owner: sshMatch[1], repo: sshMatch[2] };
   }
   return null;
@@ -84,7 +86,7 @@ async function detectPrUrl(): Promise<string | null> {
       return prs[0].html_url;
     }
   } catch (err) {
-    logger.debug(`Failed to detect PR URL: ${err}`);
+    logger.debug(`Failed to detect PR URL: ${formatError(err)}`);
   }
 
   return null;
@@ -136,7 +138,9 @@ async function printCheckDiff(check: CheckStatus): Promise<void> {
       console.log(`   ${line}`);
     }
   } catch (err) {
-    logger.debug(`Failed to fetch diff for ${check.sessionId}: ${err}`);
+    logger.debug(
+      `Failed to fetch diff for ${check.sessionId}: ${formatError(err)}`,
+    );
   }
 }
 

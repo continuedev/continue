@@ -286,23 +286,39 @@ const TUIChat: React.FC<TUIChatProps> = ({
     handleToolPermissionResponse,
     handleQuizAnswer,
   } = useChat({
-    assistant: services.config?.config || undefined,
-    model: services.model?.model || undefined,
-    llmApi: services.model?.llmApi || undefined,
+    assistant: services.config?.config ?? undefined,
+    model: services.model?.model ?? undefined,
+    llmApi: services.model?.llmApi ?? undefined,
     initialPrompt,
     resume,
     fork,
     additionalRules,
     additionalPrompts,
-    onShowConfigSelector: () => navigateTo("config"),
-    onShowModelSelector: () => navigateTo("model"),
-    onShowMCPSelector: () => navigateTo("mcp"),
-    onShowSessionSelector: () => navigateTo("session"),
-    onShowJobsSelector: () => navigateTo("jobs"),
-    onShowExportSelector: () => navigateTo("export"),
-    onReload: handleReload,
+    onShowConfigSelector: () => {
+      navigateTo("config");
+    },
+    onShowModelSelector: () => {
+      navigateTo("model");
+    },
+    onShowMCPSelector: () => {
+      navigateTo("mcp");
+    },
+    onShowSessionSelector: () => {
+      navigateTo("session");
+    },
+    onShowJobsSelector: () => {
+      navigateTo("jobs");
+    },
+    onShowExportSelector: () => {
+      navigateTo("export");
+    },
+    onReload: async () => {
+      await handleReload();
+    },
     onClear: handleClear,
-    onRefreshStatic: () => setStaticRefreshTrigger((prev) => prev + 1),
+    onRefreshStatic: () => {
+      setStaticRefreshTrigger((prev) => prev + 1);
+    },
     // Remote mode configuration
     isRemoteMode,
     remoteUrl,
@@ -312,7 +328,7 @@ const TUIChat: React.FC<TUIChatProps> = ({
 
   // Update ref after useChat returns
   useEffect(() => {
-    resetChatHistoryRef.current = resetChatHistory;
+    resetChatHistoryRef.current = () => void resetChatHistory();
   }, [resetChatHistory]);
 
   // Memoize the chat history conversion to avoid expensive recalculation on every render
@@ -320,7 +336,7 @@ const TUIChat: React.FC<TUIChatProps> = ({
   // Calculate context percentage
   const contextData = useContextPercentage({
     chatHistory,
-    model: services.model?.model || undefined,
+    model: services.model?.model ?? undefined,
   });
 
   const { renderMessage } = useMessageRenderer();
@@ -394,8 +410,12 @@ const TUIChat: React.FC<TUIChatProps> = ({
   const [isBashToolRunning, setIsBashToolRunning] = useState(false);
 
   useEffect(() => {
-    const handleStarted = () => setIsBashToolRunning(true);
-    const handleEnded = () => setIsBashToolRunning(false);
+    const handleStarted = () => {
+      setIsBashToolRunning(true);
+    };
+    const handleEnded = () => {
+      setIsBashToolRunning(false);
+    };
 
     bashToolEvents.on("started", handleStarted);
     bashToolEvents.on("ended", handleEnded);
@@ -425,9 +445,9 @@ const TUIChat: React.FC<TUIChatProps> = ({
         {/* Chat content with intro message and messages in static container */}
         <StaticChatContent
           showIntroMessage={showIntroMessage && !isRemoteMode}
-          config={services.config?.config || undefined}
-          model={services.model?.model || undefined}
-          mcpService={services.mcp?.mcpService || undefined}
+          config={services.config?.config ?? undefined}
+          model={services.model?.model ?? undefined}
+          mcpService={services.mcp?.mcpService ?? undefined}
           organizationName={organizationName}
           chatHistory={chatHistory}
           queuedMessages={queuedMessages}
@@ -475,13 +495,17 @@ const TUIChat: React.FC<TUIChatProps> = ({
           handleModelSelect={handleModelSelect}
           handleSessionSelect={handleSessionSelect}
           handleExportSession={handleExportSession}
-          handleReload={handleReload}
+          handleReload={async () => {
+            await handleReload();
+          }}
           closeCurrentScreen={closeCurrentScreen}
           activePermissionRequest={activePermissionRequest}
           activeQuizQuestion={activeQuizQuestion}
-          handleToolPermissionResponse={handleToolPermissionResponse}
+          handleToolPermissionResponse={(...args) =>
+            void handleToolPermissionResponse(...args)
+          }
           handleQuizAnswer={handleQuizAnswer}
-          handleUserMessage={handleUserMessage}
+          handleUserMessage={(...args) => void handleUserMessage(...args)}
           isWaitingForResponse={isWaitingForResponse}
           isCompacting={isCompacting}
           inputMode={inputMode}
@@ -493,8 +517,10 @@ const TUIChat: React.FC<TUIChatProps> = ({
           onImageInClipboardChange={setHasImageInClipboard}
           diffContent={diffContent}
           chatHistory={chatHistory}
-          handleEditMessage={handleEditMessage}
-          onShowEditSelector={() => navigateTo("edit")}
+          handleEditMessage={(...args) => void handleEditMessage(...args)}
+          onShowEditSelector={() => {
+            navigateTo("edit");
+          }}
         />
 
         {/* Resource debug bar - only in verbose mode */}

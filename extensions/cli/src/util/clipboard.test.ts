@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock child_process
@@ -50,10 +51,6 @@ vi.mock("./logger.js", () => ({
 
 // Import after mocks are set up
 import { checkClipboardForImage, getClipboardImage } from "./clipboard.js";
-
-// Get the mock exec async function
-const getMockExecAsync = () =>
-  (vi.mocked(import("util")) as any).__mockExecAsync;
 
 describe("clipboard utilities", () => {
   let mockExecAsync: any;

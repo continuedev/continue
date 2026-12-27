@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { render } from "ink";
 import React from "react";
 
@@ -91,7 +92,7 @@ export async function listSessionsCommand(
         resolve();
       } catch (error) {
         logger.error("Error loading session:", error);
-        reject(error);
+        reject(error instanceof Error ? error : new Error(String(error)));
       }
     };
 
@@ -103,7 +104,7 @@ export async function listSessionsCommand(
     const app = render(
       React.createElement(SessionSelector, {
         sessions,
-        onSelect: handleSelect,
+        onSelect: (sessionId) => void handleSelect(sessionId),
         onExit: handleExit,
       }),
     );

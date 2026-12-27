@@ -62,7 +62,7 @@ function getDefinedAliases() {
     // Look for package names in non-commented lines
     // Match both quoted and unquoted keys
     const quotedMatch = line.match(/"([^"]+)":/);
-    const unquotedMatch = line.match(/\s+([a-zA-Z@][a-zA-Z0-9@\/_-]*)\s*:/);
+    const unquotedMatch = line.match(/\s+([a-zA-Z@][a-zA-Z0-9@/_-]*)\s*:/);
 
     if (quotedMatch) {
       aliases.add(quotedMatch[1]);
@@ -186,7 +186,6 @@ function validateAliases() {
       `${colors.red}Add these to the alias section in build.mjs:${colors.reset}`,
     );
     missingAliases.forEach((pkg) => {
-      const packageName = pkg.replace("@continuedev/", "").replace(/-/g, "_");
       logger.error(
         `  "${pkg}": resolve(__dirname, "../../packages/${pkg.replace("@continuedev/", "")}/dist/index.js"),`,
       );

@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { render, RenderOptions } from "ink";
 import React from "react";
 
@@ -72,7 +73,7 @@ export async function startTUIChat(
   }
 
   // Validate stdin is available and suitable for Ink
-  const stdinToUse = customStdin || process.stdin;
+  const stdinToUse = customStdin ?? process.stdin;
 
   // Test raw mode capability (required by Ink)
   if (

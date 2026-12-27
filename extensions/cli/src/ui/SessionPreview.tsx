@@ -13,7 +13,7 @@ interface SessionPreviewProps {
   sessionTitle: string;
 }
 
-function formatMessageContent(content: string | any): string {
+function formatMessageContent(content: any): string {
   if (typeof content === "string") {
     return content;
   } else if (Array.isArray(content)) {

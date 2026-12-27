@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import * as fs from "fs";
 import * as path from "path";
 
@@ -20,7 +21,7 @@ export class FileWatcher {
 
   constructor(options: FileWatcherOptions = {}) {
     this.options = {
-      ignore: [...FILE_IGNORE_PATTERNS, ...(options.ignore || [])],
+      ignore: [...FILE_IGNORE_PATTERNS, ...(options.ignore ?? [])],
       debounceMs: options.debounceMs || 1000,
       maxDepth: options.maxDepth || 10,
     };
@@ -240,12 +241,10 @@ export class FileWatcher {
 let globalFileWatcher: FileWatcher | null = null;
 
 export function getFileWatcher(): FileWatcher {
-  if (!globalFileWatcher) {
-    globalFileWatcher = new FileWatcher({
-      debounceMs: 1000, // 1 second debounce
-      maxDepth: 10,
-    });
-  }
+  globalFileWatcher ??= new FileWatcher({
+    debounceMs: 1000, // 1 second debounce
+    maxDepth: 10,
+  });
   return globalFileWatcher;
 }
 

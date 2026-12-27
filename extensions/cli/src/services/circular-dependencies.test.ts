@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ServiceContainer } from "./ServiceContainer.js";
 
 import { initializeServices } from "./index.js";
@@ -17,7 +18,7 @@ describe("Service Circular Dependencies", () => {
       deps: string[] = [],
     ) {
       serviceDependencies[serviceName] = [...deps]; // Capture actual dependencies
-      return originalRegister(serviceName, factory, deps);
+      originalRegister(serviceName, factory, deps);
     };
 
     // Import and run the real service initialization to capture dependencies
@@ -30,7 +31,7 @@ describe("Service Circular Dependencies", () => {
     try {
       // This will register services with their real dependencies
       await initializeServices({ headless: true });
-    } catch (error) {
+    } catch (_error) {
       // Ignore initialization errors - we just want the registration data
     } finally {
       // Restore original container

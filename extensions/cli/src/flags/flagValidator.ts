@@ -135,7 +135,7 @@ function validateSessionFlags(options: ValidationOptions): ValidationError[] {
     });
   }
 
-  if (options.fork !== undefined && (!options.fork || !options.fork.trim())) {
+  if (options.fork !== undefined && !options.fork?.trim()) {
     errors.push({
       code: "FORK_REQUIRES_SESSION_ID",
       message: t(
@@ -257,6 +257,6 @@ export function handleValidationErrors(errors: ValidationError[]): never {
   }
 
   // Use async graceful exit without awaiting (we must satisfy never)
-  import("../util/exit.js").then(({ gracefulExit }) => gracefulExit(1));
+  void import("../util/exit.js").then(({ gracefulExit }) => gracefulExit(1));
   throw new Error("Exiting due to validation errors");
 }

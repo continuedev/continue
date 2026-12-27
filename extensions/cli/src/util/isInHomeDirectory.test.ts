@@ -1,4 +1,4 @@
-// eslint-disable-next-line import/order
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { vi } from "vitest";
 
 vi.mock("node:os", () => ({

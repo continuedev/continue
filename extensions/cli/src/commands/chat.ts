@@ -92,7 +92,7 @@ export interface ChatOptions extends ExtendedCommandOptions {
 export async function initializeChatHistory(
   options: ChatOptions,
 ): Promise<ChatHistoryItem[]> {
-  let session: Session | null = null;
+  let session: Session | null;
 
   // Fork from an existing session if --fork flag is used
   if (options.fork) {
@@ -180,15 +180,10 @@ async function getStreamingResponse(
     const historyForLLM =
       services.chatHistory.getHistoryForLLM(compactionIndex);
 
-    return await streamChatResponse(
-      historyForLLM,
-      model,
-      llmApi,
-      abortController,
-    );
+    return streamChatResponse(historyForLLM, model, llmApi, abortController);
   } else {
     // No compaction - get full history from service
-    return await streamChatResponse(
+    return streamChatResponse(
       services.chatHistory.getHistory(),
       model,
       llmApi,
@@ -204,7 +199,7 @@ function processAndOutputResponse(
   silent?: boolean,
   format?: "json",
 ): void {
-  if (isHeadless && finalResponse && finalResponse.trim()) {
+  if (isHeadless && finalResponse?.trim()) {
     let processedResponse = finalResponse;
 
     // Strip think tags if --silent flag is enabled
@@ -390,7 +385,7 @@ async function processMessage(
     );
 
     // Generate session title after first assistant response
-    if (firstAssistantResponse && finalResponse && finalResponse.trim()) {
+    if (firstAssistantResponse && finalResponse?.trim()) {
       await handleTitleGeneration(finalResponse, llmApi, model);
     }
 
@@ -484,7 +479,7 @@ async function runHeadlessMode(
   // This prevents the CLI from hanging in TTY-less environments when question() is called
   // We check AFTER processing all prompts (including agent files) to ensure we have real content
   // EXCEPTION: Allow empty prompts when resuming/forking since they may just want to view history
-  if (!initialUserInput || !initialUserInput.trim()) {
+  if (!initialUserInput?.trim()) {
     // If resuming or forking, allow empty prompt - just exit successfully after showing history
     if (options.resume || options.fork) {
       // For resume/fork with no new input, we've already loaded the history above

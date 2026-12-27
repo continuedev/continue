@@ -49,7 +49,7 @@ describe("Permission Policy Reload Workflow", () => {
 
         // This is the key part we're testing - reload should be called
         await services.toolPermissions.reloadPermissions();
-      } catch (error) {
+      } catch (_error) {
         // Handle errors gracefully
       }
     }
@@ -83,8 +83,8 @@ describe("Permission Policy Reload Workflow", () => {
       toolArgs: { file_path: "test.txt" },
     };
 
-    const approved = true;
-    const createPolicy = true;
+    const _approved = true;
+    const _createPolicy = true;
 
     // Test that error handling works correctly - this should not throw
     let errorCaught = false;

@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -40,23 +41,23 @@ describe("Model Persistence End-to-End", () => {
           name: "GPT-4",
           apiKey: "test-key",
           roles: ["chat"],
-        } as ModelConfig,
+        },
         {
           provider: "anthropic",
           model: "claude-3-5-sonnet-20241022",
           name: "Claude 3.5 Sonnet",
           apiKey: "test-key",
           roles: ["chat"],
-        } as ModelConfig,
+        },
         {
           provider: "anthropic",
           model: "claude-3-opus-20240229",
           name: "Claude 3 Opus",
           apiKey: "test-key",
           roles: ["chat"],
-        } as ModelConfig,
+        },
       ],
-    } as AssistantUnrolled;
+    };
 
     // Setup default mock behavior
     vi.mocked(config.getLlmApi).mockReturnValue([

@@ -58,7 +58,7 @@ export async function compactChatHistory(
   llmApi: BaseLlmApi,
   options?: CompactionOptions,
 ): Promise<CompactionResult> {
-  const { callbacks, abortController, systemMessageTokens = 0 } = options || {};
+  const { callbacks, abortController, systemMessageTokens = 0 } = options ?? {};
   // Create a prompt to summarize the conversation
   const compactionPrompt: ChatHistoryItem = {
     message: {
@@ -116,7 +116,7 @@ export async function compactChatHistory(
   }
 
   // Stream the compaction response (service drives updates; this collects content locally)
-  const controller = abortController || new AbortController();
+  const controller = abortController ?? new AbortController();
 
   let compactionContent = "";
   const streamCallbacks: StreamCallbacks = {

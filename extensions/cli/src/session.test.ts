@@ -66,7 +66,6 @@ describe("SessionManager", () => {
     vi.clearAllMocks();
 
     // Reset the singleton between tests
-    // @ts-ignore - accessing private static property for testing
     const SessionManager = (globalThis as any).SessionManager;
     if (SessionManager) {
       SessionManager.instance = null;
@@ -563,7 +562,7 @@ describe("SessionManager", () => {
     it("should properly clear session state when transitioning between sessions", () => {
       // First session with complex history
       vi.mocked<() => string>(uuidv4).mockReturnValue("complex-session-1");
-      const session1 = createSession();
+      const _session1 = createSession();
       updateSessionTitle("Complex Session");
       const complexHistory: ChatHistoryItem[] = [
         {

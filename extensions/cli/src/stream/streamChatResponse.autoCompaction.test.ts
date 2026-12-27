@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem } from "core/index.js";
 import { convertToUnifiedHistory } from "core/util/messageConversion.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,7 +53,7 @@ vi.mock("../services/index.js", () => ({
 }));
 
 vi.mock("os", async (importOriginal) => {
-  const actual = (await importOriginal()) as object;
+  const actual = await importOriginal<typeof import("os")>();
   return {
     ...actual,
     homedir: vi.fn(() => "/home/test"),

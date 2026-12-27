@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ServiceContainer } from "../services/ServiceContainer.js";
 import { ServiceState } from "../services/types.js";
 
@@ -23,7 +24,7 @@ export function createTestServiceContainer(): TestServiceContainer {
   container.load = async function (serviceName: string) {
     // Check if we already have a resolver for this service
     const existing = serviceResolvers.get(serviceName);
-    if (existing && existing.promise) {
+    if (existing?.promise) {
       return existing.promise;
     }
 
@@ -102,8 +103,12 @@ export function createTestServiceContainer(): TestServiceContainer {
     const promises = names.map(
       (name) =>
         new Promise<void>((resolve) => {
-          container.once(`${name}:ready`, () => resolve());
-          container.once(`${name}:error`, () => resolve());
+          container.once(`${name}:ready`, () => {
+            resolve();
+          });
+          container.once(`${name}:error`, () => {
+            resolve();
+          });
         }),
     );
     await Promise.all(promises);
@@ -112,8 +117,12 @@ export function createTestServiceContainer(): TestServiceContainer {
   // Wait for a specific service and return its value
   container.waitForService = async function (name) {
     return new Promise((resolve) => {
-      container.once(`${name}:ready`, (value) => resolve(value));
-      container.once(`${name}:error`, (error) => resolve(error));
+      container.once(`${name}:ready`, (value) => {
+        resolve(value);
+      });
+      container.once(`${name}:error`, (error) => {
+        resolve(error);
+      });
     });
   };
 

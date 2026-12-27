@@ -81,7 +81,7 @@ async function searchWithGrepOrFindstr(
       command = `grep -R -n -H -I${excludeArgs} "${pattern}" .`;
     }
   }
-  return await execPromise(command, { cwd: searchPath });
+  return execPromise(command, { cwd: searchPath });
 }
 
 // Output truncation defaults
@@ -160,8 +160,8 @@ export const searchCodeTool: Tool = {
       );
     }
 
-    let stdout = "",
-      stderr = "";
+    let stdout: string;
+    let stderr: string;
     try {
       if (await checkIfRipgrepIsInstalled()) {
         const results = await searchWithRipgrep(
@@ -229,6 +229,7 @@ export const searchCodeTool: Tool = {
         `Error executing search: ${
           error instanceof Error ? error.message : String(error)
         }`,
+        { cause: error },
       );
     }
   },

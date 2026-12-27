@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import * as fs from "fs";
 import { dirname } from "node:path";
 import * as path from "path";
@@ -22,6 +23,7 @@ import {
 } from "./auth/workos.js";
 import { CLIPlatformClient } from "./CLIPlatformClient.js";
 import { env } from "./env.js";
+import { formatError } from "./util/formatError.js";
 
 export interface ConfigLoadResult {
   config: AssistantUnrolled;
@@ -173,7 +175,7 @@ async function loadFromSource(
           "Failed to load user assistants, falling back to default agent",
         ),
       );
-      return await loadDefaultConfig(
+      return loadDefaultConfig(
         organizationId,
         apiClient,
         accessToken,
@@ -197,7 +199,7 @@ async function loadFromCliFlag(
 ): Promise<AssistantUnrolled> {
   if (isFilePath(configPath)) {
     // Load local YAML file
-    return await loadConfigYaml(
+    return loadConfigYaml(
       configPath,
       accessToken,
       organizationId,
@@ -206,7 +208,7 @@ async function loadFromCliFlag(
     );
   } else {
     // Load assistant slug
-    return await loadAssistantSlug(
+    return loadAssistantSlug(
       configPath,
       accessToken,
       organizationId,
@@ -228,7 +230,7 @@ async function loadFromSavedUri(
 ): Promise<AssistantUnrolled> {
   const filePath = uriToPath(uri);
   if (filePath) {
-    return await loadConfigYaml(
+    return loadConfigYaml(
       filePath,
       accessToken,
       organizationId,
@@ -239,7 +241,7 @@ async function loadFromSavedUri(
 
   const slug = uriToSlug(uri);
   if (slug) {
-    return await loadAssistantSlug(
+    return loadAssistantSlug(
       slug,
       accessToken,
       organizationId,
@@ -293,7 +295,7 @@ async function loadUserAssistantWithFallback(
   }
 
   // No user assistants, fall back to default agent
-  return await loadDefaultConfig(
+  return loadDefaultConfig(
     organizationId,
     apiClient,
     accessToken,
@@ -311,7 +313,7 @@ async function loadLocalConfigYaml(
   injectBlocks: PackageIdentifier[],
 ): Promise<AssistantUnrolled> {
   const defaultConfigPath = path.join(env.continueHome, "config.yaml");
-  return await loadConfigYaml(
+  return loadConfigYaml(
     defaultConfigPath,
     accessToken,
     organizationId,
@@ -415,12 +417,16 @@ async function unrollAssistantWithConfig(
 
   const errorDetails = unrollResult.errors;
   if (!unrollResult.config) {
-    throw new Error(`Failed to load config:\n${errorDetails}`);
+    throw new Error(
+      `Failed to load config:\n${errorDetails?.map((d) => formatError(d)).join("\n") ?? "unknown error"}`,
+    );
   } else if (errorDetails?.length) {
     const warnings =
-      errorDetails?.length > 1
-        ? errorDetails.map((d) => `\n- ${d.message}`)
-        : errorDetails[0].message;
+      errorDetails.length > 1
+        ? errorDetails.map((d) => `\n- ${formatError(d)}`).join("")
+        : errorDetails[0]
+          ? formatError(errorDetails[0])
+          : "";
     console.warn(chalk.dim(`Warning: ${warnings}`));
   }
 
@@ -437,7 +443,7 @@ async function loadConfigYaml(
   apiClient: DefaultApiInterface,
   injectBlocks: PackageIdentifier[],
 ): Promise<AssistantUnrolled> {
-  return await unrollAssistantWithConfig(
+  return unrollAssistantWithConfig(
     { fileUri: filePath, uriType: "file" },
     accessToken,
     organizationId,
@@ -464,7 +470,7 @@ async function loadAssistantSlug(
   }
   // Unroll locally if not logged in
   if (!(apiClient as any).configuration.accessToken) {
-    return await unrollAssistantWithConfig(
+    return unrollAssistantWithConfig(
       {
         uriType: "slug",
         fullSlug: { ownerSlug, packageSlug, versionSlug: "latest" },

@@ -93,13 +93,14 @@ export async function executeSubAgent(
     const systemMessage = await buildAgentSystemMessage(subAgent, services);
 
     // Store original system message function
-    const originalGetSystemMessage = services.systemMessage?.getSystemMessage;
+    const originalGetSystemMessage =
+      services.systemMessage?.getSystemMessage.bind(services.systemMessage);
 
     // Store original ChatHistoryService ready state
     const chatHistorySvc = services.chatHistory;
     const originalIsReady =
       chatHistorySvc && typeof chatHistorySvc.isReady === "function"
-        ? chatHistorySvc.isReady
+        ? chatHistorySvc.isReady.bind(chatHistorySvc)
         : undefined;
 
     // Override system message for this execution

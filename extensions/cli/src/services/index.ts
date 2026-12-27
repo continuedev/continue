@@ -62,7 +62,7 @@ const hookService = new HookService();
 export async function initializeServices(initOptions: ServiceInitOptions = {}) {
   logger.debug("Initializing service registry");
 
-  const commandOptions = initOptions.options || {};
+  const commandOptions = initOptions.options ?? {};
 
   // Configure beta tools based on command options
   if (commandOptions.betaUploadArtifactTool) {
@@ -96,7 +96,7 @@ export async function initializeServices(initOptions: ServiceInitOptions = {}) {
   serviceContainer.register(
     SERVICE_NAMES.AUTH,
     async () => {
-      return await authService.initialize();
+      return authService.initialize();
     },
     [], // No dependencies
   );
@@ -120,7 +120,7 @@ export async function initializeServices(initOptions: ServiceInitOptions = {}) {
         serviceContainer.get<ApiClientServiceState>(SERVICE_NAMES.API_CLIENT),
       ]);
 
-      return await agentFileService.initialize(
+      return agentFileService.initialize(
         commandOptions.agent,
         authState,
         apiClientState,
@@ -153,14 +153,14 @@ export async function initializeServices(initOptions: ServiceInitOptions = {}) {
           initArgs.mode = overrides.mode;
         }
         // If mode is "normal" or undefined, no flags are set
-        return await toolPermissionService.initialize(
+        return toolPermissionService.initialize(
           initArgs,
           agentFileState,
           mcpState,
         );
       } else {
         // Even if no overrides, we need to initialize with defaults
-        return await toolPermissionService.initialize(
+        return toolPermissionService.initialize(
           {
             isHeadless: initOptions.headless,
           },
@@ -209,7 +209,7 @@ export async function initializeServices(initOptions: ServiceInitOptions = {}) {
           ? undefined
           : currentState.configPath);
 
-      return await configService.initialize({
+      return configService.initialize({
         authConfig: authState.authConfig,
         configPath,
         apiClient: apiClientState.apiClient,

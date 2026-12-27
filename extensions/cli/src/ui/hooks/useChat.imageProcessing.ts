@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { logger } from "../../util/logger.js";
 
 /**
@@ -6,6 +7,7 @@ import { logger } from "../../util/logger.js";
 async function loadSharp(): Promise<any> {
   try {
     // Use Function constructor to avoid bundler issues with dynamic imports
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- optional native dependency is intentionally resolved at runtime
     const importSharp = new Function('return import("sharp")');
     const sharpModule = await importSharp().catch(() => null);
     return sharpModule ? sharpModule.default || sharpModule : null;

@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkToolPermission } from "./permissionChecker.js";
 import { yamlConfigToPolicies } from "./permissionsYamlLoader.js";
@@ -13,7 +14,7 @@ describe("YAML Permissions - Edit Tool Bug", () => {
 
   it("should allow Edit tool when it is in the allow list", () => {
     // Test the exact YAML content from the user
-    const yamlContent = `allow:
+    const _yamlContent = `allow:
   - Edit
 ask: []
 exclude: []`;

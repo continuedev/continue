@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { vi } from "vitest";
 
 import { createMinimalTestContext } from "../test-helpers/ui-test-context.js";
@@ -20,7 +21,7 @@ describe("withExponentialBackoff", () => {
 
   it("should successfully yield all values from generator", async () => {
     const mockData = ["chunk1", "chunk2", "chunk3"];
-    const generatorFactory = vi.fn(async (retryAbortSignal: AbortSignal) => {
+    const generatorFactory = vi.fn(async (_retryAbortSignal: AbortSignal) => {
       return (async function* () {
         for (const chunk of mockData) {
           yield chunk;
@@ -44,7 +45,7 @@ describe("withExponentialBackoff", () => {
 
   it("should retry on retryable errors during generator creation", async () => {
     let callCount = 0;
-    const generatorFactory = vi.fn(async (retryAbortSignal: AbortSignal) => {
+    const generatorFactory = vi.fn(async (_retryAbortSignal: AbortSignal) => {
       callCount++;
       if (callCount === 1) {
         const error = new Error("Connection reset");
@@ -75,7 +76,7 @@ describe("withExponentialBackoff", () => {
   });
 
   it("should not retry on non-retryable errors", async () => {
-    const generatorFactory = vi.fn(async (retryAbortSignal: AbortSignal) => {
+    const generatorFactory = vi.fn(async (_retryAbortSignal: AbortSignal) => {
       const error = new Error("Bad request");
       (error as any).status = 400;
       throw error;
@@ -87,7 +88,7 @@ describe("withExponentialBackoff", () => {
     );
 
     await expect(async () => {
-      for await (const chunk of generator) {
+      for await (const _chunk of generator) {
         // Should not reach here
       }
     }).rejects.toThrow("Bad request");
@@ -96,7 +97,7 @@ describe("withExponentialBackoff", () => {
   });
 
   it("should handle abort signal", async () => {
-    const generatorFactory = vi.fn(async (retryAbortSignal: AbortSignal) => {
+    const generatorFactory = vi.fn(async (_retryAbortSignal: AbortSignal) => {
       return (async function* () {
         yield "should-not-yield";
       })();
@@ -111,7 +112,7 @@ describe("withExponentialBackoff", () => {
     );
 
     await expect(async () => {
-      for await (const chunk of generator) {
+      for await (const _chunk of generator) {
         // Should not reach here
       }
     }).rejects.toThrow("Request aborted");

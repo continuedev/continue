@@ -72,7 +72,7 @@ function isManagedAnthropicModel(model: any): boolean {
  */
 export function hasChatModel(yamlContent: string): boolean {
   try {
-    const config = parseDocument(yamlContent).toJS() as any;
+    const config = parseDocument(yamlContent).toJS();
     return (config?.models ?? []).some(
       (m: any) => m?.model && (!m.roles || m.roles.includes("chat")),
     );
@@ -103,7 +103,7 @@ export function setCustomModelInYaml(
     if (!doc.contents) {
       return createSkeleton();
     }
-    const config = doc.toJS() as any;
+    const config = doc.toJS();
     const models = Array.isArray(config.models) ? config.models : [];
     doc.set("models", [
       ...models.filter((m: any) => m?.name !== model.name),
@@ -143,14 +143,14 @@ export function updateAnthropicModelInYaml(
       };
 
       const newDoc = parseDocument("");
-      Object.keys(defaultConfig).forEach((key) =>
-        newDoc.set(key, (defaultConfig as any)[key]),
-      );
+      Object.keys(defaultConfig).forEach((key) => {
+        newDoc.set(key, (defaultConfig as any)[key]);
+      });
       return newDoc.toString();
     }
 
     // Convert to JS, filter models, and recreate
-    const config = doc.toJS() as any;
+    const config = doc.toJS();
 
     // Make sure models array exists
     if (!config.models || !Array.isArray(config.models)) {
@@ -179,9 +179,9 @@ export function updateAnthropicModelInYaml(
     };
 
     const doc = parseDocument("");
-    Object.keys(defaultConfig).forEach((key) =>
-      doc.set(key, (defaultConfig as any)[key]),
-    );
+    Object.keys(defaultConfig).forEach((key) => {
+      doc.set(key, (defaultConfig as any)[key]);
+    });
     return doc.toString();
   }
 }

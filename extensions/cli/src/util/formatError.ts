@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * Safely formats an error object into a readable string
  */
@@ -26,7 +27,7 @@ export function formatError(error: any): string {
     }
 
     // For API errors, try to extract meaningful info
-    if (error.status && error.error && error.error.message) {
+    if (error.status && error.error?.message) {
       return `HTTP ${error.status}: ${error.error.message}`;
     }
 

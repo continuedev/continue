@@ -1,5 +1,4 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-/* eslint-disable max-lines */
 
 import { type AssistantConfig } from "@continuedev/sdk";
 import { Box, Text, useApp, useInput } from "ink";
@@ -99,7 +98,7 @@ const FileSearchMaybe: React.FC<{
     <FileSearchUI
       filter={filter}
       selectedIndex={selectedIndex}
-      onSelect={onSelect}
+      onSelect={(path) => void onSelect(path)}
       onFilesUpdated={onFilesUpdated}
     />
   );
@@ -531,7 +530,7 @@ const UserInput: React.FC<UserInputProps> = ({
 
     if ((key.return && !key.shift) || key.tab) {
       if (currentFiles.length > 0 && selectedFileIndex < currentFiles.length) {
-        selectFile(currentFiles[selectedFileIndex].path);
+        void selectFile(currentFiles[selectedFileIndex].path);
       }
       return true;
     }

@@ -36,15 +36,11 @@ const CONTINUE_CLI_TIPS = [
   ),
 ];
 
-interface TipsDisplayProps {
-  // No props needed - component handles its own randomization
-}
-
 /**
  * Randomly selects and displays a tip from the CONTINUE_CLI_TIPS array.
  * Should only be shown 1 in 5 times (20% chance).
  */
-const TipsDisplay: React.FC<TipsDisplayProps> = () => {
+const TipsDisplay: React.FC = () => {
   // Randomly select a tip, memoized to prevent changing on re-renders
   const randomTip = useMemo(
     () =>

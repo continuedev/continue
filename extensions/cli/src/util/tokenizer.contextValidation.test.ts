@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ModelConfig } from "@continuedev/config-yaml";
 import { describe, expect, it } from "vitest";
 
@@ -18,7 +19,7 @@ describe("validateContextLength", () => {
   });
 
   const createMockHistory = (messageCount: number, contentLength = 100) => {
-    return Array.from({ length: messageCount }, (_, i) => ({
+    return Array.from({ length: messageCount }, (_, _i) => ({
       message: {
         role: "user" as const,
         content: "x".repeat(contentLength), // Roughly contentLength/4 tokens

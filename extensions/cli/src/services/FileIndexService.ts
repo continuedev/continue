@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { fdir } from "fdir";
 import { AsyncFzf, FzfResultItem } from "fzf";
 
@@ -184,7 +185,7 @@ export class FileIndexService extends BaseService<FileIndexServiceState> {
           return;
         }
 
-        allFiles = result as string[];
+        allFiles = result;
       }
 
       const fileItems = allFiles.map((path) => ({
@@ -249,8 +250,11 @@ export class FileIndexService extends BaseService<FileIndexServiceState> {
     if (!this.fzf) {
       this.rebuildFzf(files);
     }
+    if (!this.fzf) {
+      return [];
+    }
 
-    const results = await this.fzf!.find(filterText);
+    const results = await this.fzf.find(filterText);
     return results.slice(0, limit).map((entry: FzfResultItem<FileItem>) => ({
       path: entry.item.path,
       displayName: entry.item.displayName,

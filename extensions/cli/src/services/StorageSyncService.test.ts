@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getGitDiffSnapshot } from "../util/git.js";
@@ -34,7 +35,7 @@ describe("StorageSyncService", () => {
     fetchMock.mockReset();
     hadFetch = "fetch" in globalThis;
     originalFetch = globalThis.fetch;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    globalThis.fetch = fetchMock;
     gitDiffMock.mockReset();
 
     service = new StorageSyncService();

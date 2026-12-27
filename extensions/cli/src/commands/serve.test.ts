@@ -69,7 +69,9 @@ describe("serve command", () => {
     // Clean up server if it's still running
     if (serverRef) {
       await new Promise<void>((resolve) => {
-        serverRef!.close(() => resolve());
+        serverRef!.close(() => {
+          resolve();
+        });
       });
       serverRef = null;
     }
@@ -103,12 +105,12 @@ describe("serve command", () => {
         config: { name: "test" },
         llmApi: { chat: vi.fn() },
         model: { provider: "test", model: "test" },
-      } as any)
+      })
       .mockResolvedValueOnce({
         config: { name: "test" },
         llmApi: { chat: vi.fn() },
         model: { provider: "test", model: "test" },
-      } as any);
+      });
 
     // Import serve after setting up spies
     const { serve } = await import("./serve.js");
@@ -122,7 +124,7 @@ describe("serve command", () => {
 
     try {
       await serve("test prompt", testOptions);
-    } catch (error) {
+    } catch (_error) {
       // Expected to fail due to incomplete mocking
     }
 

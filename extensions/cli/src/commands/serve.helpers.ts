@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem, Session, ToolStatus } from "core/index.js";
 
 import { services } from "../services/index.js";
@@ -15,14 +16,13 @@ export function removePartialAssistantMessage(
   try {
     const svcHistory = services.chatHistory.getHistory();
     const last = svcHistory[svcHistory.length - 1];
-    if (last && last.message.role === "assistant" && !last.message.content) {
+    if (last?.message.role === "assistant" && !last.message.content) {
       services.chatHistory.setHistory(svcHistory.slice(0, -1));
     }
   } catch {
     const lastMessage = sessionHistory[sessionHistory.length - 1];
     if (
-      lastMessage &&
-      lastMessage.message.role === "assistant" &&
+      lastMessage?.message.role === "assistant" &&
       !lastMessage.message.content
     ) {
       sessionHistory.pop();

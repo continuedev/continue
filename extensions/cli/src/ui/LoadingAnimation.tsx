@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Text } from "ink";
 import React, { useEffect, useState } from "react";
 
@@ -86,7 +87,9 @@ const LoadingAnimation: React.FC<LoadingAnimationProps> = ({
       setCurrentIndex((prev) => (prev + 1) % animationChars.length);
     }, 150);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+    };
   }, [visible, animationChars.length]);
 
   if (!visible) return null;

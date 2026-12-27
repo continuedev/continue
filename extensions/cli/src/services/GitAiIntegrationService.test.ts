@@ -1,7 +1,8 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChildProcess } from "child_process";
 import { EventEmitter } from "events";
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PreprocessedToolCall } from "../tools/types.js";
 
@@ -83,9 +84,11 @@ describe("GitAiIntegrationService", () => {
 
   describe("initialization", () => {
     it("should check if git-ai is available on initialization", async () => {
-      mockExec.mockImplementation((_cmd: string, callback: Function) => {
-        callback(null); // No error = git-ai is available
-      });
+      mockExec.mockImplementation(
+        (_cmd: string, callback: (error: unknown) => void) => {
+          callback(null); // No error = git-ai is available
+        },
+      );
 
       const state = await service.initialize();
 
@@ -98,9 +101,11 @@ describe("GitAiIntegrationService", () => {
     });
 
     it("should mark git-ai as unavailable if version check fails", async () => {
-      mockExec.mockImplementation((_cmd: string, callback: Function) => {
-        callback(new Error("command not found")); // Error = git-ai not available
-      });
+      mockExec.mockImplementation(
+        (_cmd: string, callback: (error: unknown) => void) => {
+          callback(new Error("command not found")); // Error = git-ai not available
+        },
+      );
 
       const state = await service.initialize();
 
@@ -111,9 +116,11 @@ describe("GitAiIntegrationService", () => {
 
   describe("trackToolUse", () => {
     beforeEach(async () => {
-      mockExec.mockImplementation((_cmd: string, callback: Function) => {
-        callback(null); // git-ai is available
-      });
+      mockExec.mockImplementation(
+        (_cmd: string, callback: (error: unknown) => void) => {
+          callback(null); // git-ai is available
+        },
+      );
       await service.initialize();
     });
 
@@ -267,9 +274,11 @@ describe("GitAiIntegrationService", () => {
 
     it("should not track if git-ai is unavailable", async () => {
       // Reinitialize with git-ai unavailable
-      mockExec.mockImplementation((_cmd: string, callback: Function) => {
-        callback(new Error("not found"));
-      });
+      mockExec.mockImplementation(
+        (_cmd: string, callback: (error: unknown) => void) => {
+          callback(new Error("not found"));
+        },
+      );
       await service.initialize();
 
       const toolCall: PreprocessedToolCall = {

@@ -1,10 +1,10 @@
-import type { ChatHistoryItem, ToolStatus } from "core/index.js";
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import type { ChatHistoryItem } from "core/index.js";
 import { convertFromUnifiedHistory } from "core/util/messageConversion.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { services } from "../services/index.js";
 
-// eslint-disable-next-line
 import { handleToolCalls } from "./handleToolCalls.js"; // for some reason can't resolve import groups here
 
 // Mock the services
@@ -151,7 +151,7 @@ describe("handleToolCalls - duplicate tool_result prevention", () => {
               type: "function",
               function: { name: "run_command", arguments: '{"cmd":"ls"}' },
             },
-            status: "done" as ToolStatus,
+            status: "done",
             parsedArgs: { cmd: "ls" },
             output: [
               {
@@ -212,7 +212,7 @@ describe("handleToolCalls - duplicate tool_result prevention", () => {
               type: "function",
               function: { name: "nonexistent", arguments: "{}" },
             },
-            status: "errored" as ToolStatus,
+            status: "errored",
             parsedArgs: {},
             output: [
               {
@@ -275,7 +275,7 @@ describe("handleToolCalls - duplicate tool_result prevention", () => {
               type: "function",
               function: { name: "run_command", arguments: '{"cmd":"ls"}' },
             },
-            status: "done" as ToolStatus,
+            status: "done",
             parsedArgs: { cmd: "ls" },
             output: [
               {

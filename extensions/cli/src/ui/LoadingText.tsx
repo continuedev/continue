@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Text } from "ink";
 import React, { useEffect, useState } from "react";
 
@@ -19,7 +20,9 @@ export const LoadingText: React.FC<LoadingTextProps> = ({
       setDotsCount((current) => (current % 3) + 1);
     }, interval);
 
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+    };
   }, [interval]);
 
   const dots = ".".repeat(dotsCount);
