@@ -24,6 +24,7 @@ import {
 import { CLIPlatformClient } from "./CLIPlatformClient.js";
 import { env } from "./env.js";
 import { formatError } from "./util/formatError.js";
+import { getLocalBlockPackageIdentifiers } from "./util/localBlocks.js";
 
 export interface ConfigLoadResult {
   config: AssistantUnrolled;
@@ -52,6 +53,13 @@ export async function loadConfiguration(
   const organizationId = getOrganizationId(authConfig);
   const accessToken = getAccessToken(authConfig);
 
+  // core(VS Code)が `getAllDotContinueDefinitionFiles` で注入する
+  // `.continue/<blockType>` のブロック定義を CLI でも注入する。
+  // CLI オプション(--model / --rule / --mcp など)由来は後側に置き、
+  // 明示指定が後勝ちとなるようにする。
+  const localBlocks = getLocalBlockPackageIdentifiers();
+  const allInjectBlocks = [...localBlocks, ...injectBlocks];
+
   // Step 1: Determine config source using precedence rules
   const configSource = determineConfigSource(
     authConfig,
@@ -65,7 +73,7 @@ export async function loadConfiguration(
     accessToken,
     organizationId ?? null,
     apiClient,
-    injectBlocks,
+    allInjectBlocks,
   );
 
   // Step 3: Save config URI for session continuity

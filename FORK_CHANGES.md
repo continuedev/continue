@@ -1925,6 +1925,8 @@ extensions/cli/src/i18n.test.ts
 extensions/cli/src/i18n.ts
 extensions/cli/src/silence-dotenv.ts
 extensions/cli/src/util/chatCompletionTools.ts
+extensions/cli/src/util/localBlocks.test.ts
+extensions/cli/src/util/localBlocks.ts
 extensions/vscode/eslint.config.mjs
 extensions/vscode/manual-testing/README.md
 extensions/vscode/NOTICE.txt

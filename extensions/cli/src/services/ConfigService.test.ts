@@ -2,12 +2,12 @@
 import {
   decodePackageIdentifier,
   mergeUnrolledAssistants,
-  ModelRole,
 } from "@continuedev/config-yaml";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import * as workos from "../auth/workos.js";
 import * as configLoader from "../configLoader.js";
+import { logger } from "../util/logger.js";
 
 import { ConfigService } from "./ConfigService.js";
 import { serviceContainer } from "./ServiceContainer.js";
@@ -24,13 +24,6 @@ vi.mock("@continuedev/config-yaml");
 vi.mock("src/systemMessage.js", () => ({
   loadMarkdownRulesWithMetadata: vi.fn().mockReturnValue([]),
 }));
-
-const defaultModel = {
-  provider: "anthropic",
-  name: "claude-sonnet-4.5",
-  model: "claude-3-5-sonnet-20241022",
-  roles: ["chat"] as ModelRole[],
-};
 
 describe("ConfigService", () => {
   let service: ConfigService;
@@ -68,15 +61,6 @@ describe("ConfigService", () => {
         versionSlug: "version",
       },
     }));
-
-    // Mock the default model loading function
-    vi.mocked(
-      configLoader.unrollPackageIdentifiersAsConfigYaml,
-    ).mockResolvedValue({
-      name: "default-chat-model",
-      version: "1.0.0",
-      models: [defaultModel],
-    });
   });
 
   describe("State Management", () => {
@@ -501,8 +485,8 @@ describe("ConfigService", () => {
     });
   });
 
-  describe("addDefaultChatModelIfNone()", () => {
-    test("should add default model when no chat models exist", async () => {
+  describe("assertChatModelAvailable()", () => {
+    test("should throw a configuration error in headless when no chat model exists", () => {
       const config = {
         name: "test-config",
         version: "1.0.0",
@@ -515,44 +499,17 @@ describe("ConfigService", () => {
         ],
       } as any;
 
-      // Mock the default model loading
-      vi.mocked(
-        configLoader.unrollPackageIdentifiersAsConfigYaml,
-      ).mockResolvedValue({
-        name: "default",
-        version: "1.0.0",
-        models: [defaultModel],
-      });
+      expect(() => {
+        service.assertChatModelAvailable(config, true);
+      }).toThrow("No chat model is configured.");
 
-      const result = await service.addDefaultChatModelIfNone(
-        config,
-        mockApiClient as any,
-        null,
-      );
-
+      // Hub/slug 解決への依存は撤去済みなので unroll は呼ばれない
       expect(
         vi.mocked(configLoader.unrollPackageIdentifiersAsConfigYaml),
-      ).toHaveBeenCalledWith(
-        [
-          {
-            uriType: "slug",
-            fullSlug: {
-              ownerSlug: "anthropic",
-              packageSlug: "claude-sonnet-4-6",
-              versionSlug: "1.0.0",
-            },
-          },
-        ],
-        null,
-        null,
-        mockApiClient,
-      );
-
-      expect(result.models).toHaveLength(2);
-      expect(result.models![1]).toEqual(defaultModel);
+      ).not.toHaveBeenCalled();
     });
 
-    test("should not add default model when chat model already exists", async () => {
+    test("should not throw when a chat model already exists", () => {
       const config = {
         name: "test-config",
         version: "1.0.0",
@@ -565,20 +522,13 @@ describe("ConfigService", () => {
         ],
       } as any;
 
-      const result = await service.addDefaultChatModelIfNone(
-        config,
-        mockApiClient as any,
-        null,
-      );
-
-      // Should not call the unroll function since chat model exists
-      expect(
-        vi.mocked(configLoader.unrollPackageIdentifiersAsConfigYaml),
-      ).not.toHaveBeenCalled();
-      expect(result).toBe(config); // Should return unchanged config
+      expect(() => {
+        service.assertChatModelAvailable(config, true);
+      }).not.toThrow();
+      expect(vi.mocked(logger.warn)).not.toHaveBeenCalled();
     });
 
-    test("should not add default model when model with no roles exists (defaults to chat)", async () => {
+    test("should not throw when a model with no roles exists (defaults to chat)", () => {
       const config = {
         name: "test-config",
         version: "1.0.0",
@@ -591,152 +541,48 @@ describe("ConfigService", () => {
         ],
       } as any;
 
-      const result = await service.addDefaultChatModelIfNone(
-        config,
-        mockApiClient as any,
-        null,
-      );
-
-      expect(
-        vi.mocked(configLoader.unrollPackageIdentifiersAsConfigYaml),
-      ).not.toHaveBeenCalled();
-      expect(result).toBe(config);
+      expect(() => {
+        service.assertChatModelAvailable(config, true);
+      }).not.toThrow();
     });
 
-    test("should handle empty models array by adding default model", async () => {
+    test("should warn without throwing in non-headless mode when models is empty", () => {
       const config = {
         name: "test-config",
         version: "1.0.0",
         models: [],
       } as any;
 
-      vi.mocked(
-        configLoader.unrollPackageIdentifiersAsConfigYaml,
-      ).mockResolvedValue({
-        name: "default",
-        version: "1.0.0",
-        models: [defaultModel],
-      });
-
-      const result = await service.addDefaultChatModelIfNone(
-        config,
-        mockApiClient as any,
-        null,
+      expect(() => {
+        service.assertChatModelAvailable(config, false);
+      }).not.toThrow();
+      expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
+        expect.stringContaining("No chat model is configured."),
       );
-
-      expect(result.models).toHaveLength(1);
-      expect(result.models![0]).toEqual(defaultModel);
     });
 
-    test("should handle undefined models by adding default model", async () => {
+    test("should throw in headless mode when models is undefined", () => {
       const config = {
         name: "test-config",
         version: "1.0.0",
         // models is undefined
       } as any;
 
-      vi.mocked(
-        configLoader.unrollPackageIdentifiersAsConfigYaml,
-      ).mockResolvedValue({
-        name: "default",
-        version: "1.0.0",
-        models: [defaultModel],
-      });
-
-      const result = await service.addDefaultChatModelIfNone(
-        config,
-        mockApiClient as any,
-        null,
-      );
-
-      expect(result.models).toHaveLength(1);
-      expect(result.models![0]).toEqual(defaultModel);
+      expect(() => {
+        service.assertChatModelAvailable(config, true);
+      }).toThrow("No chat model is configured.");
     });
 
-    test("should throw error when default model fails to load", async () => {
+    test("should mention the config file the CLI reads in the error message", () => {
       const config = {
         name: "test-config",
         version: "1.0.0",
         models: [],
       } as any;
 
-      const error = new Error("Failed to load default model");
-      vi.mocked(
-        configLoader.unrollPackageIdentifiersAsConfigYaml,
-      ).mockRejectedValue(error);
-
-      await expect(
-        service.addDefaultChatModelIfNone(
-          config,
-          mockApiClient as any,
-          null,
-          true,
-        ),
-      ).rejects.toThrow(
-        "No model specified in headless mode (and failed to load default model)",
-      );
-    });
-
-    test("should throw error when loaded default model is empty in headless", async () => {
-      const config = {
-        name: "test-config",
-        version: "1.0.0",
-        models: [],
-      } as any;
-
-      // Mock empty model config
-      vi.mocked(
-        configLoader.unrollPackageIdentifiersAsConfigYaml,
-      ).mockResolvedValue({
-        name: "default",
-        version: "1.0.0",
-        models: [], // Empty models array
-      });
-
-      await expect(
-        service.addDefaultChatModelIfNone(
-          config,
-          mockApiClient as any,
-          null,
-          true,
-        ),
-      ).rejects.toThrow(
-        "No model specified in headless mode (and failed to load default model)",
-      );
-    });
-
-    test("should work with null access token", async () => {
-      const config = {
-        name: "test-config",
-        version: "1.0.0",
-        models: [],
-      } as any;
-
-      vi.mocked(
-        configLoader.unrollPackageIdentifiersAsConfigYaml,
-      ).mockResolvedValue({
-        name: "default",
-        version: "1.0.0",
-        models: [defaultModel],
-      });
-
-      const result = await service.addDefaultChatModelIfNone(
-        config,
-        mockApiClient as any,
-        undefined, // No auth config
-      );
-
-      expect(
-        vi.mocked(configLoader.unrollPackageIdentifiersAsConfigYaml),
-      ).toHaveBeenCalledWith(
-        expect.any(Array),
-        null, // Should pass null for access token
-        null, // Should pass null for organization ID
-        mockApiClient,
-      );
-
-      expect(result.models).toHaveLength(1);
-      expect(result.models![0]).toEqual(defaultModel);
+      expect(() => {
+        service.assertChatModelAvailable(config, true);
+      }).toThrow("~/.continue/config.yaml");
     });
   });
 

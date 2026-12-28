@@ -12,10 +12,7 @@ import { getErrorString } from "src/util/error.js";
 
 import { AuthConfig, loadAuthConfig } from "../auth/workos.js";
 import { BaseCommandOptions } from "../commands/BaseCommandOptions.js";
-import {
-  loadConfiguration,
-  unrollPackageIdentifiersAsConfigYaml,
-} from "../configLoader.js";
+import { loadConfiguration } from "../configLoader.js";
 import { t } from "../i18n.js";
 import { logger } from "../util/logger.js";
 
@@ -28,15 +25,6 @@ import {
   ConfigServiceState,
   SERVICE_NAMES,
 } from "./types.js";
-
-const DEFAULT_MODEL_IDENTIFIER: PackageIdentifier = {
-  uriType: "slug",
-  fullSlug: {
-    ownerSlug: "anthropic",
-    packageSlug: "claude-sonnet-4-6",
-    versionSlug: "1.0.0",
-  },
-};
 
 interface ConfigServiceInit {
   authConfig: AuthConfig;
@@ -213,51 +201,33 @@ export class ConfigService
     return value.startsWith("http://") || value.startsWith("https://");
   }
 
-  async addDefaultChatModelIfNone(
+  /**
+   * チャットモデルが無い場合、設定の追加を求める明確なメッセージを出す。
+   * 旧実装は Continue Hub の既定ブロック (anthropic/claude-sonnet-4-6) を slug で
+   * 解決しようとしていたが、Hub/slug 解決を削除した本フォークでは必ず失敗していた
+   * (RegistryClient.getContent が "スラッグベースのパッケージ解決はサポートされて
+   * いません" で throw する)ため、Hub 依存の自動注入は撤去した。
+   */
+  assertChatModelAvailable(
     config: AssistantUnrolled,
-    apiClient: DefaultApiInterface,
-    authConfig: AuthConfig | undefined,
     isHeadless?: boolean,
-  ): Promise<AssistantUnrolled> {
+  ): void {
     const hasChatModel = !!config.models?.find(
       (m) => !!m && (!m.roles || m.roles.includes("chat")),
     );
-    if (!hasChatModel) {
-      try {
-        const modelConfig = await unrollPackageIdentifiersAsConfigYaml(
-          [DEFAULT_MODEL_IDENTIFIER],
-          null,
-          null,
-          apiClient,
-        );
-        const defaultModel = modelConfig?.models?.[0];
-        if (!defaultModel) {
-          throw new Error(
-            t(
-              "Loaded default model contained no model block",
-              "読み込んだデフォルトモデルに model ブロックが含まれていません",
-            ),
-          );
-        }
-        config.models = [...(config.models ?? []), defaultModel];
-      } catch (e) {
-        if (isHeadless) {
-          throw new Error(
-            t(
-              "No model specified in headless mode (and failed to load default model)",
-              "headless モードでモデルが指定されていません(デフォルトモデルの読み込みにも失敗しました)",
-            ),
-            { cause: e },
-          );
-        } else {
-          logger.error(
-            "Failed to load default model with no model specified",
-            e,
-          );
-        }
-      }
+    if (hasChatModel) {
+      return;
     }
-    return config;
+
+    const message = t(
+      "No chat model is configured. This build cannot resolve Hub blocks by slug, so add a model to the config file the CLI reads (~/.continue/config.yaml, or --config <path>). Block directories such as ~/.continue/models are not read by the CLI.",
+      "チャットモデルが設定されていません。このビルドでは Hub のブロックを slug で解決できないため、CLI が読む設定ファイル (~/.continue/config.yaml または --config <パス>) にモデルを追加してください。~/.continue/models などのブロックディレクトリは CLI から読み込まれません。",
+    );
+
+    if (isHeadless) {
+      throw new Error(message);
+    }
+    logger.warn(message);
   }
 
   private async loadConfig(
@@ -297,18 +267,13 @@ export class ConfigService
       merged.rules = [...(merged.rules ?? []), ...newRules];
     }
 
-    const withModel = await this.addDefaultChatModelIfNone(
-      merged,
-      apiClient,
-      authConfig,
-      init.isHeadless,
-    );
+    this.assertChatModelAvailable(merged, init.isHeadless);
 
     // Config URI persistence is now handled by the streamlined loader
     logger.debug("ConfigService initialized successfully");
 
     const state = {
-      config: withModel,
+      config: merged,
       configPath,
     };
     this.setState(state);
