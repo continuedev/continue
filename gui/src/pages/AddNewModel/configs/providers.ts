@@ -1250,6 +1250,26 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     ],
     apiKeyUrl: "https://cloud.siliconflow.cn/account/ak",
   },
+  spicyapi: {
+    title: "SpicyAPI",
+    provider: "spicyapi",
+    description:
+      "SpicyAPI is an OpenAI-compatible pay-as-you-go API for 200+ chat, image, video, and audio models.",
+    longDescription:
+      "To get started with SpicyAPI, create an API key in the [SpicyAPI Console](https://spicyapi.ai/console/keys). Chat model IDs use the `publisher/model/chat` format from the [model catalog](https://spicyapi.ai/models).",
+    tags: [ModelProviderTags.RequiresApiKey, ModelProviderTags.OpenSource],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your SpicyAPI key (sk-spicy-...)",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://spicyapi.ai/console/keys",
+  },
   tensorix: {
     title: "Tensorix",
     provider: "tensorix",
