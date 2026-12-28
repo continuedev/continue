@@ -44,7 +44,7 @@ export interface StepInfo {
   since: number;
   /** Characters that arrived in this step */
   chars: number;
-  /** The last time anything arrived in this request */
+  /** The last time a chunk of any kind arrived in this request */
   lastDataAt?: number;
   /** The tool call being written, once its name has arrived */
   callName?: string;

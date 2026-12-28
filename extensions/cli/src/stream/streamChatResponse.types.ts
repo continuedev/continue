@@ -93,6 +93,12 @@ export interface StreamCallbacks {
    * arrived, so a long file write is not mistaken for a stalled stream.
    */
   onToolCallDelta?: (chars: number, name?: string) => void;
+  /**
+   * A chunk of the stream arrived, whatever it carried: a prompt-reading
+   * update, a signature, a usage count or a part of the reply. The spinner
+   * row counts silence from the last one, as the output meter does.
+   */
+  onChunk?: () => void;
 }
 
 export function getDefaultCompletionOptions(

@@ -68,6 +68,15 @@ export class ActivityStore {
     if (callName) s.callName = callName;
   }
 
+  /**
+   * A chunk of the request arrived, whatever it carried: a prompt-reading
+   * update, a signature, a usage count. The server is sending, so the silence
+   * starts over; the step and its count stay as they are.
+   */
+  heard(now: number = Date.now()) {
+    if (this.step.kind !== "between") this.step.lastDataAt = now;
+  }
+
   /** A copy of the step as it is now. */
   snapshot(): StepInfo {
     return { ...this.step };

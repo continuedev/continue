@@ -399,6 +399,38 @@ describe("ActivityStore", () => {
     expect(store.snapshot().kind).toBe("between");
   });
 
+  it("takes any chunk as data: no silence is said over a prompt read or over chunks without text", () => {
+    const store = new ActivityStore(0);
+    let calls = 0;
+    store.subscribe(() => calls++);
+    store.begin(0);
+    // A minute of prompt-reading updates, then the reading line clears
+    for (let t = 1000; t <= 60_000; t += 1000) store.heard(t);
+    expect(calls).toBe(1);
+    expect(store.snapshot()).toMatchObject({ kind: "waiting", since: 0 });
+    const waiting = line({ now: 61_000, turnStart: 0, step: store.snapshot() });
+    expect(waiting).toContain("Waiting for the model, 1 min 1 s");
+    expect(waiting).not.toContain("no data for");
+
+    // Output, then 21 s of chunks that carry none (a signature, a usage count)
+    store.data("writing", 100, 61_000);
+    for (let t = 62_000; t <= 82_000; t += 1000) store.heard(t);
+    const writing = line({ now: 82_000, turnStart: 0, step: store.snapshot() });
+    expect(writing).toContain("Writing a reply, 100 characters, 21 s");
+    expect(writing).not.toContain("no data for");
+    // Silence is counted from the last chunk of any kind
+    expect(
+      line({ now: 102_000, turnStart: 0, step: store.snapshot() }),
+    ).toContain("no data for 20 s, the server may be stalled");
+  });
+
+  it("does not count a chunk that arrives after the reply has ended", () => {
+    const store = new ActivityStore(T0);
+    store.end(T0);
+    store.heard(T0 + 10);
+    expect(store.snapshot().lastDataAt).toBeUndefined();
+  });
+
   it("carries the provider's whole-call note to every step", () => {
     const store = new ActivityStore(T0);
     store.begin(T0, true);

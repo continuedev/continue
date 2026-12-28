@@ -467,6 +467,7 @@ export function useChat({
       };
       streamCallbacks.onToolCallDelta = (chars: number, name?: string) =>
         activity.data("tool-call", chars, Date.now(), name);
+      streamCallbacks.onChunk = () => activity.heard();
       // What the request in flight has streamed, for Stop to keep; a reply
       // that completed is written to the history by the stream itself
       partialReplyRef.current = "";
