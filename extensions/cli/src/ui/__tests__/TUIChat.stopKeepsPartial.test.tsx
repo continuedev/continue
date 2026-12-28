@@ -101,21 +101,21 @@ describe("the partial reply helpers", () => {
     expect(continueStoppedReply([notice("n")])).toBeUndefined();
   });
 
-  it("mark the partial reply stopped when a notice followed it", () => {
-    expect(
-      markPartialReplyStopped([
-        user("hi"),
-        assistant("The build starts"),
-        notice("Hook failed: PostToolUse"),
-      ]),
-    ).toEqual([
+  it("leave a finished reply that a notice followed as it is", () => {
+    // Stop with nothing streamed, while a Stop hook runs: the reply before
+    // the notice was finished, so Resume must not ask the model to go on.
+    const finished = [
       user("hi"),
-      { ...assistant("The build starts"), interrupted: "stopped" },
-      notice("Hook failed: PostToolUse"),
-    ]);
+      assistant("done"),
+      notice("Hook failed: Stop"),
+    ];
+    expect(markPartialReplyStopped(finished)).toEqual(finished);
+    expect(keepStoppedReply(finished, "")).toEqual(finished);
     expect(
-      markPartialReplyStopped([user("hi"), assistant(" "), notice("n")]),
-    ).toEqual([user("hi"), notice("n")]);
+      continueStoppedReply(keepStoppedReply(finished, "")),
+    ).toBeUndefined();
+    const empty = [user("hi"), assistant(" "), notice("n")];
+    expect(markPartialReplyStopped(empty)).toEqual(empty);
     expect(markPartialReplyStopped([user("hi"), notice("n")])).toEqual([
       user("hi"),
       notice("n"),

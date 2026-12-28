@@ -26,23 +26,16 @@ function lastSentIndex(history: ChatHistoryItem[]): number {
 
 /**
  * After Stop: the partial reply at the end is marked `stopped`; one with no
- * text yet is dropped, as there is nothing to keep. Notices after it stay.
+ * text yet is dropped, as there is nothing to keep. A reply that a notice
+ * followed is left alone: it was finished before the notice came.
  */
 export function markPartialReplyStopped(
   history: ChatHistoryItem[],
 ): ChatHistoryItem[] {
-  const at = lastSentIndex(history);
-  const last = history[at];
+  const last = history[history.length - 1];
   if (!isPartialReply(last)) return history;
-  const notices = history.slice(at + 1);
-  if (!renderChatMessage(last.message).trim()) {
-    return [...history.slice(0, at), ...notices];
-  }
-  return [
-    ...history.slice(0, at),
-    { ...last, interrupted: "stopped" },
-    ...notices,
-  ];
+  if (!renderChatMessage(last.message).trim()) return history.slice(0, -1);
+  return [...history.slice(0, -1), { ...last, interrupted: "stopped" }];
 }
 
 /**
