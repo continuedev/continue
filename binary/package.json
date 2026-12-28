@@ -28,7 +28,7 @@
   },
   "license": "Apache-2.0",
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@types/node": "^22.19.0",
     "@types/uuid": "^9.0.8",
     "@yao-pkg/pkg": "^6.26.1",
