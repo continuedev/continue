@@ -127,12 +127,14 @@ configurations.matching { it.name.startsWith("testIntegration") }.configureEach 
 kotlin {
     jvmToolchain(17)
     compilerOptions {
-        // sinceBuild=241 (2024.1) bundles Kotlin 1.9.x; Kotlin 2.4 cannot target below 2.0, so pin to 2.0
-        // (the lowest allowed). The IDE's own kotlin-stdlib is used at
-        // runtime (kotlin.stdlib.default.dependency=false), so only use APIs/language features
-        // the oldest supported IDE provides.
-        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
-        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
+        // sinceBuild=241 (2024.1) bundles kotlin-stdlib 1.9.22. Kotlin 2.5 rejects language and API versions below 2.2, so both are pinned to 2.2, the lowest it accepts.
+        // The IDE's own kotlin-stdlib is used at runtime (kotlin.stdlib.default.dependency=false), and apiVersion 2.2 no longer stops the compiler from accepting stdlib APIs added after 1.9.
+        // So only use stdlib APIs and language features the oldest supported IDE provides; the plugin verifier runs against 2024.1 for that reason.
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
+        // With API version 2.2 every suspend function calls kotlin.coroutines.jvm.internal.SpillingKt.nullOutSpilledVariable, which only kotlin-stdlib 2.2 and newer has: IDEs before 2025.3 would throw NoClassDefFoundError.
+        // It is the only compiler feature between API 2.0 and 2.2 that needs a newer stdlib. Turning it off keeps the bytecode the 2.0 setting produced.
+        freeCompilerArgs.add("-XXLanguage:-JvmNullOutSpilledCoroutineLocals")
     }
 }
 
