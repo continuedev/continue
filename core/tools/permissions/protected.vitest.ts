@@ -143,9 +143,7 @@ describe("secret paths", () => {
     ".environment",
     ".env.d.ts",
     "apps/web/.env.d.ts",
-    "src/.env.ts",
-    ".env.js",
-    "config/.env.production.mjs",
+    ".env.d.mts",
     "env.ts",
     "src/dotenv.ts",
     ".sshconfig-notes.md",
@@ -165,16 +163,22 @@ describe("secret paths", () => {
       ".env.json",
       ".env.d.ts",
       "apps/web/.env.d.ts",
-      ".env.ts",
-      ".env.tsx",
-      ".env.js",
-      ".env.cjs",
-      "config/.env.production.mjs",
       ".env.example",
       ".env.sample",
     ]) {
       expect(hit(p) === "secret", p).toBe(isSecretFilePath(p));
     }
+  });
+
+  // The scan reads these as code; here they still ask, because they can export real keys
+  it.each([
+    ".env.ts",
+    ".env.tsx",
+    ".env.js",
+    ".env.cjs",
+    "config/.env.production.mjs",
+  ])("%s is still a secret path", (p) => {
+    expect(hit(p)).toBe("secret");
   });
 
   it("applies when only the secret list is asked for", () => {

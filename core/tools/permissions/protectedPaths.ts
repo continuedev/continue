@@ -223,17 +223,18 @@ function homeRelative(segs: string[]): string[] | undefined {
 }
 
 /**
- * JavaScript and TypeScript source. The secret scan has the same rule
- * (`isSecretFilePath` in core/util/secretScan/rulesContextual.ts): keep the two alike.
+ * A TypeScript declaration file: it holds types, never values. Other source
+ * named after a dotenv file (`.env.js`, `.env.ts`) can export real keys, so
+ * it stays a secret path here, though the secret scan reads it as code.
  */
-const SCRIPT_SOURCE = /\.[cm]?[jt]sx?$/i;
+const DECLARATION_FILE = /\.d\.[cm]?ts$/i;
 
 /**
  * True for `.env`, `.env.local`, `prod.env`; false for `.env.example` and `.environment`.
- * False for source named after one (`.env.d.ts`, `.env.ts`, `.env.js`): that is code about the environment.
+ * False for a declaration file named after one (`.env.d.ts`): it describes the environment and holds no values.
  */
 function isEnvFile(base: string): boolean {
-  if (ENV_TEMPLATE.test(base) || SCRIPT_SOURCE.test(base)) return false;
+  if (ENV_TEMPLATE.test(base) || DECLARATION_FILE.test(base)) return false;
   return /^\.env(\..+)?$/.test(base) || /^[^/]+\.env$/.test(base);
 }
 
