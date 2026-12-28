@@ -1380,6 +1380,7 @@ core/tools/implementations/readGrepFile.vitest.ts
 core/tools/implementations/removeFile.ts
 core/tools/implementations/removeFile.vitest.ts
 core/tools/implementations/resolveFileUri.ts
+core/tools/implementations/searchScope.ts
 core/util/conversationCompaction.vitest.ts
 core/util/nameOrder.ts
 core/util/nameOrder.vitest.ts

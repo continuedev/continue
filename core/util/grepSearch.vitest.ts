@@ -1,14 +1,9 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { expect, test } from "vitest";
-import {
-  GREP_SEARCH_TIMEOUT_MARKER,
-  formatGrepSearchResults,
-  hasGrepSearchTimeoutMarker,
-  stripGrepSearchTimeoutMarker,
-} from "./grepSearch";
+import { formatGrepSearchResults } from "./grepSearch";
 
 // Sample grep output mimicking what comes from ripgrep with these params:
-// ripgrep -i --no-ignore --hidden -l -m 100 --glob '!<security default>' ... -e <query> .
+// ripgrep -i -l --glob '!<security default>' ... -e <query> .
 const sampleGrepOutput = `./program.cs
 ./test.kt
 ./test.php
@@ -52,7 +47,7 @@ test("formatGrepSearchResults handles empty input", () => {
 
 test("formatGrepSearchResults handles no-match messages", () => {
   const input =
-    "一致が見つかりませんでした。secretsなどの機密ファイル・ディレクトリは検索対象に含まれません。";
+    "一致が見つかりませんでした。.gitignoreで無視されるファイルと隠しファイル・機密ファイルは検索対象外です。";
 
   const result = formatGrepSearchResults(input);
 
@@ -89,22 +84,4 @@ test("formatGrepSearchResults truncates output when exceeding maxChars", () => {
   expect(result.numResults).toBe(9);
   expect(result.truncated).toBe(true);
   expect(result.formatted).toBe(sampleGrepOutput.substring(0, maxChars));
-});
-
-test("hasGrepSearchTimeoutMarker detects a timeout marker line", () => {
-  const input = `./a.ts\n${GREP_SEARCH_TIMEOUT_MARKER}`;
-
-  expect(hasGrepSearchTimeoutMarker(input)).toBe(true);
-});
-
-test("hasGrepSearchTimeoutMarker ignores the marker inside a file path", () => {
-  const input = `./${GREP_SEARCH_TIMEOUT_MARKER}`;
-
-  expect(hasGrepSearchTimeoutMarker(input)).toBe(false);
-});
-
-test("stripGrepSearchTimeoutMarker keeps ripgrep paths and removes marker", () => {
-  const input = `./a.ts\n${GREP_SEARCH_TIMEOUT_MARKER}\n./b.ts`;
-
-  expect(stripGrepSearchTimeoutMarker(input)).toBe("./a.ts\n./b.ts");
 });

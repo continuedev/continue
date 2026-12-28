@@ -2,37 +2,14 @@
 /*
   Formats the output of a grep search to reduce unnecessary lines, etc
   Assumes a command with these params
-    ripgrep -i --no-ignore --hidden -l -m 100 --glob '!<security default>' ... -e <query> .
+    ripgrep -i -l --glob '!<security default>' ... -e <query> .
 
-  検索経路の除外は core の defaultSearchIgnoreGlobs（セキュリティ既定）のみである。
-  索引専用の ADDITIONAL_INDEXING_IGNORE_* は検索では使わず、
-  .gitignore / .continueignore も --no-ignore で無効化される（索引経路とは意味論が異なる）。
+  検索経路の除外は core の defaultSearchIgnoreGlobs（セキュリティ既定）のみ。
+  .gitignore 尊重と隠しファイルスキップは ripgrep の既定に委ねており、
+  索引専用の ADDITIONAL_INDEXING_IGNORE_* は検索では使わない。
 
   Also can truncate the output to a specified number of characters
 */
-export const GREP_SEARCH_TIMEOUT_MS = 5000;
-export const GREP_SEARCH_TIMEOUT_MARKER = "__GREP_SEARCH_TIMEOUT__";
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-export function hasGrepSearchTimeoutMarker(content: string): boolean {
-  return new RegExp(`^${escapeRegExp(GREP_SEARCH_TIMEOUT_MARKER)}$`, "m").test(
-    content,
-  );
-}
-
-export function stripGrepSearchTimeoutMarker(content: string): string {
-  return content
-    .replace(
-      new RegExp(`^${escapeRegExp(GREP_SEARCH_TIMEOUT_MARKER)}$`, "gm"),
-      "",
-    )
-    .replace(/\n{2,}/g, "\n")
-    .trim();
-}
-
 export function formatGrepSearchResults(
   results: string,
   maxChars?: number,

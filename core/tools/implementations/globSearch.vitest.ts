@@ -5,11 +5,12 @@ import type { ToolExtras } from "../..";
 import { ContinueErrorReason } from "../../util/errors";
 import { fileGlobSearchImpl } from "./globSearch";
 
-function makeExtras(dirExists: (uri: string) => Promise<boolean>) {
+function makeExtras(
+  dirExists: (uri: string) => Promise<boolean>,
+  results: string[] = ["file:///w/sub/a.ts"],
+) {
   const getFileResults = vi.fn(
-    async (_pattern: string, _maxResults: number, _dirUri?: string) => [
-      "file:///w/sub/a.ts",
-    ],
+    async (_pattern: string, _maxResults: number, _dirUri?: string) => results,
   );
   const extras = {
     ide: {
@@ -49,4 +50,15 @@ test("fileGlobSearchImpl fails for an unresolvable dirPath", async () => {
     fileGlobSearchImpl({ pattern: "*.ts", dirPath: "missing" }, extras),
   ).rejects.toMatchObject({ reason: ContinueErrorReason.DirectoryNotFound });
   expect(getFileResults).not.toHaveBeenCalled();
+});
+
+test("fileGlobSearchImpl explains the search scope when nothing is found", async () => {
+  const { extras } = makeExtras(async () => true, []);
+
+  const results = await fileGlobSearchImpl({ pattern: "*.md" }, extras);
+
+  expect(results).toHaveLength(1);
+  expect(results[0].content).toContain("ファイルが見つかりませんでした");
+  // 検索範囲外（.gitignore・隠し・機密）と dirPath 回避を案内する。
+  expect(results[0].content).toContain("dirPath");
 });

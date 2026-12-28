@@ -4,6 +4,7 @@ import type { ContextItem } from "../..";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
 import { resolveInputPath } from "../../util/pathResolver";
 import { getStringArg } from "../parseArgs";
+import { SEARCH_SCOPE_NOTE } from "./searchScope";
 
 const MAX_AGENT_GLOB_RESULTS = 100;
 
@@ -34,7 +35,7 @@ export const fileGlobSearchImpl: ToolImpl = async (args, extras) => {
       {
         name: "ファイル検索結果",
         description: "glob検索",
-        content: "ファイルが見つかりませんでした",
+        content: `ファイルが見つかりませんでした\n${SEARCH_SCOPE_NOTE}`,
       },
     ];
   }
