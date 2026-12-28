@@ -493,6 +493,12 @@ describe(".env and credential-file context (X16k)", () => {
     "config.json",
     "src/secrets.ts",
     "notes/netrc.txt",
+    // Source code named after a dotenv file: declarations and loaders
+    ".env.d.ts",
+    "apps/web/.env.d.ts",
+    "src/.env.ts",
+    ".env.js",
+    "config/.env.production.mjs",
   ];
   const SAMPLE_FILES = [
     ".env.example",
@@ -510,6 +516,12 @@ describe(".env and credential-file context (X16k)", () => {
   ];
   const at = (text: string, path?: string) =>
     scanText(text, "at-rest", { salt: SALT, path });
+
+  it("does not raise a finding in a declaration file named .env.d.ts", () => {
+    const text = `declare const API_KEY = "${rnd(11)}";\nconst password = "${rnd(40)}";`;
+    expect(at(text, ".env.d.ts")).toEqual(at(text, "src/env.d.ts"));
+    expect(at(text, ".env.d.ts")).not.toEqual(at(text, ".env.local"));
+  });
 
   it("recognises dotenv and credential files, with either slash", () => {
     for (const p of SECRET_FILES) {
