@@ -141,6 +141,15 @@ describe("a held call in the loop's inbox: the whole call is kept", () => {
     );
   });
 
+  it("shows the path among the arguments when the command is blank and the call names a file", () => {
+    const args = { command: "  ", filepath: "src/a.ts", content: "x" };
+    const question = holdCall("Tool", args);
+    expect(question.approval?.scope).toBe("file");
+    expect(question.question).toBe(
+      'Allow this call? Tool {"command":"  ","filepath":"src/a.ts","content":"x"}',
+    );
+  });
+
   it("does not show a blank display value in place of the call", () => {
     const name = BuiltInToolNames.RunTerminalCommand;
     const question = holdCall(name, { command: "  " }, "  ");

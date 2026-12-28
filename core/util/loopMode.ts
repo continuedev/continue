@@ -608,8 +608,8 @@ export function itemTurnLimitReport(turns: number): {
 
 /**
  * A held call, as the person reads it in the inbox: what would actually run.
- * A blank `command` is no command to loopGrantKey, which then keys the grant
- * on every argument, so every argument is shown.
+ * A blank `command` is no command to loopGrantKey. With no file path either,
+ * the grant is keyed on every argument, so every argument is shown.
  */
 export function describeHeldCall(name: string, args: unknown): string {
   const a = (args ?? {}) as Record<string, unknown>;

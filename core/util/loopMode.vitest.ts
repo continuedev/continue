@@ -2141,6 +2141,14 @@ describe("found by the sandbox run", () => {
     );
   });
 
+  test("a blank command beside a file path leaves the grant on the file", () => {
+    const args = { command: "  ", filepath: "src/a.ts", content: "x" };
+    expect(loopGrantScope(args)).toBe("file");
+    expect(loopGrantKey("Tool", args)).toBe(
+      loopCallKey("Tool", { path: "src/a.ts" }),
+    );
+  });
+
   test("a failed request stops the loop with its own reason, and Resume is possible", () => {
     let loop = startItemRun(loopOn(), "1", 0, T0);
     loop = stopLoop(loop, "error", "The model request failed: boom");

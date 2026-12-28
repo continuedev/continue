@@ -88,6 +88,15 @@ describe("the text of a held call in the CLI", () => {
     expect(loopCallSummary(call)).toContain("rm -rf build");
   });
 
+  it("shows the path when the command is blank and the call names a file", () => {
+    const call = {
+      name: "Tool",
+      arguments: { command: "  ", filepath: "src/a.ts", content: "x" },
+    };
+    expect(loopGrantScope(call.arguments)).toBe("file");
+    expect(loopCallText(call)).toBe("Tool: src/a.ts");
+  });
+
   it("masks a secret in what is shown", () => {
     const text = loopCallText({
       name: "Bash",
