@@ -146,6 +146,63 @@ describe("command hooks, Claude Code compatibility", () => {
     );
   });
 
+  it("fills ${...PROJECT_DIR} in a cmd.exe line again after the script of an sh -c", () => {
+    const dir = "C:\\Users\\me\\proj";
+    const line = (command: string) =>
+      commandInvocation(hook({ command }), true, undefined, dir).args.at(-1);
+    expect(line('bash -c "true" && node "${CLAUDE_PROJECT_DIR}/a.js"')).toBe(
+      `"bash -c "true" && node "${dir}/a.js""`,
+    );
+    // Each script is left alone, and the cmd.exe parts between them are filled.
+    expect(
+      line(
+        'sh -c "echo ${CLAUDE_PROJECT_DIR}" && node "${CLAUDE_PROJECT_DIR}/a.js" && bash -c "ls ${CLAUDE_PROJECT_DIR}" > "${CLAUDE_PROJECT_DIR}/out.txt"',
+      ),
+    ).toBe(
+      `"sh -c "echo \${CLAUDE_PROJECT_DIR}" && node "${dir}/a.js" && bash -c "ls \${CLAUDE_PROJECT_DIR}" > "${dir}/out.txt""`,
+    );
+    // An escaped quote does not end the script.
+    expect(
+      line(
+        'sh -c "echo \\"${CLAUDE_PROJECT_DIR}\\" done" & node ${CLAUDE_PROJECT_DIR}/a.js',
+      ),
+    ).toBe(
+      `"sh -c "echo \\"\${CLAUDE_PROJECT_DIR}\\" done" & node ${dir}/a.js"`,
+    );
+    // A script without quotes is one word.
+    expect(
+      line(
+        "sh -c ${CLAUDE_PROJECT_DIR}/x.sh&& node ${CLAUDE_PROJECT_DIR}/a.js",
+      ),
+    ).toBe(`"sh -c \${CLAUDE_PROJECT_DIR}/x.sh&& node ${dir}/a.js"`);
+    // A script in single quotes, and one whose quote never closes.
+    expect(
+      line(
+        "sh -c 'ls ${CLAUDE_PROJECT_DIR}' && node ${CLAUDE_PROJECT_DIR}/a.js",
+      ),
+    ).toBe(`"sh -c 'ls \${CLAUDE_PROJECT_DIR}' && node ${dir}/a.js"`);
+    const open =
+      'sh -c "ls ${CLAUDE_PROJECT_DIR} && node ${CLAUDE_PROJECT_DIR}';
+    expect(line(open)).toBe(`"${open}"`);
+  });
+
+  it("reads -c inside a group of sh options, whatever its place in the group", () => {
+    const dir = "C:\\Users\\me\\proj";
+    const line = (command: string) =>
+      commandInvocation(hook({ command }), true, undefined, dir).args.at(-1);
+    for (const command of [
+      'sh -ce "echo ${CLAUDE_PROJECT_DIR}"',
+      'bash -cx "ls ${CLAUDE_PROJECT_DIR}"',
+      'bash -ecu "ls ${CLAUDE_PROJECT_DIR}"',
+    ]) {
+      expect(line(command)).toBe(`"${command}"`);
+    }
+    // Not an option group: a long option is still an argument for cmd.exe.
+    expect(line('bash --rcfile "${CLAUDE_PROJECT_DIR}/rc" x.sh')).toBe(
+      `"bash --rcfile "${dir}/rc" x.sh"`,
+    );
+  });
+
   const gitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
   it.runIf(process.platform === "win32" && fs.existsSync(gitBash))(
     "runs a bash -c line that names the project folder",

@@ -44,19 +44,61 @@ function fillProjectDir(text: string, projectDir: string | undefined): string {
   return text.replace(PROJECT_DIR_PLACEHOLDER, () => projectDir);
 }
 
-/** `sh` or `bash` up to its `-c`: what follows is a script for that shell. */
+/**
+ * `sh` or `bash` up to its `-c`: what follows is a script for that shell. The
+ * `c` can stand anywhere in a group of options, as in `-ec` or `-ce`.
+ */
 const POSIX_SHELL_SCRIPT =
-  /(?<![\w.-])(?:ba|da|z)?sh(?:\.exe)?"?(?:\s+-[\w-]+(?:\s+(?:pipefail|errexit|nounset))?)*?\s+-[A-Za-z]*c(?=\s)/i;
+  /(?<![\w.-])(?:ba|da|z)?sh(?:\.exe)?"?(?:\s+-[\w-]+(?:\s+(?:pipefail|errexit|nounset))?)*?\s+-[A-Za-z]*c[A-Za-z]*(?=\s)/i;
+
+/** What ends a word that cmd.exe reads outside quotes. */
+const CMD_WORD_END = /[\s&|<>()]/;
 
 /**
- * A cmd.exe line with the project folder filled in, as far as a script that it
- * hands to a POSIX shell. That shell reads a backslash as an escape and would
- * lose the ones in the path; it expands the environment variable itself.
+ * Where the script that starts at `from` ends: the one argument after `-c`.
+ * It runs to the first space or cmd.exe operator outside quotes. A backslash
+ * keeps the quote or backslash after it, as it does for the program started.
+ * A quote that never closes takes the rest of the line.
+ */
+function scriptEnd(line: string, from: number): number {
+  let at = from;
+  while (at < line.length && /\s/.test(line[at])) at++;
+  let quote: string | undefined;
+  for (; at < line.length; at++) {
+    const char = line[at];
+    const next = line[at + 1];
+    if (char === "\\" && quote !== "'" && (next === '"' || next === "\\")) {
+      at++;
+    } else if (quote) {
+      if (char === quote) quote = undefined;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (CMD_WORD_END.test(char)) {
+      break;
+    }
+  }
+  return at;
+}
+
+/**
+ * A cmd.exe line with the project folder filled in, except in a script that
+ * it hands to a POSIX shell. That shell reads a backslash as an escape and
+ * would lose the ones in the path; it expands the environment variable itself.
+ * After the script cmd.exe reads the line again, so filling goes on there.
  */
 function fillCmdLine(command: string, projectDir: string): string {
-  const shell = POSIX_SHELL_SCRIPT.exec(command);
-  const end = shell ? shell.index + shell[0].length : command.length;
-  return fillProjectDir(command.slice(0, end), projectDir) + command.slice(end);
+  let filled = "";
+  let rest = command;
+  for (;;) {
+    const shell = POSIX_SHELL_SCRIPT.exec(rest);
+    if (!shell) return filled + fillProjectDir(rest, projectDir);
+    const script = shell.index + shell[0].length;
+    const end = scriptEnd(rest, script);
+    filled +=
+      fillProjectDir(rest.slice(0, script), projectDir) +
+      rest.slice(script, end);
+    rest = rest.slice(end);
+  }
 }
 
 /**
