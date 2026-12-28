@@ -276,7 +276,16 @@ export function deputyPathHit(input: DeputyInput): DeputyHit | undefined {
     return { kind: "file-deputy", why: spelled.why, path: spelled.text };
   }
   // Reached with a host only when the network check is off: placed as the share it names
-  const placed = uncOfFileUri(raw);
+  const share = uncOfFileUri(raw);
+  // What a UNC or namespace path names by itself, before any folder is joined to it
+  const named =
+    flavor === "win32" && isUncOrNamespace(share.trim())
+      ? canonicalProtectedPath(share, home).path
+      : undefined;
+  // A drive named alone (`\\localhost\D$`, `\\?\D:`) is its root, not the current folder on it
+  const placed = named && /^[a-zA-Z]:$/.test(named) ? `${named}/` : share;
+  // One that names no drive and no share (`\\.\pipe\x`) is nowhere in the workspace
+  const adrift = named !== undefined && placed === share && !comparable(named);
   const normalized = canonicalProtectedPath(
     input.resolved ?? placed,
     home,
@@ -307,12 +316,13 @@ export function deputyPathHit(input: DeputyInput): DeputyHit | undefined {
     input.withinWorkspace === false ||
     (input.withinWorkspace === undefined &&
       input.cwd !== undefined &&
-      outsideLexically(placed, home, input.cwd, flavor, input.roots));
+      (adrift ||
+        outsideLexically(placed, home, input.cwd, flavor, input.roots)));
   return outside
     ? {
         kind: "file-deputy",
         why: "outside-workspace",
-        path: `${normalized}, outside the workspace`,
+        path: `${adrift && !input.resolved ? fwd(share.trim()) : normalized}, outside the workspace`,
       }
     : undefined;
 }

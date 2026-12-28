@@ -494,6 +494,35 @@ describe("a network path with the network check off", () => {
     expect(open(path, { resolvePath })).toBeUndefined();
   });
 
+  it.each([
+    ["\\\\localhost\\D$", "D"],
+    ["\\\\localhost\\C$", "C"],
+    ["\\\\127.0.0.1\\D$", "D"],
+    ["\\\\?\\D:", "D"],
+    ["\\\\?\\C:", "C"],
+    ["\\\\?\\UNC\\localhost\\D$", "D"],
+    ["file://127.0.0.1/D$", "D"],
+  ])("asks for %s, a drive named alone, as the root of drive %s", (path, d) => {
+    expect(open(path)?.path).toBe(`${d}:/, outside the workspace`);
+    // The same drive is inside a workspace that is the whole drive
+    const drive = `${d}:\\`;
+    expect(open(path, { cwd: drive, workspaceDirs: [drive] })).toBeUndefined();
+  });
+
+  it.each([
+    "\\\\.\\pipe\\x",
+    "\\\\.\\PhysicalDrive0",
+    "\\\\.\\COM1",
+    "\\\\?\\GLOBALROOT\\Device\\HarddiskVolume1\\x",
+    "\\\\?\\Volume{abc}\\x",
+    "\\\\.\\a.txt",
+    "//?/D:work",
+  ])("asks for %s, which names no drive and no share", (path) => {
+    expect(open(path)?.path).toContain("outside the workspace");
+    expect(open(path, { approval: bothOff })).toBeUndefined();
+    expect(open(path, { approval: undefined })?.path).toContain("network");
+  });
+
   it("stays quiet in a workspace that is itself on a share", () => {
     const share = "\\\\server\\share\\proj";
     const over = { cwd: share, workspaceDirs: [share] };
