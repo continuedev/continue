@@ -16,6 +16,8 @@ const [key, other] = [
   secretCases().find((c) => c.ruleId === "github-pat")!.value,
   secretCases().find((c) => c.ruleId === "aws-access-key-id")!.value,
 ];
+// A second key of the first one's kind
+const sameKind = secretCases(2).find((c) => c.ruleId === "github-pat")!.value;
 const start = "http://93.184.216.34/page";
 
 function redirectingTo(location: string) {
@@ -66,6 +68,32 @@ describe("a redirect with protect-web-queries off", () => {
       );
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(item.content).toContain("Refused to follow a redirect");
+    }
+  });
+
+  it("is refused when the server swaps in another secret of the same kind", async () => {
+    expect(sameKind).not.toBe(key);
+    for (const location of [
+      `https://93.184.216.34/other?token=${sameKind}`,
+      `https://93.184.216.34/page?token=${key}&also=${sameKind}`,
+      `https://${sameKind}.example.com/page?token=${key}`,
+    ]) {
+      const { fetch, item } = await fetched(`${start}?token=${key}`, location);
+      expect(fetch, location).toHaveBeenCalledTimes(1);
+      expect(item.content, location).toContain("Refused to follow a redirect");
+      expect(item.content, location).not.toContain(sameKind);
+    }
+  });
+
+  it("is followed when the kept secret is percent-encoded or moves to the path", async () => {
+    const encoded = encodeURIComponent(key).replace("_", "%5F");
+    for (const location of [
+      `https://93.184.216.34/page?token=${encoded}`,
+      `https://93.184.216.34/${key}/page`,
+    ]) {
+      const { fetch, item } = await fetched(`${start}?token=${key}`, location);
+      expect(fetch, location).toHaveBeenCalledTimes(2);
+      expect(item.status, location).toBe("ok");
     }
   });
 });

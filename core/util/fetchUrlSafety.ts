@@ -3,6 +3,7 @@ import {
   scanText,
   secretValuesFromEnv,
   shannonEntropy,
+  type KnownValueMatcher,
 } from "./secretScan";
 import { envCredentialsIn } from "./secretScan/queryEnvValues";
 import { classifyHost } from "./networkAddress";
@@ -49,22 +50,50 @@ function bothSpellings(sent: string): string {
 }
 
 /**
+ * A secret-shaped value in text that is about to be sent: its rule kind and
+ * its fingerprint under this process's salt, never the value. Two values are
+ * the same secret when their fingerprints are equal.
+ */
+export interface SentSecret {
+  kind: string;
+  fingerprint: string;
+}
+
+/**
+ * The scan of text that is about to be sent to another server. The
+ * `secretscan:allow` marker is for files and does not apply: the model writes
+ * this text, so it could write the marker too.
+ */
+function sentSecrets(text: string, known: KnownValueMatcher): SentSecret[] {
+  return scanText(text, "outbound", { known, allowMarker: "" }).map((f) => ({
+    kind: f.kind === "known-value" ? "a secret from your environment" : f.kind,
+    fingerprint: f.fingerprint,
+  }));
+}
+
+const kindsOf = (secrets: readonly SentSecret[]) => [
+  ...new Set(secrets.map((s) => s.kind)),
+];
+
+function secretsInText(
+  sent: string,
+  env: Readonly<Record<string, string | undefined>>,
+): SentSecret[] {
+  return sentSecrets(
+    bothSpellings(sent),
+    knownValueMatcher(secretValuesFromEnv(env)),
+  );
+}
+
+/**
  * Rule kinds of secret-shaped values in text that is about to be sent to
- * another server. The kinds never hold the value. The `secretscan:allow`
- * marker is for files and does not apply: the model writes this text, so it
- * could write the marker too.
+ * another server. The kinds never hold the value.
  */
 export function secretKindsInText(
   sent: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string[] {
-  const text = bothSpellings(sent);
-  const known = knownValueMatcher(secretValuesFromEnv(env));
-  const kinds = scanText(text, "outbound", { known, allowMarker: "" }).map(
-    (f) =>
-      f.kind === "known-value" ? "a secret from your environment" : f.kind,
-  );
-  return [...new Set(kinds)];
+  return kindsOf(secretsInText(sent, env));
 }
 
 /** The host of a URL as it was written. The parser lower-cases it, and a key shape has a case. */
@@ -75,18 +104,18 @@ function writtenHost(rawUrl: string): string {
 }
 
 /**
- * Rule kinds of secret-shaped values in a host name, which leaves in the DNS
+ * Secret-shaped values in a host name, which leaves in the DNS
  * lookup and the `Host` header. Narrower than the path and query on the
  * environment's values: a host is often named after a setting (a bucket, a
  * resource, a model), so only a variable named like a credential counts
  * (`envCredentialsIn`). Compared in lower case, because that is how a host
  * name is sent.
  */
-function secretKindsInHost(
+function secretsInHost(
   url: URL,
   env: Readonly<Record<string, string | undefined>>,
   rawUrl?: string,
-): string[] {
+): SentSecret[] {
   const host = url.hostname.toLowerCase();
   if (!host) return [];
   const lowered = Object.fromEntries(
@@ -98,30 +127,32 @@ function secretKindsInHost(
       Object.fromEntries(names.map((name) => [name, lowered[name]])),
     ),
   );
-  const text = `${rawUrl ? writtenHost(rawUrl) : ""}\n${host}`;
-  const kinds = scanText(text, "outbound", { known, allowMarker: "" }).map(
-    (f) =>
-      f.kind === "known-value" ? "a secret from your environment" : f.kind,
-  );
-  return [...new Set(kinds)];
+  return sentSecrets(`${rawUrl ? writtenHost(rawUrl) : ""}\n${host}`, known);
 }
 
 /**
- * Rule kinds of secret-shaped values in the parts of the URL that are sent:
- * the host name, the path and the query. `rawUrl` is the URL as it was
- * written, when the caller has it, for the host's own case.
+ * Secret-shaped values in the parts of the URL that are sent: the host name,
+ * the path and the query. `rawUrl` is the URL as it was written, when the
+ * caller has it, for the host's own case.
  */
+export function secretsInUrl(
+  url: URL,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  rawUrl?: string,
+): SentSecret[] {
+  return [
+    ...secretsInHost(url, env, rawUrl),
+    ...secretsInText(`${url.pathname}${url.search}`, env),
+  ];
+}
+
+/** The rule kinds of `secretsInUrl`, each once. */
 export function secretKindsInUrl(
   url: URL,
   env: Readonly<Record<string, string | undefined>> = process.env,
   rawUrl?: string,
 ): string[] {
-  return [
-    ...new Set([
-      ...secretKindsInHost(url, env, rawUrl),
-      ...secretKindsInText(`${url.pathname}${url.search}`, env),
-    ]),
-  ];
+  return kindsOf(secretsInUrl(url, env, rawUrl));
 }
 
 /**
