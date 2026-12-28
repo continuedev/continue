@@ -42,20 +42,54 @@ const ATTACHED_VALUE = [
   /^[-\u2013-\u2015][A-Za-z_][\w-]*:(.+)$/,
 ];
 
-// A PowerShell subexpression, which prints part of a host: `$(hostname)`
-const SUBEXPRESSION = String.raw`\$\((?:[^()]|\([^()]*\))*\)`;
-const HOST_PART = String.raw`[\p{L}\p{N}_.$%@:-]|\$\{\w+\}`;
+const HOST_CHAR = /[\p{L}\p{N}_.$%@:-]/u;
+// A braced variable: `${SERVER}`
+const BRACED = /^\$\{\w+\}/;
 
-// A host, not regex text: `\\d+\.` and `\\s*` name no computer
-const UNC_HOST = new RegExp(
-  String.raw`^(?:(?:\\\\|//)(?:\?|(?:${HOST_PART}|${SUBEXPRESSION})+)[\\/]|/net/)`,
-  "u",
-);
-// A subexpression holding a space ends the word before the host does
-const UNC_HOST_CUT = new RegExp(
-  String.raw`^(?:\\\\|//)(?:${HOST_PART})*\$\([^)]+$`,
-  "u",
-);
+/**
+ * Reads a UNC host on from `start`, `depth` parentheses into a subexpression.
+ * `host` when a separator ends it, the depth when the text ends inside a
+ * subexpression, undefined when it is no host.
+ */
+function hostFrom(
+  text: string,
+  start: number,
+  depth: number,
+): "host" | number | undefined {
+  const some = depth > 0;
+  let i = start;
+  while (i < text.length) {
+    if (depth > 0) {
+      if (text[i] === "(") depth++;
+      if (text[i] === ")") depth--;
+      i++;
+    } else if (text.startsWith("$(", i)) {
+      depth = 1;
+      i += 2;
+    } else {
+      const braced = BRACED.exec(text.slice(i))?.[0];
+      if (!braced && !HOST_CHAR.test(text[i])) break;
+      i += braced?.length ?? 1;
+    }
+  }
+  if (depth > 0) return depth;
+  return (some || i > start) && /^[\\/]/.test(text.slice(i))
+    ? "host"
+    : undefined;
+}
+
+/**
+ * Whether a word starts with a UNC host, not regex text: `\\d+\.` and `\\s*`
+ * name no computer. A PowerShell subexpression prints part of a host
+ * (`\\$(hostname)\share`), with parentheses nested to any depth. A number is
+ * a word that ends inside one: a space in it split the word.
+ */
+function uncHost(path: string): "host" | number | undefined {
+  if (path.startsWith("/net/")) return "host";
+  if (!/^(?:\\\\|\/\/)/.test(path)) return undefined;
+  if (path[2] === "?") return /^[\\/]/.test(path.slice(3)) ? "host" : undefined;
+  return hostFrom(path, 2, 0);
+}
 
 /**
  * The network path a command names, if any. The raw text is read first: a POSIX
@@ -63,16 +97,35 @@ const UNC_HOST_CUT = new RegExp(
  * curly-quoted path has lost its quotes, and attached option values. Those are
  * derived readings, so their host must also look like a host.
  */
-function networkWord(command: string, list: string[]): string | undefined {
+function networkWord(
+  command: string,
+  list: string[],
+  shell: ShellKind | undefined,
+): string | undefined {
   const raw = command.split(/\s+/).find(isNetworkPath);
   if (raw) return strip(raw);
-  for (const word of wordsOf(list).flat()) {
-    const values = ATTACHED_VALUE.map((re) => re.exec(word)?.[1]);
-    for (const value of [word, ...values]) {
-      if (value === undefined) continue;
-      const path = strip(value);
-      if (isNetworkPath(path) && UNC_HOST.test(path)) return path;
-      if (UNC_HOST_CUT.test(path)) return path;
+  // `$(a b)` is part of one word in PowerShell. A POSIX shell and cmd end the word at the space.
+  const joins = !shell || shell === "powershell" || shell === "unknown";
+  for (const words of wordsOf(list)) {
+    // Words up to here are inside a subexpression already read
+    let read = -1;
+    for (let i = 0; i < words.length; i++) {
+      const values = ATTACHED_VALUE.map((re) => re.exec(words[i])?.[1]);
+      for (const value of [words[i], ...values]) {
+        if (value === undefined) continue;
+        const path = strip(value);
+        let host = uncHost(path);
+        if (host === "host" && isNetworkPath(path)) return path;
+        if (typeof host !== "number" || !joins || i <= read) continue;
+        // Read on to where the subexpression closes. One that never closes is a candidate cut short, or regex text.
+        let whole = path;
+        for (read = i + 1; read < words.length; read++) {
+          whole += ` ${words[read]}`;
+          host = hostFrom(` ${words[read]}`, 0, host);
+          if (typeof host !== "number") break;
+        }
+        if (host === "host") return whole;
+      }
     }
   }
   return undefined;
@@ -131,7 +184,7 @@ export function protectedCommandHit(
   }
   const network = skip.includes("network")
     ? undefined
-    : networkWord(command, [...list, ...heads]);
+    : networkWord(command, [...list, ...heads], shell);
   if (network) return { kind: "network", path: network };
   for (const words of skip.includes("secret") ? [] : wordsOf(list)) {
     const jq = jqEnvironmentLabel(words) ?? credentialCommandLabel(words);
