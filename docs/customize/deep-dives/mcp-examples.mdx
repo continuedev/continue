@@ -183,6 +183,18 @@ mcpServers:
 
 See also: [Chrome DevTools MCP guide](/guides/chrome-devtools-mcp-performance)
 
+## Suprsonic
+
+```yaml
+mcpServers:
+  - name: Suprsonic
+    type: streamable-http
+    url: https://suprsonic.ai/v1/mcp
+    apiKey: ${{ secrets.SUPRSONIC_API_KEY }}
+```
+
+28 live web search, Markdown scraping, screenshot, video transcript/watch, and B2B enrichment tools over Streamable HTTP (see [Suprsonic MCP docs](https://suprsonic.ai/mcp)).
+
 ## Other guides
 
 These integrations have guides available but use direct API integration rather than MCP:
