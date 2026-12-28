@@ -50,6 +50,7 @@ import Nvidia from "./Nvidia";
 import Ollama from "./Ollama";
 import OpenAI from "./OpenAI";
 import OpenRouter from "./OpenRouter";
+import Orvado from "./Orvado";
 import ClawRouter from "./ClawRouter";
 import OVHcloud from "./OVHcloud";
 import { Relace } from "./Relace";
@@ -110,6 +111,7 @@ export const LLMClasses = [
   Azure,
   WatsonX,
   OpenRouter,
+  Orvado,
   ClawRouter,
   Nvidia,
   Vllm,

@@ -1,0 +1,48 @@
+---
+title: "Orvado"
+description: "Configure Orvado with Continue for unified OpenAI-compatible access to GPT-6, Claude 5.5, and Gemini 4 models"
+---
+
+[Orvado](https://orvado.dev) provides unified OpenAI-compatible access to frontier language, image, and video models through a single API key and endpoint (`https://orvado.dev/v1`).
+
+You can create an API key at [orvado.dev](https://orvado.dev) and inspect the live model catalog and pricing at [`https://orvado.dev/v1/pricing`](https://orvado.dev/v1/pricing).
+
+## Available Models
+
+Popular chat and coding models available through Orvado include:
+
+- `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.3-astra`
+- `claude-opus-5-5`, `claude-sonnet-5-5`
+- `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-3.8-flash`
+
+## Chat Model
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: My Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: GPT-6 Astra (Orvado)
+      provider: orvado
+      model: gpt-6-astra
+      apiKey: <YOUR_ORVADO_API_KEY>
+  ```
+  </Tab>
+  <Tab title="JSON">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "GPT-6 Astra (Orvado)",
+        "provider": "orvado",
+        "model": "gpt-6-astra",
+        "apiKey": "<YOUR_ORVADO_API_KEY>"
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
