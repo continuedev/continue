@@ -1107,6 +1107,12 @@
     "vite": {
       "@types/node": "$@types/node"
     },
+    "ovsx": {
+      "@types/node": "$@types/node"
+    },
+    "cross-keychain": {
+      "@types/node": "$@types/node"
+    },
     "tar": "^7.5.13",
     "undici-types@~7.18.0": "7.18.1",
     "dompurify": "^3.4.17",
