@@ -240,6 +240,10 @@ function processChunk(options: ProcessChunkOptions): {
     for (const toolCallDelta of choice.delta.tool_calls) {
       evidence?.noteDelta(toolCallDelta);
       processToolCallDelta(toolCallDelta, toolCallsMap, indexToIdMap);
+      callbacks?.onToolCallDelta?.(
+        toolCallDelta.function?.arguments?.length ?? 0,
+        toolCallDelta.function?.name || undefined,
+      );
     }
   }
 

@@ -25,7 +25,9 @@ import { bashToolEvents } from "../util/cli.js";
 import { logger } from "../util/logger.js";
 import { statusCost } from "../util/sessionCost.js";
 
-import { ActionStatus, spinnerMessage } from "./components/ActionStatus.js";
+import { turnTools as turnToolsOf, type Approval } from "./activityStatus.js";
+import { ActionStatus } from "./components/ActionStatus.js";
+import { ActivityLine } from "./components/ActivityLine.js";
 import { BottomStatusBar } from "./components/BottomStatusBar.js";
 import { CurrentActionLine } from "./components/CurrentActionLine.js";
 import { ResourceDebugBar } from "./components/ResourceDebugBar.js";
@@ -34,9 +36,11 @@ import { StaticChatContent } from "./components/StaticChatContent.js";
 import { LiveThinking } from "./components/ThinkingBlock.js";
 import { ToolArgumentsPanel } from "./components/ToolArgumentsPanel.js";
 import { useNavigation } from "./context/NavigationContext.js";
+import { useApprovalClock } from "./hooks/useApprovalClock.js";
 import { useChat } from "./hooks/useChat.js";
 import { useContextPercentage } from "./hooks/useContextPercentage.js";
 import { useMessageRenderer } from "./hooks/useMessageRenderer.js";
+import { useTerminalSize } from "./hooks/useTerminalSize.js";
 import { useIntroMessage, useSelectors } from "./hooks/useTUIChatHooks.js";
 import {
   getThinkingDisplay,
@@ -221,6 +225,7 @@ const TUIChat: React.FC<TUIChatProps> = ({
     isReadingReply,
     promptProgress,
     outputReading,
+    activity,
     liveReasoning,
     responseStartTime,
     isCompacting,
@@ -427,6 +432,19 @@ const TUIChat: React.FC<TUIChatProps> = ({
     };
   }, []);
 
+  // What the spinner row says: the running tools, and a wait for the person
+  const turnTools = useMemo(() => turnToolsOf(chatHistory), [chatHistory]);
+  const waitingForPerson = !!activePermissionRequest || !!activeQuizQuestion;
+  const approvalClock = useApprovalClock(waitingForPerson, responseStartTime);
+  const { columns } = useTerminalSize();
+  const approval: Approval | null = waitingForPerson
+    ? {
+        kind: activePermissionRequest ? "permission" : "question",
+        toolName: activePermissionRequest?.toolName,
+        since: approvalClock.since ?? Date.now(),
+      }
+    : null;
+
   return (
     <Box flexDirection="column" height="100%">
       {/* Chat history - takes up all available space above input */}
@@ -476,15 +494,21 @@ const TUIChat: React.FC<TUIChatProps> = ({
         />
 
         {/* Status */}
-        <ActionStatus
+        <ActivityLine
           visible={isWaitingForResponse && !!responseStartTime}
-          startTime={responseStartTime || 0}
-          message={spinnerMessage(isReadingReply, promptProgress)}
+          turnStart={responseStartTime || 0}
+          store={activity}
           output={outputReading}
-          showSpinner={true}
-          additionalHint={
-            isBashToolRunning ? "ctrl+b to background" : undefined
-          }
+          running={turnTools.running}
+          toolsNamedBelow={true}
+          generated={turnTools.generated}
+          done={turnTools.done}
+          approval={approval}
+          approvalMs={approvalClock.closedMs}
+          recoveryHold={isReadingReply}
+          promptProgress={promptProgress}
+          columns={columns}
+          extraHint={isBashToolRunning ? "ctrl+b to background" : undefined}
         />
 
         {/* Compaction Status */}

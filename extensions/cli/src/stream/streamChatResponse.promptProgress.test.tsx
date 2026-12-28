@@ -6,7 +6,7 @@ import { render } from "ink-testing-library";
 import React, { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ActionStatus, spinnerMessage } from "../ui/components/ActionStatus.js";
+import { ActivityLine } from "../ui/components/ActivityLine.js";
 
 import { streamChatResponse } from "./streamChatResponse.js";
 
@@ -245,10 +245,12 @@ describe("prompt progress in the CLI", () => {
         ).then(() => (finished = true));
       }, []);
       return (
-        <ActionStatus
+        <ActivityLine
           visible={true}
-          startTime={0}
-          message={spinnerMessage(false, p)}
+          turnStart={Date.now()}
+          running={[]}
+          promptProgress={p}
+          columns={120}
         />
       );
     }

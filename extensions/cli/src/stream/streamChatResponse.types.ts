@@ -87,6 +87,12 @@ export interface StreamCallbacks {
    * running tool is never cut short.
    */
   onModelStreaming?: (streaming: boolean) => void;
+  /**
+   * A piece of a tool call's arguments arrived: its size in characters, and
+   * the tool's name once it is known. The spinner row counts what has
+   * arrived, so a long file write is not mistaken for a stalled stream.
+   */
+  onToolCallDelta?: (chars: number, name?: string) => void;
 }
 
 export function getDefaultCompletionOptions(

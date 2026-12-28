@@ -5,11 +5,9 @@ import { Box, Text } from "ink";
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 
 import type { OutputReadingStore } from "../../stream/outputMeter.js";
+import { READING_REPLY_MESSAGE } from "../activityStatus.js";
 import { LoadingAnimation } from "../LoadingAnimation.js";
 import { Timer } from "../Timer.js";
-
-/** The spinner text while a reply is held for tool call recovery. */
-const READING_REPLY_MESSAGE = "Checking the reply for a tool request...";
 
 /**
  * The spinner text while a reply is awaited: the recovery hold, else how far
