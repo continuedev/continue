@@ -51,7 +51,14 @@ const POSIX_SHELL = /(?<![\w.-])(?:ba|da|z)?sh(?:\.exe)?"?(?=\s)/i;
 const CMD_WORD_END = /[\s&|<>()]/;
 
 /** A bash option that takes the word after it. */
-const OPTION_WITH_WORD = /^--(?:rcfile|init-file)$/;
+const OPTION_WITH_WORD = /^--?(?:rcfile|init-file)$/;
+
+/**
+ * A bash option with a name. bash reads these with one dash too, so `-norc`
+ * is `--norc` and not a group of options with a `c` in it.
+ */
+const NAMED_OPTION =
+  /^--?(?:debug|debugger|dump-po-strings|dump-strings|help|login|noediting|noprofile|norc|posix|pretty-print|protected|restricted|verbose|version|wordexp)$/;
 
 /**
  * Where the script that starts at `from` ends: the one argument after `-c`.
@@ -92,7 +99,7 @@ function wordEnd(line: string, from: number): number {
  * is not an option: options can follow `-c` too, as in `bash -c -e "..."`.
  * The `c` can stand anywhere in a group of options, as in `-ec` or `-ce`. An
  * `o` in a group takes the word after it, as in `-o pipefail`, and so does
- * `--rcfile`. `--` ends the options.
+ * `--rcfile`. An option with a name is not a group. `--` ends the options.
  */
 function scriptStart(line: string, from: number): number | undefined {
   let at = from;
@@ -106,7 +113,7 @@ function scriptStart(line: string, from: number): number | undefined {
     at = end;
     if (OPTION_WITH_WORD.test(word)) {
       at = scriptEnd(line, at);
-    } else if (/^[-+][A-Za-z]+$/.test(word)) {
+    } else if (!NAMED_OPTION.test(word) && /^[-+][A-Za-z]+$/.test(word)) {
       if (word.startsWith("-") && word.includes("c")) script = true;
       if (/o/i.test(word)) at = scriptEnd(line, at);
     }

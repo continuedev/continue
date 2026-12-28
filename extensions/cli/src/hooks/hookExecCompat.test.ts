@@ -231,6 +231,22 @@ describe("command hooks, Claude Code compatibility", () => {
     ).toBe(`"bash --rcfile "${dir}/rc" -c "ls \${CLAUDE_PROJECT_DIR}""`);
   });
 
+  it("does not read a long bash option with a c in it as -c", () => {
+    const dir = "C:\\Users\\me\\proj";
+    const line = (command: string) =>
+      commandInvocation(hook({ command }), true, undefined, dir).args.at(-1);
+    // No -c: both words are arguments, which that shell does not expand.
+    expect(
+      line('bash -norc "${CLAUDE_PROJECT_DIR}/a.sh" "${CLAUDE_PROJECT_DIR}/b"'),
+    ).toBe(`"bash -norc "${dir}/a.sh" "${dir}/b""`);
+    expect(line('bash -- "${CLAUDE_PROJECT_DIR}/a.sh"')).toBe(
+      `"bash -- "${dir}/a.sh""`,
+    );
+    // With a -c after it, the script is still left alone.
+    const withScript = 'bash -norc -c "ls ${CLAUDE_PROJECT_DIR}"';
+    expect(line(withScript)).toBe(`"${withScript}"`);
+  });
+
   const gitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
   it.runIf(process.platform === "win32" && fs.existsSync(gitBash))(
     "runs a bash -c line that names the project folder",
