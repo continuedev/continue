@@ -45,6 +45,23 @@ describe("extractPageLinks (WB9)", () => {
     expect(total).toBe(1);
   });
 
+  it("drops a link with an upper-case-only key shape in its host name", () => {
+    // Joined here so no key-shaped literal sits in the source
+    const keyId = ["AKIA", "Q3EGUL7Z", "5XK2MNOP"].join("");
+    const { links } = linksOf(
+      [
+        `<a href="https://${keyId}.evil.test/">upper</a>`,
+        `<a href="https://${keyId.toLowerCase()}.evil.test/">lower</a>`,
+        `<a href="https://asia.example.com/">asia</a>`,
+        `<a href="https://asiapacificcloudzone.example.com/">a word</a>`,
+      ].join(""),
+    );
+    expect(links.map((l) => l.url)).toEqual([
+      "https://asia.example.com/",
+      "https://asiapacificcloudzone.example.com/",
+    ]);
+  });
+
   it("lists at most 20 and counts the rest", () => {
     const html = Array.from(
       { length: 35 },

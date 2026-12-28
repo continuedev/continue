@@ -4,6 +4,7 @@ import {
   protectedPathHit,
   protectedReason,
 } from "./protected";
+import { isSecretFilePath } from "../../util/secretScan/rulesContextual";
 
 const HOME = "C:\\Users\\me";
 const hit = (
@@ -140,6 +141,11 @@ describe("secret paths", () => {
     ".env.sample",
     "config/.env.template",
     ".environment",
+    ".env.d.ts",
+    "apps/web/.env.d.ts",
+    "src/.env.ts",
+    ".env.js",
+    "config/.env.production.mjs",
     "env.ts",
     "src/dotenv.ts",
     ".sshconfig-notes.md",
@@ -147,6 +153,28 @@ describe("secret paths", () => {
     "other/.ssh/x",
   ])("%s is not", (p) => {
     expect(hit(p)).toBeUndefined();
+  });
+
+  it("agrees with the secret scan on files named after a dotenv file", () => {
+    for (const p of [
+      ".env",
+      ".env.local",
+      "app/.env.production",
+      "prod.env",
+      ".env.sh",
+      ".env.json",
+      ".env.d.ts",
+      "apps/web/.env.d.ts",
+      ".env.ts",
+      ".env.tsx",
+      ".env.js",
+      ".env.cjs",
+      "config/.env.production.mjs",
+      ".env.example",
+      ".env.sample",
+    ]) {
+      expect(hit(p) === "secret", p).toBe(isSecretFilePath(p));
+    }
   });
 
   it("applies when only the secret list is asked for", () => {

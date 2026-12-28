@@ -48,13 +48,21 @@ export const SECRET_FILE_PATHS: readonly RegExp[] = [
 ];
 
 /**
+ * JavaScript and TypeScript source, declaration files included. A file named
+ * `.env.d.ts` or `.env.ts` is code about the environment, not a dotenv file.
+ */
+const SCRIPT_SOURCE_PATH = /\.[cm]?[jt]sx?$/i;
+
+/**
  * Whether `path` is a `.env` or credential file. False for a test, fixture or
  * example path (`.env.example`, `tests/.env`): those hold samples, and the
- * name-based rules do not run there at all.
+ * name-based rules do not run there at all. False for script source too
+ * (`.env.d.ts`): it is scanned like any other code.
  */
 export function isSecretFilePath(path: string): boolean {
   const p = path.split(String.fromCharCode(92)).join("/");
   if (TEST_AND_EXAMPLE_PATHS.some((re) => re.test(p))) return false;
+  if (SCRIPT_SOURCE_PATH.test(p)) return false;
   return SECRET_FILE_PATHS.some((re) => re.test(p));
 }
 

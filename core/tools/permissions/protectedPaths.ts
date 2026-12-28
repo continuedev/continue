@@ -222,9 +222,18 @@ function homeRelative(segs: string[]): string[] | undefined {
   return undefined;
 }
 
-/** True for `.env`, `.env.local`, `prod.env`; false for `.env.example` and `.environment`. */
+/**
+ * JavaScript and TypeScript source. The secret scan has the same rule
+ * (`isSecretFilePath` in core/util/secretScan/rulesContextual.ts): keep the two alike.
+ */
+const SCRIPT_SOURCE = /\.[cm]?[jt]sx?$/i;
+
+/**
+ * True for `.env`, `.env.local`, `prod.env`; false for `.env.example` and `.environment`.
+ * False for source named after one (`.env.d.ts`, `.env.ts`, `.env.js`): that is code about the environment.
+ */
 function isEnvFile(base: string): boolean {
-  if (ENV_TEMPLATE.test(base)) return false;
+  if (ENV_TEMPLATE.test(base) || SCRIPT_SOURCE.test(base)) return false;
   return /^\.env(\..+)?$/.test(base) || /^[^/]+\.env$/.test(base);
 }
 
