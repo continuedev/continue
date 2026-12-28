@@ -1,6 +1,7 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem } from "core/index.js";
 
+import { bearerAuthHeaders } from "../../commands/serve.auth.js";
 import { services } from "../../services/index.js";
 import { logger } from "../../util/logger.js";
 
@@ -21,7 +22,9 @@ async function pollRemoteServerState(
   remoteUrl: string,
 ): Promise<RemoteServerState | null> {
   try {
-    const response = await fetch(`${remoteUrl}/state`);
+    const response = await fetch(`${remoteUrl}/state`, {
+      headers: bearerAuthHeaders(),
+    });
     if (!response.ok) {
       throw new Error(`Failed to fetch state: ${response.statusText}`);
     }
@@ -138,6 +141,7 @@ export async function handleRemoteExit(
   try {
     const response = await fetch(`${remoteUrl}/exit`, {
       method: "POST",
+      headers: bearerAuthHeaders(),
     });
 
     if (response.ok) {
@@ -191,6 +195,7 @@ export async function handleRemoteMessage({
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...bearerAuthHeaders(),
       },
       body: JSON.stringify({ message: messageContent }),
     });
@@ -223,7 +228,9 @@ export async function handleRemoteMessage({
  */
 export async function handleRemoteDiff(remoteUrl: string): Promise<void> {
   try {
-    const response = await fetch(`${remoteUrl}/diff`);
+    const response = await fetch(`${remoteUrl}/diff`, {
+      headers: bearerAuthHeaders(),
+    });
     if (!response.ok) {
       throw new Error(`Failed to fetch diff: ${response.statusText}`);
     }
@@ -262,7 +269,9 @@ export async function handleRemoteDiff(remoteUrl: string): Promise<void> {
  */
 export async function handleRemoteApply(remoteUrl: string): Promise<void> {
   try {
-    const response = await fetch(`${remoteUrl}/diff`);
+    const response = await fetch(`${remoteUrl}/diff`, {
+      headers: bearerAuthHeaders(),
+    });
     if (!response.ok) {
       throw new Error(`Failed to fetch diff: ${response.statusText}`);
     }

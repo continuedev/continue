@@ -392,6 +392,14 @@ program
     "8000",
   )
   .option(
+    "--host <host>",
+    t(
+      "Host/interface to listen on (default: 127.0.0.1, loopback only). Non-loopback binds require CONTINUE_SERVE_API_KEY to be set",
+      "待ち受け対象のホスト/インターフェース(既定: 127.0.0.1、ループバックのみ)。ループバック以外へバインドするには CONTINUE_SERVE_API_KEY の設定が必須",
+    ),
+    "127.0.0.1",
+  )
+  .option(
     "--id <storageId>",
     t(
       "Upload session snapshots to Continue-managed storage using the provided identifier",

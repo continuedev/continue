@@ -36,6 +36,15 @@ import { readStdinSync } from "../util/stdin.js";
 
 import { ExtendedCommandOptions } from "./BaseCommandOptions.js";
 import {
+  API_KEY_ENV_VAR,
+  applyServeHttpGuard,
+  createJsonBodyErrorHandler,
+  formatListenAddress,
+  resolveServeNetwork,
+  ServeConfigurationError,
+  type ResolvedServeNetwork,
+} from "./serve.auth.js";
+import {
   checkAgentComplete,
   removePartialAssistantMessage,
   streamChatResponseWithInterruption,
@@ -45,6 +54,8 @@ import {
 interface ServeOptions extends ExtendedCommandOptions {
   timeout?: string;
   port?: string;
+  /** Host/interface to bind the HTTP server to (default: loopback) */
+  host?: string;
   /** Storage identifier for remote sync */
   id?: string;
 }
@@ -85,7 +96,22 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
 
   const timeoutSeconds = parseInt(options.timeout || "300", 10);
   const timeoutMs = timeoutSeconds * 1000;
-  const port = parseInt(options.port || "8000", 10);
+
+  // Resolve the listen configuration before any heavy initialization, so that an
+  // unsafe combination (non-loopback bind without an API key) fails fast.
+  let network: ResolvedServeNetwork;
+  try {
+    network = resolveServeNetwork({ host: options.host, port: options.port });
+  } catch (error) {
+    const message =
+      error instanceof ServeConfigurationError
+        ? error.message
+        : formatError(error);
+    console.error(chalk.red(message));
+    logger.error("Refusing to start the server", message);
+    await gracefulExit(1);
+    return;
+  }
 
   // Environment install script will be deferred until after server startup to avoid blocking
 
@@ -203,7 +229,16 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
   };
 
   const app = express();
-  app.use(express.json());
+
+  // Unauthenticated GET /health, the bearer-token gate for every route registered
+  // below, and the JSON body size limit.
+  applyServeHttpGuard(app, {
+    apiKey: network.apiKey,
+    onAuthFailure: ({ method, path, failures }) =>
+      logger.debug(
+        `Rejected unauthenticated request: ${method} ${path} (authFailures=${failures})`,
+      ),
+  });
 
   // GET /state - Return the current state
   app.get("/state", (_req: Request, res: Response) => {
@@ -383,10 +418,20 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
     }, 100);
   });
 
-  const server = app.listen(port, () => {
+  // Surface body-parser failures as JSON instead of an HTML error page.
+  app.use(createJsonBodyErrorHandler());
+
+  const server = app.listen(network.port, network.host, () => {
     void (async () => {
-      console.log(chalk.green(`Server started on http://localhost:${port}`));
+      console.log(
+        chalk.green(
+          `Server started on http://${formatListenAddress(network.host, network.port)}`,
+        ),
+      );
       console.log(chalk.dim("Endpoints:"));
+      console.log(
+        chalk.dim("  GET  /health     - Health check (no authentication)"),
+      );
       console.log(chalk.dim("  GET  /state      - Get current agent state"));
       console.log(
         chalk.dim(
@@ -407,6 +452,18 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       console.log(
         chalk.dim("  POST /exit       - Gracefully shut down the server"),
       );
+      if (network.apiKey) {
+        console.log(
+          chalk.dim(
+            `\nAuthentication: required (header: Authorization: Bearer <${API_KEY_ENV_VAR}>)`,
+          ),
+        );
+      } else {
+        console.log(chalk.yellow("\nAuthentication: not required"));
+      }
+      for (const warning of network.warnings) {
+        console.log(chalk.yellow(`Warning: ${warning}`));
+      }
       console.log(
         chalk.dim(
           `\nServer will shut down after ${timeoutSeconds} seconds of inactivity`,

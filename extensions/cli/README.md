@@ -82,6 +82,7 @@ cn ls --json
 
 - `CONTINUE_CLI_DISABLE_COMMIT_SIGNATURE`: 生成されたコミットメッセージにContinueのコミット署名を追加する機能を無効化します
 - `FORCE_NO_TTY`: TTYなしモードを強制し、stdinの読み取りを防止します (テストや自動化に有用)
+- `CONTINUE_SERVE_API_KEY`: `cn serve` のHTTPエンドポイントで要求されるBearerトークン (設定方法と認証の挙動は [サーバーモード](#サーバーモード-cn-serve) を参照)
 
 ## コマンド
 
@@ -90,13 +91,51 @@ cn ls --json
 - `cn login`: Continueに認証
 - `cn logout`: 現在のセッションからログアウト
 - `cn remote`: リモートインスタンスを起動
-- `cn serve`: HTTPサーバーモードを開始
+- `cn serve`: HTTPサーバーモードを開始 (`--host` / `--port` / `CONTINUE_SERVE_API_KEY` を参照)
 
 ### セッション一覧 (`cn ls`)
 
 最近のセッションを表示します。ターミナルに収まるよう、画面の高さによって制限されます。
 
 - `--json`: スクリプト用にJSON形式で出力 (常に10件表示)
+
+### サーバーモード (`cn serve`)
+
+HTTPサーバーを起動し、セッション状態の取得やメッセージ送信をHTTP経由で行えるようにします。
+
+```powershell
+# PowerShell: 256ビット相当のランダムキーを環境変数だけへ設定する
+$bytes = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes, 0, 32)
+$env:CONTINUE_SERVE_API_KEY = [convert]::ToBase64String($bytes)
+
+cn serve
+```
+
+```bash
+# 同一マシンのクライアントから呼び出す
+curl -H "Authorization: Bearer $CONTINUE_SERVE_API_KEY" http://127.0.0.1:8000/state
+```
+
+- `--host <host>`: 待ち受け先。既定は `127.0.0.1` (ループバックのみ)
+- `--port <port>`: 待ち受けポート。既定は `8000`
+- `--timeout <seconds>`: 非アクティブが続いた際の終了までの秒数 (既定 300)
+
+`CONTINUE_SERVE_API_KEY` を設定すると、`GET /health` を除くすべてのエンドポイントで `Authorization: Bearer <キー>` が必須になります。キーが無い・形式が違う・一致しない場合は処理が実行されず、`401` と `WWW-Authenticate: Bearer`、`{"error":"unauthorized"}` が返ります。
+
+| エンドポイント                                                                              | 認証                          |
+| :------------------------------------------------------------------------------------------ | :---------------------------- |
+| `GET /health`                                                                               | 不要 (`{"ok":true}` のみ返す) |
+| `GET /state`、`POST /message`、`POST /permission`、`POST /pause`、`GET /diff`、`POST /exit` | Bearerトークン必須            |
+
+キーが未設定の場合、起動できるのはループバックアドレス (`127.0.0.1`、`::1`、`localhost`) へ待ち受けるときだけで、起動時に認証なしである旨の警告を表示します。`0.0.0.0` などのループバック外へバインドしようとした場合は起動を拒否します。
+
+```powershell
+# 別マシンから受け付ける (APIキー必須。TLS終端を前に置く)
+cn serve --host 0.0.0.0 --port 8000
+```
+
+ループバック外で待ち受ける場合、平文HTTPではAPIキーも会話内容も保護されないため、リバースプロキシやトンネルでTLSを終端してください。APIキーは環境変数でのみ受け付けます。コマンドライン引数はプロセス一覧から見えるため、また設定ファイルはリポジトリへ残り得るため使用しません。
 
 ## TTYレス・サポート
 

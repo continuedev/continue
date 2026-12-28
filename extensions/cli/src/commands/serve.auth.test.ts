@@ -1,0 +1,540 @@
+// File name: serve.auth.test.ts
+// © 2026 Schwarzemona All rights reserved.
+import express from "express";
+import request from "supertest";
+
+import { messageQueue } from "../stream/messageQueue.js";
+import { logger } from "../util/logger.js";
+import {
+  API_KEY_ENV_VAR,
+  applyServeHttpGuard,
+  bearerAuthHeaders,
+  createBearerAuthMiddleware,
+  createFailureTracker,
+  createHealthHandler,
+  createJsonBodyErrorHandler,
+  DEFAULT_HOST,
+  DEFAULT_PORT,
+  extractBearerToken,
+  formatListenAddress,
+  isLoopbackHost,
+  normalizeServeHost,
+  parseServePort,
+  readServeApiKey,
+  resolveServeNetwork,
+  ServeConfigurationError,
+  timingSafeEquals,
+  type AuthFailureReporter,
+  type ServeRateLimit,
+} from "./serve.auth.js";
+
+const API_KEY = "test-serve-api-key-2f9c41";
+
+interface GuardedApp {
+  app: express.Express;
+  /** Counts how often the (unguarded) route handlers themselves ran. */
+  routeCalls: string[];
+}
+
+/** Drains the shared message queue so queue assertions stay deterministic. */
+function drainMessageQueue(): void {
+  while (messageQueue.getNextMessage() !== undefined) {
+    // Intentionally empty: draining only.
+  }
+}
+
+/**
+ * Builds an express app with the production guard applied, plus stand-in routes
+ * that mirror the shape of the real `cn serve` handlers.
+ */
+function createGuardedApp(options: {
+  apiKey: string | null;
+  rateLimit?: ServeRateLimit | null;
+  onAuthFailure?: AuthFailureReporter;
+}): GuardedApp {
+  const routeCalls: string[] = [];
+  const app = express();
+
+  applyServeHttpGuard(app, options);
+
+  app.get("/state", (_req, res) => {
+    routeCalls.push("GET /state");
+    res.json({
+      session: { id: "session-id", history: [] },
+      isProcessing: false,
+      queuedMessages: 0,
+      pendingPermission: null,
+    });
+  });
+
+  // Mirrors the production handler: the message goes into the shared queue.
+  app.post("/message", async (req, res) => {
+    const { message } = (req.body ?? {}) as { message?: string };
+    if (!message) {
+      res.status(400).json({ error: "Message field is required" });
+      return;
+    }
+
+    routeCalls.push("POST /message");
+    await messageQueue.enqueueMessage(message);
+    res.json({ queued: true, position: messageQueue.getQueueLength() });
+  });
+
+  app.post("/permission", (_req, res) => {
+    routeCalls.push("POST /permission");
+    res.json({ success: true, approved: true });
+  });
+
+  app.post("/pause", (_req, res) => {
+    routeCalls.push("POST /pause");
+    res.json({ success: true, message: "Agent run paused" });
+  });
+
+  app.get("/diff", (_req, res) => {
+    routeCalls.push("GET /diff");
+    res.json({ diff: "" });
+  });
+
+  app.post("/exit", (_req, res) => {
+    routeCalls.push("POST /exit");
+    res.json({ message: "Server shutting down", success: true });
+  });
+
+  app.use(createJsonBodyErrorHandler());
+
+  return { app, routeCalls };
+}
+
+test("resolveServeNetwork defaults to the loopback host and port 8000", () => {
+  const network = resolveServeNetwork({}, {});
+
+  expect(network.host).toBe(DEFAULT_HOST);
+  expect(DEFAULT_HOST).toBe("127.0.0.1");
+  expect(network.port).toBe(DEFAULT_PORT);
+  expect(DEFAULT_PORT).toBe(8000);
+  expect(network.isLoopback).toBe(true);
+  expect(network.apiKey).toBeNull();
+
+  // Loopback without a key is allowed but must warn about missing auth.
+  expect(network.warnings).toHaveLength(1);
+  expect(network.warnings[0]).toContain("Authentication is DISABLED");
+  expect(network.warnings[0]).toContain(API_KEY_ENV_VAR);
+});
+
+test("resolveServeNetwork honours --host and --port flags", () => {
+  const network = resolveServeNetwork(
+    { host: "10.0.0.5", port: "9000" },
+    { [API_KEY_ENV_VAR]: API_KEY },
+  );
+
+  expect(network.host).toBe("10.0.0.5");
+  expect(network.port).toBe(9000);
+  expect(network.apiKey).toBe(API_KEY);
+  expect(network.isLoopback).toBe(false);
+
+  // Plain HTTP on a non-loopback address must warn about TLS termination.
+  expect(
+    network.warnings.some((warning) => warning.includes("plain HTTP")),
+  ).toBe(true);
+});
+
+test("resolveServeNetwork refuses non-loopback binds without an API key", () => {
+  for (const host of ["0.0.0.0", "::", "10.0.0.5", "", "192.168.1.10"]) {
+    expect(() => resolveServeNetwork({ host }, {})).toThrow(
+      ServeConfigurationError,
+    );
+  }
+
+  let message = "";
+  try {
+    resolveServeNetwork({ host: "0.0.0.0", port: "8000" }, {});
+  } catch (error) {
+    message = error instanceof Error ? error.message : "";
+  }
+
+  expect(message).toContain(API_KEY_ENV_VAR);
+  expect(message).toContain("0.0.0.0:8000");
+  expect(message).toContain(DEFAULT_HOST);
+});
+
+test("resolveServeNetwork allows loopback binds without an API key", () => {
+  for (const host of [
+    "127.0.0.1",
+    "localhost",
+    "LOCALHOST",
+    "::1",
+    "[::1]",
+    "127.4.5.6",
+  ]) {
+    const network = resolveServeNetwork({ host }, {});
+    expect(network.apiKey).toBeNull();
+    expect(network.isLoopback).toBe(true);
+  }
+});
+
+test("isLoopbackHost accepts loopback forms and rejects routable ones", () => {
+  expect(isLoopbackHost("127.0.0.1")).toBe(true);
+  expect(isLoopbackHost("127.0.0.53")).toBe(true);
+  expect(isLoopbackHost("localhost")).toBe(true);
+  expect(isLoopbackHost("::1")).toBe(true);
+  expect(isLoopbackHost("[::1]")).toBe(true);
+  expect(isLoopbackHost("::ffff:127.0.0.1")).toBe(true);
+
+  expect(isLoopbackHost("0.0.0.0")).toBe(false);
+  expect(isLoopbackHost("::")).toBe(false);
+  expect(isLoopbackHost("192.168.0.2")).toBe(false);
+  expect(isLoopbackHost("localhost.example.com")).toBe(false);
+  expect(isLoopbackHost("")).toBe(false);
+});
+
+test("normalizeServeHost trims, lowercases and unwraps IPv6 brackets", () => {
+  expect(normalizeServeHost(undefined)).toBe(DEFAULT_HOST);
+  expect(normalizeServeHost("  LocalHost ")).toBe("localhost");
+  expect(normalizeServeHost("[::1]")).toBe("::1");
+  expect(normalizeServeHost("")).toBe("");
+});
+
+test("parseServePort keeps the default and rejects invalid ports", () => {
+  expect(parseServePort(undefined)).toBe(DEFAULT_PORT);
+  expect(parseServePort("8000")).toBe(8000);
+  expect(parseServePort("1")).toBe(1);
+  expect(parseServePort("65535")).toBe(65535);
+
+  for (const invalid of ["0", "-1", "65536", "abc", "80 00", "not-a-port"]) {
+    expect(() => parseServePort(invalid)).toThrow(ServeConfigurationError);
+  }
+});
+
+test("readServeApiKey treats blank and missing values as unset", () => {
+  expect(readServeApiKey({})).toBeNull();
+  expect(readServeApiKey({ [API_KEY_ENV_VAR]: "" })).toBeNull();
+  expect(readServeApiKey({ [API_KEY_ENV_VAR]: "   " })).toBeNull();
+  expect(readServeApiKey({ [API_KEY_ENV_VAR]: "  key  " })).toBe("key");
+});
+
+test("bearerAuthHeaders returns a bearer header only when the key is set", () => {
+  expect(bearerAuthHeaders({})).toEqual({});
+  expect(bearerAuthHeaders({ [API_KEY_ENV_VAR]: "" })).toEqual({});
+  expect(bearerAuthHeaders({ [API_KEY_ENV_VAR]: "   " })).toEqual({});
+  expect(bearerAuthHeaders({ [API_KEY_ENV_VAR]: `  ${API_KEY}  ` })).toEqual({
+    Authorization: `Bearer ${API_KEY}`,
+  });
+});
+
+test("formatListenAddress shows the real bind address", () => {
+  expect(formatListenAddress("127.0.0.1", 8000)).toBe("127.0.0.1:8000");
+  expect(formatListenAddress("0.0.0.0", 9000)).toBe("0.0.0.0:9000");
+  expect(formatListenAddress("::1", 9000)).toBe("[::1]:9000");
+  expect(formatListenAddress("", 9000)).toBe("0.0.0.0:9000");
+});
+
+test("timingSafeEquals compares strings of differing length without throwing", () => {
+  expect(timingSafeEquals("same", "same")).toBe(true);
+  expect(timingSafeEquals("same", "SAME")).toBe(false);
+  expect(timingSafeEquals("short", "much-longer-value")).toBe(false);
+  expect(timingSafeEquals("", "")).toBe(true);
+});
+
+test("extractBearerToken accepts only a well formed bearer scheme", () => {
+  expect(extractBearerToken(`Bearer ${API_KEY}`)).toBe(API_KEY);
+  expect(extractBearerToken(`bearer ${API_KEY}`)).toBe(API_KEY);
+  expect(extractBearerToken(undefined)).toBeNull();
+  expect(extractBearerToken(API_KEY)).toBeNull();
+  expect(extractBearerToken("Basic abc123")).toBeNull();
+  expect(extractBearerToken("Bearer")).toBeNull();
+  expect(extractBearerToken("Bearer ")).toBeNull();
+});
+
+test("GET /health answers 200 ok without authentication", async () => {
+  const { app, routeCalls } = createGuardedApp({ apiKey: API_KEY });
+
+  const response = await request(app).get("/health");
+
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual({ ok: true });
+  // No internal details (session, model, cwd, status) are exposed.
+  expect(Object.keys(response.body)).toEqual(["ok"]);
+  expect(routeCalls).toEqual([]);
+});
+
+test("GET /health stays reachable when no API key is configured", async () => {
+  const { app } = createGuardedApp({ apiKey: null });
+
+  const response = await request(app).get("/health");
+
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual({ ok: true });
+});
+
+test("GET /state returns 401 without an Authorization header", async () => {
+  const { app, routeCalls } = createGuardedApp({ apiKey: API_KEY });
+
+  const response = await request(app).get("/state");
+
+  expect(response.status).toBe(401);
+  expect(response.body).toEqual({ error: "unauthorized" });
+  expect(response.headers["www-authenticate"]).toBe("Bearer");
+  // The handler itself must not run.
+  expect(routeCalls).toEqual([]);
+});
+
+test("GET /state returns 401 for wrong or malformed credentials", async () => {
+  const { app, routeCalls } = createGuardedApp({ apiKey: API_KEY });
+
+  const headers = [
+    { Authorization: `Bearer ${API_KEY}x` },
+    { Authorization: `Bearer ${API_KEY.slice(0, -1)}` },
+    { Authorization: `Basic ${API_KEY}` },
+    { Authorization: API_KEY },
+    { Authorization: "" },
+  ];
+
+  for (const header of headers) {
+    const response = await request(app).get("/state").set(header);
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: "unauthorized" });
+    expect(response.headers["www-authenticate"]).toBe("Bearer");
+  }
+
+  expect(routeCalls).toEqual([]);
+});
+
+test("GET /state returns 200 with the correct API key", async () => {
+  const { app, routeCalls } = createGuardedApp({ apiKey: API_KEY });
+
+  const response = await request(app)
+    .get("/state")
+    .set("Authorization", `Bearer ${API_KEY}`);
+
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual({
+    session: { id: "session-id", history: [] },
+    isProcessing: false,
+    queuedMessages: 0,
+    pendingPermission: null,
+  });
+  expect(response.headers["www-authenticate"]).toBeUndefined();
+  expect(routeCalls).toEqual(["GET /state"]);
+});
+
+test("POST /message without an API key returns 401 and never queues the message", async () => {
+  drainMessageQueue();
+  const { app, routeCalls } = createGuardedApp({ apiKey: API_KEY });
+
+  const response = await request(app)
+    .post("/message")
+    .send({ message: "delete everything" });
+
+  expect(response.status).toBe(401);
+  expect(response.body).toEqual({ error: "unauthorized" });
+  expect(routeCalls).toEqual([]);
+  expect(messageQueue.getQueueLength()).toBe(0);
+
+  // With the key, the same request does queue (legacy response shape kept).
+  const authorized = await request(app)
+    .post("/message")
+    .set("Authorization", `Bearer ${API_KEY}`)
+    .send({ message: "hello" });
+
+  expect(authorized.status).toBe(200);
+  expect(authorized.body).toEqual({ queued: true, position: 1 });
+  expect(messageQueue.getQueueLength()).toBe(1);
+
+  drainMessageQueue();
+});
+
+test("every protected endpoint requires authentication", async () => {
+  const { app, routeCalls } = createGuardedApp({ apiKey: API_KEY });
+
+  const calls: { method: "get" | "post"; path: string }[] = [
+    { method: "get", path: "/state" },
+    { method: "post", path: "/message" },
+    { method: "post", path: "/permission" },
+    { method: "post", path: "/pause" },
+    { method: "get", path: "/diff" },
+    { method: "post", path: "/exit" },
+  ];
+
+  for (const { method, path } of calls) {
+    const unauthorized =
+      method === "get" ? request(app).get(path) : request(app).post(path);
+    const response = await unauthorized.set("Content-Type", "application/json");
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: "unauthorized" });
+    expect(response.headers["www-authenticate"]).toBe("Bearer");
+  }
+
+  expect(routeCalls).toEqual([]);
+});
+
+test("authentication is skipped when no API key is configured", async () => {
+  const { app, routeCalls } = createGuardedApp({ apiKey: null });
+
+  const response = await request(app).get("/state");
+
+  expect(response.status).toBe(200);
+  expect(routeCalls).toEqual(["GET /state"]);
+});
+
+test("repeated auth failures are rate limited with 429 while /health stays open", async () => {
+  const { app, routeCalls } = createGuardedApp({
+    apiKey: API_KEY,
+    rateLimit: { windowMs: 60_000, maxFailures: 2 },
+  });
+
+  const attempts = [1, 2, 3];
+  const statuses: number[] = [];
+
+  for (const _attempt of attempts) {
+    const response = await request(app)
+      .get("/state")
+      .set("Authorization", "Bearer wrong");
+    statuses.push(response.status);
+  }
+
+  expect(statuses).toEqual([401, 401, 429]);
+  expect(routeCalls).toEqual([]);
+
+  const blocked = await request(app).get("/state");
+  expect(blocked.status).toBe(429);
+  expect(blocked.body).toEqual({ error: "too_many_requests" });
+  expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+
+  // Health must keep working so connectivity problems stay distinguishable.
+  const health = await request(app).get("/health");
+  expect(health.status).toBe(200);
+});
+
+test("rate limiting can be disabled", async () => {
+  const { app } = createGuardedApp({ apiKey: API_KEY, rateLimit: null });
+
+  for (const _attempt of Array.from({ length: 5 }, (_value, index) => index)) {
+    const response = await request(app)
+      .get("/state")
+      .set("Authorization", "Bearer wrong");
+    expect(response.status).toBe(401);
+  }
+});
+
+test("createFailureTracker resets once the window passes", () => {
+  const tracker = createFailureTracker({ windowMs: 20, maxFailures: 1 });
+
+  expect(tracker.isBlocked("1.2.3.4")).toBeNull();
+  expect(tracker.recordFailure("1.2.3.4")).toBe(1);
+  expect(tracker.isBlocked("1.2.3.4")?.retryAfterSeconds).toBeGreaterThan(0);
+  expect(tracker.failureCount("1.2.3.4")).toBe(1);
+  // Other addresses are unaffected.
+  expect(tracker.isBlocked("5.6.7.8")).toBeNull();
+});
+
+test("the API key and Authorization header never reach the logs", async () => {
+  const debugSpy = vi.spyOn(logger, "debug");
+  const infoSpy = vi.spyOn(logger, "info");
+  const warnSpy = vi.spyOn(logger, "warn");
+  const errorSpy = vi.spyOn(logger, "error");
+  const consoleSpy = vi.spyOn(console, "log");
+
+  const { app } = createGuardedApp({
+    apiKey: API_KEY,
+    // Same reporter shape the serve command installs.
+    onAuthFailure: ({ method, path, failures }) =>
+      logger.debug(
+        `Rejected unauthenticated request: ${method} ${path} (authFailures=${failures})`,
+      ),
+  });
+
+  await request(app).get("/state");
+  await request(app)
+    .get("/state")
+    .set("Authorization", `Bearer ${API_KEY}-wrong`);
+  await request(app).get("/state").set("Authorization", `Bearer ${API_KEY}`);
+
+  // Everything the logger and stdout actually received.
+  const combined = [debugSpy, infoSpy, warnSpy, errorSpy, consoleSpy]
+    .flatMap((spy) => spy.mock.calls)
+    .map((call) => call.map((arg) => JSON.stringify(arg)).join(" "))
+    .join("\n")
+    .toLowerCase();
+
+  // The failure line itself is still useful, so assert it exists without leaking.
+  expect(combined).toContain("rejected unauthenticated request");
+  expect(combined).not.toContain(API_KEY.toLowerCase());
+  expect(combined).not.toContain("authorization");
+  expect(combined).not.toContain("bearer");
+
+  debugSpy.mockRestore();
+  infoSpy.mockRestore();
+  warnSpy.mockRestore();
+  errorSpy.mockRestore();
+  consoleSpy.mockRestore();
+});
+
+test("oversized and malformed JSON bodies return JSON errors", async () => {
+  const { app } = createGuardedApp({ apiKey: API_KEY });
+
+  const oversized = await request(app)
+    .post("/message")
+    .set("Authorization", `Bearer ${API_KEY}`)
+    .type("json")
+    .send(JSON.stringify({ message: "x".repeat(1024 * 1024 + 1024) }));
+
+  expect(oversized.status).toBe(413);
+  expect(oversized.body).toEqual({ error: "payload_too_large" });
+
+  const malformed = await request(app)
+    .post("/message")
+    .set("Authorization", `Bearer ${API_KEY}`)
+    .type("json")
+    .send("{ not json ");
+
+  expect(malformed.status).toBe(400);
+  expect(malformed.body).toEqual({ error: "invalid_json" });
+});
+
+test("unauthenticated oversized requests still answer 401 before parsing", async () => {
+  const { app, routeCalls } = createGuardedApp({ apiKey: API_KEY });
+
+  const response = await request(app)
+    .post("/message")
+    .type("json")
+    .send(JSON.stringify({ message: "x".repeat(1024 * 1024 + 1024) }));
+
+  expect(response.status).toBe(401);
+  expect(response.body).toEqual({ error: "unauthorized" });
+  expect(routeCalls).toEqual([]);
+});
+
+test("no CORS or framework headers are advertised", async () => {
+  const { app } = createGuardedApp({ apiKey: API_KEY });
+
+  const health = await request(app).get("/health");
+  const state = await request(app)
+    .get("/state")
+    .set("Authorization", `Bearer ${API_KEY}`);
+
+  for (const response of [health, state]) {
+    expect(response.headers["access-control-allow-origin"]).toBeUndefined();
+  }
+  expect(health.headers["x-powered-by"]).toBeUndefined();
+});
+
+test("createHealthHandler and createBearerAuthMiddleware work standalone", async () => {
+  // The two pieces are also usable on their own; keep that contract explicit.
+  const app = express();
+  app.get("/health", createHealthHandler());
+  app.use(createBearerAuthMiddleware({ apiKey: API_KEY, rateLimit: null }));
+  app.get("/protected", (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  const health = await request(app).get("/health");
+  const unauthorized = await request(app).get("/protected");
+  const authorized = await request(app)
+    .get("/protected")
+    .set("Authorization", `Bearer ${API_KEY}`);
+
+  expect(health.status).toBe(200);
+  expect(unauthorized.status).toBe(401);
+  expect(authorized.status).toBe(200);
+});

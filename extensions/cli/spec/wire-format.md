@@ -1,39 +1,79 @@
-# HTTP ワイヤプロトコル: `cn remote` と `cn serve`
+# HTTP ワイヤプロトコル: `cn serve`
 
-このドキュメントは、`cn remote` クライアントと `cn serve` サーバー間の通信で使用される HTTP プロトコルを説明します。
+このドキュメントは `cn serve` が提供する HTTP API の仕様です。サーバー側は `src/commands/serve.ts`、クライアント側は CLI のリモートモード（`src/ui/hooks/useChat.remote.helpers.ts`）または外部の HTTP クライアントが使用します。リモートモードへ入るサブコマンドは現在の CLI には用意されておらず、`startRemoteTUIChat` と UI フックがクライアント実装として存在します。
 
 ## 概要
 
-本プロトコルはポーリングベースの REST API を使用します。
+- サーバー（`cn serve`）は既定で `127.0.0.1:8000` に Express HTTP サーバーを起動します（`--host` / `--port` で変更可能）
+- クライアントは 500ms ごとに `GET /state` へポーリングして状態の更新を取得します
+- すべての通信は JSON ペイロードを使用します。SSE や WebSocket は使用せず、進行中の内容もポーリングでのみ反映されます
+- 非アクティブが `--timeout` 秒（既定 300）続くとサーバーは自身を終了します
 
-- サーバー（`cn serve`）はポート 3000 で Express HTTP サーバーを起動します
-- クライアント（`cn remote`）は 500ms ごとにサーバーへポーリングして状態の更新を取得します
-- すべての通信は JSON ペイロードを使用します
+## 認証
+
+- `GET /health` を除くすべてのエンドポイントは `Authorization: Bearer <キー>` を要求します
+- APIキーは環境変数 `CONTINUE_SERVE_API_KEY` でのみ受け付けます。コマンドライン引数や設定ファイルには置きません
+- キーが存在しない・形式が違う・一致しない場合、処理は実行されず `401` が返ります。応答には `WWW-Authenticate: Bearer` ヘッダーと `{"error":"unauthorized"}` ボディを含みます
+- キーの比較は SHA-256 ダイジェスト化した上で `crypto.timingSafeEqual` を使用し、タイミング差と長さの情報漏えいを避けます
+- キー未設定で待ち受け先がループバック (`127.0.0.1`、`::1`、`localhost`) の場合に限り、認証なしで起動します。ループバック外 (`0.0.0.0` など) とキー未設定の組み合わせは起動を拒否します
+- 同一送信元で短時間に認証失敗が続いた場合、`429` と `{"error":"too_many_requests"}` および `Retry-After` を返します（既定は 60 秒間に 10 回）
+- JSON ボディの上限は 1MB です。超過時は `413` と `{"error":"payload_too_large"}`、不正な JSON は `400` と `{"error":"invalid_json"}` を返します
+- CORS は有効化しておらず、`Access-Control-Allow-Origin` は送信しません
+
+実装は `src/commands/serve.auth.ts` にあります。
 
 ## エンドポイント
 
-### `GET /state`
+### `GET /health`
 
-メッセージ履歴と処理状態を含む現在のチャット状態を返します。
+認証不要の生存確認エンドポイントです。接続経路の問題と認証の問題を切り分けるために使用します。
 
 **レスポンス:**
 
 ```json
 {
-  "chatHistory": [
-    {
-      "role": "user" | "assistant" | "system",
-      "content": "string",
-      "isStreaming": boolean,
-      "messageType": "tool-start" | "tool-result" | "tool-error" | "system",
-      "toolName": "string",
-      "toolResult": "string"
-    }
-  ],
-  "isProcessing": boolean,
-  "messageQueueLength": number
+  "ok": true
 }
 ```
+
+セッション情報・作業ディレクトリ・モデル名などの内部情報は返しません。
+
+### `GET /state`
+
+現在のセッションと処理状態を返します。
+
+**レスポンス:**
+
+```json
+{
+  "session": {
+    "sessionId": "string",
+    "title": "string",
+    "workspaceDirectory": "string",
+    "history": [],
+    "mode": "chat | agent | plan | background",
+    "chatModelTitle": "string | null",
+    "usage": {
+      "totalCost": number,
+      "promptTokens": number,
+      "completionTokens": number
+    }
+  },
+  "isProcessing": boolean,
+  "messageQueueLength": number,
+  "pendingPermission": {
+    "toolName": "string",
+    "toolArgs": {},
+    "requestId": "string",
+    "timestamp": number,
+    "toolCallPreview": []
+  }
+}
+```
+
+- `session` は保存用のスナップショットであり、`role: "system"` の履歴項目は含まれません（`getSessionPersistenceSnapshot` が除外します）
+- ユーザー項目には `editorState` に元の入力内容が入ります
+- `pendingPermission` はツール承認待ちの場合のみ設定され、それ以外は `null` です
 
 ### `POST /message`
 
@@ -52,21 +92,72 @@
 ```json
 {
   "queued": true,
-  "position": number,
-  "willInterrupt": boolean
+  "position": number
 }
 ```
 
-**特別ケース:**
+`position` は投入後のキュー長です。レスポンスは処理の完了を待たず、結果は `GET /state` のポーリングで反映されます。
 
-- 空のメッセージ（`""`）は現在の処理を中断します
-- メッセージ `/exit` はサーバーのシャットダウンを開始します
+**エラー:**
+
+- `400 {"error":"Message field is required"}`: `message` が無い、または空文字
+
+### `POST /permission`
+
+保留中のツール承認へ可否を返します。`requestId` は `GET /state` の `pendingPermission.requestId` から取得します。
+
+**リクエストボディ:**
+
+```json
+{
+  "requestId": "string",
+  "approved": boolean
+}
+```
+
+**レスポンス（成功時）:**
+
+```json
+{
+  "success": true,
+  "approved": boolean
+}
+```
+
+**エラー:**
+
+- `400 {"error":"No pending permission request"}`: 承認待ちが無い
+- `400 {"error":"Invalid request ID"}`: `requestId` が現在の承認待ちと一致しない
+
+### `POST /pause`
+
+現在のエージェント実行を中断します（TUI で Escape を押すのと同じ動作）。
+
+**レスポンス（処理中）:**
+
+```json
+{
+  "success": true,
+  "message": "Agent run paused"
+}
+```
+
+**レスポンス（処理中ではない）:**
+
+```json
+{
+  "success": false,
+  "message": "No active processing to pause"
+}
+```
+
+いずれも HTTP ステータスは 200 です。`success` で判別します。
 
 ### `GET /diff`
 
-現在のブランチと main ブランチの間の git diff を返します。
+main ブランチとの git diff を返します。
 
-**レスポンス（成功時):**
+**レスポンス（成功時）:**
 
 ```json
 {
@@ -74,10 +165,10 @@
 }
 ```
 
-**レスポンス（エラー時):**
+**エラー:**
 
-- 404: git リポジトリ内にいない
-- 500: git コマンドが失敗した
+- `404 {"error":"...","diff":""}`: git リポジトリ内ではない、または main ブランチが存在しない
+- `500 {"error":"...","diff":""}`: git コマンドが失敗した
 
 ### `POST /exit`
 
@@ -92,80 +183,97 @@
 }
 ```
 
-## メッセージタイプ
+応答後にストレージ同期（`--id`）を停止し、処理中であれば中断し、セッションメタデータを更新してプロセスを終了します。
 
-チャット履歴内のメッセージは異なるタイプを持ち得ます。
+## 履歴の形
 
-- **通常メッセージ**: 標準的なユーザー／アシスタントメッセージ
-- **ツールメッセージ**: `messageType` に次が設定されたメッセージ
-  - `tool-start`: ツール実行が開始された
-  - `tool-result`: ツール実行が完了した
-  - `tool-error`: ツール実行が失敗した
-  - `system`: システムメッセージ
+`session.history` の各要素は core の `ChatHistoryItem` です。
+
+```ts
+{
+  message: {
+    role: "user" | "assistant" | "system";
+    content: string;
+    toolCalls?: ToolCall[];
+    usage?: Usage;
+  };
+  contextItems: ContextItemWithId[];
+  editorState?: any;
+  toolCallStates?: {
+    toolCallId: string;
+    toolCall: {
+      id: string;
+      type: "function";
+      function: { name: string; arguments: string };
+    };
+    status:
+      | "generating"
+      | "generated"
+      | "calling"
+      | "errored"
+      | "done"
+      | "canceled";
+    parsedArgs: any;
+    output?: ContextItem[];
+  }[];
+}
+```
+
+ツールの実行状況は専用のメッセージ種別ではなく、ツールコールを含む assistant メッセージの `toolCallStates[].status` と `output` に現れます。`messageType` というフィールドは存在しません。
 
 ## プロトコルのフロー
 
-1. **クライアント起動**: 500ms ごとに `GET /state` のポーリングを開始します
-2. **ユーザーがメッセージ送信**: クライアントは `POST /message` へ POST します
-3. **サーバーがキュー投入**: キュー内の位置を返します
-4. **サーバーが処理**: ストリーミングレスポンスで状態を更新します
-5. **クライアントが表示**: 状態ポーリングからの更新を表示します
-6. **割り込み**: クライアントは空メッセージを送信して中断します
-7. **終了**: クライアントは `/exit` または `POST /exit` を送信して終了させます
+1. **接続確認**: クライアントは `GET /health` で到達性を確認できます（認証不要）
+2. **ポーリング開始**: 500ms ごとに `GET /state` を取得します
+3. **メッセージ送信**: `POST /message` で送信し、キュー内の位置を受け取ります
+4. **サーバーが処理**: キューから1ターンずつ処理し、履歴と `isProcessing` を更新します
+5. **クライアントが表示**: ポーリング結果の差分を描画します
+6. **ツール承認**: `pendingPermission` に `requestId` が現れたら `POST /permission` で可否を返します
+7. **中断**: `POST /pause`（空メッセージによる中断はサポートしていません）
+8. **終了**: `POST /exit`、または非アクティブタイムアウト
+
+## クライアント側の認証
+
+リモートモードのクライアントは `src/commands/serve.auth.ts` の `bearerAuthHeaders()` を使い、`CONTINUE_SERVE_API_KEY` が設定されていればすべてのリクエストへ `Authorization: Bearer <キー>` を付与します。キーが未設定のときはヘッダーを付けません。キーはサーバーと同じ環境変数を読むため、トークンをコマンドライン引数へ渡しません。
 
 ## 実装ファイル
 
-### サーバー実装
-
-- **メインサーバー**: `src/commands/serve.ts:51-363`
-  - Express サーバーのセットアップ
-  - エンドポイントハンドラー
-  - 状態管理
-  - メッセージ処理
-
-### クライアント実装
-
-- **リモートチャットフック**: `src/ui/hooks/useChat.ts:170-310`
-  - 状態ポーリングロジック
-  - メッセージ送信
-  - 割り込み処理
-
-### 型定義
-
-- **表示メッセージ型**: `src/ui/types.ts:1-16`
-- **サーバー状態インターフェース**: `src/commands/serve.ts:20-33`
-
-### テスト
-
-- **モックサーバー**: `src/ui/__tests__/mockRemoteServer.ts`
-  - テスト用の完全なモック実装
-  - ストリーミングとメッセージ処理をシミュレートします
+- **ルートとライフサイクル**: `src/commands/serve.ts`（`serve()`）
+- **認証・待ち受け・ボディ制限**: `src/commands/serve.auth.ts`
+- **状態スナップショット**: `src/session.ts`（`getCompleteStateSnapshot`、`getSessionPersistenceSnapshot`）
+- **サーバー状態の型**: `src/commands/serve.helpers.ts`（`ServerState`、`PendingPermission`）
+- **クライアント**: `src/ui/hooks/useChat.remote.helpers.ts`、`src/ui/hooks/useChat.helpers.ts`（`/diff`・`/apply`）、`src/ui/index.ts`（`startRemoteTUIChat`）
+- **クライアント側状態型**: `src/ui/hooks/useChat.types.ts`（`RemoteServerState`）
+- **テスト**: `src/commands/serve.auth.test.ts`（認証の単体）、`src/e2e/serve-auth.test.ts`（実プロセスに対する統合）、`src/ui/__tests__/mockRemoteServer.ts`（UI テスト用モック）
 
 ## 機能
 
 ### メッセージのキューイング
 
-- メッセージはキューに投入され、1 件ずつ処理されます
-- メッセージ送信時にキュー内の位置が返されます
-- 現在の処理の中断をサポートします
+- メッセージは FIFO でキューに投入され、1ターンずつ処理されます
+- 投入後のキュー長が `position` として返されます
+- 中断は `POST /pause` を使用します
 
-### ストリーミング対応
+### ストリーミング
 
-- `isStreaming` フラグがレスポンスの進行中を示します
-- リアルタイム表示のために文字単位で更新されます
+- サーバーは LLM のストリーミングを内部で処理しますが、HTTP API は状態ポーリングのみを提供します
+- アシスタントの途中内容は履歴へ追加された時点以降の `GET /state` に現れます
 
 ### 自動シャットダウン
 
-- サーバーはタイムアウト後にシャットダウンします（既定: 300 秒）
-- `--timeout` フラグで設定可能です
+- 非アクティブが既定 300 秒で継続するとシャットダウンします（`--timeout` で設定）
+- 終了前にストレージ同期を停止し、セッションメタデータを更新します
 
 ### エラー処理
 
-- エラー状態には HTTP ステータスコードを返します
-- レスポンスには分かりやすいエラーメッセージを含めます
+- 認証失敗は `401 {"error":"unauthorized"}`、超過した認証失敗は `429 {"error":"too_many_requests"}`
+- ボディ異常は `413 {"error":"payload_too_large"}` または `400 {"error":"invalid_json"}`
+- その他のエラーは各エンドポイントが `{"error":"..."}` を返します
 
 ## セキュリティ上の考慮事項
 
-- サーバーは `127.0.0.1`（ローカルホストのみ）にバインドします
-- 認証は実装されていません（ローカル利用のみを想定）
-- ツール実行を通じてファイルシステムへアクセスします
+- 既定の待ち受けは `127.0.0.1`（ローカルのみ）です
+- `CONTINUE_SERVE_API_KEY` を設定すると、`GET /health` を除く全エンドポイントで Bearer 認証が必須になります
+- ループバック外への待ち受けには APIキーが必須です。平文 HTTP ではキーも会話内容も保護されないため、リバースプロキシなどで TLS を終端します
+- JSON ボディは 1MB 上限、CORS は無効、`X-Powered-By` は送信しません
+- 認証されたクライアントはツール実行を通じてファイルシステムへアクセスできるため、APIキーは秘密情報として扱います

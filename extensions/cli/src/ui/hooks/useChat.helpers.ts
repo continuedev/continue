@@ -3,6 +3,7 @@ import * as path from "node:path";
 
 import type { ChatHistoryItem } from "core/index.js";
 import { getLastNPathParts } from "core/util/uri.js";
+import { bearerAuthHeaders } from "src/commands/serve.auth.js";
 import { logger } from "src/util/logger.js";
 import { v4 as uuidv4 } from "uuid";
 
@@ -242,7 +243,9 @@ async function handleRemoteDiffCommand(
   onShowDiff?: (diffContent: string) => void,
 ): Promise<void> {
   try {
-    const response = await fetch(`${remoteUrl}/diff`);
+    const response = await fetch(`${remoteUrl}/diff`, {
+      headers: bearerAuthHeaders(),
+    });
     if (!response.ok) {
       throw new Error(`Failed to fetch diff: ${response.statusText}`);
     }
@@ -269,7 +272,9 @@ async function handleRemoteApplyCommand(
   onShowStatusMessage?: (message: string) => void,
 ): Promise<void> {
   try {
-    const response = await fetch(`${remoteUrl}/diff`);
+    const response = await fetch(`${remoteUrl}/diff`, {
+      headers: bearerAuthHeaders(),
+    });
     if (!response.ok) {
       throw new Error(`Failed to fetch diff: ${response.statusText}`);
     }
