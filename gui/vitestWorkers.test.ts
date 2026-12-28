@@ -67,9 +67,7 @@ describe("how many gui test files run at once", () => {
       ["--no-file-parallelism"],
       ["--no-fileParallelism"],
       ["--fileParallelism=false"],
-      ["--file-parallelism=false"],
       ["--fileParallelism", "false"],
-      ["--file-parallelism", "false"],
     ]) {
       expect(budgetApplies([...run, ...flags], {})).toBe(false);
     }
@@ -78,6 +76,16 @@ describe("how many gui test files run at once", () => {
       ["--fileParallelism"],
       ["--fileParallelism=true"],
       ["--file-parallelism", "src/redux"],
+    ]) {
+      expect(budgetApplies([...run, ...flags], {})).toBe(true);
+    }
+  });
+
+  it("still decides for --file-parallelism=false, which vitest reads as text and so leaves on", () => {
+    const run = ["node", "vitest.mjs", "run"];
+    for (const flags of [
+      ["--file-parallelism=false"],
+      ["--file-parallelism", "false"],
     ]) {
       expect(budgetApplies([...run, ...flags], {})).toBe(true);
     }

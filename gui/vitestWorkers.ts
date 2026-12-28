@@ -91,13 +91,15 @@ export function budgetApplies(
   );
 }
 
-/** `--no-file-parallelism`, or `--fileParallelism` given as false, in either spelling. */
+/**
+ * `--no-file-parallelism` or `--no-fileParallelism`, or `--fileParallelism`
+ * given as false. vitest reads `--file-parallelism=false` as the text "false",
+ * which leaves file parallelism on, so that spelling is not one of them.
+ */
 export function fileParallelismOff(argv: string[]): boolean {
   return argv.some((arg, i) => {
     if (/^--no-(fileParallelism|file-parallelism)$/.test(arg)) return true;
-    const given = /^--(?:fileParallelism|file-parallelism)(?:=(.*))?$/.exec(
-      arg,
-    );
+    const given = /^--fileParallelism(?:=(.*))?$/.exec(arg);
     return !!given && (given[1] ?? argv[i + 1]) === "false";
   });
 }
