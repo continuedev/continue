@@ -43,8 +43,8 @@ const ATTACHED_VALUE = [
 ];
 
 const HOST_CHAR = /[\p{L}\p{N}_.$%@:-]/u;
-// A braced variable: `${SERVER}`
-const BRACED = /^\$\{\w+\}/;
+// A braced variable: `${SERVER}`, `${env:COMPUTERNAME}`
+const BRACED = /^\$\{[\w:]+\}/;
 
 /**
  * Reads a UNC host on from `start`, `depth` parentheses into a subexpression.

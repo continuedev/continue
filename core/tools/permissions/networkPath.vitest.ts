@@ -136,13 +136,17 @@ describe("a network path in a command", () => {
     expect(hit(command, "powershell")?.kind).toBe("network");
   });
 
-  // Parentheses nested to any depth
+  // Parentheses nested to any depth, and a braced variable with a drive-like name
   it.each([
     `Get-Content ${LDQ}\\\\$(((hostname)))\\share\\f.txt${RDQ}`,
     `Get-Content ${LDQ}\\\\$( (a) (b (c)) )\\share\\f.txt${RDQ}`,
     `Get-Content ${LDQ}\\\\$((Get-Item (Join-Path a (b c))).Name)\\share\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\\${env:COMPUTERNAME}\\share\\f.txt${RDQ}`,
+    `Get-Content ${LSQ}\\\\\${env:COMPUTERNAME}\\c$\\f.txt${RSQ}`,
+    "Get-Content -Path:\\\\${env:COMPUTERNAME}\\share\\f.txt",
+    `Get-Content ${LDQ}\\\\fs-\${env:SITE}.corp.local\\share\\f.txt${RDQ}`,
     "robocopy --path=\\\\$((hostname).ToLower())\\share\\d x",
-  ])("is seen with a nested subexpression host: %j", (command) => {
+  ])("is seen with a nested or braced host: %j", (command) => {
     expect(hit(command, "powershell")?.kind).toBe("network");
     expect(hit(command, undefined)?.kind).toBe("network");
     expect(hit(command, "unknown")?.kind).toBe("network");
