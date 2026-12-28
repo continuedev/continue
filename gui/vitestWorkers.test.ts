@@ -61,6 +61,28 @@ describe("how many gui test files run at once", () => {
     );
   });
 
+  it("stands aside when file parallelism is off, so no note claims several files at a time", () => {
+    const run = ["node", "vitest.mjs", "run"];
+    for (const flags of [
+      ["--no-file-parallelism"],
+      ["--no-fileParallelism"],
+      ["--fileParallelism=false"],
+      ["--file-parallelism=false"],
+      ["--fileParallelism", "false"],
+      ["--file-parallelism", "false"],
+    ]) {
+      expect(budgetApplies([...run, ...flags], {})).toBe(false);
+    }
+    // Still on: the budget decides as before
+    for (const flags of [
+      ["--fileParallelism"],
+      ["--fileParallelism=true"],
+      ["--file-parallelism", "src/redux"],
+    ]) {
+      expect(budgetApplies([...run, ...flags], {})).toBe(true);
+    }
+  });
+
   it("counts idle time across two samples, and a thread with no tick as idle", () => {
     const before = [cpu(100, 100), cpu(100, 100), cpu(5, 5), cpu(0, 0)];
     const after = [cpu(200, 100), cpu(150, 150), cpu(5, 105), cpu(0, 0)];
