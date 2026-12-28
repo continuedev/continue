@@ -4,7 +4,6 @@ import { MockIdeMessenger } from "../../../context/MockIdeMessenger";
 import { EMPTY_CONFIG, updateConfig } from "../../../redux/slices/configSlice";
 import { setupStore } from "../../../redux/store";
 import { renderWithProviders } from "../../../util/test/render";
-import { lingerMs, MAX_LINGER_MS } from "../../../util/thinkingLinger";
 import ThinkingBlockPeek from "./ThinkingBlockPeek";
 
 async function setup(keepThinkingExpanded = false) {
@@ -21,13 +20,18 @@ async function setup(keepThinkingExpanded = false) {
       updateConfig({ ...EMPTY_CONFIG, ui: { keepThinkingExpanded } }),
     );
   });
-  const rerender = async (content: string, inProgress: boolean) => {
+  const rerender = async (
+    content: string,
+    inProgress: boolean,
+    isLatest = false,
+  ) => {
     await act(async () => {
       view.rerender(
         <ThinkingBlockPeek
           {...props}
           content={content}
           inProgress={inProgress}
+          isLatest={isLatest}
         />,
       );
     });
@@ -76,69 +80,59 @@ describe("ThinkingBlockPeek", () => {
     expect(el.scrollTop).toBe(100);
   });
 
-  it("stays open for a reading time when the thinking ends, then folds to one line with the time taken, and reopens", async () => {
+  it("stays open when the answer starts, for as long as it is the latest thought, with no timer", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     try {
       vi.setSystemTime(new Date("2026-11-13T10:00:00Z"));
       const { rerender } = await setup();
       vi.setSystemTime(new Date("2026-11-13T10:00:04.200Z"));
-      await rerender("Reading the parser first", false);
-      // Not folded the moment the answer starts
+      await rerender("Reading the parser first", false, true);
       expect(toggle()).toHaveAttribute("aria-expanded", "true");
       expect(toggle()).toHaveTextContent("Thought for 4.2s");
       await act(async () => {
-        vi.advanceTimersByTime(lingerMs("Reading the parser first") - 1);
+        vi.advanceTimersByTime(10 * 60_000);
       });
-      expect(toggle()).toHaveAttribute("aria-expanded", "true");
-      await act(async () => {
-        vi.advanceTimersByTime(1);
-      });
-      expect(toggle()).toHaveAttribute("aria-expanded", "false");
-      expect(body()).not.toBeVisible();
-
-      fireEvent.click(toggle());
       expect(toggle()).toHaveAttribute("aria-expanded", "true");
       expect(body()).toBeVisible();
-      // Still there: folding never removes the thinking
-      expect(body()).toHaveTextContent("Reading the parser first");
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("does not fold while the pointer is over it, and folds after it leaves", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    try {
-      const { rerender } = await setup();
-      await rerender("Reading the parser first", false);
-      const block = toggle().closest(".thread-message")!;
-      fireEvent.mouseEnter(block);
-      await act(async () => {
-        vi.advanceTimersByTime(MAX_LINGER_MS * 3);
-      });
-      expect(toggle()).toHaveAttribute("aria-expanded", "true");
-      fireEvent.mouseLeave(block);
-      await act(async () => {
-        vi.advanceTimersByTime(lingerMs("Reading the parser first"));
-      });
-      expect(toggle()).toHaveAttribute("aria-expanded", "false");
-    } finally {
-      vi.useRealTimers();
-    }
+  it("folds to one line when something newer replaces it, and reopens", async () => {
+    const { rerender } = await setup();
+    await rerender("Reading the parser first", false, true);
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    await rerender("Reading the parser first", false, false);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(body()).not.toBeVisible();
+
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(body()).toBeVisible();
+    // Still there: folding never removes the thinking
+    expect(body()).toHaveTextContent("Reading the parser first");
   });
 
-  it("stays as the person left it: folded by hand, it does not reopen to linger", async () => {
+  it("stays as the person left it: folded by hand, it stays folded while latest", async () => {
     const { rerender } = await setup();
     fireEvent.click(toggle());
-    await rerender("Reading the parser first", false);
+    await rerender("Reading the parser first", false, true);
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("a thought loaded already finished starts folded, with no lingering", async () => {
+  it("an older thought loaded from a saved conversation starts folded", async () => {
     await renderWithProviders(
       <ThinkingBlockPeek index={0} prevItem={null} content="saved" />,
     );
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("the latest thought of a saved conversation is open", async () => {
+    await renderWithProviders(
+      <ThinkingBlockPeek index={0} prevItem={null} content="saved" isLatest />,
+    );
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
   });
 
   it("stays folded when the person folds it while it streams", async () => {
@@ -149,9 +143,9 @@ describe("ThinkingBlockPeek", () => {
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("stays open after the answer with ui.keepThinkingExpanded", async () => {
+  it("stays open after the answer with ui.keepThinkingExpanded, even when not the latest", async () => {
     const { rerender } = await setup(true);
-    await rerender("Reading the parser first", false);
+    await rerender("Reading the parser first", false, false);
     expect(toggle()).toHaveAttribute("aria-expanded", "true");
     expect(body()).toBeVisible();
   });

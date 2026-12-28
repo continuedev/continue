@@ -7,7 +7,6 @@ import styled from "styled-components";
 
 import { useKeptOpenState } from "../../../hooks/useKeptOpenState";
 import { useAppSelector } from "../../../redux/hooks";
-import { lingerMs } from "../../../util/thinkingLinger";
 import { AnimatedEllipsis } from "../../AnimatedEllipsis";
 import StyledMarkdownPreview from "../../StyledMarkdownPreview";
 import { Button } from "../../ui";
@@ -32,6 +31,11 @@ interface ThinkingBlockPeekProps {
   /** When the thinking started and ended (ms), if the caller knows. */
   startAt?: number;
   endAt?: number;
+  /**
+   * The newest thought in the conversation: it stays open until the next
+   * thought or the person's next message replaces it (latestThought.ts).
+   */
+  isLatest?: boolean;
 }
 
 function formatSeconds(ms: number): string {
@@ -40,11 +44,11 @@ function formatSeconds(ms: number): string {
 
 /**
  * The model's thinking. While it streams it is open and follows the newest
- * text (unless the person scrolls up to read). Once the answer starts it
- * stays open for a reading time (thinkingLinger.ts), and while the pointer is
- * over it, then folds to one line, "Thought for 4.2s", which opens it again.
- * `ui.keepThinkingExpanded` leaves it open. Toggling it by hand wins over all
- * of these for this block.
+ * text (unless the person scrolls up to read). It then stays open for as long
+ * as it is the latest thought, and folds to one line, "Thought for 4.2s",
+ * which opens it again, once the next thought or the person's next message
+ * replaces it. `ui.keepThinkingExpanded` leaves every one open. Toggling it by
+ * hand wins over all of these for this block.
  */
 function ThinkingBlockPeek({
   content,
@@ -55,34 +59,16 @@ function ThinkingBlockPeek({
   tokens,
   startAt,
   endAt,
+  isLatest,
 }: ThinkingBlockPeekProps) {
   const keepExpanded = useAppSelector(
     (state) => state.config.config.ui?.keepThinkingExpanded === true,
   );
-  // Until the person chooses: open while thinking, for a while after it, and
-  // always with the setting
-  const [lingering, setLingering] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const sawProgress = useRef(!!inProgress);
-  useEffect(() => {
-    if (inProgress) {
-      sawProgress.current = true;
-      setLingering(false);
-    } else if (sawProgress.current) {
-      // Only a thought watched as it streamed lingers: one loaded from a
-      // saved conversation starts folded
-      sawProgress.current = false;
-      setLingering(true);
-    }
-  }, [inProgress]);
-  useEffect(() => {
-    if (!lingering || hovered) return;
-    const timer = setTimeout(() => setLingering(false), lingerMs(content));
-    return () => clearTimeout(timer);
-  }, [lingering, hovered, content]);
+  // Until the person chooses: open while thinking, and while it is the
+  // latest thought, and always with the setting
   const [open, setOpen] = useKeptOpenState(
     "thinking",
-    !!inProgress || keepExpanded || lingering,
+    !!inProgress || keepExpanded || !!isLatest,
   );
 
   const startedRef = useRef<number | null>(inProgress ? Date.now() : null);
@@ -134,11 +120,7 @@ function ThinkingBlockPeek({
   const contentId = `thinking-block-content-${index}`;
 
   return (
-    <div
-      className="thread-message"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
+    <div className="thread-message">
       <div className="mt-1 flex flex-col px-4">
         <div>
           <Button

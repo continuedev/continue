@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { announce } from "../../components/a11y/announcer";
 import { ChatHistoryItemWithMessageId } from "../../redux/slices/sessionSlice";
 import { prefersReducedMotion } from "../../util/reducedMotion";
+import { scrollVerdict, type ScrollSample } from "./scrollVerdict";
 
 /**
  * Only reset scroll state when a new user message is added to the chat.
@@ -10,9 +11,6 @@ import { prefersReducedMotion } from "../../util/reducedMotion";
 function getNumUserMsgs(history: ChatHistoryItemWithMessageId[]) {
   return history.filter((msg) => msg.message.role === "user").length;
 }
-
-/** Pixels from the bottom that still count as being at the bottom. */
-export const AT_BOTTOM_TOLERANCE = 8;
 
 /** Said once per pause, not per token. */
 export const NEW_CONTENT_ANNOUNCEMENT = "New messages below";
@@ -54,25 +52,35 @@ export const useAutoScroll = (
   useEffect(() => {
     if (!ref.current || history.length === 0) return;
 
-    let lastScrollTop = ref.current.scrollTop;
+    let last: ScrollSample = {
+      scrollTop: ref.current.scrollTop,
+      scrollHeight: ref.current.scrollHeight,
+      clientHeight: ref.current.clientHeight,
+    };
     const handleScroll = () => {
       const elem = ref.current;
       if (!elem) return;
 
-      const distance = elem.scrollHeight - elem.scrollTop - elem.clientHeight;
-      const movedUp = elem.scrollTop < lastScrollTop - 1;
-      lastScrollTop = elem.scrollTop;
+      const current: ScrollSample = {
+        scrollTop: elem.scrollTop,
+        scrollHeight: elem.scrollHeight,
+        clientHeight: elem.clientHeight,
+      };
+      const verdict = scrollVerdict(last, current);
+      last = current;
 
       /**
        * We resume auto scrolling when the view is at the bottom, within a few
        * pixels (a fractional scrollTop never lands exactly on it). We stop
        * only when the user moved up: a scroll event that arrives after the
-       * content below grew, or the box shrank because a panel under it grew
-       * (Loop's plan and inbox do that all the time), is not the user leaving.
+       * content below grew, the box shrank because a panel under it grew
+       * (Loop's plan and inbox do that all the time), or content above the
+       * view shrank (a thinking block folding lowers scrollTop) is not the
+       * user leaving (scrollVerdict.ts).
        */
-      if (distance <= AT_BOTTOM_TOLERANCE) {
+      if (verdict === "at-bottom") {
         setUserHasScrolled(false);
-      } else if (movedUp) {
+      } else if (verdict === "left-bottom") {
         setUserHasScrolled(true);
       }
     };
