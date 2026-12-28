@@ -1499,7 +1499,8 @@ export interface ApplyState {
   fileContent?: string;
   originalFileContent?: string;
   toolCallId?: string;
-  autoFormattingDiff?: string;
+  /** 保存時にエディタのオートフォーマットがファイルを書き換えたかどうか */
+  autoFormatted?: boolean;
 }
 
 export type StreamDiffLinesType = "edit" | "apply";

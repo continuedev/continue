@@ -74,40 +74,33 @@ export const handleApplyStateUpdate = createAsyncThunk<
                 }),
               );
 
-              // Add autoformatting diff to tool output if present
-              // apply 状態・tool call 状態・autoformat の分岐が入れ子で 7 段になる。
-              // 構造変更は挙動に直結するため別作業とし、閾値超過を明示して許容する。
-              // eslint-disable-next-line max-depth
-              if (applyState.autoFormattingDiff) {
-                dispatch(
-                  updateToolCallOutput({
-                    toolCallId: applyState.toolCallId,
-                    contextItems: [
-                      {
-                        icon: "info",
-                        name: "オートフォーマットが適用されました",
-                        description: "エディタによるオートフォーマットの変更",
-                        content: `編集内容に加え、エディタによって以下のオートフォーマットが適用されました:\n\n${applyState.autoFormattingDiff}`,
-                        hidden: false,
-                      },
-                    ],
-                  }),
-                );
-              } else {
-                dispatch(
-                  updateToolCallOutput({
-                    toolCallId: applyState.toolCallId,
-                    contextItems: [
-                      {
-                        name: "編集成功",
-                        content: `編集に成功しました`,
-                        description: "",
-                        hidden: true,
-                      },
-                    ],
-                  }),
-                );
-              }
+              // Report autoformatting without its diff: the previous version
+              // embedded the whole formatter diff (file contents included) in
+              // the tool output, which the LLM received and which pressured
+              // the context window. Only a short notice is sent now.
+              const autoFormatted = applyState.autoFormatted === true;
+              dispatch(
+                updateToolCallOutput({
+                  toolCallId: applyState.toolCallId,
+                  contextItems: [
+                    autoFormatted
+                      ? {
+                          icon: "info",
+                          name: "オートフォーマットが適用されました",
+                          description: "エディタによるオートフォーマットの変更",
+                          content:
+                            "編集に成功しました（オートフォーマット適用済み）",
+                          hidden: false,
+                        }
+                      : {
+                          name: "編集成功",
+                          content: `編集に成功しました`,
+                          description: "",
+                          hidden: true,
+                        },
+                  ],
+                }),
+              );
             } else {
               dispatch(
                 updateToolCallOutput({

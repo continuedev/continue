@@ -1,6 +1,5 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { Core } from "core/core";
-import { myersDiff } from "core/diff/myers";
 
 import type { ContinueGUIWebviewViewProvider } from "../ContinueGUIWebviewViewProvider";
 import type { VsCodeIde } from "../VsCodeIde";
@@ -66,27 +65,11 @@ export async function processDiff(
     // Capture file content after save to detect autoformatting
     const postSaveContent = await ide.readFile(newOrCurrentUri);
 
-    // Detect autoformatting by comparing normalized content
-    let autoFormattingDiff: string | undefined;
-    const normalizedPreSave = preSaveContent.trim();
-    const normalizedPostSave = postSaveContent.trim();
-
-    if (normalizedPreSave !== normalizedPostSave) {
-      // Auto-formatting was applied by the editor
-      const diffLines = myersDiff(preSaveContent, postSaveContent);
-      autoFormattingDiff = diffLines
-        .map((line) => {
-          switch (line.type) {
-            case "old":
-              return `-${line.line}`;
-            case "new":
-              return `+${line.line}`;
-            case "same":
-              return ` ${line.line}`;
-          }
-        })
-        .join("\n");
-    }
+    // Detect autoformatting by comparing normalized content.
+    // Only the boolean outcome is reported: the diff body was essentially a
+    // copy of the file (unchanged lines included), which inflated the agent's
+    // context window. The GUI only needs to know that a formatter ran.
+    const autoFormatted = preSaveContent.trim() !== postSaveContent.trim();
 
     await sidebar.webviewProtocol.request("updateApplyState", {
       fileContent: postSaveContent, // Use post-save content
@@ -95,7 +78,7 @@ export async function processDiff(
       status: "closed",
       numDiffs: 0,
       toolCallId,
-      autoFormattingDiff, // Include autoformatting diff
+      autoFormatted, // Whether the editor's formatter modified the file
     });
   } else {
     // Save the file even if no streamId

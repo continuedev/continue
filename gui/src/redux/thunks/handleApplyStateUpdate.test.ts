@@ -332,6 +332,71 @@ describe("handleApplyStateUpdate", () => {
     });
   });
 
+  describe("tool output on closed", () => {
+    const setupAcceptedToolCall = () => {
+      vi.mocked(findToolCallById).mockReturnValue({
+        toolCallId: "test-tool-call",
+        status: "done",
+        ...UNUSED_TOOL_CALL_PARAMS,
+      });
+      mockGetState.mockReturnValue({
+        session: { history: [], codeBlockApplyStates: { states: [] } },
+        config: { config: {} },
+        ui: { toolSettings: {} },
+      });
+    };
+
+    const closedApplyState = (overrides: Partial<ApplyState>): ApplyState => ({
+      streamId: "chat-stream",
+      toolCallId: "test-tool-call",
+      status: "closed",
+      filepath: "test.ts",
+      numDiffs: 0,
+      ...overrides,
+    });
+
+    // dispatch された updateToolCallOutput の contextItems を取り出す
+    const getOutputContextItems = () => {
+      const calls = vi.mocked(updateToolCallOutput).mock.calls;
+      expect(calls).toHaveLength(1);
+      return calls[0][0].contextItems;
+    };
+
+    it("does not put the autoformatting diff into the tool output", async () => {
+      setupAcceptedToolCall();
+
+      const thunk = handleApplyStateUpdate(
+        closedApplyState({
+          autoFormatted: true,
+          fileContent: "const a = 1;\nconst b = 2;\n",
+        }),
+      );
+      await thunk(mockDispatch, mockGetState, mockExtra);
+
+      const contextItems = getOutputContextItems();
+      expect(contextItems[0].name).toBe("オートフォーマットが適用されました");
+      // 旧実装はフォーマッタ差分（変更なし行を含め実質ファイル全体）を
+      // この content に載せていた。コンテキスト圧迫のため廃止した。
+      expect(contextItems[0].content).not.toContain("const a = 1;");
+      expect(contextItems[0].content).toBe(
+        "編集に成功しました（オートフォーマット適用済み）",
+      );
+    });
+
+    it("reports a plain success message when nothing was autoformatted", async () => {
+      setupAcceptedToolCall();
+
+      const thunk = handleApplyStateUpdate(
+        closedApplyState({ fileContent: "const a = 1;\n" }),
+      );
+      await thunk(mockDispatch, mockGetState, mockExtra);
+
+      const contextItems = getOutputContextItems();
+      expect(contextItems[0].name).toBe("編集成功");
+      expect(contextItems[0].content).toBe("編集に成功しました");
+    });
+  });
+
   describe("auto-accept on done", () => {
     const multiEditTool = {
       type: "function",
