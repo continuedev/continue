@@ -7,6 +7,7 @@ import {
   heldCallTooLong,
   HELD_SUMMARY_LENGTH,
   LOOP_LIMITS,
+  loopGrantScope,
 } from "core/util/loopMode.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,6 +74,27 @@ describe("the text of a held call in the CLI", () => {
         arguments: { url: "https://example.invalid", method: "POST" },
       }),
     ).toBe('Fetch {"url":"https://example.invalid","method":"POST"}');
+  });
+
+  it("shows every argument when the command is blank, not a blank line", () => {
+    const call = {
+      name: "mcp_run",
+      arguments: { command: "  ", script: "rm -rf build" },
+    };
+    expect(loopGrantScope(call.arguments)).toBe("call");
+    expect(loopCallText(call)).toBe(
+      'mcp_run {"command":"  ","script":"rm -rf build"}',
+    );
+    expect(loopCallSummary(call)).toContain("rm -rf build");
+  });
+
+  it("shows the path when the command is blank and the call names a file", () => {
+    const call = {
+      name: "Tool",
+      arguments: { command: "  ", filepath: "src/a.ts", content: "x" },
+    };
+    expect(loopGrantScope(call.arguments)).toBe("file");
+    expect(loopCallText(call)).toBe("Tool: src/a.ts");
   });
 
   it("masks a secret in what is shown", () => {
