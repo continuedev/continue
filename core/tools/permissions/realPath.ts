@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { COMMAND_LIMITS } from "./commandLimits";
 import { deputyTargets } from "./deputyTargets";
 import { newLinkWalk, type LinkWalk } from "./linkWalk";
@@ -115,6 +115,17 @@ function inside(child: string, root: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !nodePath.isAbsolute(rel));
 }
 
+/** `\\localhost\C$\x`, the admin share of this computer, is `C:\x`. */
+const LOCAL_ADMIN_SHARE =
+  /^[\\/]{2}(?:localhost|127\.0\.0\.1)[\\/]([a-zA-Z])\$(?:[\\/]|$)/i;
+
+/** What `followedPath` found: the answer for a tool, and the path itself. */
+interface Followed {
+  real: RealPath;
+  /** The path followed, never read back from `real.uri`: a UNC path to `localhost` has no way back */
+  path: string;
+}
+
 /**
  * `raw` followed, whether or not it could be followed to its end. A path that
  * was not (the walk is `spent`, or a chain of links was cut short) has no real
@@ -127,7 +138,7 @@ function followedPath(
   home: string,
   otherRoots: readonly string[],
   walk: LinkWalk,
-): RealPath | undefined {
+): Followed | undefined {
   const text = raw.trim();
   if (!text) return undefined;
   let candidate = text;
@@ -142,6 +153,9 @@ function followedPath(
   } else if (text === "~" || /^~[\\/]/.test(text)) {
     candidate = nodePath.join(home, text.slice(1));
   }
+  if (process.platform === "win32") {
+    candidate = candidate.replace(LOCAL_ADMIN_SHARE, "$1:\\");
+  }
   const abs = nodePath.resolve(cwd, candidate);
   const trail: Trail = {};
   const target = real(abs, walk, trail);
@@ -154,13 +168,17 @@ function followedPath(
   const toTheEnd = !walk.spent && !trail.cut;
   const fold = (s: string) =>
     process.platform === "win32" ? s.toLowerCase() : s;
+  const path = toTheEnd ? target : abs;
   return {
-    uri: pathToFileURL(toTheEnd ? target : abs).href,
-    displayPath: raw,
-    isAbsolute: nodePath.isAbsolute(candidate),
-    isWithinWorkspace:
-      toTheEnd &&
-      roots.some((r) => r !== undefined && inside(fold(target), fold(r))),
+    path,
+    real: {
+      uri: pathToFileURL(path).href,
+      displayPath: raw,
+      isAbsolute: nodePath.isAbsolute(candidate),
+      isWithinWorkspace:
+        toTheEnd &&
+        roots.some((r) => r !== undefined && inside(fold(target), fold(r))),
+    },
   };
 }
 
@@ -179,7 +197,7 @@ export function resolveRealPath(
 ): RealPath | undefined {
   const followed = followedPath(raw, cwd, home, otherRoots, walk);
   // Not followed to the end: there is no real path to give.
-  return walk.spent ? undefined : followed;
+  return walk.spent ? undefined : followed?.real;
 }
 
 /**
@@ -204,7 +222,7 @@ export function processedPathArgs(
     [],
     newLinkWalk(),
   );
-  return resolved ? { resolvedPath: resolved } : undefined;
+  return resolved ? { resolvedPath: resolved.real } : undefined;
 }
 
 /**
@@ -226,10 +244,11 @@ export function localLinkResolver(
   | undefined {
   const [first, ...rest] = workspaceDirs;
   if (!first) return undefined;
-  return (raw, walk) => {
-    const r = resolveRealPath(raw, first, home, rest, walk);
-    return r
-      ? { path: fileURLToPath(r.uri), withinWorkspace: r.isWithinWorkspace }
+  return (raw, walk = newLinkWalk()) => {
+    const r = followedPath(raw, first, home, rest, walk);
+    // Not followed to the end: there is no real path to give.
+    return r && !walk.spent
+      ? { path: r.path, withinWorkspace: r.real.isWithinWorkspace }
       : undefined;
   };
 }
