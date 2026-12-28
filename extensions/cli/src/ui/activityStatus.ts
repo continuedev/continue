@@ -352,8 +352,10 @@ export interface FitOptions {
 
 interface Choice {
   target: number; // longest target to show (0: none)
-  /** The caller's hint, and the output rate after the brackets */
+  /** The caller's hint: a key the person may need, so it goes last */
   extra: boolean;
+  /** The output rate after the brackets */
+  rate: boolean;
   turn: boolean;
   hint: boolean;
 }
@@ -380,17 +382,18 @@ export function formatActivityLine(
     tail.push("esc to interrupt");
     if (c.extra && extra) tail.push(extra);
     // Last on the row: it comes, goes and changes width
-    const rate = c.extra && d.rate && !d.hint ? ` ${d.rate}` : "";
+    const rate = c.rate && d.rate && !d.hint ? ` ${d.rate}` : "";
     return `${main} (${tail.join(" • ")})${rate}`;
   };
   const full = d.target ? d.target.length : 0;
   const choices: Choice[] = [
-    { target: full, extra: true, turn: true, hint: true },
-    { target: 24, extra: true, turn: true, hint: true },
-    { target: 14, extra: false, turn: true, hint: true },
-    { target: 14, extra: false, turn: false, hint: true },
-    { target: 0, extra: false, turn: false, hint: true },
-    { target: 0, extra: false, turn: false, hint: false },
+    { target: full, extra: true, rate: true, turn: true, hint: true },
+    { target: 24, extra: true, rate: true, turn: true, hint: true },
+    { target: 14, extra: true, rate: false, turn: true, hint: true },
+    { target: 14, extra: true, rate: false, turn: false, hint: true },
+    { target: 0, extra: true, rate: false, turn: false, hint: true },
+    { target: 0, extra: true, rate: false, turn: false, hint: false },
+    { target: 0, extra: false, rate: false, turn: false, hint: false },
   ];
   const max = Math.max(10, width);
   let last = "";

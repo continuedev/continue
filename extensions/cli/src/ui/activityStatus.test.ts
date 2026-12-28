@@ -305,6 +305,40 @@ describe("formatActivityLine", () => {
     expect(at(200, "ctrl+b to background")).toContain("ctrl+b to background");
   });
 
+  it("keeps the screen's own hint on a narrow terminal, and gives up the rate and the turn's time first", () => {
+    const bash = [{ id: "a", name: "Bash", startedAt: T0 }];
+    const narrow = (width: number) =>
+      line(
+        { now: T0 + 30_000, running: bash, toolsNamedBelow: true },
+        width,
+        "ctrl+b to background",
+      );
+    expect(narrow(68)).toBe(
+      "Running a tool (turn 30 s • esc to interrupt • ctrl+b to background)",
+    );
+    expect(narrow(60)).toBe(
+      "Running a tool (esc to interrupt • ctrl+b to background)",
+    );
+    // No room for both hints: the way to stop stays whole
+    expect(narrow(50)).toBe("Running a tool (esc to interrupt)");
+
+    const writing = describeActivity(
+      input({
+        now: T0 + 30_000,
+        step: step({ kind: "writing", chars: 500, lastDataAt: T0 + 30_000 }),
+      }),
+    );
+    writing.rate = "about 42 tok/s";
+    const fit = (width: number) =>
+      formatActivityLine(writing, { width, extra: "ctrl+b to background" });
+    expect(fit(200)).toBe(
+      "Writing a reply, 500 characters, 30 s (esc to interrupt • ctrl+b to background) about 42 tok/s",
+    );
+    expect(fit(85)).toBe(
+      "Writing a reply, 500 characters, 30 s (esc to interrupt • ctrl+b to background)",
+    );
+  });
+
   it("does not repeat the turn timer when the step says the same number", () => {
     const text = line({ now: T0 + 8000 });
     expect(text.match(/8 s/g)).toHaveLength(1);
