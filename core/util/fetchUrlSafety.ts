@@ -103,31 +103,70 @@ function writtenHost(rawUrl: string): string {
   return authority.slice(authority.lastIndexOf("@") + 1);
 }
 
+/** The syntax of a host name: labels of letters, digits and inner hyphens, joined by dots. */
+const HOST_NAME_SYNTAX =
+  /^\.?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.?$/i;
+
+/** A part of a name a person chose: one word, with at most a short number after it. */
+const NAME_PART = /^(?:(?:[a-z]+|[A-Z]+|[A-Z][a-z]+)\d{0,4}|\d{1,4})$/;
+
+/**
+ * Whether an environment value reads as a host or resource name and not as a
+ * generated secret: a domain name under a delegated top-level domain
+ * (`acme.auth.us-east-1.amazoncognito.com`), or words and short numbers
+ * joined by hyphens (`acme-prod-kv`). A UUID, a hex string and a label with a
+ * random part (`acme-7f3a9c2e`) are not.
+ */
+function plausibleHostName(value: string): boolean {
+  if (value.length > 253 || !HOST_NAME_SYNTAX.test(value)) return false;
+  const labels = value.replace(/^\.|\.$/g, "").split(".");
+  if (labels.length > 1 && isPublicTld(labels[labels.length - 1])) return true;
+  return labels.every((label) =>
+    label.split("-").every((part) => NAME_PART.test(part)),
+  );
+}
+
+interface HostScan {
+  /** What is a secret: refused. */
+  secrets: SentSecret[];
+  /** The host holds something that may be a secret or a name: the person is asked. */
+  unsure: boolean;
+}
+
 /**
  * Secret-shaped values in a host name, which leaves in the DNS
  * lookup and the `Host` header. Narrower than the path and query on the
  * environment's values: a host is often named after a setting (a bucket, a
  * resource, a model), so only a variable named like a credential counts
- * (`envCredentialsIn`). Compared in lower case, because that is how a host
- * name is sent.
+ * (`envCredentialsIn`), and only when its value does not itself read as a
+ * host or resource name (`AZURE_KEY_VAULT_NAME`, `AWS_COGNITO_AUTH_DOMAIN`).
+ * Such a value cannot be told from a password made of words, so it is
+ * `unsure`. Compared in lower case, because that is how a host name is sent.
  */
-function secretsInHost(
+function scanHost(
   url: URL,
   env: Readonly<Record<string, string | undefined>>,
   rawUrl?: string,
-): SentSecret[] {
+): HostScan {
   const host = url.hostname.toLowerCase();
-  if (!host) return [];
+  if (!host) return { secrets: [], unsure: false };
   const lowered = Object.fromEntries(
     Object.entries(env).map(([name, value]) => [name, value?.toLowerCase()]),
   );
   const names = envCredentialsIn(host, lowered);
+  const secret = names.filter((name) => !plausibleHostName(env[name] ?? ""));
   const known = knownValueMatcher(
     secretValuesFromEnv(
-      Object.fromEntries(names.map((name) => [name, lowered[name]])),
+      Object.fromEntries(secret.map((name) => [name, lowered[name]])),
     ),
   );
-  return sentSecrets(`${rawUrl ? writtenHost(rawUrl) : ""}\n${host}`, known);
+  return {
+    secrets: sentSecrets(
+      `${rawUrl ? writtenHost(rawUrl) : ""}\n${host}`,
+      known,
+    ),
+    unsure: secret.length < names.length,
+  };
 }
 
 /**
@@ -141,7 +180,7 @@ export function secretsInUrl(
   rawUrl?: string,
 ): SentSecret[] {
   return [
-    ...secretsInHost(url, env, rawUrl),
+    ...scanHost(url, env, rawUrl).secrets,
     ...secretsInText(`${url.pathname}${url.search}`, env),
   ];
 }
@@ -220,7 +259,10 @@ const LONG_TOKEN = /[A-Za-z0-9+/_=%-]{64,}/g;
  * Provenance (the URL appeared in a message or a tool result) is not used,
  * because the conversation is not reachable from the policy hook.
  */
-export function urlReviewReason(rawUrl: unknown): string | undefined {
+export function urlReviewReason(
+  rawUrl: unknown,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
   if (typeof rawUrl !== "string") return undefined;
   let url: URL;
   try {
@@ -229,8 +271,11 @@ export function urlReviewReason(rawUrl: unknown): string | undefined {
     return undefined;
   }
   if (url.username || url.password) return "credentials in the URL";
-  if (secretKindsInUrl(url, process.env, rawUrl).length) {
+  if (secretKindsInUrl(url, env, rawUrl).length) {
     return "a credential-shaped value";
+  }
+  if (scanHost(url, env, rawUrl).unsure) {
+    return "a host name that may hold a credential";
   }
   for (const token of `${url.pathname}${url.search}`.match(LONG_TOKEN) ?? []) {
     // Mixed case and digits: a slug or a hex digest is not a payload

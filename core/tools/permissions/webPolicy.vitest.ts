@@ -319,6 +319,18 @@ describe("hard checks at every level", () => {
     expect(inHost.reason).toContain("credential");
   });
 
+  it("a host named after a resource name in the environment is not a hard refusal", () => {
+    const url = "https://acme-prod-kv.vault.azure.net/";
+    const before = fetchAt(url, idgaf).policy;
+    process.env.AZURE_KEY_VAULT_NAME = "acme-prod-kv";
+    try {
+      expect(fetchAt(url, idgaf).policy).toBe(before);
+      expect(before).not.toBe("disabled");
+    } finally {
+      delete process.env.AZURE_KEY_VAULT_NAME;
+    }
+  });
+
   it("the person's floor rule binds on Web while apply-rules is on, and is not read when it is off", () => {
     const floor = ["fetchUrl(https://evil.example/*)"];
     const r = fetchAt("https://evil.example/", idgaf, {

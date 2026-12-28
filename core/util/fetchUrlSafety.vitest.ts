@@ -178,6 +178,61 @@ describe("secret in the host name", () => {
       expect(secretKindsInUrl(new URL(u), env), u).toEqual([]);
     }
   });
+
+  it("does not take a host or resource name held in a credential-named variable for a secret", () => {
+    const env = {
+      AZURE_KEY_VAULT_NAME: "acme-prod-kv",
+      AWS_COGNITO_AUTH_DOMAIN: "acme.auth.us-east-1.amazoncognito.com",
+      AZURE_AUTH_TENANT: "contoso.onmicrosoft.com",
+      OPENAI_API_KEY_NAME: "acme-ci-key01",
+      CONTINUE_AUTH_COOKIE_DOMAIN: ".login.acme.io",
+      AWS_SECRET_NAME: "Prod-Billing-DB",
+    };
+    for (const u of [
+      "https://acme-prod-kv.vault.azure.net/secrets/db?api-version=7.4",
+      "https://acme.auth.us-east-1.amazoncognito.com/login",
+      "https://contoso.onmicrosoft.com/",
+      "https://acme-ci-key01.example.com/",
+      "https://docs.login.acme.io/guide",
+      "https://prod-billing-db.example.com/",
+    ]) {
+      expect(secretKindsInUrl(new URL(u), env), u).toEqual([]);
+      expect(secretKindsInUrl(new URL(u), env, u), u).toEqual([]);
+      expect(() => assertNoSecretInUrl(new URL(u), env), u).not.toThrow();
+      // Not refused, and not passed unseen either: the person is asked
+      expect(urlReviewReason(u, env), u).toMatch(/host name/);
+      expect(urlReviewReason(u, {}), u).toBeUndefined();
+    }
+  });
+
+  it("still refuses a secret-shaped value under those names", () => {
+    for (const value of [
+      lower,
+      // A UUID, 32 hex digits, a random label with a public suffix, a mixed-case run of letters
+      "3f9a8c7e-12ab-4cde-9f01-23456789abcd",
+      "9f86d081884c7d659a2feaa0c55ad015",
+      "acme-7f3a9c2e1b5d",
+      "qZxWvUtSrQpOnMlK",
+    ]) {
+      for (const name of ["AZURE_KEY_VAULT_NAME", "AWS_COGNITO_AUTH_DOMAIN"]) {
+        const u = `https://${value}.example.com/`;
+        expect(secretKindsInUrl(new URL(u), { [name]: value }), u).toEqual([
+          "a secret from your environment",
+        ]);
+      }
+    }
+  });
+
+  it("does not refuse the fetch URL of a vault named in the environment", () => {
+    process.env.AZURE_KEY_VAULT_NAME = "acme-prod-kv";
+    try {
+      expect(
+        fetchUrlSecretRefusal("fetch", "https://acme-prod-kv.vault.azure.net/"),
+      ).toBeUndefined();
+    } finally {
+      delete process.env.AZURE_KEY_VAULT_NAME;
+    }
+  });
 });
 
 describe("urlReviewReason (T13)", () => {
