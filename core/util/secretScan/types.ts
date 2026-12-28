@@ -83,6 +83,12 @@ export interface SecretRule {
    * on text that is used again: plan files, loop progress and dropped files.
    */
   recordsOnly?: boolean;
+  /**
+   * Every letter the pattern matches is upper case, so a value that was
+   * lower-cased on the way (a URL's host name) is still the whole value and is
+   * looked for in upper case there.
+   */
+  upperCaseOnly?: boolean;
   /** Where the rule came from (a gitleaks rule id, or `own`). */
   origin: string;
 }

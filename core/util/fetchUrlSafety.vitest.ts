@@ -7,9 +7,11 @@ import {
   fetchUrlSecretRefusal,
   isUnresolvedInternalName,
   secretKindsInUrl,
+  secretsInUrl,
   urlReviewReason,
 } from "./fetchUrlSafety";
 import { setHostResolver } from "./networkAddress";
+import { DEFAULT_RULES } from "./secretScan";
 import { secretCases } from "./secretScan/fixtures";
 
 afterEach(() => setHostResolver(undefined));
@@ -232,6 +234,80 @@ describe("secret in the host name", () => {
     } finally {
       delete process.env.AZURE_KEY_VAULT_NAME;
     }
+  });
+
+  describe("a key shape that is upper case only", () => {
+    // Joined here so no key-shaped literal sits in the source
+    const keyId = ["AKIA", "Q3EGUL7Z", "5XK2MNOP"].join("");
+
+    it("is found in a host the parser has lower-cased", () => {
+      for (const host of [keyId, keyId.toLowerCase()]) {
+        const u = `https://${host}.example.com/`;
+        const url = new URL(u);
+        expect(url.hostname).toContain(keyId.toLowerCase());
+        expect(secretKindsInUrl(url, {}), host).toEqual(["aws-access-key"]);
+        expect(secretKindsInUrl(url, {}, u), host).toEqual(["aws-access-key"]);
+        expect(() => assertNoSecretInUrl(url, {}), host).toThrow(/credential/);
+        expect(fetchUrlSecretRefusal("fetch", u), host).toMatch(/^Refused/);
+      }
+      const inner = `https://files.${keyId.toLowerCase()}-eu.example.com/x`;
+      expect(secretKindsInUrl(new URL(inner), {})).toEqual(["aws-access-key"]);
+    });
+
+    it("has one fingerprint however the host was written", () => {
+      const prints = [keyId, keyId.toLowerCase()].map((host) => {
+        const u = `https://${host}.example.com/`;
+        return [
+          ...new Set(secretsInUrl(new URL(u), {}, u).map((s) => s.fingerprint)),
+        ];
+      });
+      expect(prints[0]).toHaveLength(1);
+      expect(prints[1]).toEqual(prints[0]);
+    });
+
+    it("asks about a label of that shape made of letters only, which may be a word", () => {
+      for (const u of [
+        "https://asiapacificcloudzone.example.com/",
+        "https://accaexamrevisionhelp.example.org/past-papers",
+      ]) {
+        expect(secretKindsInUrl(new URL(u), {}), u).toEqual([]);
+        expect(urlReviewReason(u, {}), u).toMatch(/host name/);
+      }
+    });
+
+    it("finds nothing in ordinary hosts", () => {
+      for (const u of [
+        "https://asia.example.com/",
+        "https://asia-southeast1-docker.pkg.dev/v2/",
+        "https://akiakaurismaki.example.fi/films",
+        "https://asiapacific2024conference.example.org/",
+        "https://sg.long-subdomain-name-for-a-singapore-site.region.cdn.example-hosting.com/",
+        "https://d111111abcdef8.cloudfront.net/app.js",
+        "https://abcdefghijklmnopqrst.supabase.co/rest/v1/",
+        "https://my-app-git-main-acme.vercel.app/",
+        "https://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi.ipfs.dweb.link/",
+        "https://3f9a8c7e-12ab-4cde-9f01-23456789abcd.example.com/",
+        "https://pub-0123456789abcdef0123456789abcdef.r2.dev/a.png",
+        "https://acme.auth.us-east-1.amazoncognito.com/login",
+        "https://xn--bcher-kva.example/",
+        "http://192.0.2.10/",
+      ]) {
+        expect(secretKindsInUrl(new URL(u), {}), u).toEqual([]);
+        expect(urlReviewReason(u, {}), u).toBeUndefined();
+      }
+    });
+
+    it("marks only rules whose pattern has no lower-case letter", () => {
+      const marked = DEFAULT_RULES.filter((rule) => rule.upperCaseOnly);
+      expect(marked.map((rule) => rule.id)).toContain("aws-access-key-id");
+      for (const rule of marked) {
+        expect(rule.regex.ignoreCase, rule.id).toBe(false);
+        // Escapes such as \b are not letters the rule matches
+        const literal = rule.regex.source.replace(/\\[A-Za-z]/g, "");
+        expect(literal, rule.id).not.toMatch(/[a-z.]|\[\^/);
+        expect(rule.regex.source, rule.id).not.toMatch(/\\[wWSD]/);
+      }
+    });
   });
 });
 

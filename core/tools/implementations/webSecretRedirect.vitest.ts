@@ -85,6 +85,18 @@ describe("a redirect with protect-web-queries off", () => {
     }
   });
 
+  it("is refused when the server adds an upper-case-only key in the host name", async () => {
+    // Joined here so no key-shaped literal sits in the source
+    const keyId = ["AKIA", "Q3EGUL7Z", "5XK2MNOP"].join("");
+    for (const host of [keyId, keyId.toLowerCase()]) {
+      const location = `https://${host}.example.com/page?token=${key}`;
+      const { fetch, item } = await fetched(`${start}?token=${key}`, location);
+      expect(fetch, host).toHaveBeenCalledTimes(1);
+      expect(item.content, host).toContain("Refused to follow a redirect");
+      expect(item.content, host).toContain("aws-access-key");
+    }
+  });
+
   it("is followed when the kept secret is percent-encoded or moves to the path", async () => {
     const encoded = encodeURIComponent(key).replace("_", "%5F");
     for (const location of [

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_RULES,
   knownValueMatcher,
   scanText,
   secretValuesFromEnv,
@@ -126,6 +127,9 @@ function plausibleHostName(value: string): boolean {
   );
 }
 
+/** Key shapes with no lower-case letter: the parser's lower-cased host still holds the whole key. */
+const UPPER_CASE_RULES = DEFAULT_RULES.filter((rule) => rule.upperCaseOnly);
+
 interface HostScan {
   /** What is a secret: refused. */
   secrets: SentSecret[];
@@ -160,12 +164,21 @@ function scanHost(
       Object.fromEntries(secret.map((name) => [name, lowered[name]])),
     ),
   );
+  // A caller with only a URL object has no host as written: an upper-case-only
+  // key is looked for in the upper-cased host. With a digit it is a key. Of
+  // letters only it may be a word (`asiapacificcloudzone`), so it is unsure.
+  const upper = host.toUpperCase();
+  const shapes = scanText(upper, "outbound", {
+    rules: UPPER_CASE_RULES,
+    allowMarker: "",
+  });
+  const keys = shapes.filter((f) => /\d/.test(upper.slice(f.start, f.end)));
   return {
-    secrets: sentSecrets(
-      `${rawUrl ? writtenHost(rawUrl) : ""}\n${host}`,
-      known,
-    ),
-    unsure: secret.length < names.length,
+    secrets: [
+      ...sentSecrets(`${rawUrl ? writtenHost(rawUrl) : ""}\n${host}`, known),
+      ...keys.map((f) => ({ kind: f.kind, fingerprint: f.fingerprint })),
+    ],
+    unsure: secret.length < names.length || keys.length < shapes.length,
   };
 }
 
