@@ -33,6 +33,9 @@ export interface ChatHistoryState {
  */
 export const MAX_UNDO_SNAPSHOTS = 50;
 
+/** The statuses that end a tool call's run. */
+const ENDED_STATUSES = new Set<ToolStatus>(["done", "errored", "canceled"]);
+
 function pushBounded<T>(stack: T[], item: T): void {
   stack.push(item);
   if (stack.length > MAX_UNDO_SNAPSHOTS) {
@@ -272,6 +275,8 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
       status: ToolStatus;
       output: any[];
       recoveries: ToolCallRecovery[];
+      startedAt: number;
+      endedAt: number;
     }>,
   ): void {
     const newHistory = [...this.currentState.history];
@@ -298,11 +303,17 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
       return;
     }
 
+    // The end of the call's run, kept once, as the IDE keeps it
+    const ended =
+      updates.status !== undefined && ENDED_STATUSES.has(updates.status)
+        ? { endedAt: toolState.endedAt ?? Date.now() }
+        : {};
+
     // Create a new message with updated tool state (immutable)
     newHistory[messageIndex] = {
       ...message,
       toolCallStates: message.toolCallStates.map((ts) =>
-        ts.toolCallId === toolCallId ? { ...ts, ...updates } : ts,
+        ts.toolCallId === toolCallId ? { ...ts, ...ended, ...updates } : ts,
       ),
     };
 
@@ -390,7 +401,11 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
     }
 
     if (targetIndex >= 0) {
-      this.updateToolCallState(targetIndex, toolCallId, { status });
+      // A running call is timed from here
+      this.updateToolCallState(targetIndex, toolCallId, {
+        status,
+        ...(status === "calling" ? { startedAt: Date.now() } : {}),
+      });
     } else {
       logger.warn("Could not find message for tool status update", {
         toolCallId,

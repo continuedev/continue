@@ -5,12 +5,13 @@ import { useDispatch } from "react-redux";
 import { useAppSelector } from "../../redux/hooks";
 import { selectUIConfig } from "../../redux/slices/configSlice";
 import { deleteMessage } from "../../redux/slices/sessionSlice";
+import { isLatestThought } from "../../util/latestThought";
 import ThinkingBlockPeek from "../mainInput/belowMainInput/ThinkingBlockPeek";
 import StyledMarkdownPreview from "../StyledMarkdownPreview";
 import ConversationSummary from "./ConversationSummary";
+import { MessageTime } from "./MessageTime";
 import ResponseActions from "./ResponseActions";
 import ThinkingIndicator from "./ThinkingIndicator";
-import { MessageTime } from "./MessageTime";
 import { TurnModelLine } from "./TurnModelLine";
 
 interface StepContainerProps {
@@ -35,6 +36,10 @@ export default function StepContainer(props: StepContainerProps) {
 
   const historyItemAfterThis = useAppSelector(
     (state) => state.session.history[props.index + 1],
+  );
+  // The newest thought stays open until something newer replaces it
+  const isLatestThoughtHere = useAppSelector((state) =>
+    isLatestThought(state.session.history, props.index),
   );
   const showResponseActions =
     (props.isLast || historyItemAfterThis?.message.role === "user") &&
@@ -94,9 +99,14 @@ export default function StepContainer(props: StepContainerProps) {
             content={props.item.reasoning.text}
             index={props.index}
             prevItem={props.index > 0 ? props.item : null}
-            inProgress={!props.item.reasoning?.endAt}
+            // Only the reply streaming now thinks: a saved turn without an
+            // end time is finished, not live
+            inProgress={
+              !props.item.reasoning?.endAt && props.isLast && isStreaming
+            }
             startAt={props.item.reasoning.startAt}
             endAt={props.item.reasoning.endAt}
+            isLatest={isLatestThoughtHere}
           />
         )}
         {uiConfig?.displayRawMarkdown ? (

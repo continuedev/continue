@@ -1,8 +1,10 @@
 import {
+  DEFAULT_RULES,
   knownValueMatcher,
   scanText,
   secretValuesFromEnv,
   shannonEntropy,
+  type KnownValueMatcher,
 } from "./secretScan";
 import { envCredentialsIn } from "./secretScan/queryEnvValues";
 import { classifyHost } from "./networkAddress";
@@ -49,30 +51,160 @@ function bothSpellings(sent: string): string {
 }
 
 /**
+ * A secret-shaped value in text that is about to be sent: its rule kind and
+ * its fingerprint under this process's salt, never the value. Two values are
+ * the same secret when their fingerprints are equal.
+ */
+export interface SentSecret {
+  kind: string;
+  fingerprint: string;
+}
+
+/**
+ * The scan of text that is about to be sent to another server. The
+ * `secretscan:allow` marker is for files and does not apply: the model writes
+ * this text, so it could write the marker too.
+ */
+function sentSecrets(text: string, known: KnownValueMatcher): SentSecret[] {
+  return scanText(text, "outbound", { known, allowMarker: "" }).map((f) => ({
+    kind: f.kind === "known-value" ? "a secret from your environment" : f.kind,
+    fingerprint: f.fingerprint,
+  }));
+}
+
+const kindsOf = (secrets: readonly SentSecret[]) => [
+  ...new Set(secrets.map((s) => s.kind)),
+];
+
+function secretsInText(
+  sent: string,
+  env: Readonly<Record<string, string | undefined>>,
+): SentSecret[] {
+  return sentSecrets(
+    bothSpellings(sent),
+    knownValueMatcher(secretValuesFromEnv(env)),
+  );
+}
+
+/**
  * Rule kinds of secret-shaped values in text that is about to be sent to
- * another server. The kinds never hold the value. The `secretscan:allow`
- * marker is for files and does not apply: the model writes this text, so it
- * could write the marker too.
+ * another server. The kinds never hold the value.
  */
 export function secretKindsInText(
   sent: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string[] {
-  const text = bothSpellings(sent);
-  const known = knownValueMatcher(secretValuesFromEnv(env));
-  const kinds = scanText(text, "outbound", { known, allowMarker: "" }).map(
-    (f) =>
-      f.kind === "known-value" ? "a secret from your environment" : f.kind,
-  );
-  return [...new Set(kinds)];
+  return kindsOf(secretsInText(sent, env));
 }
 
-/** Rule kinds of secret-shaped values in the part of the URL a server receives. */
+/** The host of a URL as it was written. The parser lower-cases it, and a key shape has a case. */
+function writtenHost(rawUrl: string): string {
+  const authority =
+    /^\s*[a-z][a-z0-9+.-]*:[\\/]{2}([^\\/?#]*)/i.exec(rawUrl)?.[1] ?? "";
+  return authority.slice(authority.lastIndexOf("@") + 1);
+}
+
+/** The syntax of a host name: labels of letters, digits and inner hyphens, joined by dots. */
+const HOST_NAME_SYNTAX =
+  /^\.?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.?$/i;
+
+/** A part of a name a person chose: one word, with at most a short number after it. */
+const NAME_PART = /^(?:(?:[a-z]+|[A-Z]+|[A-Z][a-z]+)\d{0,4}|\d{1,4})$/;
+
+/**
+ * Whether an environment value reads as a host or resource name and not as a
+ * generated secret: a domain name under a delegated top-level domain
+ * (`acme.auth.us-east-1.amazoncognito.com`), or words and short numbers
+ * joined by hyphens (`acme-prod-kv`). A UUID, a hex string and a label with a
+ * random part (`acme-7f3a9c2e`) are not.
+ */
+function plausibleHostName(value: string): boolean {
+  if (value.length > 253 || !HOST_NAME_SYNTAX.test(value)) return false;
+  const labels = value.replace(/^\.|\.$/g, "").split(".");
+  if (labels.length > 1 && isPublicTld(labels[labels.length - 1])) return true;
+  return labels.every((label) =>
+    label.split("-").every((part) => NAME_PART.test(part)),
+  );
+}
+
+/** Key shapes with no lower-case letter: the parser's lower-cased host still holds the whole key. */
+const UPPER_CASE_RULES = DEFAULT_RULES.filter((rule) => rule.upperCaseOnly);
+
+interface HostScan {
+  /** What is a secret: refused. */
+  secrets: SentSecret[];
+  /** The host holds something that may be a secret or a name: the person is asked. */
+  unsure: boolean;
+}
+
+/**
+ * Secret-shaped values in a host name, which leaves in the DNS
+ * lookup and the `Host` header. Narrower than the path and query on the
+ * environment's values: a host is often named after a setting (a bucket, a
+ * resource, a model), so only a variable named like a credential counts
+ * (`envCredentialsIn`), and only when its value does not itself read as a
+ * host or resource name (`AZURE_KEY_VAULT_NAME`, `AWS_COGNITO_AUTH_DOMAIN`).
+ * Such a value cannot be told from a password made of words, so it is
+ * `unsure`. Compared in lower case, because that is how a host name is sent.
+ */
+function scanHost(
+  url: URL,
+  env: Readonly<Record<string, string | undefined>>,
+  rawUrl?: string,
+): HostScan {
+  const host = url.hostname.toLowerCase();
+  if (!host) return { secrets: [], unsure: false };
+  const lowered = Object.fromEntries(
+    Object.entries(env).map(([name, value]) => [name, value?.toLowerCase()]),
+  );
+  const names = envCredentialsIn(host, lowered);
+  const secret = names.filter((name) => !plausibleHostName(env[name] ?? ""));
+  const known = knownValueMatcher(
+    secretValuesFromEnv(
+      Object.fromEntries(secret.map((name) => [name, lowered[name]])),
+    ),
+  );
+  // A caller with only a URL object has no host as written: an upper-case-only
+  // key is looked for in the upper-cased host. With a digit it is a key. Of
+  // letters only it may be a word (`asiapacificcloudzone`), so it is unsure.
+  const upper = host.toUpperCase();
+  const shapes = scanText(upper, "outbound", {
+    rules: UPPER_CASE_RULES,
+    allowMarker: "",
+  });
+  const keys = shapes.filter((f) => /\d/.test(upper.slice(f.start, f.end)));
+  return {
+    secrets: [
+      ...sentSecrets(`${rawUrl ? writtenHost(rawUrl) : ""}\n${host}`, known),
+      ...keys.map((f) => ({ kind: f.kind, fingerprint: f.fingerprint })),
+    ],
+    unsure: secret.length < names.length || keys.length < shapes.length,
+  };
+}
+
+/**
+ * Secret-shaped values in the parts of the URL that are sent: the host name,
+ * the path and the query. `rawUrl` is the URL as it was written, when the
+ * caller has it, for the host's own case.
+ */
+export function secretsInUrl(
+  url: URL,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  rawUrl?: string,
+): SentSecret[] {
+  return [
+    ...scanHost(url, env, rawUrl).secrets,
+    ...secretsInText(`${url.pathname}${url.search}`, env),
+  ];
+}
+
+/** The rule kinds of `secretsInUrl`, each once. */
 export function secretKindsInUrl(
   url: URL,
   env: Readonly<Record<string, string | undefined>> = process.env,
+  rawUrl?: string,
 ): string[] {
-  return secretKindsInText(`${url.pathname}${url.search}`, env);
+  return kindsOf(secretsInUrl(url, env, rawUrl));
 }
 
 /**
@@ -113,14 +245,17 @@ export function fetchUrlSecretRefusal(
   } catch {
     return undefined;
   }
-  const kinds = secretKindsInUrl(url);
+  const kinds = secretKindsInUrl(url, process.env, rawUrl);
   if (!kinds.length) return undefined;
-  return `Refused: the URL given to ${toolName} contains what looks like a credential (${kinds.join(", ")}). It was not fetched. Remove the credential from the URL's path and query string, or use a page that does not need it.`;
+  return `Refused: the URL given to ${toolName} contains what looks like a credential (${kinds.join(", ")}). It was not fetched. Remove the credential from the URL's host name, path and query string, or use a page that does not need it.`;
 }
 
 /** Throws, without quoting the value, when the URL carries a secret. */
-export function assertNoSecretInUrl(url: URL): void {
-  const kinds = secretKindsInUrl(url);
+export function assertNoSecretInUrl(
+  url: URL,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  const kinds = secretKindsInUrl(url, env);
   if (kinds.length) {
     throw new Error(
       `Refused: the URL contains what looks like a credential (${kinds.join(", ")}). It was not fetched. Do not put secrets in a URL`,
@@ -137,7 +272,10 @@ const LONG_TOKEN = /[A-Za-z0-9+/_=%-]{64,}/g;
  * Provenance (the URL appeared in a message or a tool result) is not used,
  * because the conversation is not reachable from the policy hook.
  */
-export function urlReviewReason(rawUrl: unknown): string | undefined {
+export function urlReviewReason(
+  rawUrl: unknown,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
   if (typeof rawUrl !== "string") return undefined;
   let url: URL;
   try {
@@ -146,7 +284,12 @@ export function urlReviewReason(rawUrl: unknown): string | undefined {
     return undefined;
   }
   if (url.username || url.password) return "credentials in the URL";
-  if (secretKindsInUrl(url).length) return "a credential-shaped value";
+  if (secretKindsInUrl(url, env, rawUrl).length) {
+    return "a credential-shaped value";
+  }
+  if (scanHost(url, env, rawUrl).unsure) {
+    return "a host name that may hold a credential";
+  }
   for (const token of `${url.pathname}${url.search}`.match(LONG_TOKEN) ?? []) {
     // Mixed case and digits: a slug or a hex digest is not a payload
     if (

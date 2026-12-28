@@ -572,4 +572,63 @@ describe("ChatHistoryService", () => {
       );
     });
   });
+
+  describe("updateToolStatus", () => {
+    it("stamps the time a call began to run, for the spinner row", async () => {
+      await service.initialize();
+      service.addUserMessage("go", []);
+      service.addAssistantMessage("", [
+        {
+          id: "call-1",
+          type: "function",
+          function: { name: "read_file", arguments: "{}" },
+        },
+      ]);
+      const before = Date.now();
+      service.updateToolStatus("call-1", "calling");
+      const state = service.getHistory().at(-1)!.toolCallStates![0];
+      expect(state.status).toBe("calling");
+      expect(state.startedAt).toBeGreaterThanOrEqual(before);
+
+      service.updateToolStatus("call-1", "done");
+      const done = service.getHistory().at(-1)!.toolCallStates![0];
+      expect(done.status).toBe("done");
+      expect(done.startedAt).toBe(state.startedAt);
+    });
+
+    it("stamps the end of a call's run once, however it ends", async () => {
+      await service.initialize();
+      service.addUserMessage("go", []);
+      const tool = (id: string) => ({
+        id,
+        type: "function" as const,
+        function: { name: "read_file", arguments: "{}" },
+      });
+      service.addAssistantMessage("", [tool("a"), tool("b"), tool("c")]);
+      const state = (id: string) =>
+        service
+          .getHistory()
+          .at(-1)!
+          .toolCallStates!.find((ts) => ts.toolCallId === id)!;
+
+      service.updateToolStatus("a", "calling");
+      expect(state("a").endedAt).toBeUndefined();
+      const before = Date.now();
+      service.addToolResult("a", "contents");
+      const ended = state("a").endedAt;
+      expect(ended).toBeGreaterThanOrEqual(before);
+      expect(ended).toBeGreaterThanOrEqual(state("a").startedAt!);
+      // A later update of the same state keeps the first end
+      service.updateToolStatus("a", "done");
+      expect(state("a").endedAt).toBe(ended);
+
+      service.updateToolStatus("b", "calling");
+      service.addToolResult("b", "failed", "errored");
+      expect(state("b").status).toBe("errored");
+      expect(state("b").endedAt).toBeGreaterThanOrEqual(before);
+
+      service.updateToolStatus("c", "canceled");
+      expect(state("c").endedAt).toBeGreaterThanOrEqual(before);
+    });
+  });
 });

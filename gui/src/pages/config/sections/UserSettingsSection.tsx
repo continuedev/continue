@@ -10,6 +10,12 @@ import {
   SHOW_MESSAGE_TIMES_DEFAULT,
 } from "core/util/constants";
 import { DEFAULT_AUTOCOMPLETE_OPTS } from "core/util/parameters";
+import {
+  THINKING_DISPLAY_DEFAULT,
+  THINKING_DISPLAY_OPTIONS,
+  isThinkingDisplay,
+  resolveThinkingDisplay,
+} from "core/util/thinkingDisplay";
 import { useContext, useEffect, useState } from "react";
 import { Card, Fold, Toggle, useFontSize } from "../../../components/ui";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
@@ -70,7 +76,7 @@ export function UserSettingsSection() {
     config.ui?.sessionLogStorage ?? SESSION_LOG_STORAGE_DEFAULT;
   const codeWrap = config.ui?.codeWrap ?? false;
   const showChatScrollbar = config.ui?.showChatScrollbar ?? false;
-  const keepThinkingExpanded = config.ui?.keepThinkingExpanded ?? false;
+  const thinkingDisplay = resolveThinkingDisplay(config.ui);
   const showMessageTimes =
     config.ui?.showMessageTimes ?? SHOW_MESSAGE_TIMES_DEFAULT;
   const notifyOnApproval =
@@ -153,13 +159,26 @@ export function UserSettingsSection() {
                   }
                 />
                 <UserSetting
-                  type="toggle"
-                  title="Keep Thinking Expanded"
-                  description={`The model's thinking streams open while it thinks and folds to one line, "Thought for 4.2s", when the answer starts; click that line to read it again. Default: off. On: it stays open.`}
-                  value={keepThinkingExpanded}
-                  onChange={(value) =>
-                    handleUpdate({ keepThinkingExpanded: value })
-                  }
+                  type="select"
+                  title="Thinking Display"
+                  wide
+                  description={`Live, then fold (the default): the thinking streams open with its newest lines in view, stays open while it is the latest thought, and folds to one line, "Thought for 4.2s" and its first words, once the next thought or your next message replaces it. Always folded: one line from the start. Always expanded: it stays open. Opening or closing a block yourself wins for that block.`}
+                  value={thinkingDisplay}
+                  onChange={(value) => {
+                    if (!isThinkingDisplay(value)) return;
+                    // The boolean keeps older versions and cn in step
+                    handleUpdate({
+                      thinkingDisplay: value,
+                      keepThinkingExpanded: value === "expanded",
+                    });
+                  }}
+                  options={THINKING_DISPLAY_OPTIONS.map((option) => ({
+                    value: option.value,
+                    label:
+                      option.value === THINKING_DISPLAY_DEFAULT
+                        ? `${option.label} (default)`
+                        : option.label,
+                  }))}
                 />
                 <UserSetting
                   type="toggle"

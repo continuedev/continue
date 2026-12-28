@@ -44,19 +44,103 @@ function fillProjectDir(text: string, projectDir: string | undefined): string {
   return text.replace(PROJECT_DIR_PLACEHOLDER, () => projectDir);
 }
 
-/** `sh` or `bash` up to its `-c`: what follows is a script for that shell. */
-const POSIX_SHELL_SCRIPT =
-  /(?<![\w.-])(?:ba|da|z)?sh(?:\.exe)?"?(?:\s+-[\w-]+(?:\s+(?:pipefail|errexit|nounset))?)*?\s+-[A-Za-z]*c(?=\s)/i;
+/** `sh` or `bash` as a program on the line, with or without its folder. */
+const POSIX_SHELL = /(?<![\w.-])(?:ba|da|z)?sh(?:\.exe)?"?(?=\s)/i;
+
+/** What ends a word that cmd.exe reads outside quotes. */
+const CMD_WORD_END = /[\s&|<>()]/;
+
+/** A bash option that takes the word after it. */
+const OPTION_WITH_WORD = /^--?(?:rcfile|init-file)$/;
 
 /**
- * A cmd.exe line with the project folder filled in, as far as a script that it
- * hands to a POSIX shell. That shell reads a backslash as an escape and would
- * lose the ones in the path; it expands the environment variable itself.
+ * A bash option with a name. bash reads these with one dash too, so `-norc`
+ * is `--norc` and not a group of options with a `c` in it.
+ */
+const NAMED_OPTION =
+  /^--?(?:debug|debugger|dump-po-strings|dump-strings|help|login|noediting|noprofile|norc|posix|pretty-print|protected|restricted|verbose|version|wordexp)$/;
+
+/**
+ * Where the script that starts at `from` ends: the one argument after `-c`.
+ * It runs to the first space or cmd.exe operator outside quotes. A backslash
+ * keeps the quote or backslash after it, as it does for the program started.
+ * A quote that never closes takes the rest of the line.
+ */
+function scriptEnd(line: string, from: number): number {
+  let at = from;
+  while (at < line.length && /\s/.test(line[at])) at++;
+  let quote: string | undefined;
+  for (; at < line.length; at++) {
+    const char = line[at];
+    const next = line[at + 1];
+    if (char === "\\" && quote !== "'" && (next === '"' || next === "\\")) {
+      at++;
+    } else if (quote) {
+      if (char === quote) quote = undefined;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (CMD_WORD_END.test(char)) {
+      break;
+    }
+  }
+  return at;
+}
+
+/** Where the word that starts at `from` ends, quotes not considered. */
+function wordEnd(line: string, from: number): number {
+  let at = from;
+  while (at < line.length && !CMD_WORD_END.test(line[at])) at++;
+  return at;
+}
+
+/**
+ * Where the script for the shell whose options start at `from` starts, or
+ * undefined when the options have no `-c`. The script is the first word that
+ * is not an option: options can follow `-c` too, as in `bash -c -e "..."`.
+ * The `c` can stand anywhere in a group of options, as in `-ec` or `-ce`. An
+ * `o` in a group takes the word after it, as in `-o pipefail`, and so does
+ * `--rcfile`. An option with a name is not a group. `--` ends the options.
+ */
+function scriptStart(line: string, from: number): number | undefined {
+  let at = from;
+  let script = false;
+  for (;;) {
+    while (at < line.length && /\s/.test(line[at])) at++;
+    const end = wordEnd(line, at);
+    const word = line.slice(at, end);
+    if (word === "--" || word === "-") return script ? end : undefined;
+    if (!/^[-+]/.test(word)) return script ? at : undefined;
+    at = end;
+    if (OPTION_WITH_WORD.test(word)) {
+      at = scriptEnd(line, at);
+    } else if (!NAMED_OPTION.test(word) && /^[-+][A-Za-z]+$/.test(word)) {
+      if (word.startsWith("-") && word.includes("c")) script = true;
+      if (/o/i.test(word)) at = scriptEnd(line, at);
+    }
+  }
+}
+
+/**
+ * A cmd.exe line with the project folder filled in, except in a script that
+ * it hands to a POSIX shell. That shell reads a backslash as an escape and
+ * would lose the ones in the path; it expands the environment variable itself.
+ * After the script cmd.exe reads the line again, so filling goes on there.
  */
 function fillCmdLine(command: string, projectDir: string): string {
-  const shell = POSIX_SHELL_SCRIPT.exec(command);
-  const end = shell ? shell.index + shell[0].length : command.length;
-  return fillProjectDir(command.slice(0, end), projectDir) + command.slice(end);
+  let filled = "";
+  let rest = command;
+  for (;;) {
+    const shell = POSIX_SHELL.exec(rest);
+    if (!shell) return filled + fillProjectDir(rest, projectDir);
+    const options = shell.index + shell[0].length;
+    const script = scriptStart(rest, options);
+    // No script: go on after the shell's name, where another shell may stand.
+    const end = script === undefined ? options : scriptEnd(rest, script);
+    filled +=
+      fillProjectDir(rest.slice(0, script ?? options), projectDir) +
+      rest.slice(script ?? options, end);
+    rest = rest.slice(end);
+  }
 }
 
 /**

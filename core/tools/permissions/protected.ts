@@ -148,11 +148,17 @@ function stripNamespacePrefixes(path: string): string {
  * Make a path comparable: forward slashes, `~` for the home dir, `.` and `..`
  * folded. Relative paths are resolved against `cwd` (the workspace, for a
  * tool call) before that, so a path that climbs out is still recognisable.
+ *
+ * `keepNames` leaves each name as written. Without it a trailing dot or space
+ * and a `:stream` are dropped, as Windows drops them: right for asking about a
+ * protected file under any spelling, wrong for saying where a POSIX path is,
+ * since `...` and `proj.` are folders of their own there.
  */
 export function normalizeProtectedPath(
   raw: string,
   home: string,
   cwd?: string,
+  keepNames = false,
 ): string {
   let p = raw.trim().replace(/\\/g, "/");
   if (!p) return "";
@@ -163,7 +169,7 @@ export function normalizeProtectedPath(
     /^(\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE)(?=\/|$)/i,
     "~",
   );
-  p = stripWindowsPathAliases(p);
+  if (!keepNames) p = stripWindowsPathAliases(p);
   p = expandTilde(p, home);
   p = stripProcRoot(p);
   p = resolveAgainstCwd(p, cwd);
@@ -211,8 +217,9 @@ export function canonicalProtectedPath(
   raw: string,
   home: string,
   cwd?: string,
+  keepNames = false,
 ): ExpandedPath {
-  const normalized = normalizeProtectedPath(raw, home, cwd);
+  const normalized = normalizeProtectedPath(raw, home, cwd, keepNames);
   if (!normalized) return { path: "", unresolved: false };
   return inLongForm(normalized, home);
 }

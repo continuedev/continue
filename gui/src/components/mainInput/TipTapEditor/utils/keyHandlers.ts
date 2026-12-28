@@ -4,6 +4,7 @@ import { isJetBrains, isMetaEquivalentKeyPressed } from "../../../../util";
 import {
   handleJetBrainsOSRMetaKeyIssues,
   handleVSCMetaKeyIssues,
+  keepUndoRedoInEditor,
 } from "../../util/handleMetaKeyIssues";
 
 export function useEditorEventHandlers(options: {
@@ -29,6 +30,17 @@ export function useEditorEventHandlers(options: {
    */
   const handleKeyDown = async (e: KeyboardEvent<HTMLDivElement>) => {
     if (!editor) {
+      return;
+    }
+
+    // Before the focus check: that ref is the focus as of the last render,
+    // and the editor has taken its step either way
+    if (
+      !isOSREnabled &&
+      !isJetBrains() &&
+      isMetaEquivalentKeyPressed(e) &&
+      keepUndoRedoInEditor(e, editor)
+    ) {
       return;
     }
 

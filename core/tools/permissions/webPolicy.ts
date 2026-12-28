@@ -437,7 +437,7 @@ export function urlHardRefusal(raw: unknown): string | undefined {
   if (url.username || url.password) {
     return "Refused: the URL has a user name or password in it. Credentials are never sent in a URL. Do not retry it.";
   }
-  const kinds = secretKindsInUrl(url);
+  const kinds = secretKindsInUrl(url, process.env, raw);
   if (kinds.length) {
     return `Refused: the URL contains what looks like a credential (${kinds.join(", ")}). It was not fetched. Do not put secrets in a URL.`;
   }

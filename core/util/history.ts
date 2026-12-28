@@ -63,6 +63,7 @@ import {
   restoreSessionFromTrash,
   type TrashedSession,
 } from "./sessionTrash.js";
+import { slimHistory, slimItem } from "./slimHistory.js";
 
 export type { TrashedSession } from "./sessionTrash.js";
 
@@ -1038,10 +1039,16 @@ export class HistoryManager {
       return { session: empty, newerFormat: read.newerFormat };
     }
     read.session.sessionId = sessionId;
+    // What the session file holds that nothing reads back (slimHistory.ts) is
+    // not kept in memory either: a file saved before it was dropped is slimmed
+    // as it is loaded
+    read.session.history = slimHistory(read.session.history);
     // A cleanup run in another process leaves an open session alone
     if (options.markOpen !== false) markSessionOpen(sessionId);
     this.runFields.set(sessionId, runFieldsOf(read.session));
-    if (read.log && !overlay) this.continueLog(sessionId, logFile, read.log);
+    if (read.log && !overlay) {
+      this.continueLog(sessionId, logFile, read.log, read.session.history);
+    }
     return { session: read.session };
   }
 
@@ -1050,12 +1057,14 @@ export class HistoryManager {
    * log turned off too (the CLI): a session read from a log stays a log, so
    * the IDE window that has it open keeps its turns and blobs. A last line
    * cut short is left in the file: it may be another process's write in
-   * progress, and the next append starts on a line of its own.
+   * progress, and the next append starts on a line of its own. `history` is
+   * what the read already decoded, so the log is not decoded a second time.
    */
   private continueLog(
     sessionId: string,
     file: string,
     log: SessionLogRead,
+    history: Session["history"],
   ): void {
     const { replay } = log;
     if (log.missingBlobs) {
@@ -1063,11 +1072,7 @@ export class HistoryManager {
         `Session ${sessionId}: ${log.missingBlobs} stored output(s) are missing and were replaced by a marker.`,
       );
     }
-    const decoded = sessionFromReplay(
-      replay,
-      blobReader(blobDirOfLog(file)),
-    ).history;
-    if (this.log.adopt(sessionId, replay, decoded, log.ino) !== undefined) {
+    if (this.log.adopt(sessionId, replay, history, log.ino) !== undefined) {
       flushOnExit(this.log);
     }
   }
@@ -1101,11 +1106,12 @@ export class HistoryManager {
     const sent = runFieldsOf(full);
     const kept = { ...this.runFields.get(full.sessionId), ...sent };
     // No prompt is written: each repeats the conversation before it, so
-    // keeping them made the file grow with the square of its length
+    // keeping them made the file grow with the square of its length. Nor is
+    // what nothing reads back (slimHistory.ts)
     const session = {
       ...full,
       ...kept,
-      history: withoutPrompts(full.history),
+      history: slimHistory(withoutPrompts(full.history)),
     };
     if (this.savesToLog(session.sessionId)) {
       flushOnExit(this.log);
@@ -1165,7 +1171,7 @@ export class HistoryManager {
       ...delta,
       items: delta.items.map(({ index, item }) => ({
         index,
-        item: withoutPrompts([item])[0],
+        item: slimItem(withoutPrompts([item])[0]),
       })),
     });
     if (result.needFull) return result;

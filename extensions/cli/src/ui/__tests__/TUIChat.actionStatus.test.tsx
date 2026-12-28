@@ -3,6 +3,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createUITestContext } from "../../test-helpers/ui-test-context.js";
+import { ActivityStore } from "../activityStore.js";
 import { AppRoot } from "../AppRoot.js";
 
 // Mock the useChat hook to control state
@@ -120,6 +121,111 @@ describe("TUIChat - ActionStatus", () => {
       );
     } finally {
       done.unmount();
+    }
+  });
+
+  it("names a running tool once: the spinner row says a tool runs, the row below says which", () => {
+    mockUseChat.mockReturnValue({
+      chatHistory: [
+        { message: { role: "user", content: "read it" }, contextItems: [] },
+        {
+          message: { role: "assistant", content: "" },
+          contextItems: [],
+          toolCallStates: [
+            {
+              toolCallId: "call_1",
+              toolCall: {
+                id: "call_1",
+                type: "function",
+                function: {
+                  name: "lookup_issue",
+                  arguments: '{"id":"7"}',
+                },
+              },
+              status: "calling",
+              parsedArgs: { id: "7" },
+              startedAt: Date.now(),
+            },
+          ],
+        },
+      ],
+      setChatHistory: vi.fn(),
+      isWaitingForResponse: true,
+      responseStartTime: Date.now(),
+      isCompacting: false,
+      compactionStartTime: null,
+      inputMode: false,
+      attachedFiles: [],
+      activePermissionRequest: null,
+      wasInterrupted: false,
+      handleUserMessage: vi.fn(),
+      handleInterrupt: vi.fn(),
+      handleFileAttached: vi.fn(),
+      resetChatHistory: vi.fn(),
+      handleToolPermissionResponse: vi.fn(),
+    });
+
+    const { lastFrame, unmount } = render(React.createElement(AppRoot, {}));
+
+    try {
+      const rows = (lastFrame() ?? "").split("\n");
+      const spinner = rows.filter((row) => row.includes("esc to interrupt"));
+      expect(spinner).toHaveLength(1);
+      expect(spinner[0]).toContain("Running a tool (");
+      expect(spinner[0]).not.toContain("lookup_issue");
+      // The row below (CurrentActionLine) is the one that names it
+      const named = rows.filter(
+        (row) => row.includes("lookup_issue") && /running/i.test(row),
+      );
+      expect(named).toHaveLength(1);
+      expect(named[0]).not.toContain("esc to interrupt");
+    } finally {
+      unmount();
+    }
+  });
+
+  it("keeps the plain row with the turn timer in remote mode, where the activity store never moves", () => {
+    // The store as a remote session leaves it: "between" since the mount
+    const mounted = Date.now() - 10 * 60_000;
+    mockUseChat.mockReturnValue({
+      chatHistory: [],
+      setChatHistory: vi.fn(),
+      isWaitingForResponse: true,
+      responseStartTime: Date.now(),
+      activity: new ActivityStore(mounted),
+      isCompacting: false,
+      compactionStartTime: null,
+      inputMode: false,
+      attachedFiles: [],
+      activePermissionRequest: null,
+      wasInterrupted: false,
+      handleUserMessage: vi.fn(),
+      handleInterrupt: vi.fn(),
+      handleFileAttached: vi.fn(),
+      resetChatHistory: vi.fn(),
+      handleToolPermissionResponse: vi.fn(),
+    });
+
+    const local = render(React.createElement(AppRoot, {}));
+    try {
+      expect(local.lastFrame()).toContain("Finishing the reply");
+    } finally {
+      local.unmount();
+    }
+
+    const remote = render(
+      React.createElement(AppRoot, { remoteUrl: "http://localhost:1" }),
+    );
+    try {
+      const rows = (remote.lastFrame() ?? "").split("\n");
+      const spinner = rows.filter((row) => row.includes("esc to interrupt"));
+      expect(spinner).toHaveLength(1);
+      expect(spinner[0]).toMatch(/\(\s*0s\s*• esc to interrupt/);
+      expect(spinner[0]).not.toContain("Finishing the reply");
+      expect(spinner[0]).not.toContain("10 min");
+      expect(spinner[0]).not.toContain("no data for");
+    } finally {
+      remote.unmount();
     }
   });
 

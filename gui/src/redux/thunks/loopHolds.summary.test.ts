@@ -49,7 +49,11 @@ const PLAN = {
 const FAKE_TOKEN = ["ghp", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("_");
 
 /** Holds one call that would ask, in a running item, and returns its question. */
-function holdCall(name: string, parsedArgs: Record<string, unknown>) {
+function holdCall(
+  name: string,
+  parsedArgs: Record<string, unknown>,
+  displayValue?: string,
+) {
   const state = getEmptyRootState();
   let current: RootState = {
     ...state,
@@ -76,6 +80,7 @@ function holdCall(name: string, parsedArgs: Record<string, unknown>) {
   const [result] = applyLoopHolds(dispatch as any, () => current, [
     {
       policy: "allowedWithPermission",
+      displayValue,
       toolCallState: {
         toolCallId: "call",
         toolCall: {
@@ -124,6 +129,32 @@ describe("a held call in the loop's inbox: the whole call is kept", () => {
     expect(question.question).toBe("Allow this call? npm test");
     expect(question.approval?.detail).toBeUndefined();
     expect(question.approval?.scope).toBe("command");
+  });
+
+  it("shows every argument when the command is blank, not a blank line", () => {
+    const args = { command: "  ", script: "rm -rf build" };
+    const question = holdCall("mcp_run", args);
+    expect(question.approval?.scope).toBe("call");
+    expect(question.approval?.grantKey).toBe(loopGrantKey("mcp_run", args));
+    expect(question.question).toBe(
+      'Allow this call? mcp_run {"command":"  ","script":"rm -rf build"}',
+    );
+  });
+
+  it("shows the path among the arguments when the command is blank and the call names a file", () => {
+    const args = { command: "  ", filepath: "src/a.ts", content: "x" };
+    const question = holdCall("Tool", args);
+    expect(question.approval?.scope).toBe("file");
+    expect(question.question).toBe(
+      'Allow this call? Tool {"command":"  ","filepath":"src/a.ts","content":"x"}',
+    );
+  });
+
+  it("does not show a blank display value in place of the call", () => {
+    const name = BuiltInToolNames.RunTerminalCommand;
+    const question = holdCall(name, { command: "  " }, "  ");
+    expect(question.approval?.scope).toBe("call");
+    expect(question.question).toBe(`Allow this call? ${name} {"command":"  "}`);
   });
 
   it("marks a write as a grant for the file", () => {

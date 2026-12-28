@@ -75,7 +75,9 @@ export function idleThreads(before: CpuSample[], after: CpuSample[]): number {
  * Whether the budget decides for this command line. Only a single run
  * (`vitest run`, `--run`) is budgeted: in watch mode vitest's default is half
  * the threads, which the budget would raise on an idle machine. A number given
- * with --maxWorkers or VITEST_MAX_WORKERS decides.
+ * with --maxWorkers or VITEST_MAX_WORKERS decides. With file parallelism off
+ * vitest runs one file at a time whatever the budget says, so there is nothing
+ * to decide and no note to print.
  */
 export function budgetApplies(
   argv: string[],
@@ -84,6 +86,20 @@ export function budgetApplies(
   return (
     argv.some((arg) => arg === "run" || arg === "--run") &&
     env.VITEST_MAX_WORKERS === undefined &&
-    !argv.some((arg) => /^--(maxWorkers|max-workers)(=|$)/.test(arg))
+    !argv.some((arg) => /^--(maxWorkers|max-workers)(=|$)/.test(arg)) &&
+    !fileParallelismOff(argv)
   );
+}
+
+/**
+ * `--no-file-parallelism` or `--no-fileParallelism`, or `--fileParallelism`
+ * given as false. vitest reads `--file-parallelism=false` as the text "false",
+ * which leaves file parallelism on, so that spelling is not one of them.
+ */
+export function fileParallelismOff(argv: string[]): boolean {
+  return argv.some((arg, i) => {
+    if (/^--no-(fileParallelism|file-parallelism)$/.test(arg)) return true;
+    const given = /^--fileParallelism(?:=(.*))?$/.exec(arg);
+    return !!given && (given[1] ?? argv[i + 1]) === "false";
+  });
 }

@@ -68,6 +68,7 @@ export const PROVIDER_RULES: readonly SecretRule[] = [
     group: 1,
     entropy: 3,
     keywords: ["akia", "asia", "abia", "acca", "a3t"],
+    upperCaseOnly: true,
     origin: "gitleaks:aws-access-token",
   },
   {
