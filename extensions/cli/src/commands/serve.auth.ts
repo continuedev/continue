@@ -11,12 +11,13 @@ import express, {
 } from "express";
 
 /**
- * Network binding and authentication controls for the `cn serve` HTTP server.
+ * Network binding, transport and authentication controls for the `cn serve`
+ * HTTP/HTTPS server.
  *
  * This module deliberately avoids importing `core` or the CLI service
  * container, so the security-relevant logic (bind address resolution, API key
- * handling, bearer authentication, rate limiting) can be unit tested without
- * pulling in the whole core dependency tree.
+ * handling, bearer authentication, rate limiting, plain-HTTP policy) can be
+ * unit tested without pulling in the whole core dependency tree.
  */
 
 /** Environment variable carrying the serve API key. Never a CLI flag. */
@@ -60,6 +61,13 @@ export interface ServeNetworkFlags {
   host?: string;
   /** Raw `--port` value, if provided. */
   port?: string | number;
+  /**
+   * Whether TLS material was configured. The paths themselves are resolved by
+   * `serve.tls.ts`; this module only needs to know if the socket will be HTTPS.
+   */
+  tlsConfigured?: boolean;
+  /** `--allow-insecure-http`: opt-in to plain HTTP on a non-loopback bind. */
+  allowInsecureHttp?: boolean;
 }
 
 export interface ResolvedServeNetwork {
@@ -71,6 +79,10 @@ export interface ResolvedServeNetwork {
   apiKey: string | null;
   /** Whether the resolved host is a loopback address. */
   isLoopback: boolean;
+  /** Whether the listener terminates TLS (drives the `http`/`https` scheme). */
+  isSecure: boolean;
+  /** URL scheme matching the real listener, for startup and diagnostics. */
+  scheme: "http" | "https";
   /** Operator-facing warnings to print at startup (no secrets). */
   warnings: string[];
 }
@@ -187,6 +199,9 @@ export function bearerAuthHeaders(
  * - No API key + loopback: allowed, with a startup warning.
  * - No API key + non-loopback: refused, because every endpoint would be
  *   reachable unauthenticated by anyone on the network.
+ * - Plain HTTP + non-loopback: refused unless `--allow-insecure-http` is given,
+ *   because the bearer token and the whole conversation would travel in clear
+ *   text. Loopback keeps plain HTTP working exactly as before.
  */
 export function resolveServeNetwork(
   flags: ServeNetworkFlags,
@@ -196,6 +211,8 @@ export function resolveServeNetwork(
   const port = parseServePort(flags.port);
   const apiKey = readServeApiKey(env);
   const isLoopback = isLoopbackHost(host);
+  const isSecure = flags.tlsConfigured === true;
+  const allowInsecureHttp = flags.allowInsecureHttp === true;
   const warnings: string[] = [];
 
   if (!apiKey && !isLoopback) {
@@ -206,19 +223,56 @@ export function resolveServeNetwork(
     );
   }
 
+  if (!isSecure && !isLoopback && !allowInsecureHttp) {
+    throw new ServeConfigurationError(
+      `Refusing to start: the server would listen on "${host}:${port}" outside the loopback over plain HTTP, ` +
+        `which exposes the ${API_KEY_ENV_VAR} bearer token and every message in clear text. ` +
+        `Enable TLS with --tls-cert/--tls-key (or CONTINUE_SERVE_TLS_CERT/CONTINUE_SERVE_TLS_KEY), or pass ` +
+        `--allow-insecure-http if you accept serving plain HTTP to other machines.`,
+    );
+  }
+
   if (!apiKey) {
     warnings.push(
-      `Authentication is DISABLED because ${API_KEY_ENV_VAR} is not set. Anyone able to reach ${formatListenAddress(host, port)} can send messages and approve tools.`,
+      `Authentication is DISABLED because ${API_KEY_ENV_VAR} is not set. Anyone able to reach ${formatListenUrl(schemeOf(isSecure), host, port)} can send messages and approve tools.`,
     );
   }
 
-  if (!isLoopback) {
+  if (!isLoopback && !isSecure) {
     warnings.push(
-      `Listening on the non-loopback address "${host}" over plain HTTP: the API key and all traffic travel in clear text. Terminate TLS (reverse proxy or tunnel) in front of this server.`,
+      `INSECURE: --allow-insecure-http was given, so ${formatListenUrl("http", host, port)} is reachable outside this machine over plain HTTP. The API key and all traffic travel in clear text and can be captured by anyone on the path. Prefer TLS (--tls-cert/--tls-key) or a TLS-terminating tunnel.`,
     );
   }
 
-  return { host, port, apiKey, isLoopback, warnings };
+  if (!isLoopback && isSecure) {
+    warnings.push(
+      `Listening on the non-loopback address "${host}" over HTTPS: anyone who can reach port ${port} and presents the API key can drive this agent and run tools. Keep the port firewalled and the key secret.`,
+    );
+  }
+
+  return {
+    host,
+    port,
+    apiKey,
+    isLoopback,
+    isSecure,
+    scheme: schemeOf(isSecure),
+    warnings,
+  };
+}
+
+/** Scheme matching the TLS configuration. */
+function schemeOf(isSecure: boolean): "http" | "https" {
+  return isSecure ? "https" : "http";
+}
+
+/** Full "scheme://host:port" for messages, matching the real bind. */
+export function formatListenUrl(
+  scheme: "http" | "https",
+  host: string,
+  port: number,
+): string {
+  return `${scheme}://${formatListenAddress(host, port)}`;
 }
 
 /** Human readable "host:port" for startup messages, matching the real bind. */

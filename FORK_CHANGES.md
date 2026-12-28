@@ -1923,10 +1923,14 @@ core/vendor/modules/@huggingface/transformers/src/utils/video.js
 extensions/cli/eslint.config.mjs
 extensions/cli/src/commands/serve.auth.test.ts
 extensions/cli/src/commands/serve.auth.ts
+extensions/cli/src/commands/serve.tls.test.ts
+extensions/cli/src/commands/serve.tls.ts
 extensions/cli/src/e2e/serve-auth.test.ts
+extensions/cli/src/e2e/serve-tls.test.ts
 extensions/cli/src/i18n.test.ts
 extensions/cli/src/i18n.ts
 extensions/cli/src/silence-dotenv.ts
+extensions/cli/src/test-helpers/tls-fixtures.ts
 extensions/cli/src/util/chatCompletionTools.ts
 extensions/cli/src/util/localBlocks.test.ts
 extensions/cli/src/util/localBlocks.ts

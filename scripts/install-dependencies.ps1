@@ -66,6 +66,9 @@ Write-Host "`nInstalling Core extension dependencies..." -ForegroundColor White
 Push-Location core
 npm install
 npm link
+# Builds core/dist. Downstream `tsc` type checks (gui/cli) and the CLI build/e2e resolve
+# @continuedev/core through core/dist, so without this they fall back to core sources and fail.
+npm run build
 Pop-Location
 
 Write-Output "`nInstalling GUI extension dependencies..." -ForegroundColor White

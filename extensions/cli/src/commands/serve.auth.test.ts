@@ -17,6 +17,7 @@ import {
   DEFAULT_PORT,
   extractBearerToken,
   formatListenAddress,
+  formatListenUrl,
   isLoopbackHost,
   normalizeServeHost,
   parseServePort,
@@ -114,6 +115,9 @@ test("resolveServeNetwork defaults to the loopback host and port 8000", () => {
   expect(DEFAULT_PORT).toBe(8000);
   expect(network.isLoopback).toBe(true);
   expect(network.apiKey).toBeNull();
+  // No TLS material means the listener really is plain HTTP.
+  expect(network.isSecure).toBe(false);
+  expect(network.scheme).toBe("http");
 
   // Loopback without a key is allowed but must warn about missing auth.
   expect(network.warnings).toHaveLength(1);
@@ -123,7 +127,7 @@ test("resolveServeNetwork defaults to the loopback host and port 8000", () => {
 
 test("resolveServeNetwork honours --host and --port flags", () => {
   const network = resolveServeNetwork(
-    { host: "10.0.0.5", port: "9000" },
+    { host: "10.0.0.5", port: "9000", tlsConfigured: true },
     { [API_KEY_ENV_VAR]: API_KEY },
   );
 
@@ -131,10 +135,12 @@ test("resolveServeNetwork honours --host and --port flags", () => {
   expect(network.port).toBe(9000);
   expect(network.apiKey).toBe(API_KEY);
   expect(network.isLoopback).toBe(false);
+  expect(network.isSecure).toBe(true);
+  expect(network.scheme).toBe("https");
 
-  // Plain HTTP on a non-loopback address must warn about TLS termination.
+  // A key plus HTTPS is the expected non-loopback combination.
   expect(
-    network.warnings.some((warning) => warning.includes("plain HTTP")),
+    network.warnings.some((warning) => warning.includes("non-loopback")),
   ).toBe(true);
 });
 
@@ -155,6 +161,75 @@ test("resolveServeNetwork refuses non-loopback binds without an API key", () => 
   expect(message).toContain(API_KEY_ENV_VAR);
   expect(message).toContain("0.0.0.0:8000");
   expect(message).toContain(DEFAULT_HOST);
+});
+
+test("resolveServeNetwork refuses plain HTTP on a non-loopback bind even with a key", () => {
+  // HTTPS is mandatory unless the operator opts in explicitly, so an API key alone
+  // is not enough: the key itself would travel in clear text.
+  for (const host of ["0.0.0.0", "::", "10.0.0.5", "192.168.1.10"]) {
+    expect(() =>
+      resolveServeNetwork({ host }, { [API_KEY_ENV_VAR]: API_KEY }),
+    ).toThrow(ServeConfigurationError);
+  }
+
+  let message = "";
+  try {
+    resolveServeNetwork(
+      { host: "0.0.0.0", port: "8443" },
+      {
+        [API_KEY_ENV_VAR]: API_KEY,
+      },
+    );
+  } catch (error) {
+    message = error instanceof Error ? error.message : "";
+  }
+
+  expect(message).toContain("Refusing to start");
+  expect(message).toContain("0.0.0.0:8443");
+  expect(message).toContain("--tls-cert");
+  expect(message).toContain("--allow-insecure-http");
+});
+
+test("resolveServeNetwork allows non-loopback plain HTTP only with --allow-insecure-http", () => {
+  const network = resolveServeNetwork(
+    { host: "0.0.0.0", port: "9000", allowInsecureHttp: true },
+    { [API_KEY_ENV_VAR]: API_KEY },
+  );
+
+  expect(network.scheme).toBe("http");
+  expect(network.isSecure).toBe(false);
+
+  // The opt-in must be loudly visible in the startup warnings.
+  expect(
+    network.warnings.some(
+      (warning) =>
+        warning.includes("INSECURE") &&
+        warning.includes("--allow-insecure-http") &&
+        warning.includes("http://0.0.0.0:9000"),
+    ),
+  ).toBe(true);
+
+  // --allow-insecure-http never removes the API key requirement.
+  expect(() =>
+    resolveServeNetwork({ host: "0.0.0.0", allowInsecureHttp: true }, {}),
+  ).toThrow(ServeConfigurationError);
+});
+
+test("resolveServeNetwork keeps loopback plain HTTP available without a flag", () => {
+  const network = resolveServeNetwork(
+    { host: "127.0.0.1" },
+    { [API_KEY_ENV_VAR]: API_KEY },
+  );
+
+  expect(network.scheme).toBe("http");
+  expect(network.isSecure).toBe(false);
+  expect(network.warnings).toEqual([]);
+
+  // Loopback TLS is fine too, and the warning text uses the real scheme.
+  const secure = resolveServeNetwork({ host: "::1", tlsConfigured: true }, {});
+  expect(secure.scheme).toBe("https");
+  expect(secure.warnings).toHaveLength(1);
+  expect(secure.warnings[0]).toContain("https://[::1]:8000");
 });
 
 test("resolveServeNetwork allows loopback binds without an API key", () => {
@@ -226,6 +301,16 @@ test("formatListenAddress shows the real bind address", () => {
   expect(formatListenAddress("0.0.0.0", 9000)).toBe("0.0.0.0:9000");
   expect(formatListenAddress("::1", 9000)).toBe("[::1]:9000");
   expect(formatListenAddress("", 9000)).toBe("0.0.0.0:9000");
+});
+
+test("formatListenUrl pairs the scheme with the real bind address", () => {
+  expect(formatListenUrl("http", "127.0.0.1", 8000)).toBe(
+    "http://127.0.0.1:8000",
+  );
+  expect(formatListenUrl("https", "127.0.0.1", 8443)).toBe(
+    "https://127.0.0.1:8443",
+  );
+  expect(formatListenUrl("https", "::1", 8443)).toBe("https://[::1]:8443");
 });
 
 test("timingSafeEquals compares strings of differing length without throwing", () => {

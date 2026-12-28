@@ -371,8 +371,8 @@ program
   .command("serve [prompt]", { hidden: true })
   .description(
     t(
-      "Start an HTTP server with /state and /message endpoints",
-      "/state と /message エンドポイントを備えたHTTPサーバーを起動する",
+      "Start an HTTP/HTTPS server with /state and /message endpoints",
+      "/state と /message エンドポイントを備えたHTTP/HTTPSサーバーを起動する",
     ),
   )
   .option(
@@ -398,6 +398,27 @@ program
       "待ち受け対象のホスト/インターフェース(既定: 127.0.0.1、ループバックのみ)。ループバック以外へバインドするには CONTINUE_SERVE_API_KEY の設定が必須",
     ),
     "127.0.0.1",
+  )
+  .option(
+    "--tls-cert <path>",
+    t(
+      "TLS certificate chain PEM file. Enables HTTPS. Can also be set with CONTINUE_SERVE_TLS_CERT (this flag wins)",
+      "TLS証明書チェーンのPEMファイル。HTTPSを有効化する。CONTINUE_SERVE_TLS_CERT でも設定可能(この引数が優先される)",
+    ),
+  )
+  .option(
+    "--tls-key <path>",
+    t(
+      "TLS private key PEM file, required together with --tls-cert. Can also be set with CONTINUE_SERVE_TLS_KEY (this flag wins)",
+      "TLS秘密鍵のPEMファイル。--tls-cert と必ず対で指定する。CONTINUE_SERVE_TLS_KEY でも設定可能(この引数が優先される)",
+    ),
+  )
+  .option(
+    "--allow-insecure-http",
+    t(
+      "Allow plain HTTP on a non-loopback bind (not recommended: the API key and all traffic travel in clear text)",
+      "ループバック外での平文HTTPを許可する(非推奨: APIキーと全通信が平文で流れる)",
+    ),
   )
   .option(
     "--id <storageId>",

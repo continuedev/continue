@@ -2,6 +2,8 @@
 import chalk from "chalk";
 import type { ChatHistoryItem } from "core/index.js";
 import express, { Request, Response } from "express";
+import http from "http";
+import https from "https";
 import { ToolPermissionServiceState } from "src/services/ToolPermissionService.js";
 import { prependPrompt } from "src/util/promptProcessor.js";
 
@@ -39,7 +41,7 @@ import {
   API_KEY_ENV_VAR,
   applyServeHttpGuard,
   createJsonBodyErrorHandler,
-  formatListenAddress,
+  formatListenUrl,
   resolveServeNetwork,
   ServeConfigurationError,
   type ResolvedServeNetwork,
@@ -50,12 +52,26 @@ import {
   streamChatResponseWithInterruption,
   type ServerState,
 } from "./serve.helpers.js";
+import {
+  loadServeTlsMaterial,
+  MIN_TLS_VERSION,
+  resolveServeTlsPaths,
+  startCertificateReloadWatcher,
+  type CertificateReloadHandle,
+  type ServeTlsMaterial,
+} from "./serve.tls.js";
 
 interface ServeOptions extends ExtendedCommandOptions {
   timeout?: string;
   port?: string;
   /** Host/interface to bind the HTTP server to (default: loopback) */
   host?: string;
+  /** TLS certificate chain PEM file (enables HTTPS) */
+  tlsCert?: string;
+  /** TLS private key PEM file (required together with --tls-cert) */
+  tlsKey?: string;
+  /** Explicit opt-in to serve plain HTTP on a non-loopback bind */
+  allowInsecureHttp?: boolean;
   /** Storage identifier for remote sync */
   id?: string;
 }
@@ -98,10 +114,22 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
   const timeoutMs = timeoutSeconds * 1000;
 
   // Resolve the listen configuration before any heavy initialization, so that an
-  // unsafe combination (non-loopback bind without an API key) fails fast.
+  // unsafe combination (non-loopback bind without an API key, or a broken TLS
+  // pair) fails fast and never falls back to plain HTTP.
   let network: ResolvedServeNetwork;
+  let resolvedTls: ServeTlsMaterial | null;
   try {
-    network = resolveServeNetwork({ host: options.host, port: options.port });
+    const tlsPaths = resolveServeTlsPaths({
+      tlsCert: options.tlsCert,
+      tlsKey: options.tlsKey,
+    });
+    resolvedTls = tlsPaths ? loadServeTlsMaterial(tlsPaths) : null;
+    network = resolveServeNetwork({
+      host: options.host,
+      port: options.port,
+      tlsConfigured: resolvedTls !== null,
+      allowInsecureHttp: Boolean(options.allowInsecureHttp),
+    });
   } catch (error) {
     const message =
       error instanceof ServeConfigurationError
@@ -112,6 +140,10 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
     await gracefulExit(1);
     return;
   }
+
+  // The const alias is what closures see, so TLS stays narrowed to non-null where
+  // it is used later.
+  const tlsMaterial = resolvedTls;
 
   // Environment install script will be deferred until after server startup to avoid blocking
 
@@ -225,6 +257,16 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
     if (storageSyncActive) {
       storageSyncService.stop();
       storageSyncActive = false;
+    }
+  };
+
+  // Certificate renewal must not require a restart, so the files are watched and
+  // the secure context is swapped in place. Started after the server is created.
+  let certificateWatcher: CertificateReloadHandle | null = null;
+  const stopCertificateWatcher = () => {
+    if (certificateWatcher) {
+      certificateWatcher.close();
+      certificateWatcher = null;
     }
   };
 
@@ -380,6 +422,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
     // Set server running flag to false to stop processing
     state.serverRunning = false;
     stopStorageSync();
+    stopCertificateWatcher();
 
     // Abort any current processing
     if (state.currentAbortController) {
@@ -421,11 +464,19 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
   // Surface body-parser failures as JSON instead of an HTML error page.
   app.use(createJsonBodyErrorHandler());
 
-  const server = app.listen(network.port, network.host, () => {
+  // TLS is terminated here when a certificate/key pair was configured; otherwise
+  // the server stays plain HTTP exactly as before. No second plain HTTP listener
+  // is started for redirects.
+  const httpsServer = tlsMaterial
+    ? https.createServer(tlsMaterial.serverOptions, app)
+    : null;
+  const server: http.Server = httpsServer ?? http.createServer(app);
+
+  server.listen(network.port, network.host, () => {
     void (async () => {
       console.log(
         chalk.green(
-          `Server started on http://${formatListenAddress(network.host, network.port)}`,
+          `Server started on ${formatListenUrl(network.scheme, network.host, network.port)}`,
         ),
       );
       console.log(chalk.dim("Endpoints:"));
@@ -460,6 +511,40 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
         );
       } else {
         console.log(chalk.yellow("\nAuthentication: not required"));
+      }
+      if (tlsMaterial) {
+        console.log(
+          chalk.dim(
+            `\nTransport: TLS (minimum ${MIN_TLS_VERSION}), no HTTP redirect listener`,
+          ),
+        );
+        console.log(chalk.dim(`  Certificate: ${tlsMaterial.certPath}`));
+        console.log(chalk.dim(`  Private key: ${tlsMaterial.keyPath}`));
+        console.log(
+          chalk.dim(`  Served leaf: ${tlsMaterial.certificateSummary.subject}`),
+        );
+        console.log(
+          chalk.dim(
+            `  Valid to:    ${tlsMaterial.certificateSummary.expiresAt}`,
+          ),
+        );
+        console.log(
+          chalk.dim(
+            "  Reload:      edited certificate/key files are picked up without a restart",
+          ),
+        );
+        console.log(
+          chalk.dim(
+            "  Trust:       clients must trust the issuing CA; a self-signed certificate is not trusted by default",
+          ),
+        );
+        if (tlsMaterial.certificateSummary.isExpired) {
+          console.log(
+            chalk.yellow(
+              `Warning: the served certificate is already expired (${tlsMaterial.certificateSummary.expiresAt}); clients will reject the handshake.`,
+            ),
+          );
+        }
       }
       for (const warning of network.warnings) {
         console.log(chalk.yellow(`Warning: ${warning}`));
@@ -503,6 +588,39 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       }
     })();
   });
+
+  // Watch the certificate files so a renewal needs no restart. Only the file names
+  // are watched, and a failed reload keeps the previous context serving.
+  if (tlsMaterial && httpsServer) {
+    certificateWatcher = startCertificateReloadWatcher({
+      paths: { certPath: tlsMaterial.certPath, keyPath: tlsMaterial.keyPath },
+      applyOptions: (tlsOptions) => {
+        httpsServer.setSecureContext(tlsOptions);
+      },
+      onReloaded: (summary) => {
+        // Visible in the terminal as well as the log file: the banner promised a
+        // restart is unnecessary, so the operator should see it happen.
+        console.log(
+          chalk.cyan(
+            `TLS certificate reloaded: ${summary.subject} (expires ${summary.expiresAt})`,
+          ),
+        );
+        logger.info(
+          `TLS certificate reloaded: ${summary.subject} (expires ${summary.expiresAt})`,
+        );
+      },
+      onReloadError: (message) => {
+        console.log(
+          chalk.yellow(
+            `Warning: TLS certificate reload failed, continuing with the certificate already loaded. ${message}`,
+          ),
+        );
+        logger.warn(
+          `TLS certificate reload failed, continuing with the certificate already loaded. ${message}`,
+        );
+      },
+    });
+  }
 
   async function processMessages(state: ServerState, llmApi: any) {
     let processedMessage = false;
@@ -612,6 +730,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       );
       state.serverRunning = false;
       stopStorageSync();
+      stopCertificateWatcher();
       server.close(() => {
         void (async () => {
           // Update metadata one final time before exiting (with completion flag)
@@ -643,6 +762,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
     console.log(chalk.yellow("\nShutting down server..."));
     state.serverRunning = false;
     stopStorageSync();
+    stopCertificateWatcher();
     if (inactivityChecker) {
       clearInterval(inactivityChecker);
       inactivityChecker = null;

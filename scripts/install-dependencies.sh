@@ -39,6 +39,9 @@ pushd core
 export PUPPETEER_SKIP_DOWNLOAD='true'
 npm install
 npm link
+# Builds core/dist. Downstream `tsc` type checks (gui/cli) and the CLI build/e2e resolve
+# @continuedev/core through core/dist, so without this they fall back to core sources and fail.
+npm run build
 popd
 
 echo "Installing GUI extension dependencies..."
