@@ -89,7 +89,7 @@
     "@vitest/coverage-v8": "^5.0.5",
     "@vitest/ui": "^5.1.2",
     "eslint": "^10.13.0",
-    "eslint-plugin-no-barrel-files": "^2.3.0",
+    "eslint-plugin-no-barrel-files": "^3.0.0",
     "jsdom": "^31.0.1",
     "postcss": "^8.4.21",
     "tailwindcss": "^4.3.5",
