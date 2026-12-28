@@ -307,11 +307,12 @@ const LOCAL_ONLY = ["", "local"];
 export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
   const command = getStringArg(args, "command");
   const timeoutSeconds = getTimeoutSeconds(args);
-  // 既定(30秒)を超える timeoutSeconds 指定は「完走を待つ必要のない長いコマンド」
-  // の意図とみなし、待機せずバックグラウンド実行にする。完走時の出力と status は
-  // partial output で toolCallStates.output に書き戻され、次ターンの tool メッセージ
-  // に載るため、追加の取り出しは不要。
-  // スキーマからは waitForCompletion を外したが、明示指定は引き続き尊重する。
+  // 完了待機の可否はスキーマ上は waitForCompletion で明示する。
+  // timeoutSeconds はスキーマから隠しているが、明示指定は引き続き尊重する。
+  // waitForCompletion 未指定時は timeoutSeconds が既定(30秒)を超えていれば
+  // 「完走を待つ必要のない長いコマンド」の意図とみなし、待機せずバックグラウンド実行にする。
+  // 完走時の出力と status は partial output で toolCallStates.output に書き戻され、
+  // 次ターンの tool メッセージに載るため、追加の取り出しは不要。
   const waitForCompletion =
     getBooleanArg(args, "waitForCompletion") ??
     timeoutSeconds <= DEFAULT_TOOL_TIMEOUT_SECONDS;
