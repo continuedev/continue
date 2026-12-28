@@ -6,7 +6,9 @@ import { render } from "ink-testing-library";
 import React, { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ActionStatus, spinnerMessage } from "../ui/components/ActionStatus.js";
+import { describeActivity, formatActivityLine } from "../ui/activityStatus.js";
+import { ActivityStore } from "../ui/activityStore.js";
+import { ActivityLine } from "../ui/components/ActivityLine.js";
 
 import { streamChatResponse } from "./streamChatResponse.js";
 
@@ -187,6 +189,57 @@ describe("prompt progress in the CLI", () => {
     expect(onContent.mock.calls).toEqual([["Done."]]);
   });
 
+  it("reports every chunk of the stream, so the spinner row says no silence over a prompt read or a chunk without text", async () => {
+    /** A chunk with nothing to show: an empty delta, as a signature or a usage count arrives. */
+    const empty = {
+      id: "c",
+      object: "chat.completion.chunk",
+      choices: [{ index: 0, delta: {}, finish_reason: null }],
+    };
+    const steps: Step[] = [];
+    for (let at = 1000; at <= 60_000; at += 1000) {
+      steps.push({ at, chunk: progress(at / 100, at) });
+    }
+    steps.push({ at: 61_000, chunk: text("Done.") });
+    for (let at = 62_000; at <= 82_000; at += 1000) {
+      steps.push({ at, chunk: empty });
+    }
+    const { llmApi } = llmApiStreaming(steps);
+    const store = new ActivityStore(0);
+    store.begin(0);
+    const said: string[] = [];
+    const say = () =>
+      said.push(
+        formatActivityLine(
+          describeActivity({
+            now: Date.now(),
+            turnStart: 0,
+            running: [],
+            step: store.snapshot(),
+          }),
+          { width: 200 },
+        ),
+      );
+    const onChunk = vi.fn(() => {
+      store.heard(Date.now());
+      say();
+    });
+    await streamChatResponse(
+      history,
+      localModel,
+      llmApi,
+      new AbortController(),
+      {
+        onChunk,
+        onContent: (t: string) => store.data("writing", t.length, Date.now()),
+      },
+    );
+    expect(onChunk).toHaveBeenCalledTimes(steps.length);
+    expect(said.filter((s) => s.includes("no data for"))).toEqual([]);
+    say();
+    expect(said.at(-1)).toContain("Writing a reply, 5 characters, 21 s");
+  });
+
   it("never sends the field to, or asks, a cloud API", async () => {
     const { llmApi, sent } = llmApiStreaming([{ at: 0, chunk: text("hi") }]);
     const onPromptProgress = vi.fn();
@@ -245,10 +298,12 @@ describe("prompt progress in the CLI", () => {
         ).then(() => (finished = true));
       }, []);
       return (
-        <ActionStatus
+        <ActivityLine
           visible={true}
-          startTime={0}
-          message={spinnerMessage(false, p)}
+          turnStart={Date.now()}
+          running={[]}
+          promptProgress={p}
+          columns={120}
         />
       );
     }

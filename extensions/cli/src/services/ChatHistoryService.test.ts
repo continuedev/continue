@@ -572,4 +572,28 @@ describe("ChatHistoryService", () => {
       );
     });
   });
+
+  describe("updateToolStatus", () => {
+    it("stamps the time a call began to run, for the spinner row", async () => {
+      await service.initialize();
+      service.addUserMessage("go", []);
+      service.addAssistantMessage("", [
+        {
+          id: "call-1",
+          type: "function",
+          function: { name: "read_file", arguments: "{}" },
+        },
+      ]);
+      const before = Date.now();
+      service.updateToolStatus("call-1", "calling");
+      const state = service.getHistory().at(-1)!.toolCallStates![0];
+      expect(state.status).toBe("calling");
+      expect(state.startedAt).toBeGreaterThanOrEqual(before);
+
+      service.updateToolStatus("call-1", "done");
+      const done = service.getHistory().at(-1)!.toolCallStates![0];
+      expect(done.status).toBe("done");
+      expect(done.startedAt).toBe(state.startedAt);
+    });
+  });
 });

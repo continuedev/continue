@@ -123,6 +123,66 @@ describe("TUIChat - ActionStatus", () => {
     }
   });
 
+  it("names a running tool once: the spinner row says a tool runs, the row below says which", () => {
+    mockUseChat.mockReturnValue({
+      chatHistory: [
+        { message: { role: "user", content: "read it" }, contextItems: [] },
+        {
+          message: { role: "assistant", content: "" },
+          contextItems: [],
+          toolCallStates: [
+            {
+              toolCallId: "call_1",
+              toolCall: {
+                id: "call_1",
+                type: "function",
+                function: {
+                  name: "lookup_issue",
+                  arguments: '{"id":"7"}',
+                },
+              },
+              status: "calling",
+              parsedArgs: { id: "7" },
+              startedAt: Date.now(),
+            },
+          ],
+        },
+      ],
+      setChatHistory: vi.fn(),
+      isWaitingForResponse: true,
+      responseStartTime: Date.now(),
+      isCompacting: false,
+      compactionStartTime: null,
+      inputMode: false,
+      attachedFiles: [],
+      activePermissionRequest: null,
+      wasInterrupted: false,
+      handleUserMessage: vi.fn(),
+      handleInterrupt: vi.fn(),
+      handleFileAttached: vi.fn(),
+      resetChatHistory: vi.fn(),
+      handleToolPermissionResponse: vi.fn(),
+    });
+
+    const { lastFrame, unmount } = render(React.createElement(AppRoot, {}));
+
+    try {
+      const rows = (lastFrame() ?? "").split("\n");
+      const spinner = rows.filter((row) => row.includes("esc to interrupt"));
+      expect(spinner).toHaveLength(1);
+      expect(spinner[0]).toContain("Running a tool (");
+      expect(spinner[0]).not.toContain("lookup_issue");
+      // The row below (CurrentActionLine) is the one that names it
+      const named = rows.filter(
+        (row) => row.includes("lookup_issue") && /running/i.test(row),
+      );
+      expect(named).toHaveLength(1);
+      expect(named[0]).not.toContain("esc to interrupt");
+    } finally {
+      unmount();
+    }
+  });
+
   it("shows only compaction status when compacting", () => {
     const compactionStartTime = Date.now();
 

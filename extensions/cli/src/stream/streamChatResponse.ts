@@ -240,6 +240,10 @@ function processChunk(options: ProcessChunkOptions): {
     for (const toolCallDelta of choice.delta.tool_calls) {
       evidence?.noteDelta(toolCallDelta);
       processToolCallDelta(toolCallDelta, toolCallsMap, indexToIdMap);
+      callbacks?.onToolCallDelta?.(
+        toolCallDelta.function?.arguments?.length ?? 0,
+        toolCallDelta.function?.name || undefined,
+      );
     }
   }
 
@@ -452,6 +456,11 @@ function resetTurnGuards(isCompacting: boolean): void {
   resetIncompleteCounts();
 }
 
+/** Any chunk is data: the spinner row counts silence from the last one. */
+function noteChunk(callbacks: StreamCallbacks | undefined): void {
+  callbacks?.onChunk?.();
+}
+
 // Process a single streaming response and return whether we need to continue
 // eslint-disable-next-line max-statements
 export async function processStreamingResponse(
@@ -656,6 +665,8 @@ export async function processStreamingResponse(
         logger.debug("Stream aborted");
         break;
       }
+
+      noteChunk(callbacks);
 
       // The server's prompt-reading update is not part of the reply; the
       // first chunk that is not one means the reading is over
