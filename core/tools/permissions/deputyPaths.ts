@@ -210,9 +210,11 @@ function outsideLexically(
 ): boolean {
   // Where a path is: on POSIX `...`, `proj.` and `a:b` are names of their own.
   const keepNames = flavor === "posix";
-  const roots = [cwd, ...others].map(
-    (r) => canonicalProtectedPath(r, home, undefined, keepNames).path,
-  );
+  const roots = [cwd, ...others].map((r) => {
+    const root = canonicalProtectedPath(r, home, undefined, keepNames).path;
+    // A drive written alone is the whole drive, as with its slash
+    return flavor === "win32" && /^[a-zA-Z]:$/.test(root) ? `${root}/` : root;
+  });
   if (!comparable(roots[0])) return false;
   let written = raw.trim();
   // `D:notes.txt` is relative to the current folder of drive D. On the

@@ -318,6 +318,50 @@ describe("a workspace that is a whole drive or the file system root", () => {
     },
   );
 
+  it.each([
+    "..",
+    "..\\x",
+    "a\\..\\..\\x",
+    "C:\\x",
+    "C:\\Windows\\win.ini",
+    "~\\notes.txt",
+    "C:x.txt",
+    "C:/../secret.txt",
+    "file:///C:/Users/me/secret.txt",
+  ])("%s is outside a workspace written as the bare drive D:", (raw) => {
+    expect(at("D:", "win32")(raw)).toBe("outside-workspace");
+    expect(at("d:", "win32")(raw)).toBe("outside-workspace");
+  });
+
+  it("a bare drive as a second folder holds what is on it", () => {
+    const hit = (raw: string) =>
+      deputyPathHit({
+        raw,
+        flavor: "win32",
+        home: WIN_HOME,
+        cwd: WIN_WS,
+        roots: [WIN_WS, "E:"],
+      })?.why;
+    expect(hit("E:\\data\\a.csv")).toBeUndefined();
+    expect(hit("D:\\data\\a.csv")).toBe("outside-workspace");
+  });
+
+  it("an MCP path outside a bare-drive workspace asks", () => {
+    const input = {
+      toolName: "mcp_fs_open",
+      mcp: true,
+      cwd: "D:",
+      workspaceDirs: ["D:"],
+      flavor: "win32" as const,
+      home: WIN_HOME,
+    };
+    const hit = (p: string) =>
+      deputyCallHit({ ...input, parsedArgs: { path: p } });
+    expect(hit("C:\\Windows\\win.ini")?.kind).toBe("file-deputy");
+    expect(hit("D:\\src\\a.ts")).toBeUndefined();
+    expect(hit("src\\a.ts")).toBeUndefined();
+  });
+
   it("a home folder on the workspace's drive is inside it", () => {
     expect(at("C:\\", "win32")("~\\notes.txt")).toBeUndefined();
     expect(at("C:\\", "win32")("D:\\x")).toBe("outside-workspace");

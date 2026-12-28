@@ -586,3 +586,54 @@ describe("a UNC path to this computer", () => {
     }
   });
 });
+
+/**
+ * `D:` alone, given as a workspace folder, is the drive. Node reads it as the
+ * folder the process is in on that drive, which is some other place.
+ */
+describe.skipIf(process.platform !== "win32")(
+  "a workspace given as a bare drive",
+  () => {
+    const drive = ws.slice(0, 2);
+    const other = drive.toLowerCase() === "q:" ? "R:" : "Q:";
+
+    it.each([drive, drive.toLowerCase()])("%s holds what is on it", (dir) => {
+      const resolve = localLinkResolver([dir])!;
+      expect(resolve(path.join(ws, "a.txt"), newLinkWalk())).toEqual({
+        path: path.join(ws, "a.txt"),
+        withinWorkspace: true,
+      });
+      expect(resolve(`${other}\\x.txt`, newLinkWalk())?.withinWorkspace).toBe(
+        false,
+      );
+    });
+
+    it("joins a relative path to the drive, not to the process's folder", () => {
+      const answer = localLinkResolver([drive])!("no-such.txt", newLinkWalk());
+      expect(answer?.path.toLowerCase()).toBe(
+        `${drive}\\no-such.txt`.toLowerCase(),
+      );
+      expect(answer?.withinWorkspace).toBe(true);
+    });
+
+    it("holds what is on it as a second folder", () => {
+      const resolve = localLinkResolver([outside, drive])!;
+      const answer = resolve(path.join(ws, "a.txt"), newLinkWalk());
+      expect(answer?.withinWorkspace).toBe(true);
+    });
+
+    it("an MCP path on another drive asks, and one on the drive does not", () => {
+      const ask = (filePath: string) =>
+        deputyCallHit({
+          toolName: "mcp__files__open",
+          parsedArgs: { path: filePath },
+          mcp: true,
+          cwd: drive,
+          workspaceDirs: [drive],
+          resolvePath: localLinkResolver([drive]),
+        });
+      expect(ask(`${other}\\x.txt`)?.path).toContain("outside the workspace");
+      expect(ask(path.join(ws, "a.txt"))).toBeUndefined();
+    });
+  },
+);

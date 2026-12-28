@@ -119,6 +119,15 @@ function inside(child: string, root: string): boolean {
 const LOCAL_ADMIN_SHARE =
   /^[\\/]{2}(?:localhost|127\.0\.0\.1)[\\/]([a-zA-Z])\$(?:[\\/]|$)/i;
 
+/**
+ * A workspace folder written as a drive alone (`D:`) is the drive. Node reads
+ * it as the folder the process is in on that drive.
+ */
+const wholeDrive = (dir: string) =>
+  process.platform === "win32" && /^[a-zA-Z]:$/.test(dir.trim())
+    ? `${dir.trim()}\\`
+    : dir;
+
 /** What `followedPath` found: the answer for a tool, and the path itself. */
 interface Followed {
   real: RealPath;
@@ -134,11 +143,12 @@ interface Followed {
  */
 function followedPath(
   raw: string,
-  cwd: string,
+  folder: string,
   home: string,
   otherRoots: readonly string[],
   walk: LinkWalk,
 ): Followed | undefined {
+  const cwd = wholeDrive(folder);
   const text = raw.trim();
   if (!text) return undefined;
   let candidate = text;
@@ -162,7 +172,7 @@ function followedPath(
   // Each folder has its own trail: one cut short is not remembered, the rest are.
   const roots = [cwd, ...otherRoots].map((r) => {
     const rootTrail: Trail = {};
-    const root = real(nodePath.resolve(r), walk, rootTrail);
+    const root = real(nodePath.resolve(wholeDrive(r)), walk, rootTrail);
     return rootTrail.cut ? undefined : root;
   });
   const toTheEnd = !walk.spent && !trail.cut;
