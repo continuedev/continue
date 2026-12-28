@@ -77,6 +77,8 @@ export function deputyCallHit(
     mayMove: input.mcp,
     roots: input.workspaceDirs,
     globalDirs: globalDirsFor(home),
+    // With the network check off a UNC path is still somewhere: it asks when that is outside the workspace.
+    off: on("protect-network-paths") ? [] : (["network"] as const),
   };
   const walk = newLinkWalk();
   for (const raw of paths) {
@@ -104,7 +106,6 @@ export function deputyCallHit(
           : undefined,
       });
     if (!hit) continue;
-    if (hit.why === "network" && !on("protect-network-paths")) continue;
     if ((hit.why === "device" || hit.why === "alias") && !on("ask-odd-paths")) {
       continue;
     }

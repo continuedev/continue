@@ -574,6 +574,32 @@ describe("a UNC path to this computer", () => {
     },
   );
 
+  it.skipIf(!windows).each(elsewhere)(
+    "asks as outside the workspace with the network check off: %s",
+    (raw) => {
+      const approval = off("protect-network-paths");
+      const hit = deputyCallHit({ ...input(raw), approval });
+      expect(hit?.kind).toBe("file-deputy");
+      expect(hit?.path).toContain("outside the workspace");
+    },
+  );
+
+  it.skipIf(!windows).each(inside)(
+    "does not ask inside the workspace with the network check off: %s",
+    (raw) => {
+      const approval = off("protect-network-paths");
+      expect(deputyCallHit({ ...input(raw), approval })).toBeUndefined();
+    },
+  );
+
+  it.each(elsewhere)(
+    "is allowed with the network and outside-paths checks off: %s",
+    (raw) => {
+      const approval = off("protect-network-paths", "ask-outside-paths");
+      expect(deputyCallHit({ ...input(raw), approval })).toBeUndefined();
+    },
+  );
+
   it("does not throw with every check off", () => {
     const approval = off(
       "ask-outside-paths",

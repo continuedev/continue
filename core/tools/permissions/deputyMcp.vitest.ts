@@ -439,6 +439,93 @@ describe("a link followed for an MCP path", () => {
   });
 });
 
+describe("a network path with the network check off", () => {
+  const WS = "D:\\work\\shop";
+  const netOff = { builtin: { "protect-network-paths": false } };
+  const bothOff = {
+    builtin: { "protect-network-paths": false, "ask-outside-paths": false },
+  };
+  const open = (path: string, over: Partial<DeputyCallInput> = {}) =>
+    deputyCallHit({
+      toolName: "mcp__files__open",
+      parsedArgs: { path },
+      cwd: WS,
+      workspaceDirs: [WS],
+      home: "C:\\Users\\dev",
+      flavor: "win32",
+      mcp: true,
+      approval: netOff,
+      ...over,
+    });
+  // What realPath.ts answers for the admin share of this computer
+  const resolvePath = (raw: string) =>
+    /shop/i.test(raw)
+      ? { path: `${WS}\\a.txt`, withinWorkspace: true }
+      : { path: "D:\\x", withinWorkspace: false };
+
+  it.each([
+    "\\\\localhost\\D$\\x",
+    "\\\\127.0.0.1\\D$\\x",
+    "//localhost/D$/work/shop/../../x",
+    "\\\\server\\share\\x",
+  ])("asks when the resolver places %s outside the workspace", (path) => {
+    const hit = open(path, { resolvePath });
+    expect(hit?.kind).toBe("file-deputy");
+    expect(hit?.path).toContain("outside the workspace");
+  });
+
+  it.each([
+    "\\\\localhost\\D$\\x",
+    "\\\\localhost\\D$\\work\\shop\\..\\..\\x",
+    "\\\\server\\share\\x",
+    "//server/share/x",
+    "\\\\?\\C:\\Windows\\win.ini",
+    "file://server/share/x",
+  ])("asks for %s outside the workspace when only its text is read", (path) => {
+    expect(open(path)?.path).toContain("outside the workspace");
+  });
+
+  it.each([
+    "\\\\localhost\\D$\\work\\shop\\a.txt",
+    "\\\\127.0.0.1\\d$\\work\\shop\\a.txt",
+    "\\\\?\\D:\\work\\shop\\a.txt",
+  ])("stays quiet for %s, which is inside the workspace", (path) => {
+    expect(open(path)).toBeUndefined();
+    expect(open(path, { resolvePath })).toBeUndefined();
+  });
+
+  it("stays quiet in a workspace that is itself on a share", () => {
+    const share = "\\\\server\\share\\proj";
+    const over = { cwd: share, workspaceDirs: [share] };
+    expect(open(`${share}\\a.txt`, over)).toBeUndefined();
+    expect(open("file://server/share/proj/a.txt", over)).toBeUndefined();
+    for (const path of [
+      "\\\\server\\share\\other\\a.txt",
+      "file://server/share/other/a.txt",
+      "file://server/share/proj/%2e%2e/a.txt",
+    ]) {
+      expect(open(path, over)?.path).toContain("outside the workspace");
+    }
+  });
+
+  it("is still a network path while the network check is on", () => {
+    const approval = { builtin: { "ask-outside-paths": false } };
+    for (const path of ["\\\\localhost\\D$\\x", "\\\\server\\share\\x"]) {
+      expect(open(path, { resolvePath, approval })?.path).toContain("network");
+      expect(open(path, { resolvePath, approval: undefined })?.path).toContain(
+        "network",
+      );
+    }
+  });
+
+  it("is allowed only with the outside-paths check off as well", () => {
+    for (const path of ["\\\\localhost\\D$\\x", "\\\\server\\share\\x"]) {
+      expect(open(path, { resolvePath, approval: bothOff })).toBeUndefined();
+      expect(open(path, { approval: bothOff })).toBeUndefined();
+    }
+  });
+});
+
 describe("a multi-root workspace", () => {
   const roots = [CWD, "/home/dev/lib"];
   const grep = (path: string, workspaceDirs?: string[]) =>

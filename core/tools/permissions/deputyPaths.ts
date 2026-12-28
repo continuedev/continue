@@ -64,6 +64,8 @@ export interface DeputyInput {
   withinWorkspace?: boolean;
   /** Normalised global product folders (selfProtect.globalDirsFor). */
   globalDirs?: readonly string[];
+  /** Spelling reasons whose check is switched off: the path is then judged by where it is. */
+  off?: readonly DeputyKind[];
 }
 
 /** The host's flavor, for the one place that must pick one. */
@@ -90,6 +92,18 @@ function fileUriHost(p: string): string | undefined {
   const m = /^file:\/\/([^/]*)/i.exec(p);
   if (!m) return undefined;
   return m[1] === "" || /^localhost$/i.test(m[1]) ? undefined : m[1];
+}
+
+/** A file URI on another host as the UNC path it names (`file://host/share/x` is `//host/share/x`). */
+function uncOfFileUri(p: string): string {
+  if (!fileUriHost(p.trim())) return p;
+  const unc = p.trim().replace(/^file:/i, "");
+  try {
+    return decodeURIComponent(unc);
+  } catch {
+    // Not valid percent-encoding: judge it as written.
+    return unc;
+  }
 }
 
 /** A local file URI's path (`file:///C:/x` is `C:/x`); anything else as written. */
@@ -258,11 +272,13 @@ export function deputyPathHit(input: DeputyInput): DeputyHit | undefined {
     spelled?.shortName &&
     !canonical.unresolved &&
     askedInPlace(raw, home, input.cwd, input.mayMove);
-  if (spelled && !expanded) {
+  if (spelled && !expanded && !input.off?.includes(spelled.why)) {
     return { kind: "file-deputy", why: spelled.why, path: spelled.text };
   }
+  // Reached with a host only when the network check is off: placed as the share it names
+  const placed = uncOfFileUri(raw);
   const normalized = canonicalProtectedPath(
-    input.resolved ?? raw,
+    input.resolved ?? placed,
     home,
     input.cwd,
   ).path;
@@ -291,7 +307,7 @@ export function deputyPathHit(input: DeputyInput): DeputyHit | undefined {
     input.withinWorkspace === false ||
     (input.withinWorkspace === undefined &&
       input.cwd !== undefined &&
-      outsideLexically(raw, home, input.cwd, flavor, input.roots));
+      outsideLexically(placed, home, input.cwd, flavor, input.roots));
   return outside
     ? {
         kind: "file-deputy",
