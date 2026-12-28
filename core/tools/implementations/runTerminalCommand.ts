@@ -5,8 +5,9 @@ import os from "node:os";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
 
 // Default timeout for terminal commands (30 seconds)
-// 長時間化やすいコマンド(ビルド・テストスイート等)は timeoutSeconds で LLM が延長する
-const DEFAULT_TOOL_TIMEOUT_MS = 30_000;
+// 既定超の timeoutSeconds は「完走を待たない」合図としてバックグラウンド実行になる
+// (長時間コマンドの完了までエージェントをブロックしないため)
+const DEFAULT_TOOL_TIMEOUT_SECONDS = 30;
 
 // timeoutSeconds で LLM が指定できる範囲(秒)
 const MIN_TIMEOUT_SECONDS = 1;
@@ -155,16 +156,12 @@ function getOptionalNumberArg(
   return Math.floor(num);
 }
 
-function getTimeoutMs(args: Record<string, unknown>): number {
+function getTimeoutSeconds(args: Record<string, unknown>): number {
   const seconds = getOptionalNumberArg(args, "timeoutSeconds");
   if (seconds === undefined) {
-    return DEFAULT_TOOL_TIMEOUT_MS;
+    return DEFAULT_TOOL_TIMEOUT_SECONDS;
   }
-  const clamped = Math.min(
-    Math.max(seconds, MIN_TIMEOUT_SECONDS),
-    MAX_TIMEOUT_SECONDS,
-  );
-  return clamped * 1_000;
+  return Math.min(Math.max(seconds, MIN_TIMEOUT_SECONDS), MAX_TIMEOUT_SECONDS);
 }
 
 /** 表示用の時間表記（60秒以上で分数割切なら「N分」、それ以外は「N秒」） */
@@ -309,10 +306,17 @@ const LOCAL_ONLY = ["", "local"];
 
 export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
   const command = getStringArg(args, "command");
-  // 既定は待機しない。完了まで待つ側が waitForCompletion: true を明示する
-  const waitForCompletion = getBooleanArg(args, "waitForCompletion") ?? false;
+  const timeoutSeconds = getTimeoutSeconds(args);
+  // 既定(30秒)を超える timeoutSeconds 指定は「完走を待つ必要のない長いコマンド」
+  // の意図とみなし、待機せずバックグラウンド実行にする。完走時の出力と status は
+  // partial output で toolCallStates.output に書き戻され、次ターンの tool メッセージ
+  // に載るため、追加の取り出しは不要。
+  // スキーマからは waitForCompletion を外したが、明示指定は引き続き尊重する。
+  const waitForCompletion =
+    getBooleanArg(args, "waitForCompletion") ??
+    timeoutSeconds <= DEFAULT_TOOL_TIMEOUT_SECONDS;
 
-  const timeoutMs = getTimeoutMs(args);
+  const timeoutMs = timeoutSeconds * 1_000;
   const timeoutMsg = `\n[タイムアウト: ${formatDuration(timeoutMs)}経過しました]\n`;
   const includeRegex = compileIncludePattern(args?.includePattern);
   const tailLines = getOptionalNumberArg(args, "tailLines");

@@ -705,6 +705,50 @@ describe("runTerminalCommandImpl", () => {
     }, 12_000);
   });
 
+  describe("waitForCompletion derived from timeoutSeconds", () => {
+    it("waits by default when timeoutSeconds is omitted", async () => {
+      const command = `node -e "setTimeout(() => console.log('waited'), 300)"`;
+      const result = await runTerminalCommandImpl(
+        { command },
+        createMockExtras(),
+      );
+
+      expect(result[0].content).toContain("waited");
+      expect(result[0].status).toBe("実行完了");
+    }, 15_000);
+
+    it("backgrounds without waiting when timeoutSeconds exceeds the default", async () => {
+      const command = `node -e "setTimeout(() => console.log('later'), 3000)"`;
+      const mockOutputFn = vi.fn();
+      const extras = createMockExtras({ onPartialOutput: mockOutputFn });
+
+      const result = await runTerminalCommandImpl(
+        { command, timeoutSeconds: 40 },
+        extras,
+      );
+
+      // 待機せず即解決し、完了待機の status を返す
+      expect(result[0].status).toBe("コマンドはバックグラウンドで実行中……");
+
+      // 完走後の出力は partial output で toolCallStates.output に書き戻る。
+      // これが次ターンの tool メッセージに載るため、取り出しの追加ターンは不要。
+      const items = await waitForPartialItems(mockOutputFn, (collected) =>
+        collected.some((item) => item.content.includes("later")),
+      );
+      expect(items.some((item) => item.content.includes("later"))).toBe(true);
+    }, 20_000);
+
+    it("honors an explicit waitForCompletion: false with the default timeout", async () => {
+      const command = `node -e "setTimeout(() => console.log('detached'), 300)"`;
+      const result = await runTerminalCommandImpl(
+        { command, waitForCompletion: false },
+        createMockExtras(),
+      );
+
+      expect(result[0].status).toBe("コマンドはバックグラウンドで実行中……");
+    }, 15_000);
+  });
+
   describe("cwd handling", () => {
     describe("workspace directory handling", () => {
       it("should use file:// URI when available", async () => {

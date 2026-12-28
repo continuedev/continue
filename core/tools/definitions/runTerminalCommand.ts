@@ -52,7 +52,8 @@ export const runTerminalCommandTool: Tool = {
         },
         timeoutSeconds: {
           type: "number",
-          description: "タイムアウト秒数(デフォルト30)。",
+          description:
+            "待機する上限秒数(既定30)。30秒超で指定するとバックグラウンド実行となります。",
         },
         //workingDir: {
         //  type: "string",
@@ -73,10 +74,11 @@ export const runTerminalCommandTool: Tool = {
         //  description:
         //    "返り値出力の最大バイト数(デフォルト8192)。超過時は末尾を保持し先頭を切り捨てます。",
         //},
-        waitForCompletion: {
-          type: "boolean",
-          description: "完了まで待機(デフォルトはfalse)。",
-        },
+        //waitForCompletion: {
+        //  type: "boolean",
+        //  description:
+        //    "完了まで待機(既定は timeoutSeconds が30秒以下なら true、超なら false)。",
+        //},
       },
     },
   },
@@ -91,7 +93,7 @@ export const runTerminalCommandTool: Tool = {
     );
   },
   systemMessageDescription: {
-    prefix: `端末コマンドを実行するには、${BuiltInToolNames.RunTerminalCommand} ツールを使用してください。\n${RUN_COMMAND_NOTES}\nタイムアウト(既定30秒)は timeoutSeconds で調整してください。\n例えば、git log を表示するには、次のように応答できます:`,
+    prefix: `端末コマンドを実行するには、${BuiltInToolNames.RunTerminalCommand} ツールを使用してください。\n${RUN_COMMAND_NOTES}\ntimeoutSeconds(既定30秒)で調整してください。30秒超の指定はバックグラウンド実行となります。\n例えば、git log を表示するには、次のように応答できます:`,
     exampleArgs: [["command", "git log"]],
   },
 };
