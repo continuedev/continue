@@ -99,7 +99,11 @@ export default function StepContainer(props: StepContainerProps) {
             content={props.item.reasoning.text}
             index={props.index}
             prevItem={props.index > 0 ? props.item : null}
-            inProgress={!props.item.reasoning?.endAt}
+            // Only the reply streaming now thinks: a saved turn without an
+            // end time is finished, not live
+            inProgress={
+              !props.item.reasoning?.endAt && props.isLast && isStreaming
+            }
             startAt={props.item.reasoning.startAt}
             endAt={props.item.reasoning.endAt}
             isLatest={isLatestThoughtHere}

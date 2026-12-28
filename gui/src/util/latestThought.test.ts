@@ -35,6 +35,15 @@ describe("isLatestThought", () => {
     ).toBe(false);
   });
 
+  it("counts a thinking message as a thought", () => {
+    const thinking = { message: { role: "thinking" } };
+    const tool = { message: { role: "tool" } };
+    const history = [user, thinking, reply, tool, thinking, reply];
+    expect(isLatestThought(history, 1)).toBe(false);
+    expect(isLatestThought(history, 4)).toBe(true);
+    expect(isLatestThought([...history, user], 4)).toBe(false);
+  });
+
   it("ignores a later item whose thought is blank", () => {
     expect(isLatestThought([user, thought("a"), thought("  ")], 1)).toBe(true);
   });

@@ -3440,8 +3440,16 @@ export interface ContinueUIConfig {
   dedupFileReads?: boolean;
   /** The first-run overview on Settings > Permissions was dismissed. Never shown again. */
   permissionsIntroDismissed?: boolean;
-  /** Leave the model's thinking open after the answer starts, instead of folding it to "Thought for Ns". Default false. */
+  /**
+   * Older form of `thinkingDisplay: "expanded"`: leave every block of the model's thinking open. Read only when
+   * `thinkingDisplay` is unset; Settings writes both. Default false.
+   */
   keepThinkingExpanded?: boolean;
+  /**
+   * How the chat shows the model's thinking (core/util/thinkingDisplay.ts): `live` (default) streams it open and folds
+   * it to "Thought for Ns" once the next thought or the person's next message replaces it, `collapsed` keeps it folded, `expanded` keeps it open.
+   */
+  thinkingDisplay?: "live" | "collapsed" | "expanded";
   /** Show the time beside each message and tool call in the chat, with the full date on hover. Default true. */
   showMessageTimes?: boolean;
   /** Show a notice in the IDE window when a tool call waits for approval and the chat panel is hidden. Default true. */

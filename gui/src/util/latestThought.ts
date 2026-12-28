@@ -14,8 +14,12 @@ interface HistoryEntry {
   reasoning?: { text?: string };
 }
 
+/**
+ * A thought is a `thinking` message (what a provider sends beside the
+ * answer) or an assistant item whose reasoning came from `<think>` tags.
+ */
 function hasThought(item: HistoryEntry | undefined): boolean {
-  return !!item?.reasoning?.text?.trim();
+  return item?.message.role === "thinking" || !!item?.reasoning?.text?.trim();
 }
 
 export function isLatestThought(

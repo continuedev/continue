@@ -103,6 +103,7 @@ import { resolveEditorContent } from "../../components/mainInput/TipTapEditor/ut
 import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
 import { RootState } from "../../redux/store";
 import { interruptStream } from "../../redux/thunks/cancelStream";
+import { isLatestThought } from "../../util/latestThought";
 import { getLocalStorage, setLocalStorage } from "../../util/localStorage";
 import {
   currentWorkspaceDirs,
@@ -587,6 +588,7 @@ export function Chat() {
               prevItem={index > 0 ? history[index - 1] : null}
               inProgress={thinkingInProgress}
               signature={message.signature}
+              isLatest={isLatestThought(history, index)}
             />
           </div>
         );
