@@ -1,0 +1,46 @@
+---
+title: "SuperToken"
+description: "Configure SuperToken with Continue to access a hosted model catalog through one prepaid API key"
+---
+
+[SuperToken](https://supertoken.id) is a prepaid AI API service: one API key reaches a hosted model catalog through an OpenAI-compatible endpoint, paid with prepaid quota packages instead of per-token billing or a subscription.
+
+You can get an API key by signing in at [supertoken.id](https://supertoken.id), buying a quota package, and creating a key from the dashboard. The website and signup live at supertoken.id; the API origin is `https://std.ai.id/v1`.
+
+## Available Models
+
+Available models can be found on the [SuperToken models page](https://supertoken.id/models). Model IDs keep SuperToken's `st/` prefix exactly as the API expects them, and availability depends on your package.
+
+## Chat Model
+
+<Tabs>
+  <Tab title="YAML">
+  ```yaml title="config.yaml"
+  name: My Config
+  version: 0.0.1
+  schema: v1
+
+  models:
+    - name: GLM-5.3-Flash
+      provider: supertoken
+      model: st/GLM-5.3-Flash
+      apiKey: <YOUR_SUPERTOKEN_API_KEY>
+  ```
+  </Tab>
+  <Tab title="JSON">
+  ```json title="config.json"
+  {
+    "models": [
+      {
+        "title": "GLM-5.3-Flash",
+        "provider": "supertoken",
+        "model": "st/GLM-5.3-Flash",
+        "apiKey": "<YOUR_SUPERTOKEN_API_KEY>"
+      }
+    ]
+  }
+  ```
+  </Tab>
+</Tabs>
+
+Other models available on every paid plan include `st/deepseek-v4.1-flash`, `st/MiniMaxAI/MiniMax-M2.7`, `st/qwen/qwen-3.8-27b`, and `st/gpt-6-luna`.
