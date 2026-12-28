@@ -122,7 +122,7 @@ jobs:
           merge-multiple: true
 
       - name: Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           tag_name: ${{ github.ref_name }}
           files: |
@@ -224,7 +224,7 @@ jobs:
           echo "NEW_VERSION=$VERSION" >> $GITHUB_ENV
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
         with:
           # Falls back to GITHUB_TOKEN (requires "Allow GitHub Actions to create
           # pull requests" in repo settings) when no PAT is configured.

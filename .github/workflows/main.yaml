@@ -276,7 +276,7 @@ jobs:
           echo "name=Continuous $version" >> "$GITHUB_OUTPUT"
 
       - name: Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           tag_name: ${{ steps.notes.outputs.tag }}
           # A new tag is created at the commit that was built.
