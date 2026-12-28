@@ -1,7 +1,11 @@
 import * as posix from "node:path/posix";
 import { BuiltInToolNames } from "../../builtIn";
 import { hostTrusted } from "../askProtections";
-import { commandCandidateSet } from "../candidates";
+import {
+  commandCandidateSet,
+  printedWords,
+  xargsCommands,
+} from "../candidates";
 import { anyGate, programGate, TOO_LARGE } from "../candidateStore";
 import { effectsOfCommand } from "../commandSpecs";
 import {
@@ -176,6 +180,8 @@ function firstInstructionWrite(
 /**
  * A script's writes read in order from `start`, following each `cd`, and into
  * the scripts a part hands to a nested shell, which start where it stands.
+ * The parts are read one at a time, so what `echo` pipes to `xargs` is joined
+ * here: the candidates that join it belong to no folder.
  */
 function scriptInstructionWrite(
   script: string[],
@@ -189,7 +195,11 @@ function scriptInstructionWrite(
     ? script.flatMap((p) => p.split(/(?<!\$)\{|\}/).filter((x) => x.trim()))
     : script;
   let folder = start;
+  let printed: string[] | undefined;
   for (const part of parts) {
+    const piped = folder
+      ? xargsCommands(part, (printed ??= printedWords(parts)))
+      : [];
     const read = folder
       ? commandCandidateSet(part, shell, WRITE_GATE)
       : undefined;
@@ -200,6 +210,7 @@ function scriptInstructionWrite(
         ...(read
           ? simpleCandidates(read.list).flatMap((c) => changedPaths(c, shell))
           : []),
+        ...simpleCandidates(piped).flatMap((c) => changedPaths(c, shell)),
       ],
       folder,
     );
