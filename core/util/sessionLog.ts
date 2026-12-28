@@ -36,7 +36,12 @@ import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import type { Session, SessionDelta, SessionSaveResult } from "../index.js";
+import type {
+  ChatHistoryItem,
+  Session,
+  SessionDelta,
+  SessionSaveResult,
+} from "../index.js";
 
 export type { SessionDelta, SessionSaveResult };
 
@@ -50,6 +55,7 @@ import {
   type EncodeContext,
   rememberToolOutputs,
 } from "./sessionBlobs.js";
+import { slimItem } from "./slimHistory.js";
 
 export const SESSION_LOG_FORMAT = "continuous-session";
 export const SESSION_LOG_VERSION = 1;
@@ -348,8 +354,16 @@ function headerLine(sessionId: string): string {
   });
 }
 
+/**
+ * An item is compared as the session keeps it (slimHistory.ts). A line
+ * written before finished calls lost their tool definition equals the same
+ * item without it, so a file with such lines is not taken for another
+ * conversation when it is read again beside a window that loaded it slim.
+ */
 function itemHash(item: unknown): string {
-  return createHash("sha1").update(JSON.stringify(item)).digest("hex");
+  return createHash("sha1")
+    .update(JSON.stringify(slimItem(item as ChatHistoryItem)))
+    .digest("hex");
 }
 
 function roleOf(item: unknown): string {
