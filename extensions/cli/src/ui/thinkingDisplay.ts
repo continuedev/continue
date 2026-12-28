@@ -1,4 +1,5 @@
 import { GlobalContext } from "core/util/GlobalContext.js";
+import { resolveThinkingDisplay } from "core/util/thinkingDisplay.js";
 
 /**
  * How the terminal UI shows the model's reasoning:
@@ -8,8 +9,11 @@ import { GlobalContext } from "core/util/GlobalContext.js";
  * - `hide`: not shown at all (it is still kept with the session).
  *
  * Set with `--thinking <mode>`, the `CONTINUE_CLI_THINKING` variable, or
- * `/thinking <mode>` in a session; without any, the shared **Keep Thinking
- * Expanded** setting (`ui.keepThinkingExpanded`, the IDE's) means `expanded`.
+ * `/thinking <mode>` in a session; without any, the IDE's shared **Thinking
+ * Display** setting decides: `expanded` there (or the older
+ * `keepThinkingExpanded: true`) means `expanded` here, and `live` and
+ * `collapsed` mean `fold`, since the terminal already folds the reasoning
+ * once the answer starts.
  */
 export type ThinkingDisplay = "fold" | "expanded" | "hide";
 
@@ -34,7 +38,8 @@ export function parseThinkingDisplay(
 function sharedKeepExpanded(): boolean {
   try {
     return (
-      new GlobalContext().get("sharedConfig")?.keepThinkingExpanded === true
+      resolveThinkingDisplay(new GlobalContext().get("sharedConfig")) ===
+      "expanded"
     );
   } catch {
     return false;

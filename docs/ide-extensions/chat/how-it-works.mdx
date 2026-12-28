@@ -102,7 +102,17 @@ A small line under each reply names the model that answered and the reasoning th
 
 ## The model's thinking
 
-When the model thinks before it answers, its thinking streams into a block above the reply, open while it thinks. When the answer or a tool call starts, the block folds to one line, "Thought for 4.2s"; click it to read the thinking again. Turn on **Keep Thinking Expanded** in Settings > User (off by default) to leave every block open. With **Format Markdown** off, the thinking is still shown in its block.
+When the model thinks before it answers, its thinking streams into a block above the reply, open while it thinks, with the newest lines in view; scroll up inside the block to read earlier lines, and it stops following until you scroll back to the bottom. The block stays open while it is the latest thought. When the next thought or your next message replaces it, it folds to one line, "Thought for 4.2s" and the first words of the thinking; click it, or press Enter or Space on it, to read the thinking again. Older thoughts stay folded, so only the latest one is open by itself. With **Format Markdown** off, the thinking is still shown in its block.
+
+**Thinking Display** in Settings > User chooses how the blocks behave:
+
+| Choice | While the model thinks | While it is the latest thought | After something newer |
+| --- | --- | --- | --- |
+| Live, then fold (default) | Open, newest lines in view | Open | Folded to one line |
+| Always folded | One line, "Thinking..." | Folded to one line | Folded to one line |
+| Always expanded | Open, newest lines in view | Open | Stays open |
+
+Opening or closing a block yourself always wins for that block, until you switch to another chat. The setting is `ui.thinkingDisplay` (`live`, `collapsed` or `expanded`); the older **Keep Thinking Expanded** switch (`ui.keepThinkingExpanded: true`) still counts as `expanded` when `thinkingDisplay` is not set. A screen reader is not read the thinking as it streams; it hears "Thought for 4.2s" once when the thinking ends.
 
 The thinking shows only when the server returns it: as `reasoning_content` or `reasoning` beside the answer, or inside `<think>` tags in the answer. A reply that starts without `<think>` but closes with `</think>` (the chat template opened the block in the prompt) is split the same way. To get the thinking controls next to the model selector for a model Continuous does not recognise, set `reasoning: true` under its `defaultCompletionOptions`. For a local server, see [Thinking on a local server](/customize/model-providers/more/local-servers#thinking-on-a-local-server).
 

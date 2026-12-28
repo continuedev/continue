@@ -1,6 +1,7 @@
+import { GlobalContext } from "core/util/GlobalContext.js";
 import { render } from "ink-testing-library";
 import React from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatHistoryItem } from "../../../../../core/index.js";
 import { handleSlashCommands } from "../../slashCommands.js";
@@ -30,6 +31,7 @@ const reply = (extra: Partial<ChatHistoryItem> = {}): ChatHistoryItem =>
 
 afterEach(() => {
   setThinkingDisplay("fold");
+  vi.restoreAllMocks();
 });
 
 describe("the reasoning in the terminal UI", () => {
@@ -121,6 +123,22 @@ describe("the thinking display setting", () => {
     expect(() => initThinkingDisplay("loud", {})).toThrow(/--thinking/);
     expect(parseThinkingDisplay("off")).toBe("hide");
     expect(parseThinkingDisplay("nope")).toBeUndefined();
+  });
+
+  it("follows the IDE's Thinking Display setting when nothing else is set", () => {
+    const shared = vi.spyOn(GlobalContext.prototype, "get");
+    shared.mockReturnValue({ thinkingDisplay: "expanded" });
+    expect(initThinkingDisplay(undefined, {})).toBe("expanded");
+    shared.mockReturnValue({ thinkingDisplay: "collapsed" });
+    expect(initThinkingDisplay(undefined, {})).toBe("fold");
+    // The older boolean still counts when the new setting is unset
+    shared.mockReturnValue({ keepThinkingExpanded: true });
+    expect(initThinkingDisplay(undefined, {})).toBe("expanded");
+    shared.mockReturnValue({
+      thinkingDisplay: "live",
+      keepThinkingExpanded: true,
+    });
+    expect(initThinkingDisplay(undefined, {})).toBe("fold");
   });
 
   it("is changed by /thinking", async () => {
