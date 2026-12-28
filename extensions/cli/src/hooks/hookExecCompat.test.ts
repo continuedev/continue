@@ -203,6 +203,34 @@ describe("command hooks, Claude Code compatibility", () => {
     );
   });
 
+  it("takes the first word that is not an option as the script of an sh -c", () => {
+    const dir = "C:\\Users\\me\\proj";
+    const line = (command: string) =>
+      commandInvocation(hook({ command }), true, undefined, dir).args.at(-1);
+    // bash reads options after -c too, and -o takes the word after it.
+    for (const command of [
+      'bash -c -e "ls ${CLAUDE_PROJECT_DIR}"',
+      'bash -c -o pipefail "ls ${CLAUDE_PROJECT_DIR} | cat"',
+      'bash -c -- "ls ${CLAUDE_PROJECT_DIR}"',
+      'bash -c +e -x "ls ${CLAUDE_PROJECT_DIR}"',
+      'bash -co pipefail "ls ${CLAUDE_PROJECT_DIR} | cat"',
+    ]) {
+      expect(line(command)).toBe(`"${command}"`);
+    }
+    // After the script the line is filled as before.
+    expect(
+      line(
+        'bash -c -e "ls ${CLAUDE_PROJECT_DIR}" && node "${CLAUDE_PROJECT_DIR}/a.js"',
+      ),
+    ).toBe(`"bash -c -e "ls \${CLAUDE_PROJECT_DIR}" && node "${dir}/a.js""`);
+    // The file an option names is not the script.
+    expect(
+      line(
+        'bash --rcfile "${CLAUDE_PROJECT_DIR}/rc" -c "ls ${CLAUDE_PROJECT_DIR}"',
+      ),
+    ).toBe(`"bash --rcfile "${dir}/rc" -c "ls \${CLAUDE_PROJECT_DIR}""`);
+  });
+
   const gitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
   it.runIf(process.platform === "win32" && fs.existsSync(gitBash))(
     "runs a bash -c line that names the project folder",
@@ -211,10 +239,12 @@ describe("command hooks, Claude Code compatibility", () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hookbash-"));
       try {
         fs.writeFileSync(path.join(dir, "x.sh"), "echo ran-it\n");
-        const command = `"${gitBash}" -c "sh \${CLAUDE_PROJECT_DIR}/x.sh"`;
-        const res = (await run(dir, hook({ command }))).results[0];
-        expect(res.stderr).toBe("");
-        expect(res.stdout.trim()).toBe("ran-it");
+        for (const options of ["-c", "-c -e", "-c -o pipefail"]) {
+          const command = `"${gitBash}" ${options} "sh \${CLAUDE_PROJECT_DIR}/x.sh"`;
+          const res = (await run(dir, hook({ command }))).results[0];
+          expect(res.stderr).toBe("");
+          expect(res.stdout.trim()).toBe("ran-it");
+        }
       } finally {
         fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
       }

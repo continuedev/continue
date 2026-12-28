@@ -44,15 +44,14 @@ function fillProjectDir(text: string, projectDir: string | undefined): string {
   return text.replace(PROJECT_DIR_PLACEHOLDER, () => projectDir);
 }
 
-/**
- * `sh` or `bash` up to its `-c`: what follows is a script for that shell. The
- * `c` can stand anywhere in a group of options, as in `-ec` or `-ce`.
- */
-const POSIX_SHELL_SCRIPT =
-  /(?<![\w.-])(?:ba|da|z)?sh(?:\.exe)?"?(?:\s+-[\w-]+(?:\s+(?:pipefail|errexit|nounset))?)*?\s+-[A-Za-z]*c[A-Za-z]*(?=\s)/i;
+/** `sh` or `bash` as a program on the line, with or without its folder. */
+const POSIX_SHELL = /(?<![\w.-])(?:ba|da|z)?sh(?:\.exe)?"?(?=\s)/i;
 
 /** What ends a word that cmd.exe reads outside quotes. */
 const CMD_WORD_END = /[\s&|<>()]/;
+
+/** A bash option that takes the word after it. */
+const OPTION_WITH_WORD = /^--(?:rcfile|init-file)$/;
 
 /**
  * Where the script that starts at `from` ends: the one argument after `-c`.
@@ -80,6 +79,40 @@ function scriptEnd(line: string, from: number): number {
   return at;
 }
 
+/** Where the word that starts at `from` ends, quotes not considered. */
+function wordEnd(line: string, from: number): number {
+  let at = from;
+  while (at < line.length && !CMD_WORD_END.test(line[at])) at++;
+  return at;
+}
+
+/**
+ * Where the script for the shell whose options start at `from` starts, or
+ * undefined when the options have no `-c`. The script is the first word that
+ * is not an option: options can follow `-c` too, as in `bash -c -e "..."`.
+ * The `c` can stand anywhere in a group of options, as in `-ec` or `-ce`. An
+ * `o` in a group takes the word after it, as in `-o pipefail`, and so does
+ * `--rcfile`. `--` ends the options.
+ */
+function scriptStart(line: string, from: number): number | undefined {
+  let at = from;
+  let script = false;
+  for (;;) {
+    while (at < line.length && /\s/.test(line[at])) at++;
+    const end = wordEnd(line, at);
+    const word = line.slice(at, end);
+    if (word === "--" || word === "-") return script ? end : undefined;
+    if (!/^[-+]/.test(word)) return script ? at : undefined;
+    at = end;
+    if (OPTION_WITH_WORD.test(word)) {
+      at = scriptEnd(line, at);
+    } else if (/^[-+][A-Za-z]+$/.test(word)) {
+      if (word.startsWith("-") && word.includes("c")) script = true;
+      if (/o/i.test(word)) at = scriptEnd(line, at);
+    }
+  }
+}
+
 /**
  * A cmd.exe line with the project folder filled in, except in a script that
  * it hands to a POSIX shell. That shell reads a backslash as an escape and
@@ -90,13 +123,15 @@ function fillCmdLine(command: string, projectDir: string): string {
   let filled = "";
   let rest = command;
   for (;;) {
-    const shell = POSIX_SHELL_SCRIPT.exec(rest);
+    const shell = POSIX_SHELL.exec(rest);
     if (!shell) return filled + fillProjectDir(rest, projectDir);
-    const script = shell.index + shell[0].length;
-    const end = scriptEnd(rest, script);
+    const options = shell.index + shell[0].length;
+    const script = scriptStart(rest, options);
+    // No script: go on after the shell's name, where another shell may stand.
+    const end = script === undefined ? options : scriptEnd(rest, script);
     filled +=
-      fillProjectDir(rest.slice(0, script), projectDir) +
-      rest.slice(script, end);
+      fillProjectDir(rest.slice(0, script ?? options), projectDir) +
+      rest.slice(script ?? options, end);
     rest = rest.slice(end);
   }
 }
