@@ -187,10 +187,13 @@ function underWholeDrive(
   written: string,
   root: string,
   home: string,
+  keepNames: boolean,
 ): string | undefined {
-  const alone = canonicalProtectedPath(written, home).path;
+  const place = (p: string) =>
+    canonicalProtectedPath(p, home, undefined, keepNames).path;
+  const alone = place(written);
   if (comparable(alone)) return alone;
-  if (root === "/") return canonicalProtectedPath(`/${alone}`, home).path;
+  if (root === "/") return place(`/${alone}`);
   // A full path whose `..` cancel its own drive or home names no place on this drive
   if (/^(?:[a-zA-Z]:[\\/]|[\\/]|~|file:)/i.test(written.trim()))
     return undefined;
@@ -205,8 +208,10 @@ function outsideLexically(
   flavor: PathFlavor,
   others: readonly string[] = [],
 ): boolean {
+  // Where a path is: on POSIX `...`, `proj.` and `a:b` are names of their own.
+  const keepNames = flavor === "posix";
   const roots = [cwd, ...others].map(
-    (r) => canonicalProtectedPath(r, home).path,
+    (r) => canonicalProtectedPath(r, home, undefined, keepNames).path,
   );
   if (!comparable(roots[0])) return false;
   let written = raw.trim();
@@ -220,8 +225,8 @@ function outsideLexically(
     written = written.slice(2) || ".";
   }
   const target = isWholeDrive(roots[0])
-    ? underWholeDrive(written, roots[0], home)
-    : canonicalProtectedPath(written, home, cwd).path;
+    ? underWholeDrive(written, roots[0], home, keepNames)
+    : canonicalProtectedPath(written, home, cwd, keepNames).path;
   // Joined to a full folder, only a path whose `..` climb past the drive
   // itself stops being a full path, and that one has left the workspace.
   if (target === undefined || !comparable(target)) return true;

@@ -161,6 +161,50 @@ describe("deputyPathHit on POSIX paths", () => {
   ])("%s is an ordinary file name", (raw) => {
     expect(why(raw, "posix")).toBeUndefined();
   });
+
+  // Windows drops a trailing dot or space and reads `name:stream` as `name`.
+  // Here each is a folder of its own, so the path leaves the workspace.
+  it.each([
+    "../.../proj/x",
+    "../..../proj/x",
+    "../. /proj/x",
+    "../proj./x",
+    "../proj /x",
+    "../proj:x/y",
+    ".../../../other/x",
+    "/home/me/proj./a.ts",
+    "/home/me/.../proj/a.ts",
+    "~/proj./a.ts",
+    "file:///home/me/proj./a.ts",
+  ])("%s, whose odd name is its own folder, is outside", (raw) => {
+    expect(why(raw, "posix")).toBe("outside-workspace");
+  });
+
+  it.each([
+    ".../x",
+    "src/.../a.ts",
+    "a./b /c:d",
+    "readme.md.",
+    ".../../a.ts",
+    "..././../other/x",
+    "/home/me/proj/.../a.ts",
+    "~/proj/a.ts.",
+  ])("%s, an odd name under the workspace, is inside", (raw) => {
+    expect(why(raw, "posix")).toBeUndefined();
+  });
+
+  it("an odd name in a second workspace folder is compared as written", () => {
+    const hit = (raw: string) =>
+      deputyPathHit({
+        raw,
+        flavor: "posix",
+        home: POSIX_HOME,
+        cwd: POSIX_WS,
+        roots: [POSIX_WS, "/srv/data./set"],
+      })?.why;
+    expect(hit("/srv/data./set/a.csv")).toBeUndefined();
+    expect(hit("/srv/data/set/a.csv")).toBe("outside-workspace");
+  });
 });
 
 describe("deputyPathHit with the tool's own answer", () => {
