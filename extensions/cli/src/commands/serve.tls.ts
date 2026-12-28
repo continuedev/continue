@@ -9,6 +9,7 @@ import {
   type SecureVersion,
 } from "tls";
 
+import { t } from "../i18n.js";
 import { ServeConfigurationError } from "./serve.auth.js";
 
 /**
@@ -102,17 +103,27 @@ export function resolveServeTlsPaths(
 
   if (!certPath) {
     throw new ServeConfigurationError(
-      `Refusing to start: a TLS private key was given but no certificate. ` +
-        `Pass --tls-cert <path> (or set ${TLS_CERT_ENV_VAR}) next to --tls-key/${TLS_KEY_ENV_VAR}. ` +
-        `The server does not fall back to plain HTTP.`,
+      t(
+        `Refusing to start: a TLS private key was given but no certificate. ` +
+          `Pass --tls-cert <path> (or set ${TLS_CERT_ENV_VAR}) next to --tls-key/${TLS_KEY_ENV_VAR}. ` +
+          `The server does not fall back to plain HTTP.`,
+        `起動を拒否します: TLS 秘密鍵が指定されましたが証明書がありません。` +
+          `--tls-key/${TLS_KEY_ENV_VAR} に続けて --tls-cert <path> (または ${TLS_CERT_ENV_VAR}) を指定してください。` +
+          `サーバーが平文 HTTP へ降格することはありません。`,
+      ),
     );
   }
 
   if (!keyPath) {
     throw new ServeConfigurationError(
-      `Refusing to start: a TLS certificate was given but no private key. ` +
-        `Pass --tls-key <path> (or set ${TLS_KEY_ENV_VAR}) next to --tls-cert/${TLS_CERT_ENV_VAR}. ` +
-        `The server does not fall back to plain HTTP.`,
+      t(
+        `Refusing to start: a TLS certificate was given but no private key. ` +
+          `Pass --tls-key <path> (or set ${TLS_KEY_ENV_VAR}) next to --tls-cert/${TLS_CERT_ENV_VAR}. ` +
+          `The server does not fall back to plain HTTP.`,
+        `起動を拒否します: TLS 証明書が指定されましたが秘密鍵がありません。` +
+          `--tls-cert/${TLS_CERT_ENV_VAR} に続けて --tls-key <path> (または ${TLS_KEY_ENV_VAR}) を指定してください。` +
+          `サーバーが平文 HTTP へ降格することはありません。`,
+      ),
     );
   }
 
@@ -130,11 +141,18 @@ function readTlsFile(
     const code = getNodeErrorCode(error);
     const reason =
       code === "ENOENT"
-        ? "the file does not exist"
-        : `the file could not be read (${code ?? "unknown error"})`;
+        ? t("the file does not exist", "ファイルが存在しません")
+        : t(
+            `the file could not be read (${code ?? "unknown error"})`,
+            `ファイルを読み取れません (${code ?? "不明なエラー"})`,
+          );
     throw new ServeConfigurationError(
-      `Refusing to start: the TLS ${label} at "${filePath}" is unusable because ${reason}. ` +
-        `The server does not fall back to plain HTTP.`,
+      t(
+        `Refusing to start: the TLS ${label} at "${filePath}" is unusable because ${reason}. ` +
+          `The server does not fall back to plain HTTP.`,
+        `起動を拒否します: TLS の ${label === "certificate" ? "証明書" : "秘密鍵"} "${filePath}" は${reason}ため使用できません。` +
+          `サーバーが平文 HTTP へ降格することはありません。`,
+      ),
     );
   }
 }
@@ -166,8 +184,12 @@ function parseCertificateChain(fileBody: string): crypto.X509Certificate[] {
 
   if (blocks.length === 0) {
     throw new ServeConfigurationError(
-      `Refusing to start: the TLS certificate file holds no PEM certificate ` +
-        `(expected a "-----BEGIN CERTIFICATE-----" block).`,
+      t(
+        `Refusing to start: the TLS certificate file holds no PEM certificate ` +
+          `(expected a "-----BEGIN CERTIFICATE-----" block).`,
+        `起動を拒否します: TLS 証明書ファイルに PEM 証明書が含まれていません` +
+          `(「-----BEGIN CERTIFICATE-----」ブロックが必要です)。`,
+      ),
     );
   }
 
@@ -176,7 +198,10 @@ function parseCertificateChain(fileBody: string): crypto.X509Certificate[] {
       return new crypto.X509Certificate(block);
     } catch {
       throw new ServeConfigurationError(
-        `Refusing to start: the TLS certificate file holds a PEM block that is not a valid X.509 certificate.`,
+        t(
+          `Refusing to start: the TLS certificate file holds a PEM block that is not a valid X.509 certificate.`,
+          `起動を拒否します: TLS 証明書ファイル内の PEM ブロックが有効な X.509 証明書ではありません。`,
+        ),
       );
     }
   });
@@ -186,8 +211,12 @@ function parseCertificateChain(fileBody: string): crypto.X509Certificate[] {
 function parsePrivateKey(fileBody: string): crypto.KeyObject {
   if (!/-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/.test(fileBody)) {
     throw new ServeConfigurationError(
-      `Refusing to start: the TLS private key file holds no PEM private key ` +
-        `(expected a "-----BEGIN PRIVATE KEY-----" block).`,
+      t(
+        `Refusing to start: the TLS private key file holds no PEM private key ` +
+          `(expected a "-----BEGIN PRIVATE KEY-----" block).`,
+        `起動を拒否します: TLS 秘密鍵ファイルに PEM 秘密鍵が含まれていません` +
+          `(「-----BEGIN PRIVATE KEY-----」ブロックが必要です)。`,
+      ),
     );
   }
 
@@ -196,9 +225,14 @@ function parsePrivateKey(fileBody: string): crypto.KeyObject {
   } catch (error) {
     const code = getNodeErrorCode(error);
     throw new ServeConfigurationError(
-      `Refusing to start: the TLS private key could not be parsed (${code ?? "parse error"}). ` +
-        `Unencrypted PKCS#8/PKCS#1 PEM keys are supported; passphrase-protected keys are not. ` +
-        `The key contents are never logged.`,
+      t(
+        `Refusing to start: the TLS private key could not be parsed (${code ?? "parse error"}). ` +
+          `Unencrypted PKCS#8/PKCS#1 PEM keys are supported; passphrase-protected keys are not. ` +
+          `The key contents are never logged.`,
+        `起動を拒否します: TLS 秘密鍵を解析できませんでした (${code ?? "解析エラー"})。` +
+          `未暗号化の PKCS#8/PKCS#1 PEM 鍵に対応し、パスフレーズ保護された鍵には対応しません。` +
+          `鍵の内容はログへ出力されません。`,
+      ),
     );
   }
 }
@@ -223,9 +257,14 @@ function assertKeyMatchesCertificate(
   }
 
   throw new ServeConfigurationError(
-    `Refusing to start: the private key "${paths.keyPath}" does not match the certificate ` +
-      `"${paths.certPath}". Serve the key that was used to create this certificate request. ` +
-      `The server does not fall back to plain HTTP.`,
+    t(
+      `Refusing to start: the private key "${paths.keyPath}" does not match the certificate ` +
+        `"${paths.certPath}". Serve the key that was used to create this certificate request. ` +
+        `The server does not fall back to plain HTTP.`,
+      `起動を拒否します: 秘密鍵 "${paths.keyPath}" が証明書 "${paths.certPath}" と一致しません。` +
+        `この証明書の作成に使われた鍵を指定してください。` +
+        `サーバーが平文 HTTP へ降格することはありません。`,
+    ),
   );
 }
 

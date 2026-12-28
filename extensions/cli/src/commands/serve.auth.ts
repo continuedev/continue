@@ -2,6 +2,8 @@
 // © 2026 Schwarzemona All rights reserved.
 import crypto from "crypto";
 
+import { t } from "../i18n.js";
+
 import express, {
   type ErrorRequestHandler,
   type Express,
@@ -33,6 +35,13 @@ export const DEFAULT_PORT = 8000;
 export const HEALTH_PATH = "/health";
 
 /**
+ * Pairing routes. `POST /pair` is exempt from the bearer gate because the
+ * pairing code *is* the credential; `POST /unpair` stays behind the gate.
+ */
+export const PAIR_PATH = "/pair";
+export const UNPAIR_PATH = "/unpair";
+
+/**
  * Upper bound for JSON request bodies. The express default is 100kb, which is
  * tight for pasted code blocks; 1mb still blocks abusive payloads.
  */
@@ -56,16 +65,33 @@ const MAX_TRACKED_ADDRESSES = 4096;
 /** Raised when the requested bind address/API key combination is unsafe. */
 export class ServeConfigurationError extends Error {}
 
+/** How the listener establishes transport security. */
+export enum ServeTransport {
+  /** Plain HTTP only. Credentials travel in clear text, so this is restricted. */
+  PlainHttp = "plain-http",
+  /** The listener terminates TLS itself (existing `--tls-cert`/`--tls-key` mode). */
+  DirectTls = "direct-tls",
+  /** Plain listener that accepts only an upgrade request, then switches to TLS. */
+  StartTls = "start-tls",
+}
+
 export interface ServeNetworkFlags {
   /** Raw `--host` value, if provided. */
   host?: string;
   /** Raw `--port` value, if provided. */
   port?: string | number;
   /**
-   * Whether TLS material was configured. The paths themselves are resolved by
-   * `serve.tls.ts`; this module only needs to know if the socket will be HTTPS.
+   * Whether the listener itself terminates TLS. The paths themselves are
+   * resolved by `serve.tls.ts`; this module only needs to know if the socket
+   * will be HTTPS. With `--starttls` this stays false, because the listener is
+   * plain HTTP until the upgrade completes (the TLS requirement is then
+   * satisfied by `startTls`).
    */
   tlsConfigured?: boolean;
+  /** `--starttls` / `CONTINUE_SERVE_STARTTLS`: upgrade-in-place transport. */
+  startTls?: boolean;
+  /** `--pairing` / `CONTINUE_SERVE_PAIRING`: one-time pairing codes. */
+  pairingEnabled?: boolean;
   /** `--allow-insecure-http`: opt-in to plain HTTP on a non-loopback bind. */
   allowInsecureHttp?: boolean;
 }
@@ -81,6 +107,10 @@ export interface ResolvedServeNetwork {
   isLoopback: boolean;
   /** Whether the listener terminates TLS (drives the `http`/`https` scheme). */
   isSecure: boolean;
+  /** How transport security is provided, for banners and policy checks. */
+  transport: ServeTransport;
+  /** Whether pairing codes are enabled for this run. */
+  pairingEnabled: boolean;
   /** URL scheme matching the real listener, for startup and diagnostics. */
   scheme: "http" | "https";
   /** Operator-facing warnings to print at startup (no secrets). */
@@ -158,7 +188,10 @@ export function parseServePort(raw: string | number | undefined): number {
 
   if (!Number.isInteger(value) || value < 1 || value > 65535) {
     throw new ServeConfigurationError(
-      `Invalid --port value "${String(raw)}": expected an integer between 1 and 65535.`,
+      t(
+        `Invalid --port value "${String(raw)}": expected an integer between 1 and 65535.`,
+        `--port の値 "${String(raw)}" が不正です: 1 から 65535 の整数を指定してください。`,
+      ),
     );
   }
 
@@ -212,41 +245,113 @@ export function resolveServeNetwork(
   const apiKey = readServeApiKey(env);
   const isLoopback = isLoopbackHost(host);
   const isSecure = flags.tlsConfigured === true;
+  const startTls = flags.startTls === true;
+  const pairingEnabled = flags.pairingEnabled === true;
   const allowInsecureHttp = flags.allowInsecureHttp === true;
   const warnings: string[] = [];
 
-  if (!apiKey && !isLoopback) {
+  const transport = startTls
+    ? ServeTransport.StartTls
+    : isSecure
+      ? ServeTransport.DirectTls
+      : ServeTransport.PlainHttp;
+  // STARTTLS protects every request that is actually served: the plaintext
+  // stage answers nothing but the upgrade handshake.
+  const isTransportProtected = isSecure || startTls;
+  const credentialConfigured = apiKey !== null || pairingEnabled;
+
+  if (startTls && allowInsecureHttp) {
     throw new ServeConfigurationError(
-      `Refusing to start: ${API_KEY_ENV_VAR} is not set, so every endpoint would be unauthenticated, ` +
-        `but the server would listen on "${host}:${port}" which is reachable outside this machine. ` +
-        `Set ${API_KEY_ENV_VAR} to a long random value, or bind to the loopback address (${DEFAULT_HOST}) instead.`,
+      t(
+        `Refusing to start: --starttls and --allow-insecure-http contradict each other. ` +
+          `STARTTLS never serves plain HTTP (every plaintext request is refused with 426), so the ` +
+          `plain-HTTP opt-in has nothing to allow. Drop one of the two flags.`,
+        `起動を拒否します: --starttls と --allow-insecure-http は互いに矛盾します。` +
+          `STARTTLS は平文 HTTP を一切提供しません (平文の要求はすべて 426 で拒否されるため)、` +
+          `平文オプトインには許可する対象が存在しません。どちらか一方を外してください。`,
+      ),
     );
   }
 
-  if (!isSecure && !isLoopback && !allowInsecureHttp) {
+  if (!credentialConfigured && !isLoopback) {
     throw new ServeConfigurationError(
-      `Refusing to start: the server would listen on "${host}:${port}" outside the loopback over plain HTTP, ` +
-        `which exposes the ${API_KEY_ENV_VAR} bearer token and every message in clear text. ` +
-        `Enable TLS with --tls-cert/--tls-key (or CONTINUE_SERVE_TLS_CERT/CONTINUE_SERVE_TLS_KEY), or pass ` +
-        `--allow-insecure-http if you accept serving plain HTTP to other machines.`,
+      t(
+        `Refusing to start: neither ${API_KEY_ENV_VAR} nor pairing (--pairing) is configured, so every endpoint would be unauthenticated, ` +
+          `but the server would listen on "${host}:${port}" which is reachable outside this machine. ` +
+          `Set ${API_KEY_ENV_VAR} to a long random value, enable --pairing, or bind to the loopback address (${DEFAULT_HOST}) instead.`,
+        `起動を拒否します: ${API_KEY_ENV_VAR} もペアリング (--pairing) も設定されていないため全エンドポイントが無認証になる上、` +
+          `"${host}:${port}" はこのマシン外から到達できます。` +
+          `${API_KEY_ENV_VAR} に長いランダム値を設定するか、--pairing を有効にするか、ループバックアドレス (${DEFAULT_HOST}) へバインドしてください。`,
+      ),
     );
   }
 
-  if (!apiKey) {
-    warnings.push(
-      `Authentication is DISABLED because ${API_KEY_ENV_VAR} is not set. Anyone able to reach ${formatListenUrl(schemeOf(isSecure), host, port)} can send messages and approve tools.`,
+  if (!isTransportProtected && !isLoopback && !allowInsecureHttp) {
+    throw new ServeConfigurationError(
+      t(
+        `Refusing to start: the server would listen on "${host}:${port}" outside the loopback over plain HTTP, ` +
+          `which exposes the ${API_KEY_ENV_VAR} bearer token and every message in clear text. ` +
+          `Enable TLS with --tls-cert/--tls-key (or CONTINUE_SERVE_TLS_CERT/CONTINUE_SERVE_TLS_KEY), use --starttls to upgrade the same port, or pass ` +
+          `--allow-insecure-http if you accept serving plain HTTP to other machines.`,
+        `起動を拒否します: "${host}:${port}" はループバック外で平文 HTTP となるため、` +
+          `${API_KEY_ENV_VAR} の Bearer トークンと全メッセージが平文で流れます。` +
+          `--tls-cert/--tls-key (または CONTINUE_SERVE_TLS_CERT/CONTINUE_SERVE_TLS_KEY) で TLS を有効にするか、` +
+          `--starttls で同じポートを TLS へアップグレードするか、他のマシンへ平文 HTTP を提供することに同意する場合のみ --allow-insecure-http を付けてください。`,
+      ),
     );
   }
 
-  if (!isLoopback && !isSecure) {
+  if (!apiKey && !pairingEnabled) {
     warnings.push(
-      `INSECURE: --allow-insecure-http was given, so ${formatListenUrl("http", host, port)} is reachable outside this machine over plain HTTP. The API key and all traffic travel in clear text and can be captured by anyone on the path. Prefer TLS (--tls-cert/--tls-key) or a TLS-terminating tunnel.`,
+      t(
+        `Authentication is DISABLED because ${API_KEY_ENV_VAR} is not set. Anyone able to reach ${formatListenUrl(schemeOf(isSecure), host, port)} can send messages and approve tools.`,
+        `${API_KEY_ENV_VAR} が未設定のため、認証は【無効】です。${formatListenUrl(schemeOf(isSecure), host, port)} に到達できる相手は誰でもメッセージ送信とツール承認ができます。`,
+      ),
     );
   }
 
-  if (!isLoopback && isSecure) {
+  if (pairingEnabled && apiKey === null) {
     warnings.push(
-      `Listening on the non-loopback address "${host}" over HTTPS: anyone who can reach port ${port} and presents the API key can drive this agent and run tools. Keep the port firewalled and the key secret.`,
+      t(
+        `No ${API_KEY_ENV_VAR} is set, so only clients that complete POST ${PAIR_PATH} with the startup code will be accepted. A paired session stays valid until this process stops (capped at 12 hours).`,
+        `${API_KEY_ENV_VAR} が未設定のため、起動時に表示されるコードで POST ${PAIR_PATH} を完了したクライアントだけが受け入れられます。ペアリング済みセッションはこのプロセスが停止するまで有効です (上限12時間)。`,
+      ),
+    );
+  }
+
+  if (pairingEnabled && !isTransportProtected) {
+    warnings.push(
+      t(
+        `Pairing is enabled while the transport is plain HTTP, so POST ${PAIR_PATH} is refused on every connection: pairing codes are only accepted over TLS. Use --tls-cert/--tls-key or --starttls to make pairing usable.`,
+        `ペアリングは有効ですが通信路が平文 HTTP のため、POST ${PAIR_PATH} はすべての接続で拒否されます (ペアリングコードは TLS 上でしか受け付けられません)。--tls-cert/--tls-key または --starttls を付けて TLS を有効にしてください。`,
+      ),
+    );
+  }
+
+  if (startTls) {
+    warnings.push(
+      t(
+        `STARTTLS is enabled: ${formatListenUrl("http", host, port)} accepts only an upgrade request and then serves TLS on the same port (there is no plain HTTP service, and no HTTP redirect listener). The upgrade handshake itself is visible on the network, so STARTTLS alone does not authenticate the path - nothing sensitive is sent before TLS is established, and clients should treat a refused upgrade as a failure.`,
+        `STARTTLS が有効です: ${formatListenUrl("http", host, port)} はアップグレード要求だけを受理し、同じポートで TLS を提供します (平文 HTTP のサービスも HTTP リダイレクト用リッスナーもありません)。アップグレード要求そのものはネットワーク上に見えるため、STARTTLS だけで経路を認証するわけではありません。TLS 確立前に機微な情報は送られず、クライアントは拒否されたアップグレードを失敗として扱ってください。`,
+      ),
+    );
+  }
+
+  if (!isLoopback && !isTransportProtected) {
+    warnings.push(
+      t(
+        `INSECURE: --allow-insecure-http was given, so ${formatListenUrl("http", host, port)} is reachable outside this machine over plain HTTP. The API key and all traffic travel in clear text and can be captured by anyone on the path. Prefer TLS (--tls-cert/--tls-key) or a TLS-terminating tunnel.`,
+        `危険: --allow-insecure-http が指定されたため、${formatListenUrl("http", host, port)} はこのマシン外から平文 HTTP で到達できます。APIキーと全通信は平文で、経路上の誰でも傍受できます。TLS (--tls-cert/--tls-key) または TLS を終端するトンネルをご利用ください。`,
+      ),
+    );
+  }
+
+  if (!isLoopback && isTransportProtected) {
+    warnings.push(
+      t(
+        `Listening on the non-loopback address "${host}" over ${startTls ? "STARTTLS" : "HTTPS"}: anyone who can reach port ${port} and presents the API key or a paired session token can drive this agent and run tools. Keep the port firewalled and the credentials secret.`,
+        `ループバック外アドレス "${host}" で ${startTls ? "STARTTLS" : "HTTPS"} により待ち受けます: ポート ${port} に到達でき、APIキーまたはペアリング済みセッショントークンを提示した相手は、このエージェントを操作してツールを実行できます。ポートをファイアウォールで守り、資格情報を秘密にしてください。`,
+      ),
     );
   }
 
@@ -256,6 +361,8 @@ export function resolveServeNetwork(
     apiKey,
     isLoopback,
     isSecure,
+    transport,
+    pairingEnabled,
     scheme: schemeOf(isSecure),
     warnings,
   };
@@ -387,8 +494,14 @@ export function createFailureTracker(limit: ServeRateLimit): FailureTracker {
 }
 
 export interface BearerAuthOptions {
-  /** API key to require, or null to leave requests unauthenticated. */
+  /** API key to require, or null when no key is configured. */
   apiKey: string | null;
+  /**
+   * Optional verifier for pairing session tokens. When supplied, a valid session
+   * token is accepted in place of the API key, and authentication stays
+   * required even if no API key is configured.
+   */
+  sessionVerifier?: (token: string) => boolean;
   /** Failure budget, or null to disable rate limiting. */
   rateLimit?: ServeRateLimit | null;
   /** Optional diagnostics sink; receives no secret material. */
@@ -396,20 +509,28 @@ export interface BearerAuthOptions {
 }
 
 /**
- * Bearer-token gate for every route except the health endpoint.
+ * Bearer-token gate for every route except the health endpoint and `POST /pair`
+ * (whose pairing code *is* its credential, and which has its own guards).
  *
- * Authentication is only skipped when `apiKey` is null, and
- * `resolveServeNetwork` guarantees that case happens exclusively on a loopback
- * bind address.
+ * A token is accepted when it matches the configured API key or a live pairing
+ * session. Authentication is skipped only when neither credential exists, and
+ * `resolveServeNetwork` guarantees that case happens on a loopback bind only.
  */
 export function createBearerAuthMiddleware(
   options: BearerAuthOptions,
 ): RequestHandler {
-  const { apiKey, rateLimit = DEFAULT_RATE_LIMIT, onAuthFailure } = options;
+  const {
+    apiKey,
+    sessionVerifier,
+    rateLimit = DEFAULT_RATE_LIMIT,
+    onAuthFailure,
+  } = options;
   const tracker = rateLimit === null ? null : createFailureTracker(rateLimit);
+  const hasSessionVerifier = typeof sessionVerifier === "function";
+  const authRequired = apiKey !== null || hasSessionVerifier;
 
   return (req: Request, res: Response, next) => {
-    if (req.path === HEALTH_PATH || apiKey === null) {
+    if (req.path === HEALTH_PATH || req.path === PAIR_PATH || !authRequired) {
       next();
       return;
     }
@@ -428,7 +549,12 @@ export function createBearerAuthMiddleware(
     }
 
     const token = extractBearerToken(req.headers.authorization);
-    if (token === null || !timingSafeEquals(token, apiKey)) {
+    const apiKeyMatches =
+      apiKey !== null && token !== null && timingSafeEquals(token, apiKey);
+    const sessionMatches =
+      token !== null && hasSessionVerifier && sessionVerifier(token);
+
+    if (token === null || (!apiKeyMatches && !sessionMatches)) {
       const failures = tracker ? tracker.recordFailure(address) : 0;
       onAuthFailure?.({
         method: req.method,
@@ -453,6 +579,8 @@ export function createHealthHandler(): RequestHandler {
 
 export interface ServeHttpGuardOptions {
   apiKey: string | null;
+  /** Accepts a pairing session token in place of the API key. */
+  sessionVerifier?: (token: string) => boolean;
   rateLimit?: ServeRateLimit | null;
   onAuthFailure?: AuthFailureReporter;
 }
@@ -461,6 +589,8 @@ export interface ServeHttpGuardOptions {
  * Applies the shared HTTP hardening to a `cn serve` express app: the
  * unauthenticated health route, the bearer-token gate, then the JSON body size
  * limit. Register application routes *after* calling this so they are protected.
+ * `POST /pair` is exempt inside the gate, because the pairing code is its own
+ * credential and the route carries its own guards.
  */
 export function applyServeHttpGuard(
   app: Express,
@@ -473,6 +603,7 @@ export function applyServeHttpGuard(
   app.use(
     createBearerAuthMiddleware({
       apiKey: options.apiKey,
+      sessionVerifier: options.sessionVerifier,
       rateLimit: options.rateLimit,
       onAuthFailure: options.onAuthFailure,
     }),

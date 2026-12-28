@@ -20,10 +20,12 @@ import {
   formatListenUrl,
   isLoopbackHost,
   normalizeServeHost,
+  PAIR_PATH,
   parseServePort,
   readServeApiKey,
   resolveServeNetwork,
   ServeConfigurationError,
+  ServeTransport,
   timingSafeEquals,
   type AuthFailureReporter,
   type ServeRateLimit,
@@ -622,4 +624,144 @@ test("createHealthHandler and createBearerAuthMiddleware work standalone", async
   expect(health.status).toBe(200);
   expect(unauthorized.status).toBe(401);
   expect(authorized.status).toBe(200);
+});
+
+test("resolveServeNetwork treats STARTTLS as transport security on a non-loopback bind", () => {
+  const network = resolveServeNetwork(
+    { host: "0.0.0.0", port: "8443", startTls: true },
+    { [API_KEY_ENV_VAR]: API_KEY },
+  );
+
+  expect(network.transport).toBe(ServeTransport.StartTls);
+  // The listening socket is plain, so the printed scheme stays http.
+  expect(network.scheme).toBe("http");
+  expect(network.isSecure).toBe(false);
+
+  // No "plain HTTP outside the loopback" refusal, but the STARTTLS caveats are
+  // stated, and the usual non-loopback exposure warning stays.
+  expect(network.warnings.some((warning) => warning.includes("INSECURE"))).toBe(
+    false,
+  );
+  expect(
+    network.warnings.some(
+      (warning) =>
+        warning.includes("STARTTLS") && warning.includes("http://0.0.0.0:8443"),
+    ),
+  ).toBe(true);
+  expect(
+    network.warnings.some(
+      (warning) =>
+        warning.includes("non-loopback") &&
+        warning.includes("over STARTTLS") &&
+        warning.includes("port 8443"),
+    ),
+  ).toBe(true);
+});
+
+test("resolveServeNetwork refuses --starttls together with --allow-insecure-http", () => {
+  expect(() =>
+    resolveServeNetwork(
+      { host: "127.0.0.1", startTls: true, allowInsecureHttp: true },
+      { [API_KEY_ENV_VAR]: API_KEY },
+    ),
+  ).toThrow(ServeConfigurationError);
+  expect(() =>
+    resolveServeNetwork(
+      { host: "127.0.0.1", startTls: true, allowInsecureHttp: true },
+      { [API_KEY_ENV_VAR]: API_KEY },
+    ),
+  ).toThrow(/contradict each other/);
+});
+
+test("resolveServeNetwork accepts pairing as the credential outside the loopback", () => {
+  const network = resolveServeNetwork(
+    {
+      host: "0.0.0.0",
+      port: "9000",
+      tlsConfigured: true,
+      pairingEnabled: true,
+    },
+    {},
+  );
+
+  expect(network.apiKey).toBeNull();
+  expect(network.pairingEnabled).toBe(true);
+  expect(
+    network.warnings.some(
+      (warning) => warning.includes("POST /pair") && warning.includes("/state"),
+    ),
+  ).toBe(false);
+  expect(
+    network.warnings.some((warning) =>
+      warning.includes("No CONTINUE_SERVE_API_KEY is set"),
+    ),
+  ).toBe(true);
+
+  // Without pairing or a key, the same bind is refused, and the message names
+  // --pairing as the alternative.
+  expect(() => resolveServeNetwork({ host: "0.0.0.0" }, {})).toThrow(
+    /--pairing/,
+  );
+});
+
+test("resolveServeNetwork warns when pairing is enabled over plain HTTP", () => {
+  const network = resolveServeNetwork(
+    { host: "127.0.0.1", pairingEnabled: true },
+    { [API_KEY_ENV_VAR]: API_KEY },
+  );
+
+  expect(network.transport).toBe(ServeTransport.PlainHttp);
+  expect(
+    network.warnings.some(
+      (warning) =>
+        warning.includes("POST /pair is refused") &&
+        warning.includes("--starttls"),
+    ),
+  ).toBe(true);
+});
+
+test("a pairing session token can replace the API key", async () => {
+  const app = express();
+  const sessions = new Set(["session-token-a"]);
+
+  applyServeHttpGuard(app, {
+    // No API key: pairing alone still requires authentication.
+    apiKey: null,
+    sessionVerifier: (token) => sessions.has(token),
+  });
+  app.get("/protected", (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  const anonymous = await request(app).get("/protected");
+  const paired = await request(app)
+    .get("/protected")
+    .set("Authorization", "Bearer session-token-a");
+  const unknown = await request(app)
+    .get("/protected")
+    .set("Authorization", "Bearer not-a-session");
+
+  expect(anonymous.status).toBe(401);
+  expect(paired.status).toBe(200);
+  expect(unknown.status).toBe(401);
+
+  sessions.clear();
+  const afterUnpair = await request(app)
+    .get("/protected")
+    .set("Authorization", "Bearer session-token-a");
+  expect(afterUnpair.status).toBe(401);
+});
+
+test("POST /pair is not gated by the bearer middleware", async () => {
+  const app = express();
+  applyServeHttpGuard(app, { apiKey: API_KEY });
+  app.post(PAIR_PATH, (_req, res) => {
+    res.status(410).json({ error: "pairing_unavailable" });
+  });
+
+  const withoutCredential = await request(app).post(PAIR_PATH).send({});
+  const protectedRoute = await request(app).get("/other");
+
+  expect(withoutCredential.status).toBe(410);
+  expect(protectedRoute.status).toBe(401);
 });

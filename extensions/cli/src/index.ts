@@ -421,6 +421,20 @@ program
     ),
   )
   .option(
+    "--starttls",
+    t(
+      "Serve over the same port with STARTTLS: the plain listener accepts only an upgrade request (Connection: Upgrade, Upgrade: TLS/1.2) and then switches to TLS. Requires --tls-cert/--tls-key, and is exclusive with direct HTTPS",
+      "同一ポートでのSTARTTLS配信: 平文の待ち受けはTLSアップグレード要求(Connection: Upgrade、Upgrade: TLS/1.2)のみを受け付け、同じ接続上でTLSへ切り替える。--tls-cert/--tls-key が必須で、直接HTTPSとの併用はできない",
+    ),
+  )
+  .option(
+    "--pairing",
+    t(
+      "Enable one-time pairing codes: a code printed at startup can be exchanged for a short-lived session token via POST /pair. Can also be set with CONTINUE_SERVE_PAIRING; the code lifetime is CONTINUE_SERVE_PAIRING_TTL_SECONDS (default 300s)",
+      "一度きりのペアリングコードを有効化: 起動時に表示されるコードを POST /pair で送ると、短命のセッショントークンへ交換できる。CONTINUE_SERVE_PAIRING でも設定可、コードの有効期限は CONTINUE_SERVE_PAIRING_TTL_SECONDS(既定300秒)",
+    ),
+  )
+  .option(
     "--id <storageId>",
     t(
       "Upload session snapshots to Continue-managed storage using the provided identifier",

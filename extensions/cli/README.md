@@ -85,6 +85,9 @@ cn ls --json
 - `CONTINUE_SERVE_API_KEY`: `cn serve` のHTTPエンドポイントで要求されるBearerトークン (設定方法と認証の挙動は [サーバーモード](#サーバーモード-cn-serve) を参照)
 - `CONTINUE_SERVE_TLS_CERT`: `cn serve` にHTTPS化させる証明書チェーンのPEMファイルのパス (`--tls-cert` でも指定可)
 - `CONTINUE_SERVE_TLS_KEY`: 上記証明書に対応する秘密鍵のPEMファイルのパス (`--tls-key` でも指定可。鍵の内容はログへ出力しません)
+- `CONTINUE_SERVE_STARTTLS`: `1` を設定すると `cn serve` の同一ポートでTLSアップグレード要求を受け付けるようになります (`--starttls` でも指定可)
+- `CONTINUE_SERVE_PAIRING`: `1` を設定すると一度きりのペアリングコードを発行します (`--pairing` でも指定可)
+- `CONTINUE_SERVE_PAIRING_TTL_SECONDS`: ペアリングコードの有効期限の秒数 (既定300、10秒〜15分の範囲にclamp)
 
 ## コマンド
 
@@ -93,7 +96,7 @@ cn ls --json
 - `cn login`: Continueに認証
 - `cn logout`: 現在のセッションからログアウト
 - `cn remote`: リモートインスタンスを起動
-- `cn serve`: HTTP/HTTPSサーバーモードを開始 (`--host` / `--port` / `--tls-cert` / `--tls-key` / `CONTINUE_SERVE_API_KEY` を参照)
+- `cn serve`: HTTP/HTTPSサーバーモードを開始 (`--host` / `--port` / `--tls-cert` / `--tls-key` / `--starttls` / `--pairing` / `CONTINUE_SERVE_API_KEY` を参照)
 
 ### セッション一覧 (`cn ls`)
 
@@ -125,13 +128,17 @@ curl -H "Authorization: Bearer $CONTINUE_SERVE_API_KEY" http://127.0.0.1:8000/st
 - `--tls-cert <path>`: 証明書チェーンのPEMファイル。指定するとHTTPSになる (リーフ証明書を最初に置く)
 - `--tls-key <path>`: 上記証明書に対応する秘密鍵のPEMファイル (パスフレーズ保護された鍵は未対応)
 - `--allow-insecure-http`: ループバック外へ平文HTTPで待ち受けることを明示的に許可する (既定は拒否。下記の「HTTPS化」参照)
+- `--starttls`: 同じポートでTLSアップグレード要求 (`Upgrade: TLS/1.2`) だけを受け付け、同じ接続上でTLSへ切り替える (証明書と鍵が必須。下記の「STARTTLS」参照)
+- `--pairing`: 一度きりのペアリングコードでセッション認証を有効化する (下記の「ペアリングコード」参照)
 
 `CONTINUE_SERVE_API_KEY` を設定すると、`GET /health` を除くすべてのエンドポイントで `Authorization: Bearer <キー>` が必須になります。キーが無い・形式が違う・一致しない場合は処理が実行されず、`401` と `WWW-Authenticate: Bearer`、`{"error":"unauthorized"}` が返ります。
 
-| エンドポイント                                                                              | 認証                          |
-| :------------------------------------------------------------------------------------------ | :---------------------------- |
-| `GET /health`                                                                               | 不要 (`{"ok":true}` のみ返す) |
-| `GET /state`、`POST /message`、`POST /permission`、`POST /pause`、`GET /diff`、`POST /exit` | Bearerトークン必須            |
+| エンドポイント                                                                              | 認証                           |
+| :------------------------------------------------------------------------------------------ | :----------------------------- |
+| `GET /health`                                                                               | 不要 (`{"ok":true}` のみ返す)  |
+| `POST /pair`                                                                                | ペアリングコードのみ (TLS必須) |
+| `POST /unpair`                                                                              | Bearerトークン必須 (TLS必須)   |
+| `GET /state`、`POST /message`、`POST /permission`、`POST /pause`、`GET /diff`、`POST /exit` | Bearerトークン必須             |
 
 キーが未設定の場合、起動できるのはループバックアドレス (`127.0.0.1`、`::1`、`localhost`) へ待ち受けるときだけで、起動時に認証なしである旨の警告を表示します。`0.0.0.0` などのループバック外へバインドしようとした場合は起動を拒否します。
 
@@ -173,6 +180,73 @@ Copy-Item .\renewed.key $env:CONTINUE_SERVE_TLS_KEY -Force
 ```
 
 ループバック外で待ち受ける場合、平文HTTPではAPIキーも会話内容も保護されないため、既定ではHTTPS設定を要求します。内蔵のTLS終端を使わず、リバースプロキシやトンネルでTLSを終端する運用を続けたい場合は、その旨を明示するために `--allow-insecure-http` を付けます。
+
+#### STARTTLSによるTLSアップグレード (`--starttls`)
+
+同じポートを平文HTTPとして開き、**TLSアップグレード要求だけ**を受け付けた上で、その接続をそのままTLSへ切り替えます。切り替え後は通常のHTTPSと完全に同じサーバーです。
+
+```powershell
+cn serve --host 0.0.0.0 --port 8443 --starttls --tls-cert .\server.crt --tls-key .\server.key
+# 端末には "STARTTLS server listening on http://0.0.0.0:8443 (plain HTTP upgrade required)" と表示される
+```
+
+クライアントの手順は次のとおりです。
+
+```
+GET /health HTTP/1.1        ← 平文で送るアップグレード要求
+Host: 127.0.0.1:8443
+Connection: Upgrade
+Upgrade: TLS/1.2
+
+HTTP/1.1 101 Switching Protocols   ← サーバーが許可した応答
+Upgrade: TLS/1.2
+Connection: Upgrade
+
+(同じソケット上でTLSハンドシェイク → ALPN は http/1.1)
+GET /state HTTP/1.1               ← 以後は通常のHTTPSとして扱われる
+Authorization: Bearer <APIキー>
+```
+
+- **証明書と鍵が必須**: `--tls-cert` / `--tls-key` (または環境変数) が無ければ起動を拒否します。直接HTTPSと同じ証明書ペアをそのまま使います
+- **直接HTTPSと排他**: `--starttls` を付けたポートでは、平文のサービスもHTTPリダイレクトも存在しません。アップグレードでないリクエストはすべて `426 {"error":"upgrade_required"}` で、アプリのルート・認証・メッセージキューには到達しません
+- **`--allow-insecure-http` とは併用できません**: STARTTLSでは平文で提供されるリクエストが存在しないため、両方を付けると起動を拒否します
+- **平文段階の制限**: ヘッダーサイズは8KB、アップグレード要求が来るまでのアイドルは既定15秒、TLSハンドシェイクは既定10秒で、超過した接続は切断します
+- **TLS化以後は同一のサーバー**: ルート、Bearer認証、1MBのボディ上限、証明書のホットリロード (更新された証明書は次のハンドシェイクから使われます) がそのまま効きます
+- **ダウングレード攻撃への注意**: STARTTLSそのものは経路を認証しません。中間者がアップグレード要求を剥奪・偽造しても、クライアントは単に失敗するだけで秘密は漏れません (平文段階ではAPIキー・ペアリングコード・会話内容をやり取りせず、`/pair` とBearer認証はTLS化以後だけ受け付けます)。接続先の真正性はTLS後の証明書検証で確認してください
+
+詳細なワイヤ仕様は `spec/wire-format.md` の「STARTTLS」を参照してください。
+
+#### ペアリングコード (`--pairing`)
+
+長時間有効なAPIキーをチャットで貼り替える代わりに、**一度きりの短いコード**でリモートクライアントにセッションを認可させる仕組みです。
+
+```powershell
+cn serve --host 0.0.0.0 --port 8443 --tls-cert .\server.crt --tls-key .\server.key --pairing
+# 端末に "Pairing code: QK7M-3TB2" が表示される (このコードはログファイルへは書かれません)
+```
+
+```bash
+# 1. コードをセッショントークンへ交換する (TLS必須)
+curl --cacert ca.crt -X POST https://127.0.0.1:8443/pair \
+  -H "content-type: application/json" \
+  -d '{"code":"QK7M-3TB2"}'
+# => {"token":"...","expiresAt":"2026-04-14T09:12:34.000Z"}
+
+# 2. 以後は Bearer トークンとして使う
+curl --cacert ca.crt -H "Authorization: Bearer <token>" https://127.0.0.1:8443/state
+
+# 3. 使ったセッションを自分の側で取り消す
+curl --cacert ca.crt -X POST -H "Authorization: Bearer <token>" https://127.0.0.1:8443/unpair
+```
+
+- **コードの仕様**: 8文字の暗号論的乱数 (紛らわしい `I`/`O`/`0`/`1` を除外)、表示は `XXXX-XXXX`、入力はハイフン・空白・大文字小文字を無視します
+- **有効期限**: 既定300秒。`CONTINUE_SERVE_PAIRING_TTL_SECONDS` で変えられますが、10秒〜15分にclampされます。**再発行はサーバー再起動時のみ**です
+- **一度きり**: ペアリングに成功したコードは即座に無効になります。同じコードを再送しても、通常の誤答と同一の `401 {"error":"pairing_failed"}` が返ります
+- **試行回数とレート制限**: コード単位で5回の誤答まで、超過するとそのコードは消滅します (正しいコードでも成功しません)。加えて送信元ごと・全体のレート制限があり、超過時は `429` です
+- **受付中でない場合**: ペアリングが無効、または有効なコードが存在しない場合は `410 {"error":"pairing_unavailable"}` を返します
+- **平文では使えません**: `POST /pair` / `POST /unpair` はTLS化された接続 (直接HTTPSまたはSTARTTLS完了後) でのみ受け付け、平文では `403 {"error":"tls_required"}` になります。ループバック外でペアリングを使うにはTLSが必要です
+- **セッション**: 同時に有効なセッションは1つだけで、新しいペアリングが成功すると前のトークンは無効になります。有効期限はプロセスが停止するか12時間に達するまでです
+- **秘密の扱い**: サーバーはコードとトークンのHMAC-SHA256摘要のみを保持し、比較は `crypto.timingSafeEqual` を使います。コード・トークンはログへ出力せず、失敗時の応答には正誤・残り試行回数・失効理由を含めません
 
 ## TTYレス・サポート
 
