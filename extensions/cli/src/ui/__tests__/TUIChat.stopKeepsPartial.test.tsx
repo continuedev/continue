@@ -37,6 +37,11 @@ const assistant = (content: string) => ({
   message: { role: "assistant" as const, content },
   contextItems: [],
 });
+/** A notice for the person, such as a failed hook: the model is not sent it. */
+const notice = (content: string) => ({
+  message: { role: "system" as const, content },
+  contextItems: [],
+});
 
 describe("the partial reply helpers", () => {
   it("mark the partial reply stopped, and drop an empty one", () => {
@@ -74,6 +79,47 @@ describe("the partial reply helpers", () => {
     expect(
       continueStoppedReply([user("hi"), assistant("done")]),
     ).toBeUndefined();
+  });
+
+  it("continue a stopped reply that a notice followed", () => {
+    const stopped = [
+      user("hi"),
+      { ...assistant("The build starts"), interrupted: "stopped" as const },
+      notice("Hook failed: Stop"),
+    ];
+    const next = continueStoppedReply(stopped)!;
+    expect(next).toEqual([
+      user("hi"),
+      { ...assistant("The build starts"), interrupted: undefined },
+      notice("Hook failed: Stop"),
+      { message: { role: "user", content: RESUME_PROMPT }, contextItems: [] },
+    ]);
+    // A notice after a finished reply, or after nothing, changes nothing.
+    expect(
+      continueStoppedReply([user("hi"), assistant("done"), notice("n")]),
+    ).toBeUndefined();
+    expect(continueStoppedReply([notice("n")])).toBeUndefined();
+  });
+
+  it("mark the partial reply stopped when a notice followed it", () => {
+    expect(
+      markPartialReplyStopped([
+        user("hi"),
+        assistant("The build starts"),
+        notice("Hook failed: PostToolUse"),
+      ]),
+    ).toEqual([
+      user("hi"),
+      { ...assistant("The build starts"), interrupted: "stopped" },
+      notice("Hook failed: PostToolUse"),
+    ]);
+    expect(
+      markPartialReplyStopped([user("hi"), assistant(" "), notice("n")]),
+    ).toEqual([user("hi"), notice("n")]);
+    expect(markPartialReplyStopped([user("hi"), notice("n")])).toEqual([
+      user("hi"),
+      notice("n"),
+    ]);
   });
 });
 

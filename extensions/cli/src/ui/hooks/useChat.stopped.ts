@@ -16,16 +16,33 @@ function isPartialReply(item: ChatHistoryItem | undefined): boolean {
 }
 
 /**
+ * Where the last item the model is sent stands, or -1. A `system` item after
+ * it is a notice for the person (a failed hook, say) that can arrive after
+ * Stop. The model is not sent it, so the reply before it is still the last.
+ */
+function lastSentIndex(history: ChatHistoryItem[]): number {
+  return history.findLastIndex((item) => item.message.role !== "system");
+}
+
+/**
  * After Stop: the partial reply at the end is marked `stopped`; one with no
- * text yet is dropped, as there is nothing to keep.
+ * text yet is dropped, as there is nothing to keep. Notices after it stay.
  */
 export function markPartialReplyStopped(
   history: ChatHistoryItem[],
 ): ChatHistoryItem[] {
-  const last = history[history.length - 1];
+  const at = lastSentIndex(history);
+  const last = history[at];
   if (!isPartialReply(last)) return history;
-  if (!renderChatMessage(last.message).trim()) return history.slice(0, -1);
-  return [...history.slice(0, -1), { ...last, interrupted: "stopped" }];
+  const notices = history.slice(at + 1);
+  if (!renderChatMessage(last.message).trim()) {
+    return [...history.slice(0, at), ...notices];
+  }
+  return [
+    ...history.slice(0, at),
+    { ...last, interrupted: "stopped" },
+    ...notices,
+  ];
 }
 
 /**
@@ -51,17 +68,19 @@ export function keepStoppedReply(
 
 /**
  * Resume after a stopped partial reply: the conversation with a short user
- * message asking the model to go on, or undefined when the last item is not
- * a stopped reply (Resume then sends the last message again).
+ * message asking the model to go on, or undefined when the last item the model
+ * is sent is not a stopped reply (Resume then sends the last message again).
  */
 export function continueStoppedReply(
   history: ChatHistoryItem[],
 ): ChatHistoryItem[] | undefined {
-  const last = history[history.length - 1];
+  const at = lastSentIndex(history);
+  const last = history[at];
   if (!isPartialReply(last) || last.interrupted !== "stopped") return undefined;
   return [
-    ...history.slice(0, -1),
+    ...history.slice(0, at),
     { ...last, interrupted: undefined },
+    ...history.slice(at + 1),
     {
       message: { role: "user", content: RESUME_PROMPT },
       contextItems: [],
