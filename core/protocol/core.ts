@@ -445,12 +445,14 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     { environment?: TerminalEnvironmentMode | null; passEnv?: string[] },
     { saved: boolean },
   ];
+  /** `web.spotlight` as the settings page shows it: the value in force and where it comes from. */
+  "config/getWebSpotlight": [undefined, WebSpotlightStatus];
+  /** Write `web.spotlight` to the person's own config.yaml (comments kept). */
+  "config/setWebSpotlight": [{ enabled: boolean }, WebSpotlightSave];
   /**
    * Switch rules on or off per mode in the global config.yaml (comments kept).
    * `null` removes a mode's entry. Returns false when there is no config.yaml.
    */
-  "config/getWebSpotlight": [undefined, WebSpotlightStatus];
-  "config/setWebSpotlight": [{ enabled: boolean }, WebSpotlightSave];
   "config/setRulesByMode": [RulesByModeInput, { saved: boolean }];
   /**
    * Change the person's own rules in the global config.yaml (comments kept,
