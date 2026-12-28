@@ -1,4 +1,5 @@
 import type { ChatHistoryItem } from "core/index.js";
+import { BOUNDARY_REPORT_SOURCE } from "core/util/boundaryReports.js";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -154,6 +155,20 @@ describe("describeActivity", () => {
     // 50 s of the turn passed before the prompt, less 20 s answered earlier
     expect(early.turnMs).toBe(30_000);
     expect(later.turnMs).toBe(30_000);
+  });
+
+  it("leaves the tool's name out of the approval label when the row below names it", () => {
+    const approval = {
+      kind: "permission" as const,
+      toolName: "lookup_issue",
+      since: T0,
+    };
+    const text = line({ approval, toolsNamedBelow: true, now: T0 + 5000 });
+    expect(text).toContain("Waiting for your approval, 5 s");
+    expect(text).not.toContain("lookup_issue");
+    expect(line({ approval })).toContain(
+      "Waiting for your approval: lookup_issue",
+    );
   });
 
   it("says a question waits for an answer", () => {
@@ -390,6 +405,49 @@ describe("turnTools", () => {
     expect(t.running[0].startedAt).toBe(5);
     expect(t.generated).toBe(1);
     expect(t.done).toBe(2);
+  });
+
+  const between = (history: ChatHistoryItem[]) => {
+    const t = turnTools(history);
+    return describeActivity(
+      input({
+        step: step({ kind: "between", since: T0 }),
+        running: t.running,
+        generated: t.generated,
+        done: t.done,
+      }),
+    ).label;
+  };
+
+  it("says the reply is finishing after a final reply, though tools ran earlier in the turn", () => {
+    // Where a Stop hook runs: the tool round is over and the reply is whole
+    const history = [
+      item("user"),
+      item("assistant", call("a", "done")),
+      item("assistant"),
+    ];
+    expect(turnTools(history).done).toBe(0);
+    expect(between(history)).toBe("Finishing the reply");
+  });
+
+  it("does not let a background job's report end the turn", () => {
+    const report = {
+      message: {
+        role: "user",
+        content: "A background command ended",
+        metadata: { source: BOUNDARY_REPORT_SOURCE },
+      },
+      contextItems: [],
+    } as any as ChatHistoryItem;
+    const history = [
+      item("user"),
+      item("assistant", [...call("a", "done")!, ...call("b", "errored")!]),
+      report,
+    ];
+    expect(turnTools(history).done).toBe(2);
+    expect(between(history)).toBe("Sending the tool results to the model");
+    // A message the person typed does start a new turn
+    expect(turnTools([...history, item("user")]).done).toBe(0);
   });
 });
 

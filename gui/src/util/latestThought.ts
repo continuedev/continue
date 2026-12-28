@@ -1,3 +1,6 @@
+import { isBoundaryReport } from "core/util/boundaryReports";
+import { isMcpAppTurn } from "../pages/gui/ToolCallDiv/mcpAppTurnContent";
+
 /**
  * Whether the thinking at `index` is the latest one in the conversation: the
  * newest thought, with no message from the person after it.
@@ -10,7 +13,7 @@
  */
 
 interface HistoryEntry {
-  message: { role: string };
+  message: { role: string; metadata?: Record<string, unknown> };
   reasoning?: { text?: string };
 }
 
@@ -22,13 +25,25 @@ function hasThought(item: HistoryEntry | undefined): boolean {
   return item?.message.role === "thinking" || !!item?.reasoning?.text?.trim();
 }
 
+/**
+ * A message the person wrote. A boundary report and a turn an MCP app
+ * started also have the user role, and neither is the person's.
+ */
+function isFromPerson(message: HistoryEntry["message"]): boolean {
+  return (
+    message.role === "user" &&
+    !isBoundaryReport(message) &&
+    !isMcpAppTurn(message)
+  );
+}
+
 export function isLatestThought(
   history: readonly HistoryEntry[],
   index: number,
 ): boolean {
   if (!hasThought(history[index])) return false;
   for (let i = index + 1; i < history.length; i++) {
-    if (history[i].message.role === "user" || hasThought(history[i])) {
+    if (isFromPerson(history[i].message) || hasThought(history[i])) {
       return false;
     }
   }

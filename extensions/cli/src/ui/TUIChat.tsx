@@ -493,23 +493,36 @@ const TUIChat: React.FC<TUIChatProps> = ({
           waiting={!!activePermissionRequest}
         />
 
-        {/* Status */}
-        <ActivityLine
-          visible={isWaitingForResponse && !!responseStartTime}
-          turnStart={responseStartTime || 0}
-          store={activity}
-          output={outputReading}
-          running={turnTools.running}
-          toolsNamedBelow={true}
-          generated={turnTools.generated}
-          done={turnTools.done}
-          approval={approval}
-          approvalMs={approvalClock.closedMs}
-          recoveryHold={isReadingReply}
-          promptProgress={promptProgress}
-          columns={columns}
-          extraHint={isBashToolRunning ? "ctrl+b to background" : undefined}
-        />
+        {/* Status. A remote turn never moves the local activity store */}
+        {isRemoteMode ? (
+          <ActionStatus
+            visible={isWaitingForResponse && !!responseStartTime}
+            startTime={responseStartTime || 0}
+            message=""
+            output={outputReading}
+            showSpinner={true}
+            additionalHint={
+              isBashToolRunning ? "ctrl+b to background" : undefined
+            }
+          />
+        ) : (
+          <ActivityLine
+            visible={isWaitingForResponse && !!responseStartTime}
+            turnStart={responseStartTime || 0}
+            store={activity}
+            output={outputReading}
+            running={turnTools.running}
+            toolsNamedBelow={true}
+            generated={turnTools.generated}
+            done={turnTools.done}
+            approval={approval}
+            approvalMs={approvalClock.closedMs}
+            recoveryHold={isReadingReply}
+            promptProgress={promptProgress}
+            columns={columns}
+            extraHint={isBashToolRunning ? "ctrl+b to background" : undefined}
+          />
+        )}
 
         {/* Compaction Status */}
         <ActionStatus

@@ -44,12 +44,15 @@ export const handleJetBrainsOSRMetaKeyIssues = (
 };
 
 /**
- * Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y. The caller checks the modifier.
+ * Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y: the chords the editor's undo and redo keymap binds, and no others. The caller checks the Ctrl/Cmd modifier.
  * With Shift held the key arrives as a capital.
  */
-export function isUndoRedoKey(e: Pick<KeyboardEvent, "key">): boolean {
+export function isUndoRedoKey(
+  e: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey">,
+): boolean {
+  if (e.altKey) return false;
   const key = e.key.toLowerCase();
-  return key === "z" || key === "y";
+  return key === "z" || (key === "y" && !e.shiftKey);
 }
 
 /**

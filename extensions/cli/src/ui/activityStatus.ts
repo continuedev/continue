@@ -3,6 +3,7 @@ import { formatNoData } from "core/llm/outputRate.js";
 import { formatPromptProgress } from "core/llm/promptProgressText.js";
 import { STALL_MS } from "core/llm/requestTiming.js";
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask.js";
+import { isBoundaryReport } from "core/util/boundaryReports.js";
 
 /**
  * The spinner row's text while the agent works: what the turn is doing right
@@ -83,7 +84,7 @@ export interface ActivityInput {
   toolsNamedBelow?: boolean;
   /** Tool calls of the turn written and waiting to be checked or run */
   generated?: number;
-  /** Tool calls of the turn that have finished */
+  /** Finished tool calls of the model's last message in the turn */
   done?: number;
   step: StepInfo;
   recoveryHold?: boolean;
@@ -181,25 +182,40 @@ export function toolTarget(
   return undefined;
 }
 
-/** The items after the person's last message: the current turn. */
+/**
+ * The items after the person's last message: the current turn. A background
+ * job's report is a user-role item the turn itself adds, so it does not start
+ * a new one.
+ */
 function currentTurn(history: ChatHistoryItem[]): ChatHistoryItem[] {
   let i = history.length - 1;
-  while (i >= 0 && history[i].message.role !== "user") i--;
+  while (
+    i >= 0 &&
+    (history[i].message.role !== "user" || isBoundaryReport(history[i].message))
+  ) {
+    i--;
+  }
   return history.slice(i + 1);
 }
 
 export interface TurnTools {
   running: RunningTool[];
   generated: number;
+  /**
+   * Finished tool calls of the model's last message in the turn: none when
+   * that message is a reply without tool calls, whatever ran before it
+   */
   done: number;
 }
+
+const FINISHED = new Set(["done", "errored", "canceled"]);
 
 /** The current turn's tool calls by state. */
 export function turnTools(history: ChatHistoryItem[]): TurnTools {
   const running: RunningTool[] = [];
   let generated = 0;
-  let done = 0;
-  for (const item of currentTurn(history)) {
+  const turn = currentTurn(history);
+  for (const item of turn) {
     for (const call of item.toolCallStates ?? []) {
       if (call.status === "calling") {
         running.push({
@@ -209,9 +225,12 @@ export function turnTools(history: ChatHistoryItem[]): TurnTools {
           startedAt: call.startedAt,
         });
       } else if (call.status === "generated") generated++;
-      else if (call.status !== "generating") done++;
     }
   }
+  const last = turn.findLast((item) => item.message.role === "assistant");
+  const done = (last?.toolCallStates ?? []).filter((call) =>
+    FINISHED.has(call.status),
+  ).length;
   return { running, generated, done };
 }
 
@@ -240,12 +259,14 @@ export function describeActivity(input: ActivityInput): ActivityDescription {
   );
 
   if (approval) {
+    // The row below names the tool when toolsNamedBelow is set
+    const named = approval.toolName && !input.toolsNamedBelow;
     return {
       phase: "approval",
       label:
         approval.kind === "question"
           ? "Waiting for your answer"
-          : approval.toolName
+          : named
             ? `Waiting for your approval: ${approval.toolName}`
             : "Waiting for your approval",
       turnMs,

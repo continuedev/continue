@@ -68,8 +68,10 @@ function hostFrom(
       i += 2;
     } else {
       const braced = BRACED.exec(text.slice(i))?.[0];
-      if (!braced && !HOST_CHAR.test(text[i])) break;
-      i += braced?.length ?? 1;
+      // A whole code point: a letter outside the basic plane is two code units
+      const char = String.fromCodePoint(text.codePointAt(i)!);
+      if (!braced && !HOST_CHAR.test(char)) break;
+      i += braced?.length ?? char.length;
     }
   }
   if (depth > 0) return depth;
@@ -104,7 +106,8 @@ function networkWord(
 ): string | undefined {
   const raw = command.split(/\s+/).find(isNetworkPath);
   if (raw) return strip(raw);
-  // `$(a b)` is part of one word in PowerShell. A POSIX shell and cmd end the word at the space.
+  // Words are cut at every space, so `$(a b)` arrives as two. It is one word in PowerShell and in a POSIX shell, and plain text in cmd.
+  // Only PowerShell is joined back. A POSIX host such as `//$(hostname -s)/share` is not seen: a known gap, as before this check.
   const joins = !shell || shell === "powershell" || shell === "unknown";
   for (const words of wordsOf(list)) {
     // Words up to here are inside a subexpression already read
@@ -115,6 +118,8 @@ function networkWord(
         if (value === undefined) continue;
         const path = strip(value);
         let host = uncHost(path);
+        // A subexpression closed within the word is a host in every shell, so `--src=//$(hostname)/share` asks in bash as the bare form does.
+        // That takes in docker's `//$(pwd)/x:/x`, on purpose: the spaced `-v` form already asks through the raw text.
         if (host === "host" && isNetworkPath(path)) return path;
         if (typeof host !== "number" || !joins || i <= read) continue;
         // Read on to where the subexpression closes. One that never closes is a candidate cut short, or regex text.

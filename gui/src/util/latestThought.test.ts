@@ -1,4 +1,6 @@
+import { reportMessage } from "core/util/boundaryReports";
 import { describe, expect, it } from "vitest";
+import { MCP_APP_MESSAGE_SOURCE } from "../pages/gui/ToolCallDiv/mcpAppTurnContent";
 import { isLatestThought } from "./latestThought";
 
 const user = { message: { role: "user" } };
@@ -16,6 +18,29 @@ describe("isLatestThought", () => {
 
   it("is false once the person writes again", () => {
     expect(isLatestThought([user, thought(), reply, user], 1)).toBe(false);
+  });
+
+  it("stays true after a boundary report, which the person did not write", () => {
+    const report = { message: reportMessage([]) };
+    expect(report.message.role).toBe("user");
+    expect(isLatestThought([user, thought(), reply, report], 1)).toBe(true);
+    expect(isLatestThought([user, thought(), report, reply], 1)).toBe(true);
+    expect(isLatestThought([user, thought(), report, user], 1)).toBe(false);
+  });
+
+  it("stays true after a turn an MCP app started", () => {
+    const appTurn = {
+      message: { role: "user", metadata: { source: MCP_APP_MESSAGE_SOURCE } },
+    };
+    expect(isLatestThought([user, thought(), reply, appTurn], 1)).toBe(true);
+    expect(isLatestThought([user, thought(), appTurn, thought("b")], 1)).toBe(
+      false,
+    );
+  });
+
+  it("is false after a user message with some other metadata", () => {
+    const other = { message: { role: "user", metadata: { source: "x" } } };
+    expect(isLatestThought([user, thought(), other], 1)).toBe(false);
   });
 
   it("is false once a newer thought exists, and true for that one", () => {

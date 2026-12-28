@@ -161,7 +161,8 @@ describe("a network path in a command", () => {
     });
   });
 
-  // A POSIX shell and cmd end the word at the space: these are not UNC paths
+  // Only PowerShell words are joined across a space. Most of these are no path in any shell.
+  // `ls //$(hostname -s)/share/f` is one in a POSIX shell: a known gap, pinned so a change to it is deliberate.
   const SPLIT_WORDS = [
     "echo //$(date +%s)",
     "echo a //$(id -u",
@@ -191,6 +192,47 @@ describe("a network path in a command", () => {
   ])("a closed subexpression with no share after it: %j", (command) => {
     expect(hit(command, "powershell")).toBeUndefined();
     expect(hit(command, undefined)).toBeUndefined();
+  });
+
+  // A host with a letter or digit outside the basic plane is two code units a character
+  it.each([
+    `Get-Content -Path:\\\\ev\u{1D422}l.com\\share\\f`,
+    `Get-Content ${LDQ}\\\\ev\u{1D422}l.com\\share\\f${RDQ}`,
+    `Get-Content ${LSQ}\\\\srv\u{20000}\\share\\f${RSQ}`,
+    `Get-Content -Path:\\\\srv\u{1D7D9}\\share\\f`,
+    `robocopy --path=\\\\\u{1D41F}s.corp\\share\\d x`,
+    `dir ${LDQ}//ev\u{1D422}l.com/share/f${RDQ}`,
+  ])("is seen with an astral-plane character in the host: %j", (command) => {
+    expect(hit(command, "powershell")?.kind).toBe("network");
+    expect(hit(command, undefined)?.kind).toBe("network");
+    expect(hit(command, "powershell", ["network"])).toBeUndefined();
+  });
+
+  it("reports the whole path of an astral-plane host", () => {
+    const path = `\\\\ev\u{1D422}l.com\\share\\f`;
+    expect(hit(`Get-Content -Path:${path}`, "powershell")).toEqual({
+      kind: "network",
+      path,
+    });
+    expect(hit(`tool --src=//srv\u{20000}/share/d`, "bash")).toEqual({
+      kind: "network",
+      path: `//srv\u{20000}/share/d`,
+    });
+  });
+
+  // A subexpression closed within one word is a host in a POSIX shell too: Git Bash opens `//host/share`
+  it.each<[string, string]>([
+    ["tool --src=//$(hostname)/share/d", "//$(hostname)/share/d"],
+    ["SRC=//$(hostname)/share/d tool", "//$(hostname)/share/d"],
+    ["cat //$(hostname)/share/f", "//$(hostname)/share/f"],
+    // docker's `//$(pwd)` idiom asks in both forms, so the attached value agrees with the spaced one
+    ["docker run -v //$(pwd)/x:/x img", "//$(pwd)/x:/x"],
+    ["docker run --volume=//$(pwd)/src:/app img", "//$(pwd)/src:/app"],
+  ])("is seen in a POSIX shell with a subexpression host: %j", (c, path) => {
+    for (const shell of ["bash", "zsh", "sh"] as const) {
+      expect(hit(c, shell)).toEqual({ kind: "network", path });
+      expect(hit(c, shell, ["network"])).toBeUndefined();
+    }
   });
 
   it.each([

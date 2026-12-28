@@ -22,8 +22,8 @@ const lookupIssue = {
 };
 
 /*
- * The spinner row while a prompt waits for the person: it says so, with the
- * tool's name, and the person's wait is not shown as the agent's time.
+ * The spinner row while a prompt waits for the person: it says so, and
+ * leaves the tool's name to the row below.
  */
 describe("TUIChat - spinner row during an approval", () => {
   beforeEach(async () => {
@@ -38,7 +38,7 @@ describe("TUIChat - spinner row during an approval", () => {
     vi.restoreAllMocks();
   });
 
-  it("reads 'Waiting for your approval: <tool>' while the prompt is open, and goes back to work after", async () => {
+  it("reads 'Waiting for your approval' while the prompt is open, and goes back to work after", async () => {
     const llm = new ScriptedLlm([
       toolTurn("lookup_issue", { id: "7" }),
       textTurn("Done."),
@@ -49,14 +49,17 @@ describe("TUIChat - spinner row during an approval", () => {
       await type(ui.stdin, "is issue 7 fixed?");
       await type(ui.stdin, ENTER);
       await waitUntil(
-        () =>
-          (ui.lastFrame() ?? "").includes(
-            "Waiting for your approval: lookup_issue",
-          ),
+        () => (ui.lastFrame() ?? "").includes("Waiting for your approval"),
         "the approval line",
         ui.lastFrame,
       );
       expect(ui.lastFrame()).toContain("Would you like to continue?");
+      // The row below names the tool, so the spinner row does not
+      const spinner = (ui.lastFrame() ?? "")
+        .split("\n")
+        .filter((row) => row.includes("Waiting for your approval"));
+      expect(spinner).toHaveLength(1);
+      expect(spinner[0]).not.toContain("lookup_issue");
       await type(ui.stdin, ESC);
       await waitUntil(
         () => ui.allOutput().includes("Done."),
