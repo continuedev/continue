@@ -111,6 +111,117 @@ describe("a network path in a command", () => {
     expect(hit("cat \\\\\\\\host\\\\share\\\\f", "bash")?.kind).toBe("network");
   });
 
+  // PowerShell runs the subexpression and uses what it prints as the host
+  it.each([
+    `Get-Content ${LDQ}\\\\$(hostname)\\c$\\f.txt${RDQ}`,
+    `Get-Content ${LSQ}\\\\$(hostname)\\share\\f.txt${RSQ}`,
+    "Get-Content -Path:\\\\$(hostname)\\c$\\f.txt",
+    `Get-Content ${LDQ}\\\\$($h)\\c$\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\$($env:COMPUTERNAME)\\c$\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\fs$(1+1)\\share\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\$((hostname))\\share\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\$(Get-Content host.txt)\\share\\f.txt${RDQ}`,
+    "robocopy --path=\\\\$(hostname)\\share\\d x",
+    `dir ${LDQ}//$(hostname)/share/f.txt${RDQ}`,
+  ])("is seen when the host is a subexpression: %j", (command) => {
+    expect(hit(command, "powershell")?.kind).toBe("network");
+    expect(hit(command, undefined)?.kind).toBe("network");
+    expect(hit(command, "powershell", ["network"])).toBeUndefined();
+  });
+
+  it.each([
+    'Get-Content "\\\\$(hostname)\\c$\\f.txt"',
+    "Get-Content \\\\$(hostname)\\c$\\f.txt",
+  ])("still sees a subexpression host in the raw text: %j", (command) => {
+    expect(hit(command, "powershell")?.kind).toBe("network");
+  });
+
+  // Parentheses nested to any depth, and a braced variable with a drive-like name
+  it.each([
+    `Get-Content ${LDQ}\\\\$(((hostname)))\\share\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\$( (a) (b (c)) )\\share\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\$((Get-Item (Join-Path a (b c))).Name)\\share\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\\${env:COMPUTERNAME}\\share\\f.txt${RDQ}`,
+    `Get-Content ${LSQ}\\\\\${env:COMPUTERNAME}\\c$\\f.txt${RSQ}`,
+    "Get-Content -Path:\\\\${env:COMPUTERNAME}\\share\\f.txt",
+    `Get-Content ${LDQ}\\\\fs-\${env:SITE}.corp.local\\share\\f.txt${RDQ}`,
+    "robocopy --path=\\\\$((hostname).ToLower())\\share\\d x",
+  ])("is seen with a nested or braced host: %j", (command) => {
+    expect(hit(command, "powershell")?.kind).toBe("network");
+    expect(hit(command, undefined)?.kind).toBe("network");
+    expect(hit(command, "unknown")?.kind).toBe("network");
+    expect(hit(command, "powershell", ["network"])).toBeUndefined();
+  });
+
+  it("reports the whole path when a space split the subexpression", () => {
+    const path = "\\\\$(Get-Content host.txt)\\share\\f.txt";
+    expect(hit(`Get-Content ${LDQ}${path}${RDQ}`, "powershell")).toEqual({
+      kind: "network",
+      path,
+    });
+  });
+
+  // A POSIX shell and cmd end the word at the space: these are not UNC paths
+  const SPLIT_WORDS = [
+    "echo //$(date +%s)",
+    "echo a //$(id -u",
+    "ls //$(hostname -s)/share/f",
+    "echo \\\\$(hostname -s)\\share",
+    "curl https://example.com/a --next //$(id -u)",
+    `cat ${LDQ}//$(hostname -s)/share/f${RDQ}`,
+    "git log --grep=//$(git config user.name)",
+  ];
+  it.each(
+    SPLIT_WORDS.flatMap((command) =>
+      (["bash", "zsh", "sh", "cmd"] as ShellKind[]).map(
+        (shell) => [command, shell] as const,
+      ),
+    ),
+  )("a word cut inside $( is no network path: %j (%s)", (command, shell) => {
+    expect(hit(command, shell)?.kind).not.toBe("network");
+  });
+
+  // The subexpression closes and no share follows it: text, not a path
+  it.each([
+    `node -e ${LDQ}//$(x y) comment${RDQ}`,
+    'node -e "//$(x y) comment"',
+    "Write-Output //$(Get-Date -Format yyyy)",
+    `Write-Output ${LDQ}\\\\$(Get-Date -Format yyyy)${RDQ}`,
+    "echo //$(date +%s)",
+  ])("a closed subexpression with no share after it: %j", (command) => {
+    expect(hit(command, "powershell")).toBeUndefined();
+    expect(hit(command, undefined)).toBeUndefined();
+  });
+
+  it.each([
+    `Get-Content ${LDQ}\\\\$(a | b; c)\\share\\f.txt${RDQ}`,
+    "Get-Content -Path:\\\\$(a | b; c)\\share\\f.txt",
+    `Get-Content ${LDQ}\\\\$(Get-Content host.txt).corp.local\\share\\f.txt${RDQ}`,
+    `dir ${LDQ}//$(hostname -s)/share/f${RDQ}`,
+  ])("is seen when the subexpression holds spaces: %j", (command) => {
+    expect(hit(command, "powershell")?.kind).toBe("network");
+    expect(hit(command, undefined)?.kind).toBe("network");
+  });
+
+  // PowerShell does not run a command whose subexpression never closes
+  it.each([`Get-Content ${LDQ}\\\\$(Get-Content host.txt`, "echo a //$(id -u"])(
+    "a subexpression that never closes is no host: %j",
+    (command) => {
+      for (const shell of ["powershell", "bash", undefined] as const) {
+        expect(hit(command, shell)).toBeUndefined();
+      }
+    },
+  );
+
+  it.each([
+    "grep -E 'x=\\\\$(' f",
+    "Select-String -Pattern:\\\\$ f",
+    "sed 's/a=\\\\$//' f",
+  ])("does not take regex text %j for a subexpression host", (command) => {
+    expect(hit(command, "powershell")?.kind).not.toBe("network");
+    expect(hit(command, "bash")?.kind).not.toBe("network");
+  });
+
   it.each<[string, ShellKind | undefined, string]>([
     ["dir \\\\host\\share", "powershell", "\\\\host\\share"],
     ["dir \\\\host\\share", undefined, "\\\\host\\share"],

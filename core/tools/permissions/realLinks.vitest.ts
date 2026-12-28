@@ -491,3 +491,175 @@ describe("a built-in file tool whose path is not followed to its end", () => {
     expect(hitFor("a.txt")).toBeUndefined();
   });
 });
+
+/**
+ * `\\localhost\C$\x` is the admin share of this computer: the file `C:\x`. Its
+ * file URI has the host `localhost`, which Node does not turn back into a
+ * path, so the resolver must not take the path from the URI. It answers on
+ * every platform: where `\` is no separator the text is a file name in the
+ * workspace.
+ */
+describe("a UNC path to this computer", () => {
+  const share = (file: string, host = "localhost") =>
+    `\\\\${host}\\${file.slice(0, 1)}$${file.slice(2)}`;
+  const inWs = path.join(ws, "a.txt");
+  const secret = path.join(outside, "secret.txt");
+  const inside = [
+    share(inWs),
+    share(inWs, "LOCALHOST"),
+    share(inWs, "127.0.0.1"),
+    share(inWs).replace(/\\/g, "/"),
+  ];
+  const elsewhere = [
+    share(secret),
+    share(secret, "127.0.0.1"),
+    share(secret).replace(/\\/g, "/"),
+    "\\\\localhost\\nosuchshare\\a.txt",
+  ];
+  const windows = process.platform === "win32";
+  const off = (...ids: string[]) => ({
+    builtin: Object.fromEntries(ids.map((id) => [id, false])),
+  });
+  const input = (filePath: string) => ({
+    toolName: "mcp__files__open",
+    parsedArgs: { path: filePath },
+    mcp: true,
+    cwd: ws,
+    workspaceDirs: [ws],
+    resolvePath: localLinkResolver([ws]),
+  });
+
+  it.each([...inside, ...elsewhere, "\\\\localhost\\"])(
+    "is answered by the link resolver: %s",
+    (raw) => {
+      const answer = localLinkResolver([ws])!(raw, newLinkWalk());
+      expect(typeof answer?.path).toBe("string");
+      expect(typeof answer?.withinWorkspace).toBe("boolean");
+    },
+  );
+
+  it.skipIf(!windows).each(inside)(
+    "follows the admin share to the drive it names: %s",
+    (raw) => {
+      const answer = localLinkResolver([ws])!(raw, newLinkWalk());
+      expect(answer).toEqual({ path: inWs, withinWorkspace: true });
+    },
+  );
+
+  it.skipIf(!windows).each([...inside, ...elsewhere])(
+    "asks as a network path: %s",
+    (raw) => {
+      expect(deputyCallHit(input(raw))?.path).toContain("network");
+    },
+  );
+
+  it.skipIf(!windows)(
+    "reads the share alone as the drive, not the folder the process is in",
+    () => {
+      const root = path.parse(ws).root;
+      const bare = share(root).replace(/\\$/, "");
+      for (const raw of [bare, `${bare}\\`]) {
+        const answer = localLinkResolver([ws])!(raw, newLinkWalk());
+        expect(answer).toEqual({ path: root, withinWorkspace: false });
+      }
+    },
+  );
+
+  it.skipIf(!windows).each(elsewhere)(
+    "is not within the workspace when it names a file elsewhere: %s",
+    (raw) => {
+      const answer = localLinkResolver([ws])!(raw, newLinkWalk());
+      expect(answer?.withinWorkspace).toBe(false);
+      if (!raw.includes("nosuchshare")) expect(answer?.path).toBe(secret);
+    },
+  );
+
+  it.skipIf(!windows).each(elsewhere)(
+    "asks as outside the workspace with the network check off: %s",
+    (raw) => {
+      const approval = off("protect-network-paths");
+      const hit = deputyCallHit({ ...input(raw), approval });
+      expect(hit?.kind).toBe("file-deputy");
+      expect(hit?.path).toContain("outside the workspace");
+    },
+  );
+
+  it.skipIf(!windows).each(inside)(
+    "does not ask inside the workspace with the network check off: %s",
+    (raw) => {
+      const approval = off("protect-network-paths");
+      expect(deputyCallHit({ ...input(raw), approval })).toBeUndefined();
+    },
+  );
+
+  it.each(elsewhere)(
+    "is allowed with the network and outside-paths checks off: %s",
+    (raw) => {
+      const approval = off("protect-network-paths", "ask-outside-paths");
+      expect(deputyCallHit({ ...input(raw), approval })).toBeUndefined();
+    },
+  );
+
+  it("does not throw with every check off", () => {
+    const approval = off(
+      "ask-outside-paths",
+      "protect-network-paths",
+      "ask-odd-paths",
+      "protect-policy-files",
+    );
+    for (const raw of [...inside, ...elsewhere]) {
+      expect(deputyCallHit({ ...input(raw), approval })).toBeUndefined();
+    }
+  });
+});
+
+/**
+ * `D:` alone, given as a workspace folder, is the drive. Node reads it as the
+ * folder the process is in on that drive, which is some other place.
+ */
+describe.skipIf(process.platform !== "win32")(
+  "a workspace given as a bare drive",
+  () => {
+    const drive = ws.slice(0, 2);
+    const other = drive.toLowerCase() === "q:" ? "R:" : "Q:";
+
+    it.each([drive, drive.toLowerCase()])("%s holds what is on it", (dir) => {
+      const resolve = localLinkResolver([dir])!;
+      expect(resolve(path.join(ws, "a.txt"), newLinkWalk())).toEqual({
+        path: path.join(ws, "a.txt"),
+        withinWorkspace: true,
+      });
+      expect(resolve(`${other}\\x.txt`, newLinkWalk())?.withinWorkspace).toBe(
+        false,
+      );
+    });
+
+    it("joins a relative path to the drive, not to the process's folder", () => {
+      const answer = localLinkResolver([drive])!("no-such.txt", newLinkWalk());
+      expect(answer?.path.toLowerCase()).toBe(
+        `${drive}\\no-such.txt`.toLowerCase(),
+      );
+      expect(answer?.withinWorkspace).toBe(true);
+    });
+
+    it("holds what is on it as a second folder", () => {
+      const resolve = localLinkResolver([outside, drive])!;
+      const answer = resolve(path.join(ws, "a.txt"), newLinkWalk());
+      expect(answer?.withinWorkspace).toBe(true);
+    });
+
+    it("an MCP path on another drive asks, and one on the drive does not", () => {
+      const ask = (filePath: string) =>
+        deputyCallHit({
+          toolName: "mcp__files__open",
+          parsedArgs: { path: filePath },
+          mcp: true,
+          cwd: drive,
+          workspaceDirs: [drive],
+          resolvePath: localLinkResolver([drive]),
+        });
+      expect(ask(`${other}\\x.txt`)?.path).toContain("outside the workspace");
+      expect(ask(path.join(ws, "a.txt"))).toBeUndefined();
+    });
+  },
+);

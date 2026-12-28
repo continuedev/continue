@@ -510,26 +510,38 @@ function addCommand(
     }
   }
   // `echo push | xargs git` runs `git push`.
-  const fed = parts.flatMap((q, j) =>
-    names[j] === "echo" || names[j] === "printf"
-      ? [splitRawWords(q).slice(1).map(unquoteWord).join(" ")]
-      : [],
-  );
-  parts.forEach((p, i) => {
-    if (names[i] !== "xargs" || cap.tooLarge) return;
-    const w = splitRawWords(p).slice(1).map(unquoteWord);
-    let k = 0;
-    while (k < w.length && w[k].startsWith("-")) {
-      k += XARGS_OPTS_WITH_ARG.has(w[k]) ? 2 : 1;
-    }
-    const tail = w.slice(k).join(" ");
-    if (!tail) return;
-    for (const args of fed) {
-      const joined = `${tail} ${args}`.trim();
-      if (!fits(cap, joined.length)) return;
+  let printed: string[] | undefined;
+  for (let i = 0; i < parts.length && !cap.tooLarge; i++) {
+    if (names[i] !== "xargs") continue;
+    printed ??= printedWords(parts);
+    for (const joined of xargsCommands(parts[i], printed)) {
+      if (!fits(cap, joined.length)) break;
       addPart(joined, depth + 1, cap, shell);
     }
+  }
+}
+
+/** What each `echo` and `printf` of a script prints, which a pipe may hand to `xargs`. */
+export function printedWords(parts: string[]): string[] {
+  return parts.flatMap((part) => {
+    const words = splitRawWords(part);
+    const name = commandName(unquoteWord(words[0] ?? ""));
+    return name === "echo" || name === "printf"
+      ? [words.slice(1).map(unquoteWord).join(" ")]
+      : [];
   });
+}
+
+/** The commands an `xargs` part runs, one for each thing printed. None for any other part. */
+export function xargsCommands(part: string, printed: string[]): string[] {
+  const words = splitRawWords(part).map(unquoteWord);
+  if (commandName(words[0] ?? "") !== "xargs") return [];
+  let k = 1;
+  while (k < words.length && words[k].startsWith("-")) {
+    k += XARGS_OPTS_WITH_ARG.has(words[k]) ? 2 : 1;
+  }
+  const tail = words.slice(k).join(" ");
+  return tail ? printed.map((args) => `${tail} ${args}`.trim()) : [];
 }
 
 export interface CommandCandidateSet {

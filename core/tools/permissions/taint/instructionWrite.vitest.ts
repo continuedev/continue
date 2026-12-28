@@ -142,6 +142,37 @@ describe("a write to an instruction file is a sink", () => {
     expect(command(c)).toBeUndefined();
   });
 
+  it.each([
+    "cd .continuous/rules; echo a.md | xargs rm",
+    "cd .continuous/rules; echo a.md | xargs touch",
+    "cd .continuous/rules && printf a.md | xargs -n 1 rm -f",
+    "cd .clinerules; echo /tmp/x a.md | xargs cp",
+    "cd .github; cd instructions; echo a.md | xargs rm",
+    "(cd .clinerules && echo a.md | xargs rm)",
+    "bash -c 'cd .clinerules && echo a.md | xargs rm'",
+    "cd .clinerules && bash -c 'echo a.md | xargs rm'",
+    "cd packages/app; echo AGENTS.md | xargs rm",
+  ])("sees a write piped to xargs after a cd: %s", (c) => {
+    expect(command(c)?.class).toBe("instruction-write");
+  });
+
+  it("names the file xargs is handed, in the folder the cd moved to", () => {
+    expect(command("cd .continuous/rules; echo a.md | xargs rm")).toEqual({
+      class: "instruction-write",
+      detail: "a.md",
+    });
+  });
+
+  it.each([
+    "cd .clinerules; echo a.md | xargs cat",
+    "cd .clinerules; echo a.md | xargs ls -l",
+    "cd src; echo a.md | xargs rm",
+    "cd .clinerules && cd .. && echo a.md | xargs rm",
+    "echo a.md | xargs rm; cd .clinerules",
+  ])("leaves xargs after a cd alone when it writes no rule: %s", (c) => {
+    expect(command(c)).toBeUndefined();
+  });
+
   it("leaves a PowerShell copy of an instruction file alone", () => {
     expect(
       command("Copy-Item AGENTS.md C:\\backup\\notes.md", "powershell"),

@@ -161,6 +161,50 @@ describe("deputyPathHit on POSIX paths", () => {
   ])("%s is an ordinary file name", (raw) => {
     expect(why(raw, "posix")).toBeUndefined();
   });
+
+  // Windows drops a trailing dot or space and reads `name:stream` as `name`.
+  // Here each is a folder of its own, so the path leaves the workspace.
+  it.each([
+    "../.../proj/x",
+    "../..../proj/x",
+    "../. /proj/x",
+    "../proj./x",
+    "../proj /x",
+    "../proj:x/y",
+    ".../../../other/x",
+    "/home/me/proj./a.ts",
+    "/home/me/.../proj/a.ts",
+    "~/proj./a.ts",
+    "file:///home/me/proj./a.ts",
+  ])("%s, whose odd name is its own folder, is outside", (raw) => {
+    expect(why(raw, "posix")).toBe("outside-workspace");
+  });
+
+  it.each([
+    ".../x",
+    "src/.../a.ts",
+    "a./b /c:d",
+    "readme.md.",
+    ".../../a.ts",
+    "..././../other/x",
+    "/home/me/proj/.../a.ts",
+    "~/proj/a.ts.",
+  ])("%s, an odd name under the workspace, is inside", (raw) => {
+    expect(why(raw, "posix")).toBeUndefined();
+  });
+
+  it("an odd name in a second workspace folder is compared as written", () => {
+    const hit = (raw: string) =>
+      deputyPathHit({
+        raw,
+        flavor: "posix",
+        home: POSIX_HOME,
+        cwd: POSIX_WS,
+        roots: [POSIX_WS, "/srv/data./set"],
+      })?.why;
+    expect(hit("/srv/data./set/a.csv")).toBeUndefined();
+    expect(hit("/srv/data/set/a.csv")).toBe("outside-workspace");
+  });
 });
 
 describe("deputyPathHit with the tool's own answer", () => {
@@ -273,6 +317,50 @@ describe("a workspace that is a whole drive or the file system root", () => {
       expect(at("D:\\", "win32")(raw)).toBe("outside-workspace");
     },
   );
+
+  it.each([
+    "..",
+    "..\\x",
+    "a\\..\\..\\x",
+    "C:\\x",
+    "C:\\Windows\\win.ini",
+    "~\\notes.txt",
+    "C:x.txt",
+    "C:/../secret.txt",
+    "file:///C:/Users/me/secret.txt",
+  ])("%s is outside a workspace written as the bare drive D:", (raw) => {
+    expect(at("D:", "win32")(raw)).toBe("outside-workspace");
+    expect(at("d:", "win32")(raw)).toBe("outside-workspace");
+  });
+
+  it("a bare drive as a second folder holds what is on it", () => {
+    const hit = (raw: string) =>
+      deputyPathHit({
+        raw,
+        flavor: "win32",
+        home: WIN_HOME,
+        cwd: WIN_WS,
+        roots: [WIN_WS, "E:"],
+      })?.why;
+    expect(hit("E:\\data\\a.csv")).toBeUndefined();
+    expect(hit("D:\\data\\a.csv")).toBe("outside-workspace");
+  });
+
+  it("an MCP path outside a bare-drive workspace asks", () => {
+    const input = {
+      toolName: "mcp_fs_open",
+      mcp: true,
+      cwd: "D:",
+      workspaceDirs: ["D:"],
+      flavor: "win32" as const,
+      home: WIN_HOME,
+    };
+    const hit = (p: string) =>
+      deputyCallHit({ ...input, parsedArgs: { path: p } });
+    expect(hit("C:\\Windows\\win.ini")?.kind).toBe("file-deputy");
+    expect(hit("D:\\src\\a.ts")).toBeUndefined();
+    expect(hit("src\\a.ts")).toBeUndefined();
+  });
 
   it("a home folder on the workspace's drive is inside it", () => {
     expect(at("C:\\", "win32")("~\\notes.txt")).toBeUndefined();

@@ -64,6 +64,8 @@ export interface DeputyInput {
   withinWorkspace?: boolean;
   /** Normalised global product folders (selfProtect.globalDirsFor). */
   globalDirs?: readonly string[];
+  /** Spelling reasons whose check is switched off: the path is then judged by where it is. */
+  off?: readonly DeputyKind[];
 }
 
 /** The host's flavor, for the one place that must pick one. */
@@ -90,6 +92,18 @@ function fileUriHost(p: string): string | undefined {
   const m = /^file:\/\/([^/]*)/i.exec(p);
   if (!m) return undefined;
   return m[1] === "" || /^localhost$/i.test(m[1]) ? undefined : m[1];
+}
+
+/** A file URI on another host as the UNC path it names (`file://host/share/x` is `//host/share/x`). */
+function uncOfFileUri(p: string): string {
+  if (!fileUriHost(p.trim())) return p;
+  const unc = p.trim().replace(/^file:/i, "");
+  try {
+    return decodeURIComponent(unc);
+  } catch {
+    // Not valid percent-encoding: judge it as written.
+    return unc;
+  }
 }
 
 /** A local file URI's path (`file:///C:/x` is `C:/x`); anything else as written. */
@@ -187,10 +201,13 @@ function underWholeDrive(
   written: string,
   root: string,
   home: string,
+  keepNames: boolean,
 ): string | undefined {
-  const alone = canonicalProtectedPath(written, home).path;
+  const place = (p: string) =>
+    canonicalProtectedPath(p, home, undefined, keepNames).path;
+  const alone = place(written);
   if (comparable(alone)) return alone;
-  if (root === "/") return canonicalProtectedPath(`/${alone}`, home).path;
+  if (root === "/") return place(`/${alone}`);
   // A full path whose `..` cancel its own drive or home names no place on this drive
   if (/^(?:[a-zA-Z]:[\\/]|[\\/]|~|file:)/i.test(written.trim()))
     return undefined;
@@ -205,9 +222,13 @@ function outsideLexically(
   flavor: PathFlavor,
   others: readonly string[] = [],
 ): boolean {
-  const roots = [cwd, ...others].map(
-    (r) => canonicalProtectedPath(r, home).path,
-  );
+  // Where a path is: on POSIX `...`, `proj.` and `a:b` are names of their own.
+  const keepNames = flavor === "posix";
+  const roots = [cwd, ...others].map((r) => {
+    const root = canonicalProtectedPath(r, home, undefined, keepNames).path;
+    // A drive written alone is the whole drive, as with its slash
+    return flavor === "win32" && /^[a-zA-Z]:$/.test(root) ? `${root}/` : root;
+  });
   if (!comparable(roots[0])) return false;
   let written = raw.trim();
   // `D:notes.txt` is relative to the current folder of drive D. On the
@@ -220,8 +241,8 @@ function outsideLexically(
     written = written.slice(2) || ".";
   }
   const target = isWholeDrive(roots[0])
-    ? underWholeDrive(written, roots[0], home)
-    : canonicalProtectedPath(written, home, cwd).path;
+    ? underWholeDrive(written, roots[0], home, keepNames)
+    : canonicalProtectedPath(written, home, cwd, keepNames).path;
   // Joined to a full folder, only a path whose `..` climb past the drive
   // itself stops being a full path, and that one has left the workspace.
   if (target === undefined || !comparable(target)) return true;
@@ -251,11 +272,22 @@ export function deputyPathHit(input: DeputyInput): DeputyHit | undefined {
     spelled?.shortName &&
     !canonical.unresolved &&
     askedInPlace(raw, home, input.cwd, input.mayMove);
-  if (spelled && !expanded) {
+  if (spelled && !expanded && !input.off?.includes(spelled.why)) {
     return { kind: "file-deputy", why: spelled.why, path: spelled.text };
   }
+  // Reached with a host only when the network check is off: placed as the share it names
+  const share = uncOfFileUri(raw);
+  // What a UNC or namespace path names by itself, before any folder is joined to it
+  const named =
+    flavor === "win32" && isUncOrNamespace(share.trim())
+      ? canonicalProtectedPath(share, home).path
+      : undefined;
+  // A drive named alone (`\\localhost\D$`, `\\?\D:`) is its root, not the current folder on it
+  const placed = named && /^[a-zA-Z]:$/.test(named) ? `${named}/` : share;
+  // One that names no drive and no share (`\\.\pipe\x`) is nowhere in the workspace
+  const adrift = named !== undefined && placed === share && !comparable(named);
   const normalized = canonicalProtectedPath(
-    input.resolved ?? raw,
+    input.resolved ?? placed,
     home,
     input.cwd,
   ).path;
@@ -284,12 +316,13 @@ export function deputyPathHit(input: DeputyInput): DeputyHit | undefined {
     input.withinWorkspace === false ||
     (input.withinWorkspace === undefined &&
       input.cwd !== undefined &&
-      outsideLexically(raw, home, input.cwd, flavor, input.roots));
+      (adrift ||
+        outsideLexically(placed, home, input.cwd, flavor, input.roots)));
   return outside
     ? {
         kind: "file-deputy",
         why: "outside-workspace",
-        path: `${normalized}, outside the workspace`,
+        path: `${adrift && !input.resolved ? fwd(share.trim()) : normalized}, outside the workspace`,
       }
     : undefined;
 }
