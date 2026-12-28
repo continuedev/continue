@@ -67,12 +67,61 @@ export function secretKindsInText(
   return [...new Set(kinds)];
 }
 
-/** Rule kinds of secret-shaped values in the part of the URL a server receives. */
+/** The host of a URL as it was written. The parser lower-cases it, and a key shape has a case. */
+function writtenHost(rawUrl: string): string {
+  const authority =
+    /^\s*[a-z][a-z0-9+.-]*:[\\/]{2}([^\\/?#]*)/i.exec(rawUrl)?.[1] ?? "";
+  return authority.slice(authority.lastIndexOf("@") + 1);
+}
+
+/**
+ * Rule kinds of secret-shaped values in a host name, which leaves in the DNS
+ * lookup and the `Host` header. Narrower than the path and query on the
+ * environment's values: a host is often named after a setting (a bucket, a
+ * resource, a model), so only a variable named like a credential counts
+ * (`envCredentialsIn`). Compared in lower case, because that is how a host
+ * name is sent.
+ */
+function secretKindsInHost(
+  url: URL,
+  env: Readonly<Record<string, string | undefined>>,
+  rawUrl?: string,
+): string[] {
+  const host = url.hostname.toLowerCase();
+  if (!host) return [];
+  const lowered = Object.fromEntries(
+    Object.entries(env).map(([name, value]) => [name, value?.toLowerCase()]),
+  );
+  const names = envCredentialsIn(host, lowered);
+  const known = knownValueMatcher(
+    secretValuesFromEnv(
+      Object.fromEntries(names.map((name) => [name, lowered[name]])),
+    ),
+  );
+  const text = `${rawUrl ? writtenHost(rawUrl) : ""}\n${host}`;
+  const kinds = scanText(text, "outbound", { known, allowMarker: "" }).map(
+    (f) =>
+      f.kind === "known-value" ? "a secret from your environment" : f.kind,
+  );
+  return [...new Set(kinds)];
+}
+
+/**
+ * Rule kinds of secret-shaped values in the parts of the URL that are sent:
+ * the host name, the path and the query. `rawUrl` is the URL as it was
+ * written, when the caller has it, for the host's own case.
+ */
 export function secretKindsInUrl(
   url: URL,
   env: Readonly<Record<string, string | undefined>> = process.env,
+  rawUrl?: string,
 ): string[] {
-  return secretKindsInText(`${url.pathname}${url.search}`, env);
+  return [
+    ...new Set([
+      ...secretKindsInHost(url, env, rawUrl),
+      ...secretKindsInText(`${url.pathname}${url.search}`, env),
+    ]),
+  ];
 }
 
 /**
@@ -113,14 +162,17 @@ export function fetchUrlSecretRefusal(
   } catch {
     return undefined;
   }
-  const kinds = secretKindsInUrl(url);
+  const kinds = secretKindsInUrl(url, process.env, rawUrl);
   if (!kinds.length) return undefined;
-  return `Refused: the URL given to ${toolName} contains what looks like a credential (${kinds.join(", ")}). It was not fetched. Remove the credential from the URL's path and query string, or use a page that does not need it.`;
+  return `Refused: the URL given to ${toolName} contains what looks like a credential (${kinds.join(", ")}). It was not fetched. Remove the credential from the URL's host name, path and query string, or use a page that does not need it.`;
 }
 
 /** Throws, without quoting the value, when the URL carries a secret. */
-export function assertNoSecretInUrl(url: URL): void {
-  const kinds = secretKindsInUrl(url);
+export function assertNoSecretInUrl(
+  url: URL,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  const kinds = secretKindsInUrl(url, env);
   if (kinds.length) {
     throw new Error(
       `Refused: the URL contains what looks like a credential (${kinds.join(", ")}). It was not fetched. Do not put secrets in a URL`,
@@ -146,7 +198,9 @@ export function urlReviewReason(rawUrl: unknown): string | undefined {
     return undefined;
   }
   if (url.username || url.password) return "credentials in the URL";
-  if (secretKindsInUrl(url).length) return "a credential-shaped value";
+  if (secretKindsInUrl(url, process.env, rawUrl).length) {
+    return "a credential-shaped value";
+  }
   for (const token of `${url.pathname}${url.search}`.match(LONG_TOKEN) ?? []) {
     // Mixed case and digits: a slug or a hex digest is not a payload
     if (

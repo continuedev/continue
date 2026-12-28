@@ -313,6 +313,10 @@ describe("hard checks at every level", () => {
       "disabled",
     );
     expect(fetchAt("ftp://example.com/x", idgaf).policy).toBe("disabled");
+    // in the host name too: it goes out in the DNS lookup
+    const inHost = fetchAt(`https://${key}.example.com/`, idgaf);
+    expect(inHost.policy).toBe("disabled");
+    expect(inHost.reason).toContain("credential");
   });
 
   it("the person's floor rule binds on Web while apply-rules is on, and is not read when it is off", () => {

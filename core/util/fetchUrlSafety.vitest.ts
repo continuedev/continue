@@ -4,6 +4,7 @@ import {
   assertNoSecretInUrl,
   assertNoUserinfo,
   classifyFetchTarget,
+  fetchUrlSecretRefusal,
   isUnresolvedInternalName,
   secretKindsInUrl,
   urlReviewReason,
@@ -95,6 +96,86 @@ describe("secret in the URL (T12)", () => {
     ]) {
       expect(secretKindsInUrl(new URL(u), {})).toEqual([]);
       expect(urlReviewReason(u)).toBeUndefined();
+    }
+  });
+});
+
+describe("secret in the host name", () => {
+  // Hand-written and of no provider's shape
+  const lower = "zq7lowercasesecretvalue9";
+  const mixed = "Zq7MixedCaseSecretValue9";
+  const saved = { ...process.env };
+  afterEach(() => {
+    delete process.env.DEPLOY_TOKEN;
+    Object.assign(process.env, saved);
+  });
+
+  it("finds an environment secret written as a subdomain", () => {
+    const env = { DEPLOY_TOKEN: lower };
+    for (const u of [
+      `https://${lower}.example.com/`,
+      `https://a.${lower}.example.com:8443/x?y=1`,
+      `http://${lower}/`,
+    ]) {
+      expect(secretKindsInUrl(new URL(u), env), u).toEqual([
+        "a secret from your environment",
+      ]);
+      expect(() => assertNoSecretInUrl(new URL(u), env), u).toThrow(
+        /credential/,
+      );
+    }
+    expect(
+      secretKindsInUrl(new URL(`https://${lower}.example.com/`), {}),
+    ).toEqual([]);
+  });
+
+  it("finds a provider key shape in the host, which the parser lower-cases", () => {
+    const key = pat();
+    const u = `https://${key}.example.com/`;
+    expect(new URL(u).hostname).not.toContain(key);
+    expect(secretKindsInUrl(new URL(u), {}).length).toBeGreaterThan(0);
+    expect(urlReviewReason(u)).toMatch(/credential/);
+  });
+
+  it("refuses the fetch URL, in the case the secret has and in lower case", () => {
+    process.env.DEPLOY_TOKEN = mixed;
+    for (const host of [mixed, mixed.toLowerCase()]) {
+      const refusal = fetchUrlSecretRefusal(
+        "fetch",
+        `https://${host}.example.com/`,
+      );
+      expect(refusal, host).toMatch(/^Refused: the URL given to fetch/);
+      expect(refusal, host).toContain("a secret from your environment");
+      expect(refusal?.toLowerCase(), host).not.toContain(mixed.toLowerCase());
+    }
+    expect(
+      fetchUrlSecretRefusal("fetch", "https://docs.example.com/"),
+    ).toBeUndefined();
+  });
+
+  it("does not take a setting, a resource name or a short word for a secret", () => {
+    const env = {
+      AWS_S3_BUCKET: "acme-build-artifacts",
+      AZURE_OPENAI_RESOURCE: "acme-openai-eastus",
+      ANTHROPIC_MODEL: "claude-fable-5",
+      OPENAI_ORGANIZATION: "acme-labs",
+      PGPASSWORD: "postgres",
+      DEPLOY_TOKEN: lower,
+    };
+    for (const u of [
+      "https://acme-build-artifacts.s3.amazonaws.com/index.html",
+      "https://acme-openai-eastus.openai.azure.com/openai/deployments",
+      "https://claude-fable-5.example.com/",
+      "https://acme-labs.example.org/",
+      "https://postgres.example.com/docs",
+      "https://d111111abcdef8.cloudfront.net/app.js",
+      "https://abcdefghijklmnopqrstuvwxyz012345.lambda-url.us-east-1.on.aws/",
+      "https://xn--bcher-kva.example/",
+      "https://en.wikipedia.org/wiki/Zero-width_space?action=raw",
+      "http://[2001:db8::1]:8080/",
+      "http://192.0.2.10/",
+    ]) {
+      expect(secretKindsInUrl(new URL(u), env), u).toEqual([]);
     }
   });
 });
