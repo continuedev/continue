@@ -79,7 +79,9 @@ function heldDisplayText(
   displayValue: string | undefined,
 ): string {
   const text = maskCommandForDisplay(
-    displayValue || describeHeldCall(name, maskNamedForDisplay(args)),
+    displayValue?.trim()
+      ? displayValue
+      : describeHeldCall(name, maskNamedForDisplay(args)),
   );
   const over = text.length - LOOP_LIMITS.maxHeldDetailLength;
   if (over <= 0 || loopGrantScope(args) !== "file") return text;

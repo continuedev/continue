@@ -21,6 +21,7 @@ import {
   loopBudgetStop,
   loopTokensFromUsage,
   describeHeldCall,
+  loopGrantScope,
   itemTurnState,
   itemTurnLimitReport,
   LOOP_AUTONOMY,
@@ -2126,6 +2127,18 @@ describe("found by the sandbox run", () => {
     expect(describeHeldCall("mcp_tool", { a: 1 })).toBe('mcp_tool {"a":1}');
     expect(describeHeldCall("mcp_tool", {})).toBe("mcp_tool");
     expect(describeHeldCall("mcp_tool", undefined)).toBe("mcp_tool");
+  });
+
+  test("a held call with a blank command shows every argument, as its grant covers them", () => {
+    const args = { command: "  ", script: "rm -rf build" };
+    expect(loopGrantScope(args)).toBe("call");
+    expect(loopGrantKey("mcp_run", args)).toBe(loopCallKey("mcp_run", args));
+    expect(describeHeldCall("mcp_run", args)).toBe(
+      'mcp_run {"command":"  ","script":"rm -rf build"}',
+    );
+    expect(describeHeldCall("mcp_run", { command: "" })).toBe(
+      'mcp_run {"command":""}',
+    );
   });
 
   test("a failed request stops the loop with its own reason, and Resume is possible", () => {
