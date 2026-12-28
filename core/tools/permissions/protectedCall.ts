@@ -42,9 +42,20 @@ const ATTACHED_VALUE = [
   /^[-\u2013-\u2015][A-Za-z_][\w-]*:(.+)$/,
 ];
 
+// A PowerShell subexpression, which prints part of a host: `$(hostname)`
+const SUBEXPRESSION = String.raw`\$\((?:[^()]|\([^()]*\))*\)`;
+const HOST_PART = String.raw`[\p{L}\p{N}_.$%@:-]|\$\{\w+\}`;
+
 // A host, not regex text: `\\d+\.` and `\\s*` name no computer
-const UNC_HOST =
-  /^(?:(?:\\\\|\/\/)(?:\?|(?:[\p{L}\p{N}_.$%@:-]|\$\{\w+\})+)[\\/]|\/net\/)/u;
+const UNC_HOST = new RegExp(
+  String.raw`^(?:(?:\\\\|//)(?:\?|(?:${HOST_PART}|${SUBEXPRESSION})+)[\\/]|/net/)`,
+  "u",
+);
+// A subexpression holding a space ends the word before the host does
+const UNC_HOST_CUT = new RegExp(
+  String.raw`^(?:\\\\|//)(?:${HOST_PART})*\$\([^)]+$`,
+  "u",
+);
 
 /**
  * The network path a command names, if any. The raw text is read first: a POSIX
@@ -61,6 +72,7 @@ function networkWord(command: string, list: string[]): string | undefined {
       if (value === undefined) continue;
       const path = strip(value);
       if (isNetworkPath(path) && UNC_HOST.test(path)) return path;
+      if (UNC_HOST_CUT.test(path)) return path;
     }
   }
   return undefined;

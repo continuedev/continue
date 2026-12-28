@@ -111,6 +111,40 @@ describe("a network path in a command", () => {
     expect(hit("cat \\\\\\\\host\\\\share\\\\f", "bash")?.kind).toBe("network");
   });
 
+  // PowerShell runs the subexpression and uses what it prints as the host
+  it.each([
+    `Get-Content ${LDQ}\\\\$(hostname)\\c$\\f.txt${RDQ}`,
+    `Get-Content ${LSQ}\\\\$(hostname)\\share\\f.txt${RSQ}`,
+    "Get-Content -Path:\\\\$(hostname)\\c$\\f.txt",
+    `Get-Content ${LDQ}\\\\$($h)\\c$\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\$($env:COMPUTERNAME)\\c$\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\fs$(1+1)\\share\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\$((hostname))\\share\\f.txt${RDQ}`,
+    `Get-Content ${LDQ}\\\\$(Get-Content host.txt)\\share\\f.txt${RDQ}`,
+    "robocopy --path=\\\\$(hostname)\\share\\d x",
+    `dir ${LDQ}//$(hostname)/share/f.txt${RDQ}`,
+  ])("is seen when the host is a subexpression: %j", (command) => {
+    expect(hit(command, "powershell")?.kind).toBe("network");
+    expect(hit(command, undefined)?.kind).toBe("network");
+    expect(hit(command, "powershell", ["network"])).toBeUndefined();
+  });
+
+  it.each([
+    'Get-Content "\\\\$(hostname)\\c$\\f.txt"',
+    "Get-Content \\\\$(hostname)\\c$\\f.txt",
+  ])("still sees a subexpression host in the raw text: %j", (command) => {
+    expect(hit(command, "powershell")?.kind).toBe("network");
+  });
+
+  it.each([
+    "grep -E 'x=\\\\$(' f",
+    "Select-String -Pattern:\\\\$ f",
+    "sed 's/a=\\\\$//' f",
+  ])("does not take regex text %j for a subexpression host", (command) => {
+    expect(hit(command, "powershell")?.kind).not.toBe("network");
+    expect(hit(command, "bash")?.kind).not.toBe("network");
+  });
+
   it.each<[string, ShellKind | undefined, string]>([
     ["dir \\\\host\\share", "powershell", "\\\\host\\share"],
     ["dir \\\\host\\share", undefined, "\\\\host\\share"],
