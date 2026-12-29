@@ -20,6 +20,7 @@ import Ollama from "./llm/llms/Ollama";
 import { EditAggregator } from "./nextEdit/context/aggregateEdits";
 import { createNewPromptFileV2 } from "./promptFiles/createNewPromptFile";
 import { callTool } from "./tools/callTool";
+import { resolveAutomaticPolicy } from "./tools/policies/automaticPolicy";
 import { ChatDescriber } from "./util/chatDescriber";
 import { compactConversation } from "./util/conversationCompaction";
 import { GlobalContext } from "./util/GlobalContext";
@@ -1073,7 +1074,19 @@ export class Core {
             parsedArgs,
             processedArgs,
           );
-          return { policy: evaluatedPolicy, displayValue };
+          // Read from the user's shared config rather than `config.ui`, which a
+          // workspace's .continuerc.json can influence
+          const skipAutomaticToolChecks =
+            this.globalContext.getSharedConfig().skipAutomaticToolChecks ??
+            false;
+          return {
+            policy: resolveAutomaticPolicy(
+              basePolicy,
+              evaluatedPolicy,
+              skipAutomaticToolChecks,
+            ),
+            displayValue,
+          };
         }
         return { policy: basePolicy, displayValue };
       },
