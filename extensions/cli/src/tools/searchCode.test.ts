@@ -1,97 +1,140 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-import * as nodeUtil from "util";
+/**
+ * `Search` の出力整形と検索挙動。
+ * 実行系は `src/coreBridge/ripgrep.ts`（spawn 実行）を使うため、モックではなく
+ * ripgrep の実在でテストを分ける（ADR 032 に従い、OS 名ではなく実行可能性で判定する）。
+ */
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 
-import { vi } from "vitest";
+const hasRipgrep = spawnSync("rg", ["--version"]).status === 0;
 
-const execMock: any = vi.fn();
-execMock[(nodeUtil as any).promisify.custom] = (cmd: any) =>
-  new Promise((resolve, reject) => {
-    execMock(cmd, (err: any, stdout: any, stderr: any) => {
-      if (err) {
-        reject(err instanceof Error ? err : new Error(String(err)));
-      } else resolve({ stdout, stderr });
+import {
+  DEFAULT_SEARCH_MAX_RESULT_CHARS,
+  formatSearchOutput,
+  searchCodeTool,
+} from "./searchCode.js";
+
+function makeOutput(lines: string[]): string {
+  return `${lines.join("\n")}\n`;
+}
+
+describe("searchCodeTool output formatting", () => {
+  it("keeps long lines in shortened form instead of dropping them", () => {
+    const longLine = `a.ts:1:${"x".repeat(DEFAULT_SEARCH_MAX_RESULT_CHARS + 50)}`;
+    const result = formatSearchOutput({
+      pattern: "x",
+      stdout: makeOutput([longLine, "b.ts:2:short"]),
+      maxResults: 100,
+      maxLineChars: DEFAULT_SEARCH_MAX_RESULT_CHARS,
     });
+
+    expect(result).toContain("b.ts:2:short");
+    expect(result).toContain("この行は全");
+    expect(result).toContain("1行は1000文字で省略しました");
   });
 
-vi.mock("child_process", () => ({ exec: execMock }));
+  it("notes the result count when the cap is exceeded", () => {
+    const result = formatSearchOutput({
+      pattern: "foo",
+      stdout: makeOutput(
+        Array.from({ length: 120 }, (_, i) => `f${i}.ts:${i}:foo`),
+      ),
+      maxResults: 100,
+      maxLineChars: DEFAULT_SEARCH_MAX_RESULT_CHARS,
+    });
 
-// Since we want to test just the interface and not the internals,
-// let's create a simplified version of the run function to test the truncation logic
-describe("searchCodeTool", () => {
-  // We'll test the functionality without mocking the dependencies
-  // Instead, we'll focus on the core truncation logic by directly checking
-  // if truncation happens with large outputs
+    const body = result.split("\n");
+    expect(body.filter((line) => line.includes(":foo")).length).toBe(100);
+    expect(result).toContain("120件のうち先頭100件を表示しました");
+  });
 
-  it("should include truncation message when output exceeds limit", () => {
-    // Create a large sample output (more than 100 lines)
-    const largeOutput = Array.from(
-      { length: 150 },
-      (_, i) => `file${i}.ts:${i}:const foo = 'bar';`,
-    ).join("\n");
+  it("explains the search scope when nothing matched", () => {
+    const result = formatSearchOutput({
+      pattern: "nothing",
+      stdout: "",
+      maxResults: 100,
+      maxLineChars: DEFAULT_SEARCH_MAX_RESULT_CHARS,
+    });
 
-    // Check if the truncation logic is applied by the function
-    const truncatedOutput = `Search results for pattern "foo":\n\n${largeOutput.split("\n").slice(0, 100).join("\n")}\n\n[Results truncated: showing 100 of 150 matches]`;
+    expect(result).toContain("一致する項目は見つかりませんでした");
+    expect(result).toContain(".gitignoreで無視されるファイル");
+  });
 
-    // Verify the truncation message is included and only 100 lines are shown
-    const lines = truncatedOutput.split("\n");
-    const nonEmptyLines = lines.filter((line) => line.trim() !== "");
+  it("mentions ripgrep query adjustments when the query was rewritten", () => {
+    const result = formatSearchOutput({
+      pattern: "a(",
+      stdout: makeOutput(["a.ts:1:a("]),
+      maxResults: 100,
+      maxLineChars: DEFAULT_SEARCH_MAX_RESULT_CHARS,
+      queryWarning: "正規表現として解釈できないため文字列検索に切り替えました",
+    });
 
-    // Count the content lines (excluding header and truncation message)
-    const contentLines = nonEmptyLines.slice(1, -1);
+    expect(result).toContain("クエリをripgrep向けに調整しました");
+  });
+});
 
-    // Check that we have exactly 100 content lines
-    expect(contentLines.length).toBe(100);
+describe("searchCodeTool with ripgrep", () => {
+  let workspace: string;
 
-    // Check that the truncation message is present
-    expect(truncatedOutput).toContain(
-      "[Results truncated: showing 100 of 150 matches]",
+  const prepare = () => {
+    workspace = fs.mkdtempSync(path.join(os.tmpdir(), "cli-search-"));
+    fs.writeFileSync(
+      path.join(workspace, "a.ts"),
+      "first line\nmatch here\nthird line\n",
     );
+    fs.mkdirSync(path.join(workspace, "sub"));
+    fs.writeFileSync(path.join(workspace, "sub", "b.txt"), "ignored by glob\n");
+    process.chdir(workspace);
+  };
+
+  const cleanup = () => {
+    process.chdir(os.tmpdir());
+    fs.rmSync(workspace, { recursive: true, force: true });
+  };
+
+  it.runIf(hasRipgrep)("returns matching lines as path:line:content", () => {
+    prepare();
+    try {
+      return searchCodeTool
+        .run({ pattern: "match", path: "." })
+        .then((result) => {
+          expect(result).toContain("a.ts:2:match here");
+        });
+    } finally {
+      cleanup();
+    }
   });
 
-  it("should not include truncation message when output is within limit", () => {
-    // Create a sample output (less than 100 lines)
-    const smallOutput = Array.from(
-      { length: 50 },
-      (_, i) => `file${i}.ts:${i}:const foo = 'bar';`,
-    ).join("\n");
-
-    // Format the output as the function would
-    const output = `Search results for pattern "foo":\n\n${smallOutput}`;
-
-    // Verify no truncation message is included
-    expect(output).not.toContain("[Results truncated:");
-
-    // Count the lines
-    const lines = output.split("\n");
-    const nonEmptyLines = lines.filter((line) => line.trim() !== "");
-
-    // Check that we have the expected number of lines (header + 50 content lines)
-    expect(nonEmptyLines.length).toBe(51);
+  it.runIf(hasRipgrep)("applies file_pattern as a glob filter", () => {
+    prepare();
+    try {
+      return searchCodeTool
+        .run({ pattern: "ignored", path: ".", file_pattern: "*.ts" })
+        .then((result) => {
+          expect(result).toContain("一致する項目は見つかりませんでした");
+        });
+    } finally {
+      cleanup();
+    }
   });
 
-  describe("searchCodeTool line-length filtering", () => {
-    afterEach(() => {
-      vi.clearAllMocks();
-      vi.resetModules();
-    });
+  it.runIf(hasRipgrep)("reports an invalid regex without throwing", () => {
+    prepare();
+    try {
+      return searchCodeTool
+        .run({ pattern: "(unclosed", path: "." })
+        .then((result) => {
+          expect(result).toContain("一致");
+        });
+    } finally {
+      cleanup();
+    }
+  });
 
-    it("filters out lines longer than 1000 characters", async () => {
-      const childProc = await import("child_process");
-      const long = "a".repeat(1001);
-
-      vi.mocked(childProc.exec as any).mockImplementation((...args: any[]) => {
-        // exec callback signature: (error, stdout, stderr)
-        const cb = args[args.length - 1];
-        cb(null, `path/file.ts:1:${long}\npath/file.ts:2:match`, "");
-        return {} as any;
-      });
-
-      const { searchCodeTool } = await import("./searchCode.js");
-      const result = await searchCodeTool.run({ pattern: "match", path: "." });
-
-      expect(result).toContain("path/file.ts:2:match");
-      expect(result).not.toContain(long);
-      expect(result).not.toContain("[Results truncated:");
-    });
+  it.runIf(!hasRipgrep)("is skipped when ripgrep is unavailable", () => {
+    expect(hasRipgrep).toBe(false);
   });
 });

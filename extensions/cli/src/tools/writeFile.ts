@@ -2,9 +2,12 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { throwIfFileIsSecurityConcern } from "core/indexing/ignore.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 import { createTwoFilesPatch } from "diff";
 
+import { getCliIde } from "../coreBridge/cliIde.js";
+import { resolveWritableLocalPath } from "../coreBridge/paths.js";
 import { t } from "../i18n.js";
 
 import { Tool, ToolCallPreview } from "./types.js";
@@ -61,13 +64,17 @@ export const writeFileTool: Tool = {
         ),
       );
     }
+    // core の create_new_file / edit_file と同じ規則で解決し、解決後のパスでセキュリティ判定する
+    const target = await resolveWritableLocalPath(getCliIde(), filepath);
+    throwIfFileIsSecurityConcern(target.displayPath);
+
     try {
-      if (fs.existsSync(filepath)) {
-        const oldContent = fs.readFileSync(filepath, "utf-8");
+      if (fs.existsSync(target.localPath)) {
+        const oldContent = fs.readFileSync(target.localPath, "utf-8");
 
         const diff = createTwoFilesPatch(
-          args.filepath,
-          args.filepath,
+          target.localPath,
+          target.localPath,
           oldContent,
           content,
           undefined,
@@ -76,7 +83,10 @@ export const writeFileTool: Tool = {
         );
 
         return {
-          args,
+          args: {
+            filepath: target.localPath,
+            content,
+          },
           preview: [
             {
               type: "text",
@@ -115,7 +125,7 @@ export const writeFileTool: Tool = {
 
     return {
       args: {
-        filepath,
+        filepath: target.localPath,
         content,
       },
       preview,
@@ -123,32 +133,36 @@ export const writeFileTool: Tool = {
   },
   run: async (args: { filepath: string; content: string }): Promise<string> => {
     try {
-      const dirPath = path.dirname(args.filepath);
+      // preprocess を経由しない呼び出し（テスト等）でも core と同じ検査を通す
+      const target = await resolveWritableLocalPath(getCliIde(), args.filepath);
+      throwIfFileIsSecurityConcern(target.displayPath);
+
+      const dirPath = path.dirname(target.localPath);
       if (!fs.existsSync(dirPath)) {
         fs.mkdirSync(dirPath, { recursive: true });
       }
 
       // Read existing file content if it exists
       let oldContent = "";
-      if (fs.existsSync(args.filepath)) {
-        oldContent = fs.readFileSync(args.filepath, "utf-8");
+      if (fs.existsSync(target.localPath)) {
+        oldContent = fs.readFileSync(target.localPath, "utf-8");
       }
 
       // Write new content
-      fs.writeFileSync(args.filepath, args.content, "utf-8");
+      fs.writeFileSync(target.localPath, args.content, "utf-8");
 
       if (oldContent) {
         // Generate diff for result display
-        const diff = generateDiff(oldContent, args.content, args.filepath);
+        const diff = generateDiff(oldContent, args.content, target.localPath);
 
         return t(
-          `Successfully wrote to file: ${args.filepath}\nDiff:\n${diff}`,
-          `ファイルに書き込みました: ${args.filepath}\nDiff:\n${diff}`,
+          `Successfully wrote to file: ${target.localPath}\nDiff:\n${diff}`,
+          `ファイルに書き込みました: ${target.localPath}\nDiff:\n${diff}`,
         );
       } else {
         return t(
-          `Successfully created file: ${args.filepath}`,
-          `ファイルを正常に作成しました: ${args.filepath}`,
+          `Successfully created file: ${target.localPath}`,
+          `ファイルを正常に作成しました: ${target.localPath}`,
         );
       }
     } catch (error) {

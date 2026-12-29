@@ -1946,9 +1946,12 @@ extensions/cli/src/commands/serve.starttls.test.ts
 extensions/cli/src/commands/serve.starttls.ts
 extensions/cli/src/commands/serve.tls.test.ts
 extensions/cli/src/commands/serve.tls.ts
+extensions/cli/src/coreBridge/chatModel.test.ts
+extensions/cli/src/coreBridge/chatModel.ts
 extensions/cli/src/coreBridge/cliIde.test.ts
 extensions/cli/src/coreBridge/cliIde.ts
 extensions/cli/src/coreBridge/coreTool.ts
+extensions/cli/src/coreBridge/paths.ts
 extensions/cli/src/coreBridge/ripgrep.ts
 extensions/cli/src/coreBridge/toolExtras.test.ts
 extensions/cli/src/coreBridge/toolExtras.ts
@@ -1965,6 +1968,7 @@ extensions/cli/src/test-helpers/tls-fixtures.ts
 extensions/cli/src/tools/coreBackedTools.test.ts
 extensions/cli/src/tools/countLines.ts
 extensions/cli/src/tools/createDir.ts
+extensions/cli/src/tools/fsToolParity.test.ts
 extensions/cli/src/tools/gitTools.test.ts
 extensions/cli/src/tools/gitTools.ts
 extensions/cli/src/tools/glob.ts

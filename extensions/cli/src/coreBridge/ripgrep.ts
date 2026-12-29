@@ -11,8 +11,8 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 
-/** ripgrep の exit code 1 は「一致なし」。core の grep_search は文字列で判定しないため文言を返す */
-const NO_MATCH_MESSAGE =
+/** 一致が見つからなかったことを示す文言（ripgrep の exit code 1 相当） */
+export const NO_MATCH_MESSAGE =
   "一致が見つかりませんでした。.gitignoreで無視されるファイルと隠しファイル・機密ファイルは検索対象外です。";
 
 /** kill 後に途中行が残っている場合、最後の未完了行を捨てる */

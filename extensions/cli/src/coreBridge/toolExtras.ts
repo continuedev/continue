@@ -13,6 +13,7 @@ import type {
   Tool as CoreTool,
   ToolExtras,
 } from "core/index.js";
+import type { ReadTokenLimitModel } from "core/tools/implementations/readFileLimit.js";
 
 import {
   parseEnvNumber,
@@ -20,6 +21,7 @@ import {
 } from "../util/truncateOutput.js";
 
 import { CliIde, getCliIde } from "./cliIde.js";
+import { getCliChatModelInfo } from "./chatModel.js";
 
 /** core のツール実装関数の形（`core/tools/implementations` の ToolImpl と同じ） */
 export type CoreToolImpl = (
@@ -41,18 +43,25 @@ export interface CoreToolExtrasParams {
   tool: CoreTool;
   toolCallId?: string;
   ide?: CliIde;
-  /** 渡すと core の「読み込みが大きすぎる」判定が有効になる。未指定なら core は判定を省略する */
-  chatModel?: ILLM | null;
+  /**
+   * core の「読み込みが大きすぎる」判定（contextLength/32 トークン）に使う最小情報。
+   * 未指定なら `getCliChatModelInfo()` が ModelService から取得し、取得できなければ判定は省略される。
+   */
+  tokenLimitModel?: ReadTokenLimitModel | null;
 }
 
 /**
  * core が読む config の必要分だけを埋める。
  * 現時点でツール実装が参照するのは `selectedModelByRole.chat` / `rules` / `search` のみ。
+ * chat には `ILLM` ではなく token 制限に必要な `title` / `contextLength` だけを入れる
+ * （core 側も `ReadTokenLimitModel` 以上の要求はしない）。
  */
-export function createCliToolConfig(chatModel: ILLM | null): ContinueConfig {
+export function createCliToolConfig(
+  tokenLimitModel: ReadTokenLimitModel | null,
+): ContinueConfig {
   return {
     selectedModelByRole: {
-      chat: chatModel ?? undefined,
+      chat: tokenLimitModel ?? undefined,
       embed: undefined,
       rerank: undefined,
     },
@@ -78,14 +87,15 @@ function createUnavailableLlm(): ILLM {
 }
 
 export function createCoreToolExtras(params: CoreToolExtrasParams): ToolExtras {
-  const chatModel = params.chatModel ?? null;
+  const tokenLimitModel = params.tokenLimitModel ?? getCliChatModelInfo();
   return {
     ide: params.ide ?? getCliIde(),
-    llm: chatModel ?? createUnavailableLlm(),
+    // token 制限の情報とは別。本物の LLM 接続は CLI に無い為、参照すると明示失敗する
+    llm: createUnavailableLlm(),
     fetch,
     tool: params.tool,
     toolCallId: params.toolCallId,
-    config: createCliToolConfig(chatModel),
+    config: createCliToolConfig(tokenLimitModel),
   };
 }
 

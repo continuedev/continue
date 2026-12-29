@@ -1,92 +1,30 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-import * as child_process from "child_process";
-import * as fs from "fs";
-import * as util from "util";
-
+/**
+ * CLI の `Search`。実行は `src/coreBridge/ripgrep.ts`（spawn で引数実行）を使い、
+ * シェル文字列補間によるインジェクション余地を無くしている。
+ * `.gitignore` の除外は ripgrep の native 挙動に委ねる（手で `-g "!pattern"` へ変換しない）。
+ * 出力は行一致（core の `grep_search` はファイル一覧を返すため、意味は CLI 側のまま維持する）。
+ */
+import { SEARCH_SCOPE_NOTE } from "core/tools/implementations/searchScope.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
-import { findUp } from "find-up";
+import { prepareQueryForRipgrep } from "core/util/regexValidator.js";
 
-import { t } from "../i18n.js";
+import { getCliIde } from "../coreBridge/cliIde.js";
+import { resolveExistingLocalPath } from "../coreBridge/paths.js";
+import { NO_MATCH_MESSAGE, runRipgrep } from "../coreBridge/ripgrep.js";
 import { parseEnvNumber } from "../util/truncateOutput.js";
 
 import { Tool } from "./types.js";
 
-const execPromise = util.promisify(child_process.exec);
-
-async function getGitignorePatterns() {
-  const gitIgnorePath = await findUp(".gitignore");
-  if (!gitIgnorePath) return [];
-  const content = fs.readFileSync(gitIgnorePath, "utf-8");
-  const ignorePatterns = [];
-  for (let line of content.trim().split("\n")) {
-    line = line.trim();
-    if (line.startsWith("#") || line === "") continue; // ignore comments and empty line
-    if (line.startsWith("!")) continue; // ignore negated ignores
-    ignorePatterns.push(line);
-  }
-  return ignorePatterns;
-}
-
-// procedure 1: search with ripgrep
-export async function checkIfRipgrepIsInstalled(): Promise<boolean> {
-  try {
-    await execPromise("rg --version");
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function searchWithRipgrep(
-  pattern: string,
-  searchPath: string,
-  filePattern?: string,
-) {
-  let command = `rg --line-number --with-filename --color never "${pattern}"`;
-
-  if (filePattern) {
-    command += ` -g "${filePattern}"`;
-  }
-
-  const ignorePatterns = await getGitignorePatterns();
-  for (const ignorePattern of ignorePatterns) {
-    command += ` -g "!${ignorePattern}"`;
-  }
-
-  command += ` "${searchPath}"`;
-  const { stdout, stderr } = await execPromise(command);
-  return { stdout, stderr };
-}
-
-// procedure 2: search with grep on unix or findstr on windows
-async function searchWithGrepOrFindstr(
-  pattern: string,
-  searchPath: string,
-  filePattern?: string,
-) {
-  const isWindows = process.platform === "win32";
-  const ignorePatterns = await getGitignorePatterns();
-  let command: string;
-  if (isWindows) {
-    const fileSpec = filePattern ? filePattern : "*";
-    command = `findstr /S /N /P /R "${pattern}" "${fileSpec}"`; // findstr does not support ignoring patterns
-  } else {
-    let excludeArgs = "";
-    for (const ignorePattern of ignorePatterns) {
-      excludeArgs += ` --exclude="${ignorePattern}" --exclude-dir="${ignorePattern}"`; // use both exclude and exclude-dir because ignorePattern can be a file or directory
-    }
-    if (filePattern) {
-      command = `find . -type f -path "${filePattern}" -print0 | xargs -0 grep -nH -I${excludeArgs} "${pattern}"`;
-    } else {
-      command = `grep -R -n -H -I${excludeArgs} "${pattern}" .`;
-    }
-  }
-  return execPromise(command, { cwd: searchPath });
-}
-
 // Output truncation defaults
-const DEFAULT_SEARCH_MAX_RESULTS = 100;
-const DEFAULT_SEARCH_MAX_RESULT_CHARS = 1000; // Max chars per result line
+export const DEFAULT_SEARCH_MAX_RESULTS = 100;
+export const DEFAULT_SEARCH_MAX_RESULT_CHARS = 1000; // 1行当たりの上限
+
+export function checkIfRipgrepIsInstalled(): Promise<boolean> {
+  return runRipgrep(process.cwd(), ["--version"], {})
+    .then((output) => output.trim().startsWith("ripgrep"))
+    .catch(() => false);
+}
 
 function getSearchMaxResults(): number {
   return parseEnvNumber(
@@ -102,25 +40,72 @@ function getSearchMaxResultChars(): number {
   );
 }
 
+export interface SearchOutputFormat {
+  pattern: string;
+  filePattern?: string;
+  stdout: string;
+  maxResults: number;
+  maxLineChars: number;
+  queryWarning?: string;
+}
+
+/** ripgrep の行一致出力を、件数と1行長の上限で整える（長い行は捨てずに省略する） */
+export function formatSearchOutput(params: SearchOutputFormat): string {
+  const { pattern, filePattern, stdout, maxResults, maxLineChars } = params;
+
+  const scope = filePattern ? ` (ファイルパターン: ${filePattern})` : "";
+  const lines = stdout.split(/\r?\n/).filter((line) => line.trim().length > 0);
+
+  if (lines.length === 0) {
+    return `パターン "${pattern}"${scope} に一致する項目は見つかりませんでした\n${SEARCH_SCOPE_NOTE}`;
+  }
+
+  let truncatedLines = 0;
+  const shown = lines.slice(0, maxResults).map((line) => {
+    if (line.length <= maxLineChars) {
+      return line;
+    }
+    truncatedLines += 1;
+    return `${line.slice(0, maxLineChars)}…(この行は全${line.length}文字)`;
+  });
+
+  const notes: string[] = [];
+  if (lines.length > maxResults) {
+    notes.push(`${lines.length}件のうち先頭${maxResults}件を表示しました`);
+  }
+  if (truncatedLines > 0) {
+    notes.push(`${truncatedLines}行は${maxLineChars}文字で省略しました`);
+  }
+  if (params.queryWarning) {
+    notes.push(`クエリをripgrep向けに調整しました。${params.queryWarning}`);
+  }
+
+  const suffix = notes.length > 0 ? `\n\n${notes.join(" / ")}` : "";
+  return `パターン "${pattern}"${scope} の検索結果:\n\n${shown.join("\n")}${suffix}`;
+}
+
 export const searchCodeTool: Tool = {
   name: "Search",
   displayName: "Search",
-  description: "コードベースを ripgrep (rg) で指定パターンにより検索します",
+  description:
+    "コードベースを ripgrep (rg) で指定パターンにより検索し、一致行を「パス:行番号:本文」で返します。結果は100件、1行は1000文字で切り詰められます。",
   parameters: {
     type: "object",
     required: ["pattern"],
     properties: {
       pattern: {
         type: "string",
-        description: "検索するパターン",
+        description: "検索するパターン（正規表現。ripgrep の構法）",
       },
       path: {
         type: "string",
-        description: "検索対象のパス（既定は現在のディレクトリ）",
+        description:
+          "検索対象のパス（既定はワークスペースルート）。相対パス・絶対パス・チルダパスが指定できます。",
       },
       file_pattern: {
         type: "string",
-        description: "結果を絞り込むための任意のファイルパターン（例: '*.ts'）",
+        description:
+          "結果を絞り込むための任意のファイルパターン（例: '*.ts'）。ripgrep の --glob に渡されます。",
       },
     },
   },
@@ -136,10 +121,7 @@ export const searchCodeTool: Tool = {
       preview: [
         {
           type: "text",
-          content: t(
-            `Will search for: "${truncatedPattern}"`,
-            `検索予定: "${truncatedPattern}"`,
-          ),
+          content: `検索予定: "${truncatedPattern}"`,
         },
       ],
     };
@@ -149,88 +131,71 @@ export const searchCodeTool: Tool = {
     path?: string;
     file_pattern?: string;
   }): Promise<string> => {
-    const searchPath = args.path || process.cwd();
-    if (!fs.existsSync(searchPath)) {
-      throw new ContinueError(
-        ContinueErrorReason.Unspecified,
-        t(
-          `Path does not exist: ${searchPath}`,
-          `パスが存在しません: ${searchPath}`,
-        ),
-      );
+    const ide = getCliIde();
+    let searchDir = ide.getWorkspaceLocalPath();
+    if (args.path) {
+      const resolved = await resolveExistingLocalPath(ide, args.path);
+      if (!resolved) {
+        throw new ContinueError(
+          ContinueErrorReason.DirectoryNotFound,
+          `パスを解決できませんでした: ${args.path}`,
+        );
+      }
+      searchDir = resolved.localPath;
     }
+
+    const { query, warning } = prepareQueryForRipgrep(args.pattern);
+    const rgArgs = [
+      "--line-number",
+      "--with-filename",
+      "--no-heading",
+      "--color",
+      "never",
+      ...(args.file_pattern ? ["--glob", args.file_pattern] : []),
+      "-e",
+      query,
+      ".",
+    ];
+
+    const maxResults = getSearchMaxResults();
+    const maxLineChars = getSearchMaxResultChars();
 
     let stdout: string;
-    let stderr: string;
     try {
-      if (await checkIfRipgrepIsInstalled()) {
-        const results = await searchWithRipgrep(
-          args.pattern,
-          searchPath,
-          args.file_pattern,
-        );
-        stdout = results.stdout;
-        stderr = results.stderr;
-      } else {
-        const results = await searchWithGrepOrFindstr(
-          args.pattern,
-          searchPath,
-          args.file_pattern,
-        );
-        stdout = results.stdout;
-        stderr = results.stderr;
+      stdout = await runRipgrep(searchDir, rgArgs, {
+        // 1一致=1行なので、必要な件数に達した時点で kill する
+        killAfterLines: maxResults,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // ripgrep は exit 2 をregex parse error 以外の理由でも返すため、stderr で判別する
+      if (message.includes("regex parse error")) {
+        return `無効な正規表現パターンのため検索に失敗しました: ${args.pattern}`;
       }
-
-      if (stderr) {
-        return t(
-          `Warning during search: ${stderr}\n\n${stdout}`,
-          `検索中の警告: ${stderr}\n\n${stdout}`,
-        );
-      }
-
-      if (!stdout.trim()) {
-        return `No matches found for pattern "${args.pattern}"${
-          args.file_pattern ? ` in files matching "${args.file_pattern}"` : ""
-        }.`;
-      }
-
-      // Split the results into lines and limit the number of results
-      const maxResults = getSearchMaxResults();
-      const maxResultChars = getSearchMaxResultChars();
-
-      const splitLines = stdout.split("\n");
-      const lines = splitLines.filter((line) => line.length <= maxResultChars);
-      if (lines.length === 0) {
-        return `No matches found for pattern "${args.pattern}"${
-          args.file_pattern ? ` in files matching "${args.file_pattern}"` : ""
-        }.`;
-      }
-      const truncated = lines.length > maxResults;
-      const limitedLines = lines.slice(0, maxResults);
-      const resultText = limitedLines.join("\n");
-
-      const truncationMessage = truncated
-        ? `\n\n[Results truncated: showing ${maxResults} of ${lines.length} matches]`
-        : "";
-
-      return `Search results for pattern "${args.pattern}"${
-        args.file_pattern ? ` in files matching "${args.file_pattern}"` : ""
-      }:\n\n${resultText}${truncationMessage}`;
-    } catch (error: any) {
-      if (error instanceof ContinueError) {
-        throw error;
-      }
-      if (error.code === 1) {
-        return `No matches found for pattern "${args.pattern}"${
-          args.file_pattern ? ` in files matching "${args.file_pattern}"` : ""
-        }.`;
-      }
-      throw new Error(
-        `Error executing search: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        { cause: error },
+      throw new ContinueError(
+        ContinueErrorReason.SearchExecutionFailed,
+        message,
       );
     }
+
+    if (!stdout.trim() || stdout.trim() === NO_MATCH_MESSAGE) {
+      return formatSearchOutput({
+        pattern: args.pattern,
+        filePattern: args.file_pattern,
+        stdout: "",
+        maxResults,
+        maxLineChars,
+        queryWarning: warning,
+      });
+    }
+
+    return formatSearchOutput({
+      pattern: args.pattern,
+      filePattern: args.file_pattern,
+      stdout,
+      maxResults,
+      maxLineChars,
+      queryWarning: warning,
+    });
   },
 };

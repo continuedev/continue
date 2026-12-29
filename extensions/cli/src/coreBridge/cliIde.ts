@@ -39,6 +39,11 @@ export class CliIde extends FileSystemIde {
     return Promise.resolve([this.workspaceUri]);
   }
 
+  /** ワークスペースルートのローカル絶対パス（ripgrep の cwd など URI を受け取らない場所用） */
+  getWorkspaceLocalPath(): string {
+    return localPathOrUriToPath(this.workspaceUri);
+  }
+
   /** core は 0 始まり・終端行を含む range で呼ぶ（readFileRange 参照） */
   async readRangeInFile(fileUri: string, range: Range): Promise<string> {
     const content = await this.readFile(fileUri);
