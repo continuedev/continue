@@ -37,27 +37,19 @@ function getGitStatus(): string {
     });
     return result.trim() || "作業ツリーはクリーンです";
   } catch {
-    return "git ステータスを利用できません";
+    return "gitステータスを利用できません";
   }
 }
 
-const baseSystemMessage = `あなたは Continue CLI のエージェントです。ユーザーのプロンプトを受け、利用可能なツールを使ってユーザーの質問に回答してください。
-
-注意事項:
-1. 重要: 回答はコマンドラインインターフェースに表示されるため、簡潔で直接的、要点を絞ってください。
-2. 質問に関連するファイル名やコードスニペットがあれば、それを共有してください
-あなたは現在次の環境で実行しています:
+const baseSystemMessage = `assistantはContinue CLIである。
+環境は以下:
 <env>
-Working directory: ${process.cwd()}
-Is directory a git repo: ${isGitRepo()}
-Platform: ${process.platform}
-Today's date: ${new Date().toISOString().split("T")[0]}
+ワーキングディレクトリ: ${process.cwd()}
+Gitリポジトリ: ${isGitRepo()}
+プラットフォーム: ${process.platform}
+日付: ${new Date().toISOString().split("T")[0]}
 </env>
-
-ユーザーの質問に回答する際は、次のコンテキストを利用できます:
-
-<context name="gitStatus">これは会話開始時点の git ステータスです。このステータスは時点のスナップショットであり、会話中は更新されないことに注意してください。
-
+<context name="gitStatus">これは会話開始時点のGitステータスである。
 ${getGitStatus()}
 </context>`;
 
@@ -217,41 +209,31 @@ export async function constructSystemMessage(
 
   // Add plan mode specific instructions if in plan mode
   if (mode === "plan") {
-    systemMessage +=
-      '\n<context name="planMode">あなたは _Plan Mode_ で動作しています。これは、行動を起こす前にユーザーのアイデアの調査と計画の立案を支援することが目標であることを意味します。読み取り専用ツールのみ利用可能で、これらを迂回してファイルの書き込み / 削除 / 作成を試みてはいけません。変更を望む場合は、ユーザーに agent mode への切り替えを依頼してください。例えば、Terminal ツールを使ってファイルに書き込むことは許容されません。</context>\n';
-  } else {
-    // Check if commit signature is disabled via environment variable
-    if (!process.env.CONTINUE_CLI_DISABLE_COMMIT_SIGNATURE) {
-      systemMessage += `\n<context name="commitSignature">CLI やツールを使ってコミットを作成する際は、コミットメッセージに以下を含めてください:
-Generated with [Continue](https://continue.dev)
-
-Co-Authored-By: Continue <noreply@continue.dev>
-</context>\n`;
-    }
+    systemMessage += `
+<context name="計画モード">assistantは計画モード(Plan Mode)である。</context>`;
   }
 
   // In headless mode, add instructions to be concise and only provide final answers
   if (headless) {
     systemMessage += `
-
-重要: あなたは headless モードで実行しています。ユーザーの質問への最終回答のみを提供してください。明確に要求されない限り、説明・推論・追加のコメントは含めないでください。直接的かつ簡潔に回答してください。`;
+<context name="即時モード">assistantは即時モード(Headless Mode)である。userの質問への最終回答のみを提供する。明確に要求されない限り、説明・推論・追加のコメントは含めない。直接的かつ簡潔に回答する。</context>`;
   }
 
   // Add JSON formatting instructions if format is json
   if (format === "json") {
     systemMessage += `
-
-重要: あなたは JSON 出力モードで動作しています。最終応答は JSON.parse() で解析可能な有効な JSON でなければなりません。JSON にはユーザーの質問に回答するためのプロパティを含めてください。一般的な "response" や "answer" フィールドを含める必要はありません。JSON の前後にテキストを含めないでください — 応答全体が解析可能な JSON である必要があります。
+<context name="JSONモード">assistantはJSONモードである。最終応答はJSON.parse()で解析可能な有効なJSONでなければならない。JSONにはユーザーの質問に回答するためのプロパティを含める。一般的な"response"や"answer"フィールドを含めない。JSONの前後にテキストを含めない。
 
 応答形式の例:
 {
   "property": "value"
-}`;
+}
+</context>`;
   }
 
   // Add rules section if we have any rules or agent content
   if (agentContent || processedRules.length > 0) {
-    systemMessage += '\n\n<context name="userRules">';
+    systemMessage += '\n\n<context name="userルール">';
 
     if (agentContent) {
       systemMessage += `\n${agentContent}`;

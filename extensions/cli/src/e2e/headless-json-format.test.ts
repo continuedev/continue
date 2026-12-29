@@ -103,9 +103,9 @@ describe("E2E: Headless Mode with JSON Format", () => {
     const systemMessage = mockServer.requests[0].body.messages.find(
       (m: any) => m.role === "system",
     );
-    expect(systemMessage.content).toContain("JSON 出力モード");
+    expect(systemMessage.content).toContain('<context name="JSONモード">');
     expect(systemMessage.content).toContain(
-      "JSON.parse() で解析可能な有効な JSON",
+      "JSON.parse()で解析可能な有効なJSON",
     );
   }, 20000);
 
