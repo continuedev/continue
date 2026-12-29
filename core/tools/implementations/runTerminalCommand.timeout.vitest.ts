@@ -2,7 +2,12 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IDE, ToolExtras } from "../..";
-import { killTerminalProcess } from "../../util/processTerminalStates";
+import {
+  clearAllBackgroundProcesses,
+  getAllRunningProcessIds,
+  killTerminalProcess,
+  removeRunningProcess,
+} from "../../util/processTerminalStates";
 import { runTerminalCommandImpl } from "./runTerminalCommand";
 
 // Hoist mock function so it can be referenced in vi.mock factory
@@ -69,6 +74,13 @@ describe("runTerminalCommand timeout functionality", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
+    // プロセス登録はモジュールレベル共有のため、テスト間で "test-tool-call-id"
+    // の状態が漏れると close が background 分岐に入り resolve されずハングする。
+    // getTerminalOutput.vitest.ts と同じ方針で個別に消す。
+    for (const id of getAllRunningProcessIds()) {
+      removeRunningProcess(id);
+    }
+    clearAllBackgroundProcesses();
   });
 
   const createMockExtras = (
