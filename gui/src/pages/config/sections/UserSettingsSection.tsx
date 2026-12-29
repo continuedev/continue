@@ -50,6 +50,7 @@ export function UserSettingsSection() {
   const showSessionTabs = config.ui?.showSessionTabs ?? false;
   const continueAfterToolRejection =
     config.ui?.continueAfterToolRejection ?? false;
+  const skipAutomaticToolChecks = config.ui?.skipAutomaticToolChecks ?? false;
   const codeWrap = config.ui?.codeWrap ?? false;
   const showChatScrollbar = config.ui?.showChatScrollbar ?? false;
   const readResponseTTS = config.experimental?.readResponseTTS ?? false;
@@ -281,6 +282,15 @@ export function UserSettingsSection() {
                     value={continueAfterToolRejection}
                     onChange={(value) =>
                       handleUpdate({ continueAfterToolRejection: value })
+                    }
+                  />
+                  <UserSetting
+                    type="toggle"
+                    title="Never ask for Automatic tools"
+                    description="Tools set to Automatic run without asking, even for files outside the workspace and terminal commands flagged as risky. Blocked commands stay blocked."
+                    value={skipAutomaticToolChecks}
+                    onChange={(value) =>
+                      handleUpdate({ skipAutomaticToolChecks: value })
                     }
                   />
                 </div>

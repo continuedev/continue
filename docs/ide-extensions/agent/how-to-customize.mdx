@@ -46,3 +46,13 @@ To manage tool policies:
 3. You can also toggle groups of tools on/off
 
 Tool policies are stored locally per user.
+
+### When Automatic Tools Still Ask
+
+By default, a tool set to **Automatic** still asks for permission when it accesses files outside the workspace or runs a terminal command that Continue considers risky, such as `npm install` or `python script.py`.
+
+To skip these prompts, turn on **Never ask for Automatic tools** under **User Settings > Experimental**. Tools set to **Ask First** still ask, and commands that Continue blocks, such as `sudo`, stay blocked.
+
+:::warning
+With this setting on, the model can read files anywhere your user account can and run almost any command without asking. Consider using it only in a container or virtual machine.
+:::
