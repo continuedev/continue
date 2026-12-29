@@ -1,3 +1,2 @@
-
-# created by `cargo test` in the working directory
+# left by `cargo test` before the tests moved to temporary directories
 sync.db

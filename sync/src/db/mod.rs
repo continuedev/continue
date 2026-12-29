@@ -55,11 +55,7 @@ pub fn text_to_embedding(text: String) -> Result<Vec<f32>, &'static str> {
 }
 
 fn get_conn() -> Connection {
-    let path = dirs::home_dir()
-        .unwrap()
-        .join(".continue")
-        .join("index")
-        .join("sync.db");
+    let path = crate::paths::continue_dir().join("index").join("sync.db");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     return Connection::open(path).unwrap();
 }
@@ -191,6 +187,7 @@ pub fn retrieve(n: usize, tags: Vec<String>, v: Vec<f32>) -> Vec<Chunk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths::TestHome;
     use ndarray::{Array1, Array2};
     use rand::RngExt;
     use rusqlite::Connection;
@@ -206,6 +203,7 @@ mod tests {
         // start_line / end_line / index are usize columns; rusqlite 0.41 only
         // supports usize with the `fallible_uint` feature, so make sure they
         // still survive a write and read.
+        let _home = TestHome::new();
         create_database();
         let hash = format!("roundtrip-{}", std::process::id());
         let tag = format!("tag-{}", std::process::id());
@@ -235,6 +233,7 @@ mod tests {
 
     #[test]
     fn test_create_database() {
+        let _home = TestHome::new();
         create_database();
 
         let conn = get_conn();
@@ -251,7 +250,9 @@ mod tests {
 
     #[test]
     fn benchmark_load_vectors() {
-        let conn = Connection::open("sync.db").unwrap();
+        // A database file of its own in a temporary directory, so an earlier run leaves nothing behind for this one.
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("sync.db")).unwrap();
 
         conn.execute(
             "CREATE TABLE chunks (
@@ -265,22 +266,16 @@ mod tests {
 
         let time = Instant::now();
 
+        // One transaction for all the rows. A commit per row is a disk flush per row, which took three minutes on Windows.
+        let tx = conn.transaction().unwrap();
         for _ in 0..10_000 {
-            let chunk = Chunk {
-                hash: "test".to_string(),
-                content: "Test content".to_string(),
-                embedding: rand_embedding(384),
-                start_line: 0,
-                end_line: 0,
-                file_path: "test".to_string(),
-                index: 0,
-            };
-            conn.execute(
+            tx.execute(
                 "INSERT INTO chunks (content, embedding) VALUES (?1, ?2)",
-                (&chunk.content, &embedding_to_text(chunk.embedding)),
+                ("Test content", &embedding_to_text(rand_embedding(384))),
             )
             .unwrap();
         }
+        tx.commit().unwrap();
 
         println!("To insert took: {:.2?}", time.elapsed());
 
@@ -288,30 +283,28 @@ mod tests {
             .prepare("SELECT id, content, embedding FROM chunks")
             .unwrap();
 
-        let chunk_iter = stmt
+        let row_iter = stmt
             .query_map([], |row| {
-                Ok(Chunk {
-                    hash: row.get(1)?,
-                    content: row.get(2)?,
-                    embedding: text_to_embedding(row.get(3)?).unwrap(),
-                    start_line: row.get(4)?,
-                    end_line: row.get(5)?,
-                    file_path: row.get(6)?,
-                    index: row.get(7)?,
-                })
+                Ok((
+                    row.get::<usize, String>(1)?,
+                    text_to_embedding(row.get(2)?).unwrap(),
+                ))
             })
             .unwrap();
 
         println!("To load took: {:.2?}", time.elapsed());
 
         let mut i = 0;
-        for chunk in chunk_iter {
+        for row in row_iter {
+            let (content, embedding) = row.unwrap();
+            assert_eq!(content, "Test content");
+            assert_eq!(embedding.len(), 384);
             i += 1;
-            let _ = chunk.unwrap().embedding;
         }
 
         println!("Found {} chunks", i);
         println!("To convert took: {:.2?}", time.elapsed());
+        assert_eq!(i, 10_000);
     }
 
     #[test]

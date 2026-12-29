@@ -1,8 +1,10 @@
 use std::path::Path;
 mod db;
 mod gitignore;
+mod paths;
 mod sync;
 mod sync_db;
+#[cfg(test)]
 mod utils;
 
 use neon::prelude::*;

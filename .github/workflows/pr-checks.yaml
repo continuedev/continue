@@ -32,6 +32,9 @@ on:
       run_jetbrains:
         type: string
         default: "true"
+      run_sync:
+        type: string
+        default: "true"
       # JSON array of the changed files, from the merge gate's `changes` job, for affected-only unit
       # tests on pull requests (scripts/ci/affected-tests.mjs); empty means run everything.
       changed_files:
@@ -587,6 +590,28 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           ci-github-token: ${{ secrets.CI_GITHUB_TOKEN }}
 
+  # The Rust crate in sync/. No build of the product compiles it, so before this job nothing did, and four of its tests failed on main unseen.
+  # Both systems, because the crate hashes directory trees and builds index paths from workspace paths. The tree hash followed the filesystem's listing order, and on Windows a drive letter sent the tag directory to the root of the drive.
+  # The runner images carry a stable Rust toolchain (rustup, cargo), so no action installs one.
+  sync-checks:
+    needs: main-moved
+    if: ${{ !cancelled() && needs.main-moved.outputs.skip != 'true' && inputs.run_sync != 'false' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Show the Rust toolchain
+        run: |
+          rustc --version
+          cargo --version
+      - name: Test the sync crate
+        working-directory: sync
+        run: cargo test --locked
+
   # GitHub does not have a way of requiring that all checks pass (you must manually select each job)
   # This action at least lets us manage the list of required tests via source control
 
@@ -613,6 +638,7 @@ jobs:
       - vscode-package-extension-linux
       - vscode-e2e-tests
       - jetbrains-tests
+      - sync-checks
 
     steps:
       # Only the report step needs the files. A failed checkout must not stop the judging step.
