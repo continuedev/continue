@@ -1,6 +1,6 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { RefObject } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 interface ElementSize {
   clientWidth: number;
@@ -22,32 +22,15 @@ export const useElementSize = (
     isResizing: false,
   });
 
-  // Debounced update function
-  const debouncedSetSize = useCallback(
-    (measurements: Omit<ElementSize, "isResizing">) => {
-      setSize((prev) => ({ ...prev, isResizing: true }));
-
-      const timeoutId = setTimeout(() => {
-        setSize({
-          ...measurements,
-          isResizing: false,
-        });
-      }, debounceMs);
-
-      return () => {
-        clearTimeout(timeoutId);
-      };
-    },
-    [debounceMs],
-  );
-
   useEffect(() => {
-    if (!ref.current) return;
+    const element = ref.current;
+    if (!element) return;
+
+    // Id of the currently pending debounce timer, cleared on unmount so that
+    // no setState can fire after the component (or test environment) is gone
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
     const updateSize = () => {
-      const element = ref.current;
-      if (!element) return;
-
       const measurements = {
         clientWidth: element.clientWidth,
         clientHeight: element.clientHeight,
@@ -55,7 +38,19 @@ export const useElementSize = (
         scrollHeight: element.scrollHeight,
       };
 
-      debouncedSetSize(measurements);
+      setSize((prev) => ({ ...prev, isResizing: true }));
+
+      // Cancel the previous debounce so only the latest measurement is applied
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId);
+      }
+      timeoutId = setTimeout(() => {
+        timeoutId = undefined;
+        setSize({
+          ...measurements,
+          isResizing: false,
+        });
+      }, debounceMs);
     };
 
     // Create ResizeObserver instance
@@ -64,7 +59,7 @@ export const useElementSize = (
     });
 
     // Start observing the element
-    resizeObserver.observe(ref.current);
+    resizeObserver.observe(element);
 
     // Initial size calculation
     updateSize();
@@ -72,8 +67,12 @@ export const useElementSize = (
     // Cleanup
     return () => {
       resizeObserver.disconnect();
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId);
+        timeoutId = undefined;
+      }
     };
-  }, [ref, debouncedSetSize]);
+  }, [ref, debounceMs]);
 
   return size;
 };
