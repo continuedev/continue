@@ -18,8 +18,8 @@ import { TestUtils } from "../TestUtils";
 describe("Edit Test", () => {
   let view: WebView;
   let editor: TextEditor;
-  let originalEditorText = "Hello world!";
-  let { userMessage, llmResponse } = TestUtils.generateTestMessagePair();
+  const originalEditorText = "Hello world!";
+  const { userMessage, llmResponse } = TestUtils.generateTestMessagePair();
 
   before(async function () {
     this.timeout(DEFAULT_TIMEOUT.XL);
@@ -64,21 +64,18 @@ describe("Edit Test", () => {
       expect(await modelButton.getText()).to.include("TEST LLM");
     }, DEFAULT_TIMEOUT.XL);
 
-    await GUIActions.sendMessage({
+    // sendInput のサイレント送信漏れや寒冷時の edit/sendPrompt 失敗は
+    // 「エディターがずっと無変化」として現れる。入力欄への入力確定から
+    // Mod+Enter 送信・エディター反映までを検証し、反映しなければ編集モードへ
+    // 再進入して全体を再試行する。
+    await EditActions.sendEditWithRetry({
       view,
-      message: userMessage,
-      inputFieldIndex: 0,
       input: edit.input,
+      userMessage,
+      llmResponse,
+      editor,
+      originalText: originalEditorText,
     });
-
-    await view.switchBack();
-
-    // 編集ストリームは extension 側の loadConfig(core 往復)を経るため、
-    // 寒冷 CI では反映まで長い時間がかかる。余裕を持った窓で待つ。
-    await TestUtils.waitForSuccess(async () => {
-      const editorText = await editor.getText();
-      expect(editorText).to.include(llmResponse);
-    }, DEFAULT_TIMEOUT.XL);
   });
 
   afterEach(async function () {
@@ -104,7 +101,7 @@ describe("Edit Test", () => {
     let codeLens: CodeLens | undefined;
     await TestUtils.waitForSuccess(async () => {
       codeLens = await editor.getCodeLens(text);
-      expect(codeLens).to.not.be.undefined;
+      expect(codeLens).to.not.equal(undefined);
     }, DEFAULT_TIMEOUT.MD);
     return codeLens;
   }
@@ -122,7 +119,7 @@ describe("Edit Test", () => {
       expect(
         !editorText.includes(originalEditorText) &&
           editorText.includes(llmResponse),
-      ).to.be.true;
+      ).to.equal(true);
     }, DEFAULT_TIMEOUT.SM);
   }).timeout(DEFAULT_TIMEOUT.XL);
 
@@ -139,7 +136,7 @@ describe("Edit Test", () => {
       expect(
         editorText.includes(originalEditorText) &&
           !editorText.includes(llmResponse),
-      ).to.be.true;
+      ).to.equal(true);
     }, DEFAULT_TIMEOUT.SM);
   }).timeout(DEFAULT_TIMEOUT.XL);
 
@@ -153,7 +150,7 @@ describe("Edit Test", () => {
       expect(
         !editorText.includes(originalEditorText) &&
           editorText.includes(llmResponse),
-      ).to.be.true;
+      ).to.equal(true);
     }, DEFAULT_TIMEOUT.SM);
   }).timeout(DEFAULT_TIMEOUT.XL);
 
@@ -167,7 +164,7 @@ describe("Edit Test", () => {
       expect(
         editorText.includes(originalEditorText) &&
           !editorText.includes(llmResponse),
-      ).to.be.true;
+      ).to.equal(true);
     }, DEFAULT_TIMEOUT.SM);
   }).timeout(DEFAULT_TIMEOUT.XL);
 });

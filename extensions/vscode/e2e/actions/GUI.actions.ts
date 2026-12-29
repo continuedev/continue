@@ -123,7 +123,9 @@ export class GUIActions {
       (await GUISelectors.getMessageInputFieldAtIndex(view, inputFieldIndex));
     await editor.click();
     await editor.sendKeys(message);
-    await editor.sendKeys(Key.ENTER);
+    // Mod+Enter は enterToSend 設定にかかわらず送信する。単独 Enter は
+    // 設定の ref 伝播待ちで寒冷 webview では改行扱いになる競合がある。
+    await editor.sendKeys(Key.chord(TestUtils.osControlKey, Key.ENTER));
   }
 
   public static async executeFocusContinueInputShortcut(driver: WebDriver) {

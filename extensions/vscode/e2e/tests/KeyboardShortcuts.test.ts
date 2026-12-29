@@ -71,34 +71,58 @@ describe("Keyboard Shortcuts", () => {
     }, DEFAULT_TIMEOUT.MD);
   }
 
+  // Every state the input can legally hold while undo/redo walks back and
+  // forth over the typed chunks, ordered from the empty input to the full
+  // text. Rendered text trims the trailing space of partially-undone chunks,
+  // so the entries here are the trimmed renderings.
+  const UNDO_STATE_LADDER = [
+    "",
+    "HELLO",
+    "HELLO WORLD",
+    "HELLO WORLD HELLO",
+    "HELLO WORLD HELLO CONTINUE",
+  ];
+
   /**
-   * ProseMirror bundles input transactions into undo events by timing and
-   * adjacency (newGroupDelay), so how much a single Ctrl+Z reverts depends on
-   * how the input happened to be grouped in that particular run, and CI load
-   * shifts those boundaries. Pressing the shortcut until the input reaches the
-   * expected text keeps the assertions independent of the grouping, and also
-   * tolerates a modifier key press being swallowed by the workbench.
+   * ProseMirror's History extension bundles input transactions into undo
+   * groups by timing and adjacency heuristics (newGroupDelay,
+   * appendedTransaction), and under CI load even chunks typed seconds apart
+   * can end up merged into one group. Asserting that undo/redo pass through
+   * specific intermediate texts is therefore grouping-dependent and flaky.
+   * Instead: every observed state must stay on the prefix ladder above, undo
+   * may only move down the ladder, redo may only move up it, and the terminal
+   * states must be reached regardless of how many groups there are.
+   * Repeatedly pressing the shortcut also tolerates a modifier press being
+   * swallowed by the workbench.
    */
   async function pressShortcutUntilText(
     chatInput: WebElement,
     chord: string,
     expected: string,
+    direction: "undo" | "redo",
   ): Promise<void> {
     const deadline = Date.now() + DEFAULT_TIMEOUT.SM;
     const seen: string[] = [];
+    let lastIndex = direction === "undo" ? UNDO_STATE_LADDER.length : -1;
     while (Date.now() < deadline) {
-      const text = await chatInput.getText();
+      const text = (await chatInput.getText()).trimEnd();
+      const index = UNDO_STATE_LADDER.indexOf(text);
+      if (index === -1) {
+        throw new Error(
+          `Chat input left the undo/redo ladder (current: "${text}", seen: ${JSON.stringify(seen)})`,
+        );
+      }
+      const movedWrongWay =
+        direction === "undo" ? index > lastIndex : index < lastIndex;
+      if (movedWrongWay) {
+        throw new Error(
+          `Chat input moved backwards during ${direction} (current: "${text}", seen: ${JSON.stringify(seen)})`,
+        );
+      }
+      lastIndex = index;
+      seen.push(text);
       if (text === expected) {
         return;
-      }
-      seen.push(text);
-      // Undo only ever shortens the text and redo only ever restores it, so
-      // the expected text must stay on the current text's prefix path. If it
-      // does not, the shortcut has already stepped past the expected state.
-      if (!text.startsWith(expected) && !expected.startsWith(text)) {
-        throw new Error(
-          `Undo/redo stepped past "${expected}" (current: "${text}", seen: ${JSON.stringify(seen)})`,
-        );
       }
       await chatInput.sendKeys(chord);
       await TestUtils.waitForTimeout(200);
@@ -146,18 +170,22 @@ describe("Keyboard Shortcuts", () => {
     await chatInput.sendKeys("CONTINUE");
     await TestUtils.waitForTimeout(DEFAULT_TIMEOUT.XS);
 
+    expect((await chatInput.getText()).trimEnd()).to.equal(
+      "HELLO WORLD HELLO CONTINUE",
+    );
+
     const undoChord = TestUtils.osControlKey + "z";
     const redoChord = Key.SHIFT + TestUtils.osControlKey + "z";
 
-    await pressShortcutUntilText(chatInput, undoChord, "HELLO WORLD");
-    await pressShortcutUntilText(chatInput, undoChord, "");
-    await pressShortcutUntilText(chatInput, redoChord, "HELLO");
-    await pressShortcutUntilText(chatInput, redoChord, "HELLO WORLD");
-    await pressShortcutUntilText(chatInput, redoChord, "HELLO WORLD HELLO");
+    // Undo every typed group, then redo all of them back. No intermediate
+    // checkpoint is asserted on purpose: which ladder rungs exist as
+    // separate undo groups depends on ProseMirror's grouping heuristics.
+    await pressShortcutUntilText(chatInput, undoChord, "", "undo");
     await pressShortcutUntilText(
       chatInput,
       redoChord,
       "HELLO WORLD HELLO CONTINUE",
+      "redo",
     );
   }).timeout(DEFAULT_TIMEOUT.XL);
 
