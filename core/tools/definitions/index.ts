@@ -7,6 +7,7 @@ export { createRuleBlock } from "./createRuleBlock";
 export { editFileTool } from "./editFile";
 export { fetchUrlContentTool } from "./fetchUrlContent";
 export { getErrorsTool } from "./getErrors";
+export { getTerminalOutputTool } from "./getTerminalOutput";
 export { gitBranchTool } from "./gitBranch";
 export { gitCheckoutTool } from "./gitCheckout";
 export { gitCommitTool } from "./gitCommit";

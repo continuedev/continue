@@ -22,6 +22,7 @@ export const getBaseToolDefinitions = () => [
   toolDefinitions.codebaseTool,
   toolDefinitions.countLinesTool,
   toolDefinitions.runTerminalCommandTool,
+  toolDefinitions.getTerminalOutputTool,
   toolDefinitions.getErrorsTool,
   toolDefinitions.gitStatusTool,
   toolDefinitions.gitLogTool,

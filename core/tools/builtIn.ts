@@ -8,6 +8,7 @@ export enum BuiltInToolNames {
   ReadCurrentlyOpenFile = "read_currently_open_file",
   CreateNewFile = "create_new_file",
   RunTerminalCommand = "run_terminal_command",
+  GetTerminalOutput = "get_terminal_output",
   GrepSearch = "grep_search",
   FileGlobSearch = "file_glob_search",
   SearchWeb = "search_web",

@@ -1,12 +1,23 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { SUBAGENT_TOOL_META } from "../subagent/index.js";
 
 import { askQuestionTool } from "./askQuestion.js";
+import { countLinesCliTool } from "./countLines.js";
+import { createDirCliTool } from "./createDir.js";
 import { editTool } from "./edit.js";
 import { exitTool } from "./exit.js";
 import { fetchTool } from "./fetch.js";
+import { gitReadCliTools, gitWriteCliTools } from "./gitTools.js";
+import { globCliTool } from "./glob.js";
+import { grepFileCliTool } from "./grepFile.js";
 import { listFilesTool } from "./listFiles.js";
+import { moveFileCliTool } from "./moveFile.js";
 import { multiEditTool } from "./multiEdit.js";
 import { readFileTool } from "./readFile.js";
+import { readGrepFileCliTool } from "./readGrepFile.js";
+import { readRangeTool } from "./readRange.js";
+import { readTailCliTool } from "./readTail.js";
+import { removeFileCliTool } from "./removeFile.js";
 import { reportFailureTool } from "./reportFailure.js";
 import { runTerminalCommandTool } from "./runTerminalCommand.js";
 import { searchCodeTool } from "./searchCode.js";
@@ -36,4 +47,15 @@ export const ALL_BUILT_IN_TOOLS = [
   viewDiffTool,
   writeChecklistTool,
   writeFileTool,
+  readRangeTool,
+  countLinesCliTool,
+  createDirCliTool,
+  removeFileCliTool,
+  moveFileCliTool,
+  readTailCliTool,
+  grepFileCliTool,
+  readGrepFileCliTool,
+  globCliTool,
+  ...gitReadCliTools,
+  ...gitWriteCliTools,
 ];

@@ -19,12 +19,26 @@ import { logger } from "../util/logger.js";
 import { ALL_BUILT_IN_TOOLS } from "./allBuiltIns.js";
 import { askQuestionTool } from "./askQuestion.js";
 import { checkBackgroundJobTool } from "./checkBackgroundJob.js";
+import { countLinesCliTool } from "./countLines.js";
+import { createDirCliTool } from "./createDir.js";
 import { editTool } from "./edit.js";
 import { exitTool } from "./exit.js";
 import { fetchTool } from "./fetch.js";
+import {
+  gitReadCliTools,
+  gitWriteCliTools,
+  isGitWorkspace,
+} from "./gitTools.js";
+import { globCliTool } from "./glob.js";
+import { grepFileCliTool } from "./grepFile.js";
 import { listFilesTool } from "./listFiles.js";
+import { moveFileCliTool } from "./moveFile.js";
 import { multiEditTool } from "./multiEdit.js";
 import { readFileTool } from "./readFile.js";
+import { readGrepFileCliTool } from "./readGrepFile.js";
+import { readRangeTool } from "./readRange.js";
+import { readTailCliTool } from "./readTail.js";
+import { removeFileCliTool } from "./removeFile.js";
 import { reportFailureTool } from "./reportFailure.js";
 import { runTerminalCommandTool } from "./runTerminalCommand.js";
 import { checkIfRipgrepIsInstalled, searchCodeTool } from "./searchCode.js";
@@ -70,9 +84,19 @@ const BASE_BUILTIN_TOOLS: Tool[] = [
   writeChecklistTool,
   checkBackgroundJobTool,
   askQuestionTool,
+  // core の実装を再利用するツール（bridging は src/coreBridge/ 参照）
+  readRangeTool,
+  countLinesCliTool,
+  createDirCliTool,
+  removeFileCliTool,
+  moveFileCliTool,
+  readTailCliTool,
+  grepFileCliTool,
+  readGrepFileCliTool,
 ];
 
-const BUILTIN_SEARCH_TOOLS: Tool[] = [searchCodeTool];
+// ripgrep を使うツールはまとめて capability ゲートの下に置く
+const BUILTIN_SEARCH_TOOLS: Tool[] = [searchCodeTool, globCliTool];
 
 // Get all builtin tools including dynamic ones, with capability-based filtering
 export async function getAllAvailableTools(
@@ -83,6 +107,11 @@ export async function getAllAvailableTools(
   const isRipgrepInstalled = await checkIfRipgrepIsInstalled();
   if (isRipgrepInstalled) {
     tools.push(...BUILTIN_SEARCH_TOOLS);
+  }
+
+  // git ツールは git ワークスペースでのみ出す（git が無い場所では Bash の方が正確なため）
+  if (isGitWorkspace()) {
+    tools.push(...gitReadCliTools, ...gitWriteCliTools);
   }
 
   // Add agent-specific tools if agent ID is present

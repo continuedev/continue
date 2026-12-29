@@ -14,6 +14,7 @@ import { createNewFileImpl } from "./implementations/createNewFile";
 import { createRuleBlockImpl } from "./implementations/createRuleBlock";
 import { fetchUrlContentImpl } from "./implementations/fetchUrlContent";
 import { getErrorsImpl } from "./implementations/getErrors";
+import { getTerminalOutputImpl } from "./implementations/getTerminalOutput";
 import { gitBranchImpl } from "./implementations/gitBranch";
 import { gitCheckoutImpl } from "./implementations/gitCheckout";
 import { gitCommitImpl } from "./implementations/gitCommit";
@@ -252,6 +253,8 @@ export async function callBuiltInTool(
       return gitPushImpl(args, extras);
     case BuiltInToolNames.GetErrors:
       return getErrorsImpl(args, extras);
+    case BuiltInToolNames.GetTerminalOutput:
+      return getTerminalOutputImpl(args, extras);
     case BuiltInToolNames.GrepSearch:
       return grepSearchImpl(args, extras);
     case BuiltInToolNames.FileGlobSearch:
