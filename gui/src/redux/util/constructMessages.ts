@@ -20,8 +20,8 @@ import {
 } from "core/tools/constants";
 import { convertToolCallStatesToSystemCallsAndOutput } from "core/tools/systemMessageTools/convertSystemTools";
 import type { SystemMessageToolsFramework } from "core/tools/systemMessageTools/types";
-import { findLast, findLastIndex } from "core/util/findLast";
 import { formatConversationSummaryMessage } from "core/util/conversationCompaction";
+import { findLast, findLastIndex } from "core/util/findLast";
 import {
   normalizeToMessageParts,
   renderContextItems,
@@ -136,21 +136,25 @@ export function constructMessages(
       if (item.toolCallStates?.length) {
         // If the assistant message has tool calls, we need to insert tool messages
         for (const toolCallState of item.toolCallStates) {
-          const { output, status, toolCall } = toolCallState;
+          const { output, resolvedOutput, status, toolCall } = toolCallState;
           let content: string = NO_TOOL_CALL_OUTPUT_MESSAGE;
 
           if (status === "canceled") {
             content = CANCELLED_TOOL_CALL_MESSAGE;
-          } else if (output) {
-            if (
-              (toolCall.function?.name as BuiltInToolNames) ===
-              BuiltInToolNames.RunTerminalCommand
-            ) {
+          } else if (
+            (toolCall.function?.name as BuiltInToolNames) ===
+            BuiltInToolNames.RunTerminalCommand
+          ) {
+            // バックグラウンド実行では resolve 後の完走 partial output で output が
+            // 書き換わり続けるため、LLM には resolve 時スナップショットを返す。
+            // 完走情報は get_terminal_output で取り出させる設計。
+            const llmOutput = resolvedOutput ?? output;
+            if (llmOutput) {
               // Add status for tools containing detailed status outcomes per context item
-              content = renderContextItemsWithStatus(output);
-            } else {
-              content = renderContextItems(output);
+              content = renderContextItemsWithStatus(llmOutput);
             }
+          } else if (output) {
+            content = renderContextItems(output);
           } else if (toolCallState.status === "errored") {
             content = ERRORED_TOOL_CALL_OUTPUT_MESSAGE;
           }

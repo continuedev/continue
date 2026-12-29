@@ -2054,6 +2054,7 @@ gui/src/pages/gui/ToolCallDiv/AskQuestion.tsx
 gui/src/pages/gui/ToolCallDiv/ChecklistDisplay.test.tsx
 gui/src/pages/gui/ToolCallDiv/ChecklistDisplay.tsx
 gui/src/pages/gui/ToolCallDiv/ToolCallStatusMessage.test.tsx
+gui/src/redux/slices/sessionSlice.acceptToolCall.test.ts
 gui/src/redux/thunks/autoCompaction.test.ts
 gui/src/redux/thunks/continueAssistantTurn.test.ts
 gui/src/redux/thunks/continueAssistantTurn.ts

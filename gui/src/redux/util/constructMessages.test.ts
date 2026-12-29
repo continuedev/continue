@@ -843,6 +843,84 @@ describe("constructMessages", () => {
       );
     });
 
+    test("should use resolvedOutput over output for RunTerminalCommand (background streaming writes back)", () => {
+      const assistantWithTerminalCall: AssistantChatMessage = {
+        role: "assistant",
+        content: "I'll run a background command",
+        toolCalls: [
+          {
+            id: "terminal-bg-1",
+            type: "function",
+            function: {
+              name: BuiltInToolNames.RunTerminalCommand,
+              arguments: '{"command": "sleep 10", "waitForCompletion": false}',
+            },
+          },
+        ],
+      };
+
+      mockHistory = [
+        {
+          message: assistantWithTerminalCall,
+          contextItems: [],
+          toolCallStates: [
+            {
+              toolCallId: "terminal-bg-1",
+              toolCall: {
+                id: "terminal-bg-1",
+                type: "function",
+                function: {
+                  name: BuiltInToolNames.RunTerminalCommand,
+                  arguments:
+                    '{"command": "sleep 10", "waitForCompletion": false}',
+                },
+              },
+              status: "done",
+              parsedArgs: { command: "sleep 10", waitForCompletion: false },
+              // resolve 後の完走 partial output で上書きされた UI 側 output
+              output: [
+                {
+                  ...createContextItem(
+                    "terminal",
+                    "done output that must not reach LLM",
+                  ),
+                  status: "\nバックグラウンド処理完了",
+                },
+              ],
+              // resolve 時のスナップショット（ID のみ）が LLM へ返る本文
+              resolvedOutput: [
+                {
+                  ...createContextItem("terminal", "terminal-bg-1"),
+                  status: "コマンドはバックグラウンドで実行中……",
+                },
+              ],
+            },
+          ],
+        },
+      ];
+
+      const { messages } = constructMessages(
+        mockHistory,
+        "Base System Message",
+        mockRules,
+        {},
+      );
+
+      const toolMessage = messages[2] as ToolResultChatMessage;
+      expect(toolMessage.role).toBe("tool");
+      expect(toolMessage.toolCallId).toBe("terminal-bg-1");
+      // resolve 時スナップショットのみが LLM へ返る
+      expect(toolMessage.content).toContain("terminal-bg-1");
+      expect(toolMessage.content).toContain(
+        "[Status: コマンドはバックグラウンドで実行中……]",
+      );
+      // 完走 partial output の書き戻しは LLM メッセージに載らない
+      expect(toolMessage.content).not.toContain(
+        "done output that must not reach LLM",
+      );
+      expect(toolMessage.content).not.toContain("バックグラウンド処理完了");
+    });
+
     test("should use renderContextItems for non-RunTerminalCommand tools with output", () => {
       const assistantWithSearchCall: AssistantChatMessage = {
         role: "assistant",

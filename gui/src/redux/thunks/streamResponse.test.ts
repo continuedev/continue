@@ -819,6 +819,16 @@ describe("streamResponseThunk", () => {
                     hidden: false,
                   },
                 ],
+                // acceptToolCall 時に output をスナップショット（LLM 用）
+                resolvedOutput: [
+                  {
+                    name: "Search Results",
+                    description: "Found 3 matches",
+                    content: "Result 1\nResult 2\nResult 3",
+                    icon: "search",
+                    hidden: false,
+                  },
+                ],
                 tool: grepTool,
               },
             ],

@@ -507,6 +507,10 @@ interface ToolCallState {
   parsedArgs: any;
   processedArgs?: Record<string, any>; // Added in preprocesing step
   output?: ContextItem[];
+  // resolve 時点の output スナップショット。LLM へ返す tool メッセージ構築専用。
+  // バックグラウンド実行では resolve 後も partial output で output が上書きされ続けるため、
+  // LLM 側は変化したままにならない resolvedOutput を参照する（constructMessages 参照）。
+  resolvedOutput?: ContextItem[];
   tool?: Tool;
   mcpUiState?: McpUiState;
 }

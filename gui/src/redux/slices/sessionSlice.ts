@@ -954,6 +954,10 @@ export const sessionSlice = createSlice({
       state,
       action: PayloadAction<{
         toolCallId: string;
+        // resolve 結果の明示指定（未指定時は現在の output をスナップショット）。
+        // moveTerminalProcessToBackground のように resolve 中に partial output で
+        // output が書き換わる経路では、LLM へ返す本文を固定するため明示する。
+        resolvedOutput?: ContextItem[];
       }>,
     ) => {
       const toolCallState = findToolCallById(
@@ -962,6 +966,9 @@ export const sessionSlice = createSlice({
       );
       if (toolCallState) {
         toolCallState.status = "done";
+        // 最初の resolve 時のみスナップショット。以後の partial output では更新しない
+        toolCallState.resolvedOutput ??=
+          action.payload.resolvedOutput ?? toolCallState.output;
       }
     },
     setToolCallCalling: (

@@ -318,4 +318,67 @@ describe("RunTerminalCommand", () => {
       expect(renderWithStatusMessage(statusMessage)).toBe(expected);
     },
   );
+
+  const renderBackground = (content: string) => {
+    const backgroundToolCallState: ToolCallState = {
+      toolCallId: "call-bg-1",
+      toolCall: {
+        id: "call-bg-1",
+        type: "function",
+        function: {
+          name: "runTerminalCommand",
+          arguments: JSON.stringify({
+            command: "sleep 10",
+            waitForCompletion: false,
+          }),
+        },
+      },
+      status: "done",
+      parsedArgs: { command: "sleep 10", waitForCompletion: false },
+      resolvedOutput: [
+        {
+          name: "端末",
+          description: "端末コマンド出力",
+          content: "call-bg-1",
+          status: "コマンドはバックグラウンドで実行中……",
+          icon: "terminal",
+          hidden: false,
+        },
+      ],
+      output: [
+        {
+          name: "端末",
+          description: "端末コマンド出力",
+          content,
+          status: "コマンドはバックグラウンドで実行中……",
+          icon: "terminal",
+          hidden: false,
+        },
+      ],
+    };
+    render(
+      <RunTerminalCommand
+        command="sleep 10"
+        toolCallState={backgroundToolCallState}
+        toolCallId="call-bg-1"
+      />,
+    );
+    return {
+      output: screen.getByTestId("output").textContent,
+      status: screen.getByTestId("status").textContent,
+    };
+  };
+
+  it("should not display the bare tool call ID in background state", () => {
+    // resolve 結果（ID のみ）が output に書き戻された直後の状態
+    const { output, status } = renderBackground("call-bg-1");
+    expect(output).toBe("");
+    expect(status).toBe("background");
+  });
+
+  it("should display real streamed output in background state", () => {
+    const { output, status } = renderBackground("streamed output line");
+    expect(output).toBe("streamed output line");
+    expect(status).toBe("background");
+  });
 });

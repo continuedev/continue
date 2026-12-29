@@ -63,7 +63,9 @@ export const moveTerminalProcessToBackground = createAsyncThunk<
 
     // Mark the tool call as "done" in the UI
     // This will set isRunning to false in RunTerminalCommand.tsx
-    dispatch(acceptToolCall({ toolCallId }));
+    // resolvedOutput を明示するのは、上の await 中にストリーミング partial output へ
+    // output が上書きされる競合があるため（LLM へ返す本文は ID+移動 status に固定）
+    dispatch(acceptToolCall({ toolCallId, resolvedOutput: contextItems }));
 
     // Trigger an LLM response about the command being moved to background
     dispatch(updateToolCallOutput({ toolCallId, contextItems }));

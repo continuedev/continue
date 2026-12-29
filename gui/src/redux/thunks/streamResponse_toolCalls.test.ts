@@ -493,6 +493,16 @@ describe("streamResponseThunk - tool calls", () => {
                     hidden: false,
                   },
                 ],
+                // acceptToolCall 時に output をスナップショット（LLM 用）
+                resolvedOutput: [
+                  {
+                    name: "Search Results",
+                    description: "Found 3 matches",
+                    content: "Result 1\nResult 2\nResult 3",
+                    icon: "search",
+                    hidden: false,
+                  },
+                ],
                 tool: grepTool,
               },
             ],
@@ -1808,6 +1818,17 @@ describe("streamResponseThunk - tool calls", () => {
                 parsedArgs: { query: "test function" },
                 status: "done", // Tool call completed successfully
                 output: [
+                  {
+                    name: "Search Results",
+                    description: "Found test functions",
+                    content:
+                      "function testUserLogin() {...}\\nfunction testDataValidation() {...}",
+                    icon: "search",
+                    hidden: false,
+                  },
+                ],
+                // acceptToolCall 時に output をスナップショット（LLM 用）
+                resolvedOutput: [
                   {
                     name: "Search Results",
                     description: "Found test functions",

@@ -24,7 +24,7 @@ export const getTerminalOutputTool: Tool = {
         toolCallId: {
           type: "string",
           description:
-            "run_terminal_command のツールコールID。省略時は一覧のみを返します。",
+            "ターミナルのツールコールID。省略時は一覧のみを返します。",
         },
       },
     },
