@@ -12,6 +12,8 @@ import type {
 import { getLlmHistory, pruneLastMessage } from "../compaction.js";
 import { t } from "../i18n.js";
 import { services } from "../services/index.js";
+import type { ModelService } from "../services/ModelService.js";
+import type { CliReasoningEffort } from "../services/types.js";
 import { applyChatCompletionToolOverrides } from "../tools/applyToolOverrides.js";
 import { ToolCall } from "../tools/index.js";
 import { getToolName } from "../util/chatCompletionTools.js";
@@ -31,6 +33,7 @@ import {
 import {
   calculateStreamCost,
   excludeSystemHistoryItems,
+  extractReasoningDeltaText,
   processChunkContent,
   processToolCallDelta,
   trackFirstTokenTime,
@@ -39,6 +42,36 @@ import {
   getDefaultCompletionOptions,
   StreamCallbacks,
 } from "./streamChatResponse.types.js";
+
+/**
+ * 送信すべき推論強度を解決する。
+ * 原則は ModelService の状態(初期値 "medium")で、/reasoning_effort で変更できる。
+ * - "none" は思考の明示オフ。アダプターが provider 固有の無効化フィールドへ変換する
+ *   (llama.cpp: chat_template_kwargs.enable_thinking:false / Anthropic: thinking:disabled /
+ *   Gemini: thinkingBudget:0)。GUI(core)の推論OFF(強制無効化)と同じ意味づけ。
+ * - サービス未準備のフォールバックとして yaml 設定を緩く読む(reasoningEffort > reasoning:false→"none" > "medium")。
+ */
+function resolveReasoningEffort(model: ModelConfig): CliReasoningEffort {
+  try {
+    const modelSvc = (services as { model?: ModelService }).model;
+    if (modelSvc?.isReady?.()) {
+      return modelSvc.getState().reasoningEffort ?? "medium";
+    }
+  } catch {
+    /* サービス未準備ならフォールバックへ */
+  }
+  // config-yaml の schema には未定義だが、先の設定に対応できるよう緩く読む
+  const defaults = model.defaultCompletionOptions;
+  const configEffort = (defaults as Record<string, unknown> | undefined)
+    ?.reasoningEffort as CliReasoningEffort | undefined;
+  if (configEffort) {
+    return configEffort;
+  }
+  if (defaults?.reasoning === false) {
+    return "none";
+  }
+  return "medium";
+}
 
 dotenv.config();
 
@@ -99,6 +132,8 @@ function refreshChatHistoryFromService(
 interface ProcessChunkOptions {
   chunk: any;
   aiResponse: string;
+  aiReasoning: string;
+  aiSignature?: string;
   toolCallsMap: Map<string, ToolCall>;
   indexToIdMap: Map<number, string>;
   callbacks?: StreamCallbacks;
@@ -107,11 +142,15 @@ interface ProcessChunkOptions {
 
 function processChunk(options: ProcessChunkOptions): {
   aiResponse: string;
+  aiReasoning: string;
+  aiSignature?: string;
   shouldContinue: boolean;
 } {
   const {
     chunk,
     aiResponse,
+    aiReasoning,
+    aiSignature,
     toolCallsMap,
     indexToIdMap,
     callbacks,
@@ -119,15 +158,17 @@ function processChunk(options: ProcessChunkOptions): {
   } = options;
   // Safety check: ensure chunk has the expected structure
   if (!chunk.choices?.[0]) {
-    return { aiResponse, shouldContinue: true };
+    return { aiResponse, aiReasoning, aiSignature, shouldContinue: true };
   }
 
   const choice = chunk.choices[0];
   if (!choice.delta) {
-    return { aiResponse, shouldContinue: true };
+    return { aiResponse, aiReasoning, aiSignature, shouldContinue: true };
   }
 
   let updatedResponse = aiResponse;
+  let updatedReasoning = aiReasoning;
+  let updatedSignature = aiSignature;
 
   // Handle content streaming
   if (choice.delta.content) {
@@ -139,6 +180,21 @@ function processChunk(options: ProcessChunkOptions): {
     );
   }
 
+  // Handle reasoning content streaming (llama.cpp/Geminiのreasoning_contentチャネル、
+  // またはResponses APIブリッジのdelta.reasoning.contentチャネル)
+  // 推論文は可視contentと分離して蓄積し、履歴ではthinkingアイテムとして保存する
+  const reasoningDelta =
+    choice.delta.reasoning_content || extractReasoningDeltaText(choice.delta);
+  if (reasoningDelta) {
+    updatedReasoning = aiReasoning + reasoningDelta;
+    callbacks?.onReasoning?.(reasoningDelta);
+  }
+
+  // Anthropic等のsignatureチャネル。thinkingブロックの往復(signature検証)に必要
+  if (choice.delta.reasoning_signature) {
+    updatedSignature = choice.delta.reasoning_signature;
+  }
+
   // Handle tool calls
   if (choice.delta.tool_calls) {
     for (const toolCallDelta of choice.delta.tool_calls) {
@@ -146,7 +202,12 @@ function processChunk(options: ProcessChunkOptions): {
     }
   }
 
-  return { aiResponse: updatedResponse, shouldContinue: true };
+  return {
+    aiResponse: updatedResponse,
+    aiReasoning: updatedReasoning,
+    aiSignature: updatedSignature,
+    shouldContinue: true,
+  };
 }
 
 interface ProcessStreamingResponseOptions {
@@ -166,6 +227,10 @@ export async function processStreamingResponse(
   options: ProcessStreamingResponseOptions,
 ): Promise<{
   content: string;
+  /** reasoning_contentチャネルで受信した推論文(無ければ空文字) */
+  reasoning?: string;
+  /** Anthropic等のthinking signature(thinkingブロックの往復に使用) */
+  signature?: string;
   finalContent: string; // Added field for final content only
   toolCalls: ToolCall[];
   shouldContinue: boolean;
@@ -238,6 +303,7 @@ export async function processStreamingResponse(
       messageCount: chatHistory.length,
       toolCount: tools?.length || 0,
     });
+    const reasoningEffort = resolveReasoningEffort(model);
     return chatCompletionStreamWithBackoff(
       llmApi,
       {
@@ -246,12 +312,15 @@ export async function processStreamingResponse(
         stream: true,
         tools,
         ...getDefaultCompletionOptions(model.defaultCompletionOptions),
+        reasoning_effort: reasoningEffort,
       },
       retryAbortSignal,
     );
   };
 
   let aiResponse = "";
+  let aiReasoning = "";
+  let aiSignature: string | undefined;
   const toolCallsMap = new Map<string, ToolCall>();
   const indexToIdMap = new Map<number, string>(); // Track index to ID mapping
   let firstTokenTime: number | null = null;
@@ -290,12 +359,16 @@ export async function processStreamingResponse(
       const result = processChunk({
         chunk,
         aiResponse,
+        aiReasoning,
+        aiSignature,
         toolCallsMap,
         indexToIdMap,
         callbacks,
         isHeadless,
       });
       aiResponse = result.aiResponse;
+      aiReasoning = result.aiReasoning;
+      aiSignature = result.aiSignature;
       if (!result.shouldContinue) break;
     }
 
@@ -330,6 +403,8 @@ export async function processStreamingResponse(
       logger.debug("Stream aborted by user");
       return {
         content: aiResponse,
+        reasoning: aiReasoning,
+        signature: aiSignature,
         finalContent: aiResponse,
         toolCalls: [],
         shouldContinue: false,
@@ -373,6 +448,8 @@ export async function processStreamingResponse(
 
   return {
     content: aiResponse,
+    reasoning: aiReasoning,
+    signature: aiSignature,
     finalContent,
     toolCalls: validToolCalls,
     shouldContinue: validToolCalls.length > 0,
@@ -437,7 +514,7 @@ export async function streamChatResponse(
     });
 
     // Get response from LLM
-    const { content, toolCalls, shouldContinue, usage } =
+    const { content, reasoning, signature, toolCalls, shouldContinue, usage } =
       await processStreamingResponse({
         isHeadless,
         chatHistory,
@@ -471,6 +548,8 @@ export async function streamChatResponse(
       toolCalls,
       chatHistory,
       content,
+      reasoning,
+      reasoningSignature: signature,
       callbacks,
       isHeadless,
       usage,

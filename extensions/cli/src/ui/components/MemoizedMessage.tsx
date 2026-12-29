@@ -54,6 +54,7 @@ export const MemoizedMessage = memo<MemoizedMessageProps>(
     const isUser = message.role === "user";
     const isSystem = message.role === "system";
     const isAssistant = message.role === "assistant";
+    const isThinking = message.role === "thinking";
 
     // Handle system messages
     if (isSystem) {
@@ -169,10 +170,16 @@ export const MemoizedMessage = memo<MemoizedMessageProps>(
 
     return (
       <Box key={index} marginBottom={1}>
-        <Text color={isUser ? "blue" : "white"}>{hideBullet ? " " : "●"}</Text>
+        <Text color={isUser ? "blue" : isThinking ? "gray" : "white"}>
+          {hideBullet ? " " : isThinking ? "✦" : "●"}
+        </Text>
         <Text> </Text>
         {isUser ? (
           <Text color="dim">
+            {formatMessageContentForDisplay(message.content)}
+          </Text>
+        ) : isThinking ? (
+          <Text color="gray" italic>
             {formatMessageContentForDisplay(message.content)}
           </Text>
         ) : (

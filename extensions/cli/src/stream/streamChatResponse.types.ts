@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { CompletionOptions } from "@continuedev/config-yaml";
 import type { ToolStatus } from "core/index.js";
 import type { ChatCompletionCreateParamsStreaming } from "openai/resources.mjs";
@@ -6,6 +7,8 @@ import { ToolCallPreview } from "../tools/types.js";
 
 export interface StreamCallbacks {
   onContent?: (content: string) => void;
+  /** llama.cpp等のreasoning_contentチャネル(推論文)のライブ配信 */
+  onReasoning?: (content: string) => void;
   onContentComplete?: (content: string) => void;
   onToolStart?: (toolName: string, toolArgs?: any) => void;
   onToolResult?: (result: string, toolName: string, status: ToolStatus) => void;

@@ -39,6 +39,9 @@ export function SessionPreview({
         // Skip system messages
         if (item.message.role === "system") return false;
 
+        // Skip thinking (reasoning) messages - internal reasoning, not conversation content
+        if (item.message.role === "thinking") return false;
+
         // Skip empty assistant messages
         if (item.message.role === "assistant") {
           const content = formatMessageContent(item.message.content);

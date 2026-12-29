@@ -592,6 +592,7 @@ extensions/cli/src/integration/model-persistence-unauthenticated.test.ts
 extensions/cli/src/integration/model-persistence-user-flow.test.ts
 extensions/cli/src/integration/rule-duplication.test.ts
 extensions/cli/src/logging.ts
+extensions/cli/src/messageConversion.test.ts
 extensions/cli/src/onboarding.test.ts
 extensions/cli/src/onboarding.ts
 extensions/cli/src/permissions/defaultPolicies.test.ts
@@ -657,6 +658,7 @@ extensions/cli/src/stream/streamChatResponse.modeSwitch.test.ts
 extensions/cli/src/stream/streamChatResponse.systemMessage.test.ts
 extensions/cli/src/stream/streamChatResponse.test.ts
 extensions/cli/src/stream/streamChatResponse.ts
+extensions/cli/src/stream/streamChatResponse.types.ts
 extensions/cli/src/subagent/executor.ts
 extensions/cli/src/subagent/get-agents.ts
 extensions/cli/src/subagent/index.ts
@@ -1273,6 +1275,7 @@ packages/llm-info/tsconfig.json
 packages/openai-adapters/package-lock.json
 packages/openai-adapters/package.json
 packages/openai-adapters/README.md
+packages/openai-adapters/src/apis/Anthropic.test.ts
 packages/openai-adapters/src/apis/Anthropic.ts
 packages/openai-adapters/src/apis/AnthropicCachingStrategies.ts
 packages/openai-adapters/src/apis/base.ts
@@ -1989,6 +1992,7 @@ extensions/cli/src/shared-options.test.ts
 extensions/cli/src/silence-dotenv.ts
 extensions/cli/src/stream/streamChatResponse.compactedView.test.ts
 extensions/cli/src/stream/streamChatResponse.noAutoContinuation.test.ts
+extensions/cli/src/stream/streamChatResponse.reasoning.test.ts
 extensions/cli/src/test-helpers/starttls-client.ts
 extensions/cli/src/test-helpers/tls-fixtures.ts
 extensions/cli/src/tools/coreBackedTools.test.ts
@@ -2004,6 +2008,7 @@ extensions/cli/src/tools/readGrepFile.ts
 extensions/cli/src/tools/readRange.ts
 extensions/cli/src/tools/readTail.ts
 extensions/cli/src/tools/removeFile.ts
+extensions/cli/src/ui/components/MemoizedMessage.thinking.test.tsx
 extensions/cli/src/util/autoCompactionFlag.ts
 extensions/cli/src/util/chatCompletionTools.ts
 extensions/cli/src/util/localBlocks.test.ts
@@ -2077,6 +2082,8 @@ packages/continue-sdk/typescript/api/package-lock.json
 packages/continue-sdk/typescript/scripts/postbuild.mjs
 packages/continue-sdk/typescript/vitest.config.ts
 packages/openai-adapters/src/apis/Gemini.vitest.ts
+packages/openai-adapters/src/apis/LlamaCpp.test.ts
+packages/openai-adapters/src/apis/LlamaCpp.ts
 scripts/fork-copyright-header.mjs
 scripts/fork-notice.mjs
 ```

@@ -68,6 +68,7 @@ describe("ModelService", () => {
         model: mockAssistant.models![0],
         assistant: mockAssistant,
         authConfig: mockAuthConfig,
+        reasoningEffort: "medium",
       });
     });
 
@@ -112,6 +113,7 @@ describe("ModelService", () => {
         model: mockAssistant.models![1],
         assistant: mockAssistant,
         authConfig: mockAuthConfig,
+        reasoningEffort: "medium",
       });
       expect(service.getState()).toEqual(state);
     });

@@ -10,6 +10,7 @@ import { BaseLlmApi } from "@continuedev/openai-adapters";
 import { AssistantConfig } from "@continuedev/sdk";
 import { DefaultApiInterface } from "@continuedev/sdk/dist/api/dist/index.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { ReasoningEffort } from "core/index.js";
 
 import type { AuthConfig } from "../auth/workos.js";
 import { BaseCommandOptions } from "../commands/BaseCommandOptions.js";
@@ -56,11 +57,16 @@ export interface ConfigServiceState {
   configPath?: string;
 }
 
+/** CLI で選択可能な推論強度。"none" は thinking の明示オフ(GUI(core)の推論OFFと同じ)を表す */
+export type CliReasoningEffort = ReasoningEffort | "none";
+
 export interface ModelServiceState {
   llmApi: BaseLlmApi | null;
   model: ModelConfig | null;
   assistant: AssistantUnrolled | null;
   authConfig: AuthConfig;
+  /** セッション中の推論強度上書き(null なら設定ファイルの既定に従う) */
+  reasoningEffort: CliReasoningEffort;
 }
 
 export type MCPServerStatus = "idle" | "connecting" | "connected" | "error";

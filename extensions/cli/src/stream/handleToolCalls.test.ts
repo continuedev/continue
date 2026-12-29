@@ -13,6 +13,7 @@ vi.mock("../services/index.js", () => ({
     chatHistory: {
       isReady: vi.fn(),
       addAssistantMessage: vi.fn(),
+      addThinkingMessage: vi.fn(),
       addToolResult: vi.fn(),
       addHistoryItem: vi.fn(),
     },
@@ -388,5 +389,135 @@ describe("handleToolCalls - duplicate tool_result prevention", () => {
       (item) => item.message.role === "tool",
     );
     expect(separateToolMessages).toHaveLength(0);
+  });
+});
+
+describe("handleToolCalls - reasoning (thinking) storage", () => {
+  let chatHistory: ChatHistoryItem[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    chatHistory = [
+      { message: { role: "user", content: "Test prompt" }, contextItems: [] },
+    ];
+  });
+
+  it("adds thinking message via service before assistant when reasoning is present", async () => {
+    vi.mocked(services.chatHistory.isReady).mockReturnValue(true);
+
+    await handleToolCalls({
+      toolCalls: [],
+      chatHistory,
+      content: "回答",
+      reasoning: "推論内容",
+      callbacks: undefined,
+      isHeadless: false,
+    });
+
+    expect(services.chatHistory.addThinkingMessage).toHaveBeenCalledWith(
+      "推論内容",
+      undefined,
+    );
+    // thinkingはassistantより先に追加される(呼び出し順)
+    const thinkingCall = vi.mocked(services.chatHistory.addThinkingMessage).mock
+      .invocationCallOrder[0];
+    const assistantCall = vi.mocked(services.chatHistory.addAssistantMessage)
+      .mock.invocationCallOrder[0];
+    expect(thinkingCall).toBeLessThan(assistantCall);
+  });
+
+  it("adds thinking message via service even when tool calls exist", async () => {
+    vi.mocked(services.chatHistory.isReady).mockReturnValue(true);
+    mockPreprocess.mockResolvedValue({
+      preprocessedCalls: [],
+      errorChatEntries: [],
+    });
+    mockExecute.mockResolvedValue({
+      hasRejection: false,
+      chatHistoryEntries: [],
+    });
+
+    await handleToolCalls({
+      toolCalls: [
+        {
+          id: "tc-1",
+          name: "run_command",
+          arguments: {},
+          argumentsStr: "{}",
+          startNotified: false,
+        },
+      ],
+      chatHistory,
+      content: "",
+      reasoning: "ツールを使う前に熟考",
+      callbacks: undefined,
+      isHeadless: false,
+    });
+
+    expect(services.chatHistory.addThinkingMessage).toHaveBeenCalledWith(
+      "ツールを使う前に熟考",
+      undefined,
+    );
+    expect(services.chatHistory.addAssistantMessage).toHaveBeenCalled();
+  });
+
+  it("pushes thinking item before assistant in fallback mode (no service)", async () => {
+    vi.mocked(services.chatHistory.isReady).mockReturnValue(false);
+
+    await handleToolCalls({
+      toolCalls: [],
+      chatHistory,
+      content: "回答",
+      reasoning: "推論内容",
+      callbacks: undefined,
+      isHeadless: false,
+    });
+
+    expect(chatHistory.map((item) => item.message.role)).toEqual([
+      "user",
+      "thinking",
+      "assistant",
+    ]);
+    expect(chatHistory[1].message.content).toBe("推論内容");
+  });
+
+  it("passes Anthropic-style signature through to the thinking item", async () => {
+    vi.mocked(services.chatHistory.isReady).mockReturnValue(true);
+
+    await handleToolCalls({
+      toolCalls: [],
+      chatHistory,
+      content: "回答",
+      reasoning: "思考テキスト",
+      reasoningSignature: "sig_abc",
+      callbacks: undefined,
+      isHeadless: false,
+    });
+
+    expect(services.chatHistory.addThinkingMessage).toHaveBeenCalledWith(
+      "思考テキスト",
+      "sig_abc",
+    );
+  });
+
+  it("stores signature on fallback thinking item", async () => {
+    vi.mocked(services.chatHistory.isReady).mockReturnValue(false);
+
+    await handleToolCalls({
+      toolCalls: [],
+      chatHistory,
+      content: "回答",
+      reasoning: "思考テキスト",
+      reasoningSignature: "sig_abc",
+      callbacks: undefined,
+      isHeadless: false,
+    });
+
+    const thinking = chatHistory[1].message as {
+      role: string;
+      signature?: string;
+    };
+    expect(thinking.role).toBe("thinking");
+    expect(thinking.signature).toBe("sig_abc");
   });
 });

@@ -177,12 +177,22 @@ export class GeminiApi implements BaseLlmApi {
       generationConfig.stopSequences = stop.filter((x) => x.trim() !== "");
     }
 
-    // thinkingBudget は旧世代用で、強度の指定は thinkingLevel が担う
-    if (oaiBody.reasoning_effort) {
-      generationConfig.thinkingConfig = {
-        includeThoughts: true,
-        thinkingLevel: oaiBody.reasoning_effort,
-      };
+    // thinkingBudget は旧世代用で、強度の指定は thinkingLevel が担う。
+    // 強度値はフォーク側の広い一覧をそのまま透過する(既存の慣習)。
+    // "none" は thinking 明示オフとして扱う。
+    const reasoningEffort = oaiBody.reasoning_effort;
+    if (reasoningEffort) {
+      if (reasoningEffort === "none") {
+        generationConfig.thinkingConfig = {
+          includeThoughts: false,
+          thinkingBudget: 0,
+        };
+      } else {
+        generationConfig.thinkingConfig = {
+          includeThoughts: true,
+          thinkingLevel: reasoningEffort,
+        };
+      }
     }
 
     const toolCallIdToNameMap = new Map<string, string>();

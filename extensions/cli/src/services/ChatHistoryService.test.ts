@@ -205,6 +205,42 @@ describe("ChatHistoryService", () => {
     });
   });
 
+  describe("addThinkingMessage", () => {
+    beforeEach(async () => {
+      await service.initialize();
+    });
+
+    it("should add a thinking message with reasoning content", () => {
+      const item = service.addThinkingMessage("熟考の記録");
+
+      expect(item.message.role).toBe("thinking");
+      expect(item.message.content).toBe("熟考の記録");
+      const history = service.getHistory();
+      expect(history.map((h) => h.message.role)).toEqual(["thinking"]);
+    });
+
+    it("should keep thinking before the following assistant message", () => {
+      service.addUserMessage("質問");
+      service.addThinkingMessage("推論");
+      service.addAssistantMessage("回答");
+
+      expect(service.getHistory().map((h) => h.message.role)).toEqual([
+        "user",
+        "thinking",
+        "assistant",
+      ]);
+    });
+
+    it("should store signature on thinking message when provided", () => {
+      const item = service.addThinkingMessage("Anthropicの思考", "sig_abc");
+
+      expect(item.message.role).toBe("thinking");
+      expect(
+        (item.message as { role: string; signature?: string }).signature,
+      ).toBe("sig_abc");
+    });
+  });
+
   describe("updateToolCallState", () => {
     beforeEach(async () => {
       await service.initialize();

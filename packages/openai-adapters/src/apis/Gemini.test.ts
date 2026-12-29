@@ -173,6 +173,18 @@ describe("GeminiApi", () => {
 
       expect(result.generationConfig.thinkingConfig).toBeUndefined();
     });
+
+    it('maps "none" to explicit thinking off', () => {
+      const body = { ...baseBody };
+      (body as { reasoning_effort?: string }).reasoning_effort = "none";
+
+      const result = api._convertBody(body, false, true);
+
+      expect(result.generationConfig.thinkingConfig).toEqual({
+        includeThoughts: false,
+        thinkingBudget: 0,
+      });
+    });
   });
 
   describe("streamWithGenAI separates thought parts from answer text", () => {

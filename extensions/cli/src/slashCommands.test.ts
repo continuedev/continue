@@ -19,6 +19,10 @@ vi.mock("./services/index.js", () => ({
     },
     model: {
       getModelInfo: vi.fn(),
+      isReady: vi.fn(() => false),
+      getState: vi.fn(() => ({ model: null, reasoningEffort: "medium" })),
+      getReasoningEffort: vi.fn(() => "medium"),
+      setReasoningEffort: vi.fn(),
     },
   },
   reloadService: vi.fn(),
@@ -431,6 +435,105 @@ describe("slashCommands", () => {
       expect(result?.output).toContain("Test Skill");
       expect(result?.output).toContain("A test skill");
       expect(result?.exit).toBe(false);
+    });
+  });
+
+  describe("handleReasoning (/reasoning_effort)", () => {
+    it("shows usage and options including none when no argument", async () => {
+      const result = await handleSlashCommands(
+        "/reasoning_effort",
+        mockAssistant,
+      );
+
+      expect(result).toBeDefined();
+      expect(result?.exit).toBe(false);
+      expect(result?.output).toContain("Usage: /reasoning_effort");
+      expect(result?.output).toContain("none");
+      expect(result?.output).toContain("(thinking off)");
+    });
+
+    it("reports model service not ready when setting without ready service", async () => {
+      const { services } = await import("./services/index.js");
+
+      const result = await handleSlashCommands(
+        "/reasoning_effort high",
+        mockAssistant,
+      );
+
+      expect(result?.output).toContain("Model service is not ready");
+      expect(
+        (services.model.setReasoningEffort as MockedFunction<() => void>).mock
+          .calls,
+      ).toHaveLength(0);
+    });
+
+    it("sets reasoning effort when model service is ready", async () => {
+      const { services } = await import("./services/index.js");
+      (
+        services.model.isReady as MockedFunction<() => boolean>
+      ).mockReturnValueOnce(true);
+      (
+        services.model.getState as MockedFunction<() => unknown>
+      ).mockReturnValueOnce({
+        model: { provider: "llama.cpp" },
+        reasoningEffort: "medium",
+      });
+
+      const result = await handleSlashCommands(
+        "/reasoning_effort high",
+        mockAssistant,
+      );
+
+      expect(
+        services.model.setReasoningEffort as MockedFunction<
+          (e: unknown) => void
+        >,
+      ).toHaveBeenCalledWith("high");
+      expect(result?.output).toContain("Reasoning effort set to: high");
+    });
+
+    it('accepts "none" as explicit thinking off', async () => {
+      const { services } = await import("./services/index.js");
+      (
+        services.model.isReady as MockedFunction<() => boolean>
+      ).mockReturnValueOnce(true);
+      (
+        services.model.getState as MockedFunction<() => unknown>
+      ).mockReturnValueOnce({
+        model: { provider: "llama.cpp" },
+        reasoningEffort: "medium",
+      });
+
+      const result = await handleSlashCommands(
+        "/reasoning_effort none",
+        mockAssistant,
+      );
+
+      expect(
+        services.model.setReasoningEffort as MockedFunction<
+          (e: unknown) => void
+        >,
+      ).toHaveBeenCalledWith("none");
+      expect(result?.output).toContain("Reasoning effort set to: none");
+    });
+
+    it("no longer accepts reset (concept removed)", async () => {
+      const result = await handleSlashCommands(
+        "/reasoning_effort reset",
+        mockAssistant,
+      );
+
+      expect(result?.output).toContain("Unknown reasoning effort: reset");
+    });
+
+    it("rejects unknown effort values", async () => {
+      const result = await handleSlashCommands(
+        "/reasoning_effort bogus",
+        mockAssistant,
+      );
+
+      expect(result?.output).toContain("Unknown reasoning effort: bogus");
+      expect(result?.output).toContain("Available options:");
     });
   });
 });

@@ -1,8 +1,9 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { describe, expect, it } from "vitest";
 
+import { AnthropicApi } from "./Anthropic.js";
 import { CACHING_STRATEGIES } from "./AnthropicCachingStrategies.js";
 import { addCacheControlToLastTwoUserMessages } from "./AnthropicUtils.js";
-import { AnthropicApi } from "./Anthropic.js";
 
 describe("AnthropicApi", () => {
   describe("_convertBody applies cache_control to last two user messages", () => {
@@ -108,6 +109,181 @@ describe("AnthropicApi", () => {
         );
         expect((textPart as any)?.cache_control).toBeUndefined();
       }
+    });
+  });
+
+  describe("reasoning_effort maps to thinking/output_config", () => {
+    const plainApi = new AnthropicApi({
+      provider: "anthropic",
+      apiKey: "test-key",
+    });
+
+    const baseBody = {
+      model: "claude-sonnet-4-5",
+      messages: [{ role: "user" as const, content: "Hello" }],
+    };
+
+    it("maps an effort to adaptive thinking with output_config.effort", () => {
+      const body = { ...baseBody };
+      (body as { reasoning_effort?: string }).reasoning_effort = "low";
+
+      const result = plainApi._convertToCleanAnthropicBody(body as any);
+
+      expect(result.thinking).toEqual({
+        type: "adaptive",
+        display: "summarized",
+      });
+      expect((result as any).output_config).toEqual({ effort: "low" });
+    });
+
+    it('maps "none" to thinking disabled without output_config', () => {
+      const body = { ...baseBody };
+      (body as { reasoning_effort?: string }).reasoning_effort = "none";
+
+      const result = plainApi._convertToCleanAnthropicBody(body as any);
+
+      expect(result.thinking).toEqual({ type: "disabled" });
+      expect((result as any).output_config).toBeUndefined();
+    });
+
+    it("omits thinking/output_config when reasoning_effort is unset", () => {
+      const result = plainApi._convertToCleanAnthropicBody(baseBody as any);
+
+      expect(result.thinking).toBeUndefined();
+      expect((result as any).output_config).toBeUndefined();
+    });
+  });
+
+  describe("thinking block replay in messages", () => {
+    const plainApi = new AnthropicApi({
+      provider: "anthropic",
+      apiKey: "test-key",
+    });
+
+    it("replays assistant reasoning as a signed thinking block first", () => {
+      const result = plainApi._convertToCleanAnthropicBody({
+        model: "claude-sonnet-4-5",
+        messages: [
+          { role: "user", content: "q" },
+          {
+            role: "assistant",
+            content: "a",
+            reasoning_content: "熟考の記録",
+            reasoning_signature: "sig_abc",
+          },
+        ],
+      } as any);
+
+      const assistant = result.messages[1];
+      expect(assistant.role).toBe("assistant");
+      expect(assistant.content).toEqual([
+        { type: "thinking", thinking: "熟考の記録", signature: "sig_abc" },
+        { type: "text", text: "a" },
+      ]);
+    });
+
+    it("strips assistant reasoning that has no signature", () => {
+      const result = plainApi._convertToCleanAnthropicBody({
+        model: "claude-sonnet-4-5",
+        messages: [
+          { role: "user", content: "q" },
+          {
+            role: "assistant",
+            content: "a",
+            reasoning_content: "signatureのない思考",
+          },
+        ],
+      } as any);
+
+      const assistant = result.messages[1];
+      expect(assistant.content).toEqual([{ type: "text", text: "a" }]);
+    });
+  });
+
+  describe("streaming emits thinking and signature deltas", () => {
+    const plainApi = new AnthropicApi({
+      provider: "anthropic",
+      apiKey: "test-key",
+    });
+
+    async function collectStreamChunks(events: unknown[]) {
+      const sse = events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+      const response = new Response(sse, { status: 200 });
+      const chunks: any[] = [];
+      for await (const chunk of plainApi.handleStreamResponse(
+        response,
+        "claude-sonnet-4-5",
+      )) {
+        chunks.push(chunk);
+      }
+      return chunks;
+    }
+
+    it("emits reasoning_content for thinking_delta and reasoning_signature for signature_delta", async () => {
+      const chunks = await collectStreamChunks([
+        {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "thinking", thinking: "" },
+        },
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "thinking_delta", thinking: "まず検討" },
+        },
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "signature_delta", signature: "sig_abc" },
+        },
+        { type: "content_block_stop", index: 0 },
+        {
+          type: "content_block_start",
+          index: 1,
+          content_block: { type: "text", text: "" },
+        },
+        {
+          type: "content_block_delta",
+          index: 1,
+          delta: { type: "text_delta", text: "回答" },
+        },
+        { type: "content_block_stop", index: 1 },
+      ]);
+
+      const deltas = chunks.map((c) => c.choices?.[0]?.delta).filter(Boolean);
+      expect(deltas).toContainEqual({ reasoning_content: "まず検討" });
+      expect(deltas).toContainEqual({ reasoning_signature: "sig_abc" });
+      // text_delta は chatChunk 経由(role 付き)
+      expect(deltas.some((d) => d.content === "回答")).toBe(true);
+    });
+
+    it("emits tool_call deltas for input_json_delta", async () => {
+      const chunks = await collectStreamChunks([
+        {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "tool_use", id: "toolu_1", name: "read_file" },
+        },
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: {
+            type: "input_json_delta",
+            partial_json: '{"filepath":"a.ts"}',
+          },
+        },
+        { type: "content_block_stop", index: 0 },
+      ]);
+
+      const deltas = chunks.map((c) => c.choices?.[0]?.delta).filter(Boolean);
+      expect(deltas[0]).toMatchObject({
+        tool_calls: [
+          {
+            id: "toolu_1",
+            function: { name: "read_file", arguments: '{"filepath":"a.ts"}' },
+          },
+        ],
+      });
     });
   });
 });

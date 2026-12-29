@@ -16,6 +16,7 @@ import type {
   ToolCall,
   ToolCallState,
 } from "../index.js";
+import { stripImages } from "./messageContent.js";
 
 /**
  * Convert ChatCompletionMessageParam to ChatMessage
@@ -83,10 +84,14 @@ export function convertToUnifiedMessage(
 
 /**
  * Convert ChatMessage to ChatCompletionMessageParam
+ *
+ * thinking メッセージは対応しない(null を返す)。
+ * reasoning は convertFromUnifiedHistory で後続の assistant メッセージへ
+ * `reasoning_content` としてマージされる(core の openaiTypeConverters と同じ慣習)。
  */
 export function convertFromUnifiedMessage(
   message: ChatMessage,
-): ChatCompletionMessageParam {
+): ChatCompletionMessageParam | null {
   switch (message.role) {
     case "system":
       return {
@@ -132,12 +137,9 @@ export function convertFromUnifiedMessage(
       };
 
     case "thinking":
-      // Thinking messages don't have a direct equivalent in OpenAI format
-      // Convert to assistant message with content
-      return {
-        role: "assistant",
-        content: convertFromMessageContent(message.content),
-      };
+      // OpenAI形式に直接対応するロールはない。thinkingメッセージは単独では送信せず、
+      // 後続のassistantメッセージの `reasoning_content` としてマージする。
+      return null;
 
     default:
       throw new Error(
@@ -327,9 +329,27 @@ export function convertFromUnifiedHistory(
   historyItems: ChatHistoryItem[],
 ): ChatCompletionMessageParam[] {
   const messages: ChatCompletionMessageParam[] = [];
+  let prevMessage: ChatMessage | null = null;
 
   for (const item of historyItems) {
     const baseMessage = convertFromUnifiedMessage(item.message);
+
+    // thinking項目は単独送信せず、直後のassistantへreasoning_contentとして付与する
+    if (baseMessage === null) {
+      prevMessage = item.message;
+      continue;
+    }
+    if (baseMessage.role === "assistant" && prevMessage?.role === "thinking") {
+      const merged = baseMessage as {
+        reasoning_content?: string;
+        reasoning_signature?: string;
+      };
+      merged.reasoning_content = stripImages(prevMessage.content);
+      // Anthropic等は signature 付きの thinking ブロック再送を要求するため一緒に送る
+      if (prevMessage.signature) {
+        merged.reasoning_signature = prevMessage.signature;
+      }
+    }
 
     // If this is a user message with context items, expand the content
     if (
@@ -370,6 +390,7 @@ export function convertFromUnifiedHistory(
         }
       }
     }
+    prevMessage = item.message;
   }
 
   return messages;

@@ -178,6 +178,24 @@ export function processChunkContent(
   return updatedResponse;
 }
 
+/**
+ * Responses APIブリッジ(openai-adapters)が送出する `delta.reasoning.content` 形式の
+ * 推論テキストを取り出す。llama.cpp/Geminiの `reasoning_content` とは別のチャネル。
+ */
+export function extractReasoningDeltaText(delta: any): string {
+  const parts = delta?.reasoning?.content;
+  if (!Array.isArray(parts)) {
+    return "";
+  }
+  return parts
+    .filter(
+      (part: any) =>
+        part?.type === "reasoning_text" && typeof part.text === "string",
+    )
+    .map((part: any) => part.text)
+    .join("");
+}
+
 // Helper function to handle tool call delta
 export function processToolCallDelta(
   toolCallDelta: any,

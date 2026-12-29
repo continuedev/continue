@@ -4,6 +4,7 @@ import fs from "fs";
 import { type AssistantConfig } from "@continuedev/sdk";
 import chalk from "chalk";
 import type { Session } from "core/index.js";
+import { getSupportedReasoningEfforts } from "core/llm/reasoningEfforts.js";
 import historyManager from "core/util/history.js";
 import { v4 as uuidv4 } from "uuid";
 
@@ -11,6 +12,9 @@ import { getAllSlashCommands } from "./commands/commands.js";
 import { handleInit } from "./commands/init.js";
 import { t } from "./i18n.js";
 import { handleInfoSlashCommand } from "./infoScreen.js";
+import { services } from "./services/index.js";
+import type { ModelService } from "./services/ModelService.js";
+import type { CliReasoningEffort } from "./services/types.js";
 import { getCurrentSession, updateSessionTitle } from "./session.js";
 import { buildImportSkillPrompt } from "./tools/skills.js";
 import { SlashCommandResult } from "./ui/hooks/useChat.types.js";
@@ -177,6 +181,117 @@ function handleSessions() {
   return { openSessionSelector: true };
 }
 
+/** CLIで選択可能な推論強度の一覧("none"は思考OFF) */
+const CLI_REASONING_EFFORTS: CliReasoningEffort[] = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+/**
+ * /reasoning_effort - 推論強度の選択(初期値は "medium")。
+ * 引数なしで現在値と一覧を表示、/reasoning_effort <強度> で設定する。
+ * "none" は思考の明示オフ(GUI(core)の推論OFFと同じ強制無効化。llama.cppでは chat_template_kwargs.enable_thinking: false として送信)。
+ */
+function handleReasoning(args: string[]): SlashCommandResult {
+  const modelSvc = (services as { model?: ModelService }).model;
+  const ready = Boolean(
+    modelSvc && typeof modelSvc.isReady === "function" && modelSvc.isReady(),
+  );
+
+  const provider = modelSvc
+    ? (modelSvc.getState().model?.provider ?? null)
+    : null;
+  const supported = provider
+    ? getSupportedReasoningEfforts({ underlyingProviderName: provider })
+    : [];
+  const options: CliReasoningEffort[] = supported.length
+    ? ["none", ...supported]
+    : CLI_REASONING_EFFORTS;
+
+  const arg = (args[0] ?? "").trim().toLowerCase();
+
+  const renderList = () =>
+    options
+      .map((effort) => {
+        const suffix =
+          effort === "none" ? t(" (thinking off)", " (思考オフ)") : "";
+        return `  ${chalk.cyan(effort)}${suffix}`;
+      })
+      .join("\n");
+
+  if (!arg) {
+    const current =
+      ready && modelSvc ? modelSvc.getReasoningEffort() : "medium";
+    const header = chalk.bold(t("Reasoning effort:", "推論強度:"));
+    return {
+      exit: false,
+      output: [
+        header,
+        `  ${t("current", "現在")}: ${chalk.green(current)}`,
+        `  ${t("provider", "プロバイダー")}: ${provider ?? "(unknown)"}`,
+        "",
+        chalk.white(
+          t(
+            "Usage: /reasoning_effort <effort>",
+            "使い方: /reasoning_effort <強度>",
+          ),
+        ),
+        renderList(),
+      ].join("\n"),
+    };
+  }
+
+  if (!CLI_REASONING_EFFORTS.includes(arg as CliReasoningEffort)) {
+    return {
+      exit: false,
+      output:
+        chalk.red(
+          `${t("Unknown reasoning effort:", "不明な推論強度:")} ${arg}`,
+        ) +
+        "\n" +
+        chalk.white(t("Available options:", "利用可能な選択肢:")) +
+        "\n" +
+        renderList(),
+    };
+  }
+
+  if (!ready || !modelSvc) {
+    return {
+      exit: false,
+      output: chalk.red(
+        t("Model service is not ready", "モデルサービスが準備できていません"),
+      ),
+    };
+  }
+
+  modelSvc.setReasoningEffort(arg as CliReasoningEffort);
+  const notes: string[] = [];
+  if (provider && supported.length && !supported.includes(arg)) {
+    notes.push(
+      chalk.yellow(
+        t(
+          `Note: ${provider} does not list "${arg}" as a supported effort.`,
+          `注意: ${provider} は "${arg}" を対応する推論強度としてリストしていません。`,
+        ),
+      ),
+    );
+  }
+  return {
+    exit: false,
+    output: [
+      chalk.green(
+        `${t("Reasoning effort set to:", "推論強度を設定しました:")} ${arg}`,
+      ),
+      ...notes,
+    ].join("\n"),
+  };
+}
+
 const EXPORTED_SESSION_VERSION = 1;
 
 interface ExportedSession {
@@ -322,6 +437,7 @@ const commandHandlers: Record<string, CommandHandler> = {
   skills: () => handleSkills(),
   "import-skill": (args) => handleImportSkill(args),
   sessions: handleSessions,
+  reasoning_effort: (args) => handleReasoning(args),
   export: handleExport,
   import: handleImport,
 };

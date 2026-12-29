@@ -28,6 +28,10 @@ interface HandleToolCallsOptions {
   toolCalls: ToolCall[];
   chatHistory: ChatHistoryItem[];
   content: string;
+  /** llama.cpp等が生成した推論文(reasoning_content)。assistantの直前にthinkingアイテムとして保存する */
+  reasoning?: string;
+  /** Anthropic等のthinking signature。thinkingアイテムに保持し、送信時にthinkingブロック往復へ利用する */
+  reasoningSignature?: string;
   callbacks: StreamCallbacks | undefined;
   isHeadless: boolean;
   usage?: any;
@@ -36,26 +40,51 @@ interface HandleToolCallsOptions {
 export async function handleToolCalls(
   options: HandleToolCallsOptions,
 ): Promise<boolean> {
-  const { toolCalls, chatHistory, content, callbacks, isHeadless, usage } =
-    options;
+  const {
+    toolCalls,
+    chatHistory,
+    content,
+    reasoning,
+    reasoningSignature,
+    callbacks,
+    isHeadless,
+    usage,
+  } = options;
   const chatHistorySvc = services.chatHistory;
   const useService =
     typeof chatHistorySvc?.isReady === "function" && chatHistorySvc.isReady();
   if (toolCalls.length === 0) {
-    if (content) {
-      if (useService) {
-        // Service-driven: write assistant message via service
-        chatHistorySvc.addAssistantMessage(content, undefined, usage);
-      } else {
-        // Fallback only when service is unavailable
-        const message: any = {
-          role: "assistant",
-          content,
-        };
-        if (usage) {
-          message.usage = usage;
+    if (content || reasoning) {
+      // 推論文は後続assistantメッセージのreasoning_contentとしてマージされるため、
+      // assistantアイテムの直前にthinkingアイテムとして保存する(coreの慣習と同じ)
+      if (reasoning) {
+        if (useService) {
+          chatHistorySvc.addThinkingMessage(reasoning, reasoningSignature);
+        } else {
+          chatHistory.push(
+            createHistoryItem({
+              role: "thinking",
+              content: reasoning,
+              ...(reasoningSignature && { signature: reasoningSignature }),
+            }),
+          );
         }
-        chatHistory.push(createHistoryItem(message));
+      }
+      if (content) {
+        if (useService) {
+          // Service-driven: write assistant message via service
+          chatHistorySvc.addAssistantMessage(content, undefined, usage);
+        } else {
+          // Fallback only when service is unavailable
+          const message: any = {
+            role: "assistant",
+            content,
+          };
+          if (usage) {
+            message.usage = usage;
+          }
+          chatHistory.push(createHistoryItem(message));
+        }
       }
     }
     return false;
@@ -92,6 +121,10 @@ export async function handleToolCalls(
   };
 
   if (useService) {
+    // 推論文があればassistantアイテムの直前にthinkingアイテムを保存
+    if (reasoning) {
+      chatHistorySvc.addThinkingMessage(reasoning, reasoningSignature);
+    }
     // Important: pass ChatCompletion-style toolCalls, not internal ToolCall[]
     chatHistorySvc.addAssistantMessage(
       assistantMessage.content || "",
@@ -100,6 +133,15 @@ export async function handleToolCalls(
     );
   } else {
     // Fallback only when service is unavailable
+    if (reasoning) {
+      chatHistory.push(
+        createHistoryItem({
+          role: "thinking",
+          content: reasoning,
+          ...(reasoningSignature && { signature: reasoningSignature }),
+        }),
+      );
+    }
     const messageWithUsage = usage
       ? { ...assistantMessage, usage }
       : assistantMessage;

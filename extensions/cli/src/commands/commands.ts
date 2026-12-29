@@ -121,6 +121,14 @@ export const SYSTEM_SLASH_COMMANDS: SystemCommand[] = [
     category: "system",
   },
   {
+    name: "reasoning_effort",
+    description: t(
+      "Show or set reasoning effort (none = thinking off)",
+      "推論強度を表示・設定する(none = 思考オフ)",
+    ),
+    category: "system",
+  },
+  {
     name: "skills",
     description: t("List all available skills", "利用可能な全スキルを一覧する"),
     category: "system",

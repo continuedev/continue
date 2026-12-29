@@ -54,6 +54,14 @@ import {
   RerankCreateParams,
 } from "./base.js";
 
+// 思考テキストと signature は OpenAI 形式ブリッジでは本文(delta.content)外の
+// 専用チャネルで送出する(Gemini の GeminiReasoningDelta と同様の拡張型)
+interface AnthropicReasoningDelta
+  extends OpenAI.Chat.Completions.ChatCompletionChunk.Choice.Delta {
+  reasoning_content?: string;
+  reasoning_signature?: string;
+}
+
 export class AnthropicApi implements BaseLlmApi {
   apiBase: string = "https://api.anthropic.com/v1/";
 
@@ -137,6 +145,14 @@ export class AnthropicApi implements BaseLlmApi {
     // Anthropic replaced sampling options with `thinking` / `output_config`, and
     // the SDK no longer types `top_k`, `top_p` or `temperature` on
     // `MessageCreateParams`, so they are not forwarded.
+    // core/llm/llms/Anthropic.ts と同じ慣習: 5系列以降は thinking の既定が adaptive で、
+    // 深さは output_config.effort が担う。CLI の "none" は明示オフ(disabled)として扱う
+    // (GUI(core)の推論OFFと同じ、強制無効化)。
+    const reasoningEffort = oaiBody.reasoning_effort;
+    const thinkingEnabled =
+      reasoningEffort !== undefined &&
+      reasoningEffort !== null &&
+      reasoningEffort !== "none";
     const anthropicBody: MessageCreateParams = {
       messages: this._convertMessages(
         oaiBody.messages.filter((msg) => msg.role !== "system"),
@@ -156,6 +172,17 @@ export class AnthropicApi implements BaseLlmApi {
       stream: oaiBody.stream ?? undefined,
       tools,
       tool_choice: openAiToolChoiceToAnthropicToolChoice(oaiBody.tool_choice),
+      thinking: thinkingEnabled
+        ? ({
+            type: "adaptive",
+            display: "summarized",
+          } as MessageCreateParams["thinking"])
+        : reasoningEffort === "none"
+          ? ({ type: "disabled" } as MessageCreateParams["thinking"])
+          : undefined,
+      output_config: thinkingEnabled
+        ? ({ effort: reasoningEffort } as MessageCreateParams["output_config"])
+        : undefined,
     };
 
     return anthropicBody;
@@ -252,10 +279,27 @@ export class AnthropicApi implements BaseLlmApi {
         ];
       case "user":
         return this.convertMessageContentToBlocks(message.content);
-      case "assistant":
-        const blocks: ContentBlockParam[] = message.content
-          ? this.convertMessageContentToBlocks(message.content)
-          : [];
+      case "assistant": {
+        const blocks: ContentBlockParam[] = [];
+        // thinking ブロックは signature がなければ再送しない(core と同じ慣習: signature なし thinking は strip)
+        const assistantWithReasoning =
+          message as OpenAI.Chat.Completions.ChatCompletionAssistantMessageParam & {
+            reasoning_content?: string;
+            reasoning_signature?: string;
+          };
+        if (
+          assistantWithReasoning.reasoning_content &&
+          assistantWithReasoning.reasoning_signature
+        ) {
+          blocks.push({
+            type: "thinking",
+            thinking: assistantWithReasoning.reasoning_content,
+            signature: assistantWithReasoning.reasoning_signature,
+          });
+        }
+        if (message.content) {
+          blocks.push(...this.convertMessageContentToBlocks(message.content));
+        }
         // If any tool calls are present, always put them last
         // Loses order vs what was originally sent, but they typically come last
         for (const toolCall of message.tool_calls ?? []) {
@@ -269,6 +313,7 @@ export class AnthropicApi implements BaseLlmApi {
           }
         }
         return blocks;
+      }
       // system, etc.
       default:
         return [];
@@ -331,6 +376,24 @@ export class AnthropicApi implements BaseLlmApi {
     const completion = await response.json();
 
     const usage: Record<string, number> | undefined = completion.usage;
+
+    // thinking ブロックがある場合は最初の text ブロックを本文として扱い、
+    // 思考は reasoning_content/reasoning_signature として分離する。
+    // signature はブロック単位のため、thinking が複数ある場合は signature を付けない
+    // (signature 無し thinking は再送時に strip され、不正な再送を防げる)
+    const contentBlocks = Array.isArray(completion.content)
+      ? completion.content
+      : [];
+    const textBlock = contentBlocks.find((b: any) => b?.type === "text");
+    const thinkingBlocks = contentBlocks.filter(
+      (b: any) => b?.type === "thinking",
+    );
+    const reasoningText = thinkingBlocks
+      .map((b: any) => b.thinking ?? "")
+      .join("");
+    const singleSignature =
+      thinkingBlocks.length === 1 ? thinkingBlocks[0].signature : undefined;
+
     return {
       id: completion.id,
       object: "chat.completion",
@@ -352,9 +415,11 @@ export class AnthropicApi implements BaseLlmApi {
           finish_reason: "stop",
           message: {
             role: "assistant",
-            content: completion.content[0].text,
+            content: textBlock?.text ?? "",
             refusal: null,
-          },
+            ...(reasoningText && { reasoning_content: reasoningText }),
+            ...(singleSignature && { reasoning_signature: singleSignature }),
+          } as OpenAI.Chat.Completions.ChatCompletionMessage,
           index: 0,
         },
       ],
@@ -427,6 +492,24 @@ export class AnthropicApi implements BaseLlmApi {
                     },
                   ],
                 },
+              });
+              break;
+            case "thinking_delta":
+              // 思考テキストは本文ではなく推論チャンネルへ流す(llama.cpp/Geminiと同じ慣習)
+              yield chatChunkFromDelta({
+                model,
+                delta: {
+                  reasoning_content: blockDeltaEvent.delta.thinking,
+                } as AnthropicReasoningDelta,
+              });
+              break;
+            case "signature_delta":
+              // signature は thinking ブロックの往復(signature検証)に必要
+              yield chatChunkFromDelta({
+                model,
+                delta: {
+                  reasoning_signature: blockDeltaEvent.delta.signature,
+                } as AnthropicReasoningDelta,
               });
               break;
           }

@@ -210,6 +210,31 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
   }
 
   /**
+   * Add a thinking (reasoning) message to the history.
+   * llama.cpp等のreasoning_contentを保持するため、assistantメッセージの直前に置く。
+   * 送信時には後続のassistantメッセージの `reasoning_content` へマージされる。
+   * Anthropic等は signature を持つため、一緒に保持して往復させる。
+   */
+  addThinkingMessage(content: string, signature?: string): ChatHistoryItem {
+    const newMessage = createHistoryItem({
+      role: "thinking",
+      content,
+      ...(signature && { signature }),
+    });
+
+    const newHistory = [...this.currentState.history, newMessage];
+    this.setHistoryInternal(newHistory);
+
+    logger.debug("Added thinking message", {
+      contentLength: content.length,
+      hasSignature: !!signature,
+      newHistoryLength: newHistory.length,
+    });
+
+    return newMessage;
+  }
+
+  /**
    * Add a system message to the history
    */
   addSystemMessage(content: string): ChatHistoryItem {

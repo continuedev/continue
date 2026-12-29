@@ -7,7 +7,11 @@ import { t } from "../i18n.js";
 import { logger } from "../util/logger.js";
 
 import { BaseService, ServiceWithDependencies } from "./BaseService.js";
-import { AgentFileServiceState, ModelServiceState } from "./types.js";
+import {
+  AgentFileServiceState,
+  CliReasoningEffort,
+  ModelServiceState,
+} from "./types.js";
 
 /**
  * Service for managing LLM and model state
@@ -27,6 +31,7 @@ export class ModelService
       model: null,
       assistant: null,
       authConfig: null,
+      reasoningEffort: "medium",
     });
   }
 
@@ -88,6 +93,7 @@ export class ModelService
           model,
           assistant,
           authConfig,
+          reasoningEffort: "medium",
         };
       } else {
         // Use the preferred model - but we need to handle initialization specially
@@ -116,6 +122,7 @@ export class ModelService
           model: selectedModel,
           assistant,
           authConfig,
+          reasoningEffort: "medium",
         };
       }
     } else {
@@ -126,6 +133,7 @@ export class ModelService
         model,
         assistant,
         authConfig,
+        reasoningEffort: "medium",
       };
     }
   }
@@ -153,6 +161,21 @@ export class ModelService
       provider: this.currentState.model.provider,
       name: (this.currentState.model as any).name || "unnamed",
     };
+  }
+
+  /**
+   * セッション中の推論強度を設定する(初期値は "medium")
+   */
+  setReasoningEffort(effort: CliReasoningEffort): void {
+    logger.debug("Setting reasoning effort", { effort });
+    this.setState({ reasoningEffort: effort });
+  }
+
+  /**
+   * 現在の推論強度を取得(初期値 "medium")
+   */
+  getReasoningEffort(): CliReasoningEffort {
+    return this.currentState.reasoningEffort;
   }
 
   /**
@@ -344,6 +367,7 @@ export class ModelService
       model,
       assistant: modelState.assistant,
       authConfig: modelState.authConfig,
+      reasoningEffort: "medium" as const,
     }));
   }
 }
