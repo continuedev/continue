@@ -106,8 +106,8 @@ export class ToolPermissionService
       );
 
       // In the `tools` key of an agent is comma separated strings like
-      // mcp/server, mcp/server2:tool_name, Bash
-      // - this would give the agent access to ALL tools from mcp/server, ONLY tool_name from mcp/server2, and Bash, and no other tools
+      // mcp/server, mcp/server2:tool_name, Terminal
+      // - this would give the agent access to ALL tools from mcp/server, ONLY tool_name from mcp/server2, and Terminal, and no other tools
       // mcp/server
       // - this would give the agent access to ALL tools from mcp/server, and no built-ins
       // built_in, mcp/server

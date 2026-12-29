@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { checkToolPermission } from "../permissions/permissionChecker.js";
@@ -40,15 +41,15 @@ describe("ToolPermissionService - Real Tool Permission Test", () => {
       expect(result.permission).toBe("exclude");
     });
 
-    it("should allow Bash tool in plan mode", () => {
+    it("should allow Terminal tool in plan mode", () => {
       const permissions = service.getPermissions();
       const toolCall = {
-        name: "Bash",
+        name: "Terminal",
         arguments: { command: "ls" },
       };
       const result = checkToolPermission(toolCall, permissions);
 
-      console.log(`Bash permission check result:`, result);
+      console.log(`Terminal permission check result:`, result);
       expect(result.permission).toBe("allow");
     });
 
@@ -107,15 +108,15 @@ describe("ToolPermissionService - Real Tool Permission Test", () => {
       expect(result.permission).toBe("allow");
     });
 
-    it("should allow Bash tool in auto mode", () => {
+    it("should allow Terminal tool in auto mode", () => {
       const permissions = service.getPermissions();
       const toolCall = {
-        name: "Bash",
+        name: "Terminal",
         arguments: { command: "ls" },
       };
       const result = checkToolPermission(toolCall, permissions);
 
-      console.log(`Auto mode Bash permission check result:`, result);
+      console.log(`Auto mode Terminal permission check result:`, result);
       expect(result.permission).toBe("allow");
     });
 

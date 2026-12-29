@@ -127,7 +127,7 @@ describe("GitAiIntegrationService", () => {
     it("should not track non-file-editing tools", async () => {
       const toolCall: PreprocessedToolCall = {
         id: "test-id",
-        name: "Bash",
+        name: "Terminal",
         arguments: { command: "ls" },
         argumentsStr: JSON.stringify({ command: "ls" }),
         startNotified: false,

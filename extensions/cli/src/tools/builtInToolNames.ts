@@ -15,7 +15,7 @@ export const BUILT_IN_TOOL_NAMES = [
   "MultiEdit",
   "Read",
   "ReportFailure",
-  "Bash",
+  "Terminal",
   "CheckBackgroundJob",
   "Search",
   "Status",

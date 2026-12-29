@@ -12,11 +12,11 @@ import { ToolPermissions } from "./types.js";
 // Create a mock function for evaluateToolCallPolicy
 const mockEvaluateToolCallPolicy = vi.fn();
 
-// Create a mock Bash tool
-const mockBashTool = {
-  name: "Bash",
-  displayName: "Bash",
-  description: "Execute bash commands",
+// Create a mock Terminal tool
+const mockTerminalTool = {
+  name: "Terminal",
+  displayName: "Terminal",
+  description: "Execute terminal commands",
   parameters: {
     type: "object" as const,
     properties: {},
@@ -28,7 +28,7 @@ const mockBashTool = {
 
 // Replace the array contents with our mock tool
 ALL_BUILT_IN_TOOLS.length = 0;
-ALL_BUILT_IN_TOOLS.push(mockBashTool);
+ALL_BUILT_IN_TOOLS.push(mockTerminalTool);
 
 describe("Permission Checker", () => {
   describe("matchesToolPattern", () => {
@@ -97,70 +97,99 @@ describe("Permission Checker", () => {
       expect(matchesToolPattern("tool+plus_extra", "tool+plus*")).toBe(true);
     });
 
-    describe("Bash command patterns", () => {
-      it("should match Bash command patterns with Bash tool", () => {
-        expect(matchesToolPattern("Bash", "Bash(ls*)", { command: "ls" })).toBe(
-          true,
-        );
+    describe("Terminal command patterns", () => {
+      it("should match Terminal command patterns with Terminal tool", () => {
         expect(
-          matchesToolPattern("Bash", "Bash(ls*)", { command: "ls -la" }),
+          matchesToolPattern("Terminal", "Terminal(ls*)", { command: "ls" }),
         ).toBe(true);
         expect(
-          matchesToolPattern("Bash", "Bash(ls*)", { command: "pwd" }),
-        ).toBe(false);
-      });
-
-      it("should match Bash command patterns with Bash display name", () => {
-        expect(
-          matchesToolPattern("Bash", "Bash(git*)", { command: "git status" }),
+          matchesToolPattern("Terminal", "Terminal(ls*)", {
+            command: "ls -la",
+          }),
         ).toBe(true);
         expect(
-          matchesToolPattern("Bash", "Bash(git*)", { command: "git commit" }),
+          matchesToolPattern("Terminal", "Terminal(ls*)", { command: "pwd" }),
+        ).toBe(false);
+      });
+
+      it("should match Terminal command patterns with Terminal display name", () => {
+        expect(
+          matchesToolPattern("Terminal", "Terminal(git*)", {
+            command: "git status",
+          }),
         ).toBe(true);
         expect(
-          matchesToolPattern("Bash", "Bash(git*)", { command: "npm install" }),
-        ).toBe(false);
-      });
-
-      it("should match exact Bash commands", () => {
-        expect(matchesToolPattern("Bash", "Bash(ls)", { command: "ls" })).toBe(
-          true,
-        );
-        expect(
-          matchesToolPattern("Bash", "Bash(ls)", { command: "ls -la" }),
-        ).toBe(false);
-      });
-
-      it("should not match Bash patterns for non-bash tools", () => {
-        expect(matchesToolPattern("Read", "Bash(ls*)", { command: "ls" })).toBe(
-          false,
-        );
-        expect(
-          matchesToolPattern("Write", "Bash(git*)", { command: "git status" }),
-        ).toBe(false);
-      });
-
-      it("should not match Bash patterns without command argument", () => {
-        expect(matchesToolPattern("Bash", "Bash(ls*)", {})).toBe(false);
-        expect(
-          matchesToolPattern("Bash", "Bash(ls*)", { other: "value" }),
-        ).toBe(false);
-      });
-
-      it("should handle complex Bash command patterns", () => {
-        expect(
-          matchesToolPattern("Bash", "Bash(npm*)", { command: "npm install" }),
+          matchesToolPattern("Terminal", "Terminal(git*)", {
+            command: "git commit",
+          }),
         ).toBe(true);
         expect(
-          matchesToolPattern("Bash", "Bash(npm*)", {
+          matchesToolPattern("Terminal", "Terminal(git*)", {
+            command: "npm install",
+          }),
+        ).toBe(false);
+      });
+
+      it("should match exact Terminal commands", () => {
+        expect(
+          matchesToolPattern("Terminal", "Terminal(ls)", { command: "ls" }),
+        ).toBe(true);
+        expect(
+          matchesToolPattern("Terminal", "Terminal(ls)", { command: "ls -la" }),
+        ).toBe(false);
+      });
+
+      it("should not match Terminal patterns for non-terminal tools", () => {
+        expect(
+          matchesToolPattern("Read", "Terminal(ls*)", { command: "ls" }),
+        ).toBe(false);
+        expect(
+          matchesToolPattern("Write", "Terminal(git*)", {
+            command: "git status",
+          }),
+        ).toBe(false);
+      });
+
+      it("should not match Terminal patterns without command argument", () => {
+        expect(matchesToolPattern("Terminal", "Terminal(ls*)", {})).toBe(false);
+        expect(
+          matchesToolPattern("Terminal", "Terminal(ls*)", { other: "value" }),
+        ).toBe(false);
+      });
+
+      it("should handle complex Terminal command patterns", () => {
+        expect(
+          matchesToolPattern("Terminal", "Terminal(npm*)", {
+            command: "npm install",
+          }),
+        ).toBe(true);
+        expect(
+          matchesToolPattern("Terminal", "Terminal(npm*)", {
             command: "npm run build",
           }),
         ).toBe(true);
         expect(
-          matchesToolPattern("Bash", "Bash(git*commit*)", {
+          matchesToolPattern("Terminal", "Terminal(git*commit*)", {
             command: "git commit -m 'test'",
           }),
         ).toBe(true);
+      });
+
+      it("should accept legacy `Bash(...)` patterns and legacy `Bash` tool name", () => {
+        // 旧 permissions.yaml の `Bash(...)` ルールは Terminal ツールに適用される
+        expect(
+          matchesToolPattern("Terminal", "Bash(ls*)", { command: "ls -la" }),
+        ).toBe(true);
+        // 旧設定の `Bash` ツール名も Terminal パターンにマッチする
+        expect(
+          matchesToolPattern("Bash", "Terminal(git*)", {
+            command: "git status",
+          }),
+        ).toBe(true);
+        // 旧名同士の組み合わせも従来通り
+        expect(matchesToolPattern("Bash", "Bash(ls)", { command: "ls" })).toBe(
+          true,
+        );
       });
     });
   });
@@ -483,45 +512,45 @@ describe("Permission Checker", () => {
       expect(result.permission).toBe("ask");
     });
 
-    it("should match Bash command patterns in checkToolPermission", () => {
+    it("should match Terminal command patterns in checkToolPermission", () => {
       const permissions: ToolPermissions = {
         policies: [
-          { tool: "Bash(ls*)", permission: "allow" },
-          { tool: "Bash(git*)", permission: "ask" },
-          { tool: "Bash", permission: "ask" }, // Fallback for other commands
+          { tool: "Terminal(ls*)", permission: "allow" },
+          { tool: "Terminal(git*)", permission: "ask" },
+          { tool: "Terminal", permission: "ask" }, // Fallback for other commands
         ],
       };
 
-      // Should match "Bash(ls*)" pattern and allow
+      // Should match "Terminal(ls*)" pattern and allow
       const lsResult = checkToolPermission(
-        { name: "Bash", arguments: { command: "ls -la" } },
+        { name: "Terminal", arguments: { command: "ls -la" } },
         permissions,
       );
       expect(lsResult.permission).toBe("allow");
-      expect(lsResult.matchedPolicy?.tool).toBe("Bash(ls*)");
+      expect(lsResult.matchedPolicy?.tool).toBe("Terminal(ls*)");
 
-      // Should match "Bash(git*)" pattern and ask
+      // Should match "Terminal(git*)" pattern and ask
       const gitResult = checkToolPermission(
-        { name: "Bash", arguments: { command: "git status" } },
+        { name: "Terminal", arguments: { command: "git status" } },
         permissions,
       );
       expect(gitResult.permission).toBe("ask");
-      expect(gitResult.matchedPolicy?.tool).toBe("Bash(git*)");
+      expect(gitResult.matchedPolicy?.tool).toBe("Terminal(git*)");
 
       // Should match general fallback for other commands
       const npmResult = checkToolPermission(
-        { name: "Bash", arguments: { command: "npm install" } },
+        { name: "Terminal", arguments: { command: "npm install" } },
         permissions,
       );
       expect(npmResult.permission).toBe("ask");
-      expect(npmResult.matchedPolicy?.tool).toBe("Bash");
+      expect(npmResult.matchedPolicy?.tool).toBe("Terminal");
     });
 
     it("should match argument patterns with glob patterns", () => {
       const permissions: ToolPermissions = {
         policies: [
           {
-            tool: "Bash",
+            tool: "Terminal",
             permission: "exclude",
             argumentMatches: { command: "rm*" },
           },
@@ -539,7 +568,7 @@ describe("Permission Checker", () => {
 
       // Should exclude dangerous rm commands
       const rmResult = checkToolPermission(
-        { name: "Bash", arguments: { command: "rm -rf /" } },
+        { name: "Terminal", arguments: { command: "rm -rf /" } },
         permissions,
       );
       expect(rmResult.permission).toBe("exclude");
@@ -574,10 +603,10 @@ describe("Permission Checker", () => {
       mockEvaluateToolCallPolicy.mockClear();
     });
 
-    describe("User has Bash in 'allow' mode", () => {
+    describe("User has Terminal in 'allow' mode", () => {
       const permissions: ToolPermissions = {
         policies: [
-          { tool: "Bash", permission: "allow" },
+          { tool: "Terminal", permission: "allow" },
           { tool: "*", permission: "ask" },
         ],
       };
@@ -586,7 +615,7 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("allowedWithoutPermission");
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "echo hello" } },
+          { name: "Terminal", arguments: { command: "echo hello" } },
           permissions,
         );
 
@@ -601,7 +630,10 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("allowedWithPermission");
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "curl https://example.com" } },
+          {
+            name: "Terminal",
+            arguments: { command: "curl https://example.com" },
+          },
           permissions,
         );
 
@@ -616,7 +648,7 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("disabled");
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "eval 'echo safe'" } },
+          { name: "Terminal", arguments: { command: "eval 'echo safe'" } },
           permissions,
         );
 
@@ -631,7 +663,7 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("disabled");
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "sudo rm -rf /" } },
+          { name: "Terminal", arguments: { command: "sudo rm -rf /" } },
           permissions,
         );
 
@@ -639,10 +671,10 @@ describe("Permission Checker", () => {
       });
     });
 
-    describe("User has Bash in 'ask' mode (default)", () => {
+    describe("User has Terminal in 'ask' mode (default)", () => {
       const permissions: ToolPermissions = {
         policies: [
-          { tool: "Bash", permission: "ask" },
+          { tool: "Terminal", permission: "ask" },
           { tool: "*", permission: "ask" },
         ],
       };
@@ -651,7 +683,7 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("allowedWithoutPermission");
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "echo hello" } },
+          { name: "Terminal", arguments: { command: "echo hello" } },
           permissions,
         );
 
@@ -666,7 +698,10 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("allowedWithPermission");
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "curl https://example.com" } },
+          {
+            name: "Terminal",
+            arguments: { command: "curl https://example.com" },
+          },
           permissions,
         );
 
@@ -681,7 +716,7 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("disabled");
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "eval 'echo safe'" } },
+          { name: "Terminal", arguments: { command: "eval 'echo safe'" } },
           permissions,
         );
 
@@ -696,7 +731,7 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("disabled");
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "rm -rf /tmp/important" } },
+          { name: "Terminal", arguments: { command: "rm -rf /tmp/important" } },
           permissions,
         );
 
@@ -704,9 +739,9 @@ describe("Permission Checker", () => {
       });
     });
 
-    describe("User has Bash in 'exclude' mode", () => {
+    describe("User has Terminal in 'exclude' mode", () => {
       const permissions: ToolPermissions = {
-        policies: [{ tool: "Bash", permission: "exclude" }],
+        policies: [{ tool: "Terminal", permission: "exclude" }],
       };
 
       it("should always exclude regardless of dynamic evaluation", () => {
@@ -714,7 +749,7 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("allowedWithoutPermission");
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "echo hello" } },
+          { name: "Terminal", arguments: { command: "echo hello" } },
           permissions,
         );
 
@@ -728,7 +763,7 @@ describe("Permission Checker", () => {
 
     describe("Comprehensive command testing", () => {
       const permissions: ToolPermissions = {
-        policies: [{ tool: "Bash", permission: "allow" }],
+        policies: [{ tool: "Terminal", permission: "allow" }],
       };
 
       const testCases = [
@@ -805,7 +840,7 @@ describe("Permission Checker", () => {
           mockEvaluateToolCallPolicy.mockReturnValue(dynamicResult);
 
           const result = checkToolPermission(
-            { name: "Bash", arguments: { command } },
+            { name: "Terminal", arguments: { command } },
             permissions,
           );
 
@@ -837,7 +872,7 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("allowedWithPermission");
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "echo test" } },
+          { name: "Terminal", arguments: { command: "echo test" } },
           permissions,
         );
 
@@ -852,11 +887,11 @@ describe("Permission Checker", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("allowedWithPermission");
 
         const permissions: ToolPermissions = {
-          policies: [{ tool: "Bash", permission: "allow" }],
+          policies: [{ tool: "Terminal", permission: "allow" }],
         };
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: {} },
+          { name: "Terminal", arguments: {} },
           permissions,
         );
 
@@ -870,13 +905,13 @@ describe("Permission Checker", () => {
       it("should maintain matched policy information", () => {
         mockEvaluateToolCallPolicy.mockReturnValue("allowedWithoutPermission");
 
-        const policy = { tool: "Bash", permission: "allow" as const };
+        const policy = { tool: "Terminal", permission: "allow" as const };
         const permissions: ToolPermissions = {
           policies: [policy],
         };
 
         const result = checkToolPermission(
-          { name: "Bash", arguments: { command: "ls" } },
+          { name: "Terminal", arguments: { command: "ls" } },
           permissions,
         );
 

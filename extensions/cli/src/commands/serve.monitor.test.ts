@@ -33,7 +33,7 @@ describe("serve monitor formatting", () => {
   });
 
   it("truncates long tool arguments", () => {
-    const line = formatServeMonitorToolStart("Bash", {
+    const line = formatServeMonitorToolStart("Terminal", {
       command: "a".repeat(500),
     });
     expect(line).toContain("...");
@@ -47,9 +47,9 @@ describe("serve monitor formatting", () => {
   });
 
   it("formats tool errors, system messages, and permission requests", () => {
-    expect(formatServeMonitorToolError("Bash", "failed\nwith newline")).toBe(
-      "[serve:tool:error] Bash failed with newline",
-    );
+    expect(
+      formatServeMonitorToolError("Terminal", "failed\nwith newline"),
+    ).toBe("[serve:tool:error] Terminal failed with newline");
     expect(formatServeMonitorSystem("compact started")).toBe(
       "[serve:system] compact started",
     );

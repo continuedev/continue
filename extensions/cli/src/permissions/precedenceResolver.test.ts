@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { getDefaultToolPolicies } from "./defaultPolicies.js";
 import { resolvePermissionPrecedence } from "./precedenceResolver.js";
 
@@ -74,7 +75,7 @@ describe("precedenceResolver", () => {
     it("should maintain order within each permission type for CLI flags", () => {
       const policies = resolvePermissionPrecedence({
         commandLineFlags: {
-          exclude: ["Write", "Bash"],
+          exclude: ["Write", "Terminal"],
           ask: ["List", "Search"],
           allow: ["Read", "Fetch"],
         },
@@ -85,7 +86,7 @@ describe("precedenceResolver", () => {
       // Order should be: exclude, ask, allow (as specified in the function)
       expect(policies).toEqual([
         { tool: "Write", permission: "exclude" },
-        { tool: "Bash", permission: "exclude" },
+        { tool: "Terminal", permission: "exclude" },
         { tool: "List", permission: "ask" },
         { tool: "Search", permission: "ask" },
         { tool: "Read", permission: "allow" },

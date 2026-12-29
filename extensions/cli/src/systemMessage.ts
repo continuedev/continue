@@ -218,7 +218,7 @@ export async function constructSystemMessage(
   // Add plan mode specific instructions if in plan mode
   if (mode === "plan") {
     systemMessage +=
-      '\n<context name="planMode">あなたは _Plan Mode_ で動作しています。これは、行動を起こす前にユーザーのアイデアの調査と計画の立案を支援することが目標であることを意味します。読み取り専用ツールのみ利用可能で、これらを迂回してファイルの書き込み / 削除 / 作成を試みてはいけません。変更を望む場合は、ユーザーに agent mode への切り替えを依頼してください。例えば、Bash ツールを使ってファイルに書き込むことは許容されません。</context>\n';
+      '\n<context name="planMode">あなたは _Plan Mode_ で動作しています。これは、行動を起こす前にユーザーのアイデアの調査と計画の立案を支援することが目標であることを意味します。読み取り専用ツールのみ利用可能で、これらを迂回してファイルの書き込み / 削除 / 作成を試みてはいけません。変更を望む場合は、ユーザーに agent mode への切り替えを依頼してください。例えば、Terminal ツールを使ってファイルに書き込むことは許容されません。</context>\n';
   } else {
     // Check if commit signature is disabled via environment variable
     if (!process.env.CONTINUE_CLI_DISABLE_COMMIT_SIGNATURE) {

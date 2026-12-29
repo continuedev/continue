@@ -409,7 +409,7 @@ export async function executeStreamedToolCalls(
   // If any permission is rejected, cancel the remaining tools in this batch.
   //
   // NOTE: parallelToolCallCount is passed to each tool so they can divide their
-  // output limits accordingly to avoid context overflow. Bash/Read do this for now
+  // output limits accordingly to avoid context overflow. Terminal/Read do this for now
   const parallelToolCallCount = preprocessedCalls.length;
 
   type IndexedCall = { index: number; call: PreprocessedToolCall };

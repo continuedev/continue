@@ -46,19 +46,19 @@ export function getDefaultToolPolicies(
     { tool: "ReportFailure", permission: "allow" },
   ];
 
-  // MCP and Bash are ask in TUI mode, auto in headless
+  // MCP and Terminal are ask in TUI mode, auto in headless
   if (isHeadless) {
-    policies.push({ tool: "Bash", permission: "allow" });
+    policies.push({ tool: "Terminal", permission: "allow" });
     policies.push({ tool: "*", permission: "allow" });
   } else {
-    policies.push({ tool: "Bash", permission: "ask" });
+    policies.push({ tool: "Terminal", permission: "ask" });
     policies.push({ tool: "*", permission: "ask" });
   }
 
   return policies;
 }
 
-// Plan mode: Complete override - exclude all write operations, allow only reads and bash
+// Plan mode: Complete override - exclude all write operations, allow only reads and terminal
 export const PLAN_MODE_POLICIES: ToolPermissionPolicy[] = [
   { tool: "Edit", permission: "exclude" },
   { tool: "MultiEdit", permission: "exclude" },
@@ -71,8 +71,8 @@ export const PLAN_MODE_POLICIES: ToolPermissionPolicy[] = [
   { tool: "GitPull", permission: "exclude" },
   { tool: "GitPush", permission: "exclude" },
 
-  // TODO address bash read only concerns, maybe make permissions more granular
-  { tool: "Bash", permission: "allow" },
+  // TODO address terminal read only concerns, maybe make permissions more granular
+  { tool: "Terminal", permission: "allow" },
   { tool: "CheckBackgroundJob", permission: "allow" },
   { tool: "AskQuestion", permission: "allow" },
   { tool: "Checklist", permission: "allow" },

@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ALL_BUILT_IN_TOOLS } from "src/tools/allBuiltIns.js";
 
 import { ToolPermissionService } from "./ToolPermissionService.js";
@@ -276,7 +277,7 @@ describe("ToolPermissionService - Agent File Integration", () => {
         agentFileModel: null,
         parsedTools: {
           mcpServers: [],
-          tools: [{ toolName: "Bash" }, { toolName: "Read" }],
+          tools: [{ toolName: "Terminal" }, { toolName: "Read" }],
           allBuiltIn: false,
         },
         parsedRules: null,
@@ -286,7 +287,7 @@ describe("ToolPermissionService - Agent File Integration", () => {
 
       // Should allow the specific built-in tools
       expect(policies).toContainEqual({
-        tool: "Bash",
+        tool: "Terminal",
         permission: "allow",
       });
       expect(policies).toContainEqual({
@@ -297,7 +298,7 @@ describe("ToolPermissionService - Agent File Integration", () => {
       // Should exclude all other built-in tools
       const allBuiltInNames = ALL_BUILT_IN_TOOLS.map((t) => t.name);
       const notListed = allBuiltInNames.filter(
-        (name) => name !== "Bash" && name !== "Read",
+        (name) => name !== "Terminal" && name !== "Read",
       );
 
       for (const toolName of notListed) {
@@ -399,7 +400,7 @@ describe("ToolPermissionService - Agent File Integration", () => {
         parsedTools: {
           mcpServers: ["owner/mcp-server"],
           tools: [
-            { toolName: "Bash" },
+            { toolName: "Terminal" },
             { toolName: "Read" },
             { mcpServer: "owner/mcp-server", toolName: "mcp_tool" },
           ],
@@ -445,7 +446,7 @@ describe("ToolPermissionService - Agent File Integration", () => {
 
       // Should allow the specific built-in tools
       expect(policies).toContainEqual({
-        tool: "Bash",
+        tool: "Terminal",
         permission: "allow",
       });
       expect(policies).toContainEqual({
@@ -456,7 +457,7 @@ describe("ToolPermissionService - Agent File Integration", () => {
       // Should exclude other built-in tools
       const allBuiltInNames = ALL_BUILT_IN_TOOLS.map((t) => t.name);
       const notListed = allBuiltInNames.filter(
-        (name) => name !== "Bash" && name !== "Read",
+        (name) => name !== "Terminal" && name !== "Read",
       );
 
       for (const toolName of notListed) {
@@ -502,7 +503,7 @@ describe("ToolPermissionService - Agent File Integration", () => {
         agentFileModel: null,
         parsedTools: {
           mcpServers: [],
-          tools: [{ toolName: "Bash" }],
+          tools: [{ toolName: "Terminal" }],
           allBuiltIn: false,
         },
         parsedRules: null,
@@ -510,17 +511,17 @@ describe("ToolPermissionService - Agent File Integration", () => {
 
       const state = service.initializeSync(undefined, agentFileState);
 
-      // Should have specific policies for Bash and exclusions for others
+      // Should have specific policies for Terminal and exclusions for others
       expect(state.permissions.policies).toContainEqual({
-        tool: "Bash",
+        tool: "Terminal",
         permission: "allow",
       });
 
       // Should exclude other built-in tools
       const allBuiltInNames = ALL_BUILT_IN_TOOLS.map((t) => t.name);
-      const notBash = allBuiltInNames.filter((name) => name !== "Bash");
+      const notTerminal = allBuiltInNames.filter((name) => name !== "Terminal");
 
-      for (const toolName of notBash) {
+      for (const toolName of notTerminal) {
         expect(state.permissions.policies).toContainEqual({
           tool: toolName,
           permission: "exclude",
@@ -564,7 +565,7 @@ describe("ToolPermissionService - Agent File Integration", () => {
       };
 
       const runtimeOverrides = {
-        allow: ["Bash", "Write"],
+        allow: ["Terminal", "Write"],
         exclude: ["Read"],
       };
 
@@ -580,9 +581,9 @@ describe("ToolPermissionService - Agent File Integration", () => {
         permission: "allow",
       });
 
-      // Bash should be excluded (not in agent file)
+      // Terminal should be excluded (not in agent file)
       expect(state.permissions.policies).toContainEqual({
-        tool: "Bash",
+        tool: "Terminal",
         permission: "exclude",
       });
     });

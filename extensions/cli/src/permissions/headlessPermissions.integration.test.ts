@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { getDefaultToolPolicies } from "./defaultPolicies.js";
 import { checkToolPermission } from "./permissionChecker.js";
 import { resolvePermissionPrecedence } from "./precedenceResolver.js";
@@ -58,7 +59,7 @@ describe("Headless Permissions Integration", () => {
           .permission,
       ).toBe("ask");
       expect(
-        checkToolPermission({ name: "Bash", arguments: {} }, permissions)
+        checkToolPermission({ name: "Terminal", arguments: {} }, permissions)
           .permission,
       ).toBe("ask");
 
@@ -105,7 +106,7 @@ describe("Headless Permissions Integration", () => {
           // Still exclude truly dangerous operations
           exclude: ["rm", "sudo"],
           // Allow specific tools that would normally require confirmation
-          allow: ["Write", "Bash"],
+          allow: ["Write", "Terminal"],
         },
         useDefaults: true,
         personalSettings: false,
@@ -129,7 +130,7 @@ describe("Headless Permissions Integration", () => {
           .permission,
       ).toBe("allow");
       expect(
-        checkToolPermission({ name: "Bash", arguments: {} }, permissions)
+        checkToolPermission({ name: "Terminal", arguments: {} }, permissions)
           .permission,
       ).toBe("allow");
 
@@ -165,7 +166,7 @@ describe("Headless Permissions Integration", () => {
           .permission,
       ).toBe("allow");
       expect(
-        checkToolPermission({ name: "Bash", arguments: {} }, permissions)
+        checkToolPermission({ name: "Terminal", arguments: {} }, permissions)
           .permission,
       ).toBe("allow");
       expect(

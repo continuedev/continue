@@ -107,7 +107,7 @@ interface TextBufferStateOptions {
   setCursorPosition: (pos: number) => void;
   updateSlashCommandState: (text: string, cursor: number) => void;
   updateFileSearchState: (text: string, cursor: number) => void;
-  updateBashModeState: (text: string) => void;
+  updateShellModeState: (text: string) => void;
   inputHistory: any;
 }
 
@@ -119,7 +119,7 @@ export function updateTextBufferState(options: TextBufferStateOptions) {
     setCursorPosition,
     updateSlashCommandState,
     updateFileSearchState,
-    updateBashModeState,
+    updateShellModeState,
     inputHistory,
   } = options;
 
@@ -131,7 +131,7 @@ export function updateTextBufferState(options: TextBufferStateOptions) {
     setCursorPosition(newCursor);
     updateSlashCommandState(newText, newCursor);
     updateFileSearchState(newText, newCursor);
-    updateBashModeState(newText);
+    updateShellModeState(newText);
     inputHistory.resetNavigation();
   }
 }

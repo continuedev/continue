@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 // Mock modules
@@ -122,7 +123,10 @@ describe("ToolPermissionService", () => {
       expect(policies).toContainEqual({ tool: "Edit", permission: "exclude" });
 
       // Should allow read tools and bash
-      expect(policies).toContainEqual({ tool: "Bash", permission: "allow" });
+      expect(policies).toContainEqual({
+        tool: "Terminal",
+        permission: "allow",
+      });
       expect(policies).toContainEqual({ tool: "Read", permission: "allow" });
       expect(policies).toContainEqual({ tool: "Search", permission: "allow" });
       expect(policies).toContainEqual({ tool: "List", permission: "allow" });

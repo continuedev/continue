@@ -39,8 +39,8 @@ LLM の行動をユーザーが監視できるように、権限システムを�
 `--allow`、`--ask`、`--exclude` の各フラグは、ツールの権限を設定するために使用できます。各フラグの値は前述の「ツールマッチングパターン」である必要があり、それぞれのポリシーがリストに追加される順番で適用されます。
 
 ```bash
-# Read を許可、Write は確認、Bash を除外
-cn --allow Read --ask Write --exclude Bash
+# Read を許可、Write は確認、Terminal を除外
+cn --allow Read --ask Write --exclude Terminal
 
 # 計画モードで起動（読み取りツールのみ）
 cn --readonly "Help me understand this codebase"

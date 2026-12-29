@@ -1,4 +1,5 @@
-import { validateFlags, handleValidationErrors } from "./flagValidator.js";
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import { handleValidationErrors, validateFlags } from "./flagValidator.js";
 
 describe("validateFlags", () => {
   describe("format flag validation", () => {
@@ -108,7 +109,7 @@ describe("validateFlags", () => {
       const result = validateFlags({
         allow: ["readFile", "searchCode"],
         ask: ["writeFile"],
-        exclude: ["Write", "Bash"],
+        exclude: ["Write", "Terminal"],
       });
 
       expect(result.isValid).toBe(true);
@@ -141,7 +142,7 @@ describe("validateFlags", () => {
 
     test("should fail with empty tool names in exclude", () => {
       const result = validateFlags({
-        exclude: ["Write", "", "Bash"],
+        exclude: ["Write", "", "Terminal"],
       });
 
       expect(result.isValid).toBe(false);

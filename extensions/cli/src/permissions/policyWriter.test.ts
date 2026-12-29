@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { generatePolicyRule } from "./policyWriter.js";
 
 describe("policyWriter", () => {
@@ -12,40 +13,44 @@ describe("policyWriter", () => {
       expect(generatePolicyRule("Grep", { pattern: "test" })).toBe("Grep"); // Unknown tool, passes through
     });
 
-    it("should generate command-specific patterns for Bash tool", () => {
-      expect(generatePolicyRule("Bash", { command: "ls -la" })).toBe(
-        "Bash(ls*)",
+    it("should generate command-specific patterns for Terminal tool", () => {
+      expect(generatePolicyRule("Terminal", { command: "ls -la" })).toBe(
+        "Terminal(ls*)",
       );
-      expect(generatePolicyRule("Bash", { command: "git status" })).toBe(
-        "Bash(git*)",
+      expect(generatePolicyRule("Terminal", { command: "git status" })).toBe(
+        "Terminal(git*)",
       );
-      expect(generatePolicyRule("Bash", { command: "npm install" })).toBe(
-        "Bash(npm*)",
+      expect(generatePolicyRule("Terminal", { command: "npm install" })).toBe(
+        "Terminal(npm*)",
       );
     });
 
-    it("should handle complex bash commands", () => {
+    it("should handle complex terminal commands", () => {
       expect(
-        generatePolicyRule("Bash", { command: "ls -la && echo test" }),
-      ).toBe("Bash(ls*)");
+        generatePolicyRule("Terminal", { command: "ls -la && echo test" }),
+      ).toBe("Terminal(ls*)");
       expect(
-        generatePolicyRule("Bash", {
+        generatePolicyRule("Terminal", {
           command: "find . -name '*.ts' | head -10",
         }),
-      ).toBe("Bash(find*)");
+      ).toBe("Terminal(find*)");
       expect(
-        generatePolicyRule("Bash", { command: "  grep -r test .  " }),
-      ).toBe("Bash(grep*)");
+        generatePolicyRule("Terminal", { command: "  grep -r test .  " }),
+      ).toBe("Terminal(grep*)");
     });
 
-    it("should fallback to display name for bash tools without command", () => {
-      expect(generatePolicyRule("Bash", {})).toBe("Bash");
-      expect(generatePolicyRule("Bash", { command: "" })).toBe("Bash");
-      expect(generatePolicyRule("Bash", { command: "   " })).toBe("Bash");
+    it("should fallback to display name for terminal tools without command", () => {
+      expect(generatePolicyRule("Terminal", {})).toBe("Terminal");
+      expect(generatePolicyRule("Terminal", { command: "" })).toBe("Terminal");
+      expect(generatePolicyRule("Terminal", { command: "   " })).toBe(
+        "Terminal",
+      );
     });
 
     it("should use exact tool names without normalization", () => {
-      expect(generatePolicyRule("bash", { command: "ls" })).toBe("bash");
+      expect(generatePolicyRule("terminal", { command: "ls" })).toBe(
+        "terminal",
+      );
       expect(generatePolicyRule("BASH", { command: "pwd" })).toBe("BASH");
       expect(generatePolicyRule("read", { file_path: "/test" })).toBe("read");
       expect(

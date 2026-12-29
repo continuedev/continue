@@ -19,7 +19,7 @@ import {
   ModelServiceState,
 } from "../services/types.js";
 import { getTotalSessionCost } from "../session.js";
-import { bashToolEvents } from "../util/cli.js";
+import { terminalToolEvents } from "../util/cli.js";
 import { logger } from "../util/logger.js";
 
 import { ActionStatus } from "./components/ActionStatus.js";
@@ -406,23 +406,23 @@ const TUIChat: React.FC<TUIChatProps> = ({
   // Fetch organization name based on auth state
   const organizationName = useOrganizationName(services.auth?.organizationId);
 
-  // Track if a Bash tool is currently running via events
-  const [isBashToolRunning, setIsBashToolRunning] = useState(false);
+  // Track if a Terminal tool is currently running via events
+  const [isTerminalToolRunning, setIsTerminalToolRunning] = useState(false);
 
   useEffect(() => {
     const handleStarted = () => {
-      setIsBashToolRunning(true);
+      setIsTerminalToolRunning(true);
     };
     const handleEnded = () => {
-      setIsBashToolRunning(false);
+      setIsTerminalToolRunning(false);
     };
 
-    bashToolEvents.on("started", handleStarted);
-    bashToolEvents.on("ended", handleEnded);
+    terminalToolEvents.on("started", handleStarted);
+    terminalToolEvents.on("ended", handleEnded);
 
     return () => {
-      bashToolEvents.off("started", handleStarted);
-      bashToolEvents.off("ended", handleEnded);
+      terminalToolEvents.off("started", handleStarted);
+      terminalToolEvents.off("ended", handleEnded);
     };
   }, []);
 
@@ -465,7 +465,7 @@ const TUIChat: React.FC<TUIChatProps> = ({
           message=""
           showSpinner={true}
           additionalHint={
-            isBashToolRunning
+            isTerminalToolRunning
               ? t("ctrl+b to background", "ctrl+b でバックグラウンド実行")
               : undefined
           }

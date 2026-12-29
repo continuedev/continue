@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * Utility functions for CLI operations
  */
@@ -95,12 +96,12 @@ export function hasSuppliedPrompt(): boolean {
 
 export const escapeEvents = new EventEmitter();
 
-export const bashToolEvents = new EventEmitter();
+export const terminalToolEvents = new EventEmitter();
 
-export function emitBashToolStarted(): void {
-  bashToolEvents.emit("started");
+export function emitTerminalToolStarted(): void {
+  terminalToolEvents.emit("started");
 }
 
-export function emitBashToolEnded(): void {
-  bashToolEvents.emit("ended");
+export function emitTerminalToolEnded(): void {
+  terminalToolEvents.emit("ended");
 }

@@ -33,7 +33,7 @@ describe("ToolPermissionService - Mode Functionality", () => {
         policies.some((p) => p.tool === "Edit" && p.permission === "exclude"),
       ).toBe(true);
       expect(
-        policies.some((p) => p.tool === "Bash" && p.permission === "allow"),
+        policies.some((p) => p.tool === "Terminal" && p.permission === "allow"),
       ).toBe(true);
 
       // Should have specific policies for read tools (allowed)
@@ -219,7 +219,7 @@ describe("ToolPermissionService - Mode Functionality", () => {
     it("should override user permissions in plan mode", () => {
       // Initialize with user config that allows write tools
       service.initializeSync({
-        allow: ["Write", "Edit", "Bash"],
+        allow: ["Write", "Edit", "Terminal"],
         mode: "plan",
       });
 
@@ -233,7 +233,7 @@ describe("ToolPermissionService - Mode Functionality", () => {
         policies.some((p) => p.tool === "Edit" && p.permission === "exclude"),
       ).toBe(true);
       expect(
-        policies.some((p) => p.tool === "Bash" && p.permission === "allow"),
+        policies.some((p) => p.tool === "Terminal" && p.permission === "allow"),
       ).toBe(true);
 
       // Read tools should be allowed
@@ -245,7 +245,7 @@ describe("ToolPermissionService - Mode Functionality", () => {
     it("should override user permissions in auto mode", () => {
       // Initialize with user config that excludes tools
       service.initializeSync({
-        exclude: ["Write", "Edit", "Bash"],
+        exclude: ["Write", "Edit", "Terminal"],
         mode: "auto",
       });
 

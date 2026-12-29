@@ -23,7 +23,7 @@ describe("getRequestTools - Tool Filtering", () => {
     });
   });
 
-  test("should exclude Bash tool in plan mode after service initialization", async () => {
+  test("should exclude Terminal tool in plan mode after service initialization", async () => {
     // Initialize services in plan mode (simulating `cn -p`)
     await initializeServices({
       headless: false,
@@ -39,12 +39,12 @@ describe("getRequestTools - Tool Filtering", () => {
     expect(serviceResult.state).toBe("ready");
     expect(serviceResult.value?.currentMode).toBe("plan");
 
-    // Get available tools - this should include Bash in plan mode
+    // Get available tools - this should include Terminal in plan mode
     const tools = await getRequestTools(false);
     const toolNames = tools.map(getToolName);
 
-    // Bash should be allowed in plan mode
-    expect(toolNames).toContain("Bash");
+    // Terminal should be allowed in plan mode
+    expect(toolNames).toContain("Terminal");
 
     // Read-only tools should still be available
     expect(toolNames).toContain("Read");
@@ -57,7 +57,7 @@ describe("getRequestTools - Tool Filtering", () => {
     expect(toolNames).not.toContain("Edit");
   });
 
-  test("should include Bash tool in normal mode", async () => {
+  test("should include Terminal tool in normal mode", async () => {
     // Initialize services in normal mode
     await initializeServices({
       headless: false,
@@ -73,12 +73,12 @@ describe("getRequestTools - Tool Filtering", () => {
     expect(serviceResult.state).toBe("ready");
     expect(serviceResult.value?.currentMode).toBe("normal");
 
-    // Get available tools - Bash should be available in normal mode
+    // Get available tools - Terminal should be available in normal mode
     const tools = await getRequestTools(false);
     const toolNames = tools.map(getToolName);
 
     // All tools should be available in normal mode
-    expect(toolNames).toContain("Bash");
+    expect(toolNames).toContain("Terminal");
     expect(toolNames).toContain("Read");
     expect(toolNames).toContain("Write");
     expect(toolNames).toContain("MultiEdit");
@@ -105,7 +105,7 @@ describe("getRequestTools - Tool Filtering", () => {
     const toolNames = tools.map(getToolName);
 
     // All tools should be available in auto mode
-    expect(toolNames).toContain("Bash");
+    expect(toolNames).toContain("Terminal");
     expect(toolNames).toContain("Read");
     expect(toolNames).toContain("Write");
     expect(toolNames).toContain("MultiEdit");
@@ -128,7 +128,7 @@ describe("getRequestTools - Tool Filtering", () => {
     expect(toolNames).not.toContain("Read");
 
     // Other tools should still be available in normal mode
-    expect(toolNames).toContain("Bash");
+    expect(toolNames).toContain("Terminal");
     expect(toolNames).toContain("Write");
     expect(toolNames).toContain("List");
   });
@@ -152,8 +152,8 @@ describe("getRequestTools - Tool Filtering", () => {
     expect(toolNames).not.toContain("Write");
     expect(toolNames).not.toContain("Edit");
 
-    // Bash should be available in plan mode
-    expect(toolNames).toContain("Bash");
+    // Terminal should be available in plan mode
+    expect(toolNames).toContain("Terminal");
 
     // Read-only tools should be available
     expect(toolNames).toContain("Read");

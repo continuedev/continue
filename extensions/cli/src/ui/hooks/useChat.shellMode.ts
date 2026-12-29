@@ -1,9 +1,10 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { runTerminalCommandTool } from "src/tools/runTerminalCommand.js";
 import { getErrorString } from "src/util/error.js";
 
 import { services } from "../../services/index.js";
 
-export const handleBashModeProcessing = async (
+export const handleTerminalModeProcessing = async (
   message: string,
 ): Promise<string | null> => {
   // Handle shell mode commands (starting with !)
@@ -12,9 +13,9 @@ export const handleBashModeProcessing = async (
   }
 
   // Extract the command after the !
-  const bashCommand = message.trimStart().slice(1).trim();
+  const shellCommand = message.trimStart().slice(1).trim();
 
-  if (!bashCommand) {
+  if (!shellCommand) {
     return message; // No command provided, treat as regular message
   }
 
@@ -24,8 +25,8 @@ export const handleBashModeProcessing = async (
     id: toolCallId,
     type: "function" as const,
     function: {
-      name: "Bash",
-      arguments: JSON.stringify({ command: bashCommand }),
+      name: "Terminal",
+      arguments: JSON.stringify({ command: shellCommand }),
     },
   };
 
@@ -34,16 +35,16 @@ export const handleBashModeProcessing = async (
   // Mark as calling for immediate UI feedback
   services.chatHistory.updateToolStatus(toolCallId, "calling");
 
-  // Execute the bash command asynchronously - don't block UI
+  // Execute the shell command asynchronously - don't block UI
   void runTerminalCommandTool
     .run({
-      command: bashCommand,
+      command: shellCommand,
     })
     .then((result) => {
       services.chatHistory.addToolResult(toolCallId, result, "done");
     })
     .catch((error) => {
-      const errorMessage = `Bash command failed: ${getErrorString(error)}`;
+      const errorMessage = `Terminal command failed: ${getErrorString(error)}`;
       services.chatHistory.addToolResult(toolCallId, errorMessage, "errored");
     });
 

@@ -190,14 +190,14 @@ describe("Git AI Integration - executeToolCall", () => {
   });
 
   describe("Non-file editing tools", () => {
-    it("should call trackToolUse for Bash tool (service will no-op internally)", async () => {
+    it("should call trackToolUse for Terminal tool (service will no-op internally)", async () => {
       const mockTool = {
         run: vi.fn().mockResolvedValue("Command output"),
       };
 
       const toolCall: PreprocessedToolCall = {
         id: "test-bash-id",
-        name: "Bash",
+        name: "Terminal",
         arguments: { command: "ls" },
         argumentsStr: JSON.stringify({ command: "ls" }),
         startNotified: false,

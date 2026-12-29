@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { generatePolicyRule } from "./policyWriter.js";
 
 describe("policyWriter verification", () => {
@@ -11,8 +12,10 @@ describe("policyWriter verification", () => {
     // Test Read tool
     expect(generatePolicyRule("Read", { filepath: "test.txt" })).toBe("Read");
 
-    // Test Bash tool with commands
-    expect(generatePolicyRule("Bash", { command: "ls -la" })).toBe("Bash(ls*)");
+    // Test Terminal tool with commands
+    expect(generatePolicyRule("Terminal", { command: "ls -la" })).toBe(
+      "Terminal(ls*)",
+    );
   });
 
   it("should use exact tool names without case normalization", () => {

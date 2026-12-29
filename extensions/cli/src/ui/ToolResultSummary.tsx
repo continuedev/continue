@@ -10,7 +10,7 @@ import { t } from "../i18n.js";
 import { ColoredDiff } from "./ColoredDiff.js";
 import { ChecklistDisplay } from "./components/ChecklistDisplay.js";
 
-const MAX_BASH_OUTPUT_LINES = 4;
+const MAX_TERMINAL_OUTPUT_LINES = 4;
 
 interface ToolResultSummaryProps {
   toolName?: string;
@@ -91,13 +91,13 @@ const ToolResultSummary: React.FC<ToolResultSummaryProps> = ({
   }
 
   // Handle terminal command output specially
-  if (toolName === "Bash") {
+  if (toolName === "Terminal") {
     const isStderr = content.startsWith("Stderr:");
     const actualOutput = isStderr ? content.slice(7).trim() : content;
     const outputLines = actualOutput.split("\n");
 
-    if (outputLines.length <= MAX_BASH_OUTPUT_LINES) {
-      // Show actual output for MAX_BASH_OUTPUT_LINES lines or fewer
+    if (outputLines.length <= MAX_TERMINAL_OUTPUT_LINES) {
+      // Show actual output for MAX_TERMINAL_OUTPUT_LINES lines or fewer
       return (
         <Box flexDirection="column">
           <Box>
@@ -112,8 +112,11 @@ const ToolResultSummary: React.FC<ToolResultSummaryProps> = ({
         </Box>
       );
     } else {
-      // Show first MAX_BASH_OUTPUT_LINES lines with ellipsis for more lines
-      const firstLines = outputLines.slice(0, MAX_BASH_OUTPUT_LINES).join("\n");
+      // Show first MAX_TERMINAL_OUTPUT_LINES lines with ellipsis for more lines
+      const firstLines = actualOutput
+        .split("\n")
+        .slice(0, MAX_TERMINAL_OUTPUT_LINES)
+        .join("\n");
       return (
         <Box flexDirection="column">
           <Box>
@@ -128,8 +131,8 @@ const ToolResultSummary: React.FC<ToolResultSummaryProps> = ({
           <Box paddingLeft={2}>
             <Text color="dim">
               {t(
-                `... +${outputLines.length - MAX_BASH_OUTPUT_LINES} lines`,
-                `... ほか ${outputLines.length - MAX_BASH_OUTPUT_LINES} 行`,
+                `... +${outputLines.length - MAX_TERMINAL_OUTPUT_LINES} lines`,
+                `... ほか ${outputLines.length - MAX_TERMINAL_OUTPUT_LINES} 行`,
               )}
             </Text>
           </Box>

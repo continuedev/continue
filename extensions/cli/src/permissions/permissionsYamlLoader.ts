@@ -73,7 +73,8 @@ export function loadPermissionsYaml(): PermissionsYamlConfig | null {
  * Supports formats like:
  * - "Write" -> { tool: "Write", permission }
  * - "Write(pattern)" -> { tool: "Write", permission, argumentMatches: { file_path: "pattern" } }
- * - "Bash(npm install)" -> { tool: "Bash", permission, argumentMatches: { command: "npm install" } }
+ * - "Terminal(npm install)" -> { tool: "Terminal", permission, argumentMatches: { command: "npm install" } }
+ * - "Bash(npm install)" -> legacy alias accepted as { tool: "Bash", permission, argumentMatches: { command: "npm install" } }
  */
 export function parseToolPattern(
   pattern: string,
@@ -102,6 +103,7 @@ export function parseToolPattern(
         Read: "file_path",
         List: "path",
         Search: "query",
+        Terminal: "command",
         Bash: "command",
         Fetch: "url",
       };

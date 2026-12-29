@@ -12,7 +12,7 @@ import {
 /**
  * Checks if a tool name matches a pattern.
  * Supports wildcards (*) for pattern matching.
- * Also handles special Bash command patterns like "Bash(ls*)"
+ * Also handles special terminal command patterns like "Terminal(ls*)"
  */
 export function matchesToolPattern(
   toolName: string,
@@ -22,13 +22,13 @@ export function matchesToolPattern(
   if (pattern === "*") return true;
   if (pattern === toolName) return true;
 
-  // Handle special Bash command patterns like "Bash(ls*)"
-  const bashCommandMatch = pattern.match(/^Bash\((.+)\)$/);
-  if (bashCommandMatch) {
-    // Check if this is a bash/terminal tool
-    const isBashTool = toolName === "Bash";
-    if (isBashTool && toolArguments?.command) {
-      const commandPattern = bashCommandMatch[1];
+  // Handle special terminal command patterns like "Terminal(ls*)". `Bash(...)` is accepted as a legacy alias.
+  const terminalCommandMatch = pattern.match(/^(?:Terminal|Bash)\((.+)\)$/);
+  if (terminalCommandMatch) {
+    // Check if this is a terminal tool. `Bash` remains accepted for existing configs.
+    const isTerminalTool = toolName === "Terminal" || toolName === "Bash";
+    if (isTerminalTool && toolArguments?.command) {
+      const commandPattern = terminalCommandMatch[1];
       const command = toolArguments.command;
 
       // Handle command patterns with wildcards

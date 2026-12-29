@@ -30,7 +30,7 @@ describe("defaultPolicies", () => {
   });
 
   it("should have correct permissions for write tools", () => {
-    const writeTools = ["Write", "Edit", "MultiEdit", "Bash"];
+    const writeTools = ["Write", "Edit", "MultiEdit", "Terminal"];
 
     for (const tool of writeTools) {
       const policy = DEFAULT_TOOL_POLICIES.find((p) => p.tool === tool);

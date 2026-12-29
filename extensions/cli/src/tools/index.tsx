@@ -105,7 +105,7 @@ export async function getAllAvailableTools(
     tools.push(...BUILTIN_SEARCH_TOOLS);
   }
 
-  // git ツールは git ワークスペースでのみ出す（git が無い場所では Bash の方が正確なため）
+  // git ツールは git ワークスペースでのみ出す（git が無い場所では Terminal の方が正確なため）
   if (isGitWorkspace()) {
     tools.push(...gitReadCliTools, ...gitWriteCliTools);
   }

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { services } from "../../services/index.js";
 
-import { handleBashModeProcessing } from "./useChat.shellMode.js";
+import { handleTerminalModeProcessing } from "./useChat.shellMode.js";
 
 // Mock the runTerminalCommandTool with the correct path for the import in shellMode.ts
 vi.mock("src/tools/runTerminalCommand.js", () => ({
@@ -24,18 +24,18 @@ vi.mock("../../services/index.js", () => ({
   },
 }));
 
-describe("handleBashModeProcessing", () => {
+describe("handleTerminalModeProcessing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("should detect bash mode when message starts with !", async () => {
+  it("should detect shell mode when message starts with !", async () => {
     const mockRun = vi.mocked(runTerminalCommandTool.run);
     mockRun.mockResolvedValue(
       "total 5\ndrwxr-xr-x 2 user user 4096 Jan 1 12:00 .\ndrwxr-xr-x 3 user user 4096 Jan 1 12:00 ..",
     );
 
-    const result = await handleBashModeProcessing("!ls -la");
+    const result = await handleTerminalModeProcessing("!ls -la");
 
     expect(result).toBe(null); // Processed, no further handling needed
     expect(services.chatHistory.addAssistantMessage).toHaveBeenCalled();
@@ -64,11 +64,11 @@ describe("handleBashModeProcessing", () => {
     );
   });
 
-  it("should handle bash command errors", async () => {
+  it("should handle shell command errors", async () => {
     const mockRun = vi.mocked(runTerminalCommandTool.run);
     mockRun.mockRejectedValue(new Error("Command not found"));
 
-    const result = await handleBashModeProcessing("!invalidcommand");
+    const result = await handleTerminalModeProcessing("!invalidcommand");
 
     expect(result).toBe(null); // Processed, no further handling needed
     expect(services.chatHistory.addAssistantMessage).toHaveBeenCalled();
@@ -89,7 +89,7 @@ describe("handleBashModeProcessing", () => {
       () => {
         expect(services.chatHistory.addToolResult).toHaveBeenCalledWith(
           expect.any(String),
-          "Bash command failed: Command not found",
+          "Terminal command failed: Command not found",
           "errored",
         );
       },
@@ -97,31 +97,31 @@ describe("handleBashModeProcessing", () => {
     );
   });
 
-  it("should not trigger bash mode for regular messages", async () => {
+  it("should not trigger shell mode for regular messages", async () => {
     const mockRun = vi.mocked(runTerminalCommandTool.run);
 
-    const result = await handleBashModeProcessing("Hello! How are you?");
+    const result = await handleTerminalModeProcessing("Hello! How are you?");
 
     expect(result).toBe("Hello! How are you?"); // Pass through unchanged
     expect(mockRun).not.toHaveBeenCalled();
     expect(services.chatHistory.addAssistantMessage).not.toHaveBeenCalled();
   });
 
-  it("should handle empty bash command", async () => {
+  it("should handle empty shell command", async () => {
     const mockRun = vi.mocked(runTerminalCommandTool.run);
 
-    const result = await handleBashModeProcessing("!");
+    const result = await handleTerminalModeProcessing("!");
 
     expect(result).toBe("!"); // Pass through unchanged for empty command
     expect(mockRun).not.toHaveBeenCalled();
     expect(services.chatHistory.addAssistantMessage).not.toHaveBeenCalled();
   });
 
-  it("should handle bash command with leading whitespace", async () => {
+  it("should handle shell command with leading whitespace", async () => {
     const mockRun = vi.mocked(runTerminalCommandTool.run);
     mockRun.mockResolvedValue("echo test output");
 
-    const result = await handleBashModeProcessing("   !echo hello");
+    const result = await handleTerminalModeProcessing("   !echo hello");
 
     expect(result).toBe(null); // Processed, no further handling needed
     expect(services.chatHistory.addAssistantMessage).toHaveBeenCalled();

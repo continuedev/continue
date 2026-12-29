@@ -46,7 +46,7 @@ async function handleHelp(_args: string[], _assistant: AssistantConfig) {
     chalk.white(t("Special Characters:", "特殊文字:")),
     `  ${chalk.cyan("@")}          ${t("Search and attach files for context", "ファイルを検索してコンテキストに添付する")}`,
     `  ${chalk.cyan("/")}          ${t("Access slash commands", "スラッシュコマンドを開く")}`,
-    `  ${chalk.cyan("!")}          ${t("Execute bash commands directly", "bashコマンドを直接実行する")}`,
+    `  ${chalk.cyan("!")}          ${t("Execute terminal commands directly", "Terminalでコマンドを直接実行する")}`,
     "",
     chalk.white(t("Available Commands:", "利用可能なコマンド:")),
     `  ${t(
@@ -54,8 +54,8 @@ async function handleHelp(_args: string[], _assistant: AssistantConfig) {
       `${chalk.cyan("/")} を入力すると利用可能なスラッシュコマンドを一覧できます`,
     )}`,
     `  ${t(
-      `Type ${chalk.cyan("!")} followed by a command to execute bash directly`,
-      `${chalk.cyan("!")} の後にコマンドを入力すると bash を直接実行できます`,
+      `Type ${chalk.cyan("!")} followed by a command to execute in the terminal directly`,
+      `${chalk.cyan("!")} の後にコマンドを入力すると Terminal で直接実行できます`,
     )}`,
   ].join("\n");
   return { output: helpMessage };

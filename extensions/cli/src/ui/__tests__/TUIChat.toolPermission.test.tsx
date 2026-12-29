@@ -4,8 +4,8 @@ import React from "react";
 import { vi } from "vitest";
 
 import type {
-  ToolCallState,
   ChatHistoryItem,
+  ToolCallState,
 } from "../../../../../core/index.js";
 import { ToolPermissionSelector } from "../components/ToolPermissionSelector.js";
 
@@ -86,7 +86,7 @@ describe("TUIChat - Tool Permission Tests", () => {
 
     const { stdin } = render(
       <ToolPermissionSelector
-        toolName="Bash"
+        toolName="Terminal"
         toolArgs={{
           command: "rm -rf /",
         }}
@@ -176,7 +176,7 @@ describe("TUIChat - Tool Permission Tests", () => {
 
     const { stdin } = render(
       <ToolPermissionSelector
-        toolName="Bash"
+        toolName="Terminal"
         toolArgs={{
           command: "ls -la",
         }}

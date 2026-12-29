@@ -167,13 +167,13 @@ const UserInput: React.FC<UserInputProps> = ({
     setCursorPosition(0);
     setShowSlashCommands(false);
     setShowFileSearch(false);
-    setShowBashMode(false);
+    setShowShellMode(false);
     inputHistory.resetNavigation();
   }, [textBuffer]);
 
   const [slashCommandFilter, setSlashCommandFilter] = useState("");
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
-  const [showBashMode, setShowBashMode] = useState(false);
+  const [showShellMode, setShowShellMode] = useState(false);
   const [showFileSearch, setShowFileSearch] = useState(false);
   const [fileSearchFilter, setFileSearchFilter] = useState("");
   const [selectedFileIndex, setSelectedFileIndex] = useState(0);
@@ -238,11 +238,11 @@ const UserInput: React.FC<UserInputProps> = ({
   };
 
   // Update shell mode state based on input
-  const updateBashModeState = (text: string) => {
+  const updateShellModeState = (text: string) => {
     const trimmed = text.trimStart();
-    const isBash = trimmed.startsWith("!");
-    setShowBashMode(isBash);
-    if (isBash) {
+    const isShellInput = trimmed.startsWith("!");
+    setShowShellMode(isShellInput);
+    if (isShellInput) {
       // Disable other helpers while in shell mode
       setShowSlashCommands(false);
       setShowFileSearch(false);
@@ -360,7 +360,7 @@ const UserInput: React.FC<UserInputProps> = ({
       setFileSearchFilter(afterAt);
       setSelectedFileIndex(0);
       setShowSlashCommands(false);
-      setShowBashMode(false);
+      setShowShellMode(false);
     }
   };
 
@@ -403,7 +403,7 @@ const UserInput: React.FC<UserInputProps> = ({
       setInputText(newText);
       setCursorPosition(newCursorPos);
       setShowSlashCommands(false);
-      setShowBashMode(false);
+      setShowShellMode(false);
     }
   };
 
@@ -502,7 +502,7 @@ const UserInput: React.FC<UserInputProps> = ({
           setInputText("");
           setCursorPosition(0);
           setShowSlashCommands(false);
-          setShowBashMode(false);
+          setShowShellMode(false);
         } else {
           selectSlashCommand(commandName);
         }
@@ -611,7 +611,7 @@ const UserInput: React.FC<UserInputProps> = ({
         setInputText("");
         setCursorPosition(0);
         setShowSlashCommands(false);
-        setShowBashMode(false);
+        setShowShellMode(false);
       }
       return true;
     }
@@ -640,11 +640,11 @@ const UserInput: React.FC<UserInputProps> = ({
     escapeEvents.emit("user-escape");
 
     // If only "!" is present, clear shell mode
-    if (inputMode && showBashMode && inputText.trim() === "!") {
+    if (inputMode && showShellMode && inputText.trim() === "!") {
       textBuffer.clear();
       setInputText("");
       setCursorPosition(0);
-      setShowBashMode(false);
+      setShowShellMode(false);
       return true;
     }
 
@@ -678,7 +678,7 @@ const UserInput: React.FC<UserInputProps> = ({
       inputMode &&
       !showSlashCommands &&
       !showFileSearch &&
-      !showBashMode &&
+      !showShellMode &&
       onShowEditSelector &&
       now - lastEscapePressRef.current < 500
     ) {
@@ -702,7 +702,7 @@ const UserInput: React.FC<UserInputProps> = ({
     setCursorPosition(newCursor);
     updateSlashCommandState(newText, newCursor);
     updateFileSearchState(newText, newCursor);
-    updateBashModeState(newText);
+    updateShellModeState(newText);
     inputHistory.resetNavigation();
   };
 
@@ -790,7 +790,7 @@ const UserInput: React.FC<UserInputProps> = ({
       setCursorPosition,
       updateSlashCommandState,
       updateFileSearchState,
-      updateBashModeState,
+      updateShellModeState,
       inputHistory,
     });
   });
@@ -895,13 +895,13 @@ const UserInput: React.FC<UserInputProps> = ({
         borderStyle="round"
         borderTop={true}
         paddingX={1}
-        borderColor={showBashMode ? "yellow" : isRemoteMode ? "cyan" : "gray"}
+        borderColor={showShellMode ? "yellow" : isRemoteMode ? "cyan" : "gray"}
       >
         <Text
-          color={showBashMode ? "yellow" : isRemoteMode ? "cyan" : "blue"}
+          color={showShellMode ? "yellow" : isRemoteMode ? "cyan" : "blue"}
           bold
         >
-          {showBashMode ? "$ " : isRemoteMode ? "◉ " : "● "}
+          {showShellMode ? "$ " : isRemoteMode ? "◉ " : "● "}
         </Text>
         {renderInputText()}
       </Box>

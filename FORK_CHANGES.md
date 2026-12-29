@@ -577,9 +577,11 @@ extensions/cli/src/env.ts
 extensions/cli/src/environment/environmentHandler.ts
 extensions/cli/src/flags/flagProcessor.test.ts
 extensions/cli/src/flags/flagProcessor.ts
+extensions/cli/src/flags/flagValidator.test.ts
 extensions/cli/src/flags/flagValidator.ts
 extensions/cli/src/hooks/hookConfig.ts
 extensions/cli/src/hooks/hookRunner.ts
+extensions/cli/src/hooks/hooks.test.ts
 extensions/cli/src/hooks/types.ts
 extensions/cli/src/hooks/useService.ts
 extensions/cli/src/hubLoader.ts
@@ -594,11 +596,16 @@ extensions/cli/src/onboarding.test.ts
 extensions/cli/src/onboarding.ts
 extensions/cli/src/permissions/defaultPolicies.test.ts
 extensions/cli/src/permissions/defaultPolicies.ts
+extensions/cli/src/permissions/headlessPermissions.integration.test.ts
+extensions/cli/src/permissions/permissionChecker.integration.test.ts
 extensions/cli/src/permissions/permissionChecker.test.ts
 extensions/cli/src/permissions/permissionChecker.ts
 extensions/cli/src/permissions/permissionManager.test.ts
 extensions/cli/src/permissions/permissionsYamlLoader.ts
+extensions/cli/src/permissions/policyWriter.test.ts
 extensions/cli/src/permissions/policyWriter.ts
+extensions/cli/src/permissions/policyWriter.verify.test.ts
+extensions/cli/src/permissions/precedenceResolver.test.ts
 extensions/cli/src/permissions/yamlPermissions.test.ts
 extensions/cli/src/services/agent-file-integration.test.ts
 extensions/cli/src/services/AgentFileService.test.ts
@@ -625,7 +632,10 @@ extensions/cli/src/services/ServiceContainer.ts
 extensions/cli/src/services/StorageSyncService.test.ts
 extensions/cli/src/services/StorageSyncService.ts
 extensions/cli/src/services/SystemMessageService.test.ts
+extensions/cli/src/services/ToolPermissionService.agentfile.test.ts
 extensions/cli/src/services/ToolPermissionService.modes.test.ts
+extensions/cli/src/services/ToolPermissionService.real.test.ts
+extensions/cli/src/services/ToolPermissionService.test.ts
 extensions/cli/src/services/ToolPermissionService.ts
 extensions/cli/src/services/types.ts
 extensions/cli/src/session.test.ts
@@ -727,6 +737,7 @@ extensions/cli/src/ui/hooks/useChat.helpers.ts
 extensions/cli/src/ui/hooks/useChat.imageProcessing.ts
 extensions/cli/src/ui/hooks/useChat.remote.helpers.ts
 extensions/cli/src/ui/hooks/useChat.shellMode.test.ts
+extensions/cli/src/ui/hooks/useChat.shellMode.ts
 extensions/cli/src/ui/hooks/useChat.stream.helpers.ts
 extensions/cli/src/ui/hooks/useChat.ts
 extensions/cli/src/ui/hooks/useChat.types.ts
@@ -758,6 +769,7 @@ extensions/cli/src/ui/UserInput.keyboard.test.ts
 extensions/cli/src/ui/UserInput.tsx
 extensions/cli/src/util/apiClient.ts
 extensions/cli/src/util/apiKeyValidation.ts
+extensions/cli/src/util/cli.ts
 extensions/cli/src/util/clipboard.test.ts
 extensions/cli/src/util/exit.ts
 extensions/cli/src/util/exponentialBackoff.ts

@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from "vitest";
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { ToolPermissionService } from "../services/ToolPermissionService.js";
 
@@ -37,7 +38,7 @@ describe("Permission Integration Tests", () => {
     it("should allow multiple tools with --allow in headless mode", () => {
       // Initialize service with headless mode and multiple --allow flags
       service.initializeSync({
-        allow: ["Edit", "Write", "Bash"],
+        allow: ["Edit", "Write", "Terminal"],
         isHeadless: true,
       });
 
@@ -57,12 +58,12 @@ describe("Permission Integration Tests", () => {
       );
       expect(writeResult.permission).toBe("allow");
 
-      // Check Bash
-      const bashResult = checkToolPermission(
-        { name: "Bash", arguments: {} },
+      // Check Terminal
+      const terminalResult = checkToolPermission(
+        { name: "Terminal", arguments: {} },
         state.permissions,
       );
-      expect(bashResult.permission).toBe("allow");
+      expect(terminalResult.permission).toBe("allow");
     });
 
     it("should respect --exclude in headless mode", () => {

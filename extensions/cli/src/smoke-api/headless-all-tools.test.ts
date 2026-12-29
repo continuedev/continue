@@ -3,13 +3,13 @@ import { execSync } from "child_process";
 import fs from "fs/promises";
 import path from "path";
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  createSmokeContext,
   cleanupSmokeContext,
-  writeAnthropicConfig,
+  createSmokeContext,
   runHeadless,
+  writeAnthropicConfig,
   type SmokeTestContext,
 } from "./smoke-api-helpers.js";
 
@@ -55,7 +55,7 @@ describe.skipIf(!ANTHROPIC_API_KEY)(
 4. Edit: edit "created.txt" — replace "smoke test" with "smoke test edited"
 5. MultiEdit: edit "seed.txt" — replace "line one" with "LINE ONE" and "line two" with "LINE TWO"
 6. Search: search for "LINE" in the current directory "."
-7. Bash: run the command "echo tool-test-ok"
+7. Terminal: run the command "echo tool-test-ok"
 8. GitDiff: show the git diff in the current directory
 9. Fetch: fetch the URL "https://httpbin.org/get"
 10. Checklist: create a checklist with a single item "smoke test passed"

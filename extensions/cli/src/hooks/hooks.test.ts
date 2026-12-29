@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * Tests for the hooks system: config loading, matcher matching,
  * hook execution (command and HTTP), exit code semantics,
@@ -35,7 +36,7 @@ describe("hookConfig", () => {
       const config: HooksConfig = {
         PreToolUse: [baseGroup],
       };
-      const result = getMatchingHookGroups(config, "PreToolUse", "Bash");
+      const result = getMatchingHookGroups(config, "PreToolUse", "Terminal");
       expect(result).toHaveLength(1);
     });
 
@@ -43,7 +44,7 @@ describe("hookConfig", () => {
       const config: HooksConfig = {
         PreToolUse: [{ matcher: "", hooks: baseGroup.hooks }],
       };
-      const result = getMatchingHookGroups(config, "PreToolUse", "Bash");
+      const result = getMatchingHookGroups(config, "PreToolUse", "Terminal");
       expect(result).toHaveLength(1);
     });
 
@@ -51,17 +52,17 @@ describe("hookConfig", () => {
       const config: HooksConfig = {
         PreToolUse: [{ matcher: "*", hooks: baseGroup.hooks }],
       };
-      const result = getMatchingHookGroups(config, "PreToolUse", "Bash");
+      const result = getMatchingHookGroups(config, "PreToolUse", "Terminal");
       expect(result).toHaveLength(1);
     });
 
     it("matches with regex matcher", () => {
       const config: HooksConfig = {
-        PreToolUse: [{ matcher: "^Bash$", hooks: baseGroup.hooks }],
+        PreToolUse: [{ matcher: "^Terminal$", hooks: baseGroup.hooks }],
       };
-      expect(getMatchingHookGroups(config, "PreToolUse", "Bash")).toHaveLength(
-        1,
-      );
+      expect(
+        getMatchingHookGroups(config, "PreToolUse", "Terminal"),
+      ).toHaveLength(1);
       expect(getMatchingHookGroups(config, "PreToolUse", "Read")).toHaveLength(
         0,
       );
@@ -74,16 +75,16 @@ describe("hookConfig", () => {
       expect(
         getMatchingHookGroups(config, "PreToolUse", "ReadFile"),
       ).toHaveLength(1);
-      expect(getMatchingHookGroups(config, "PreToolUse", "Bash")).toHaveLength(
-        0,
-      );
+      expect(
+        getMatchingHookGroups(config, "PreToolUse", "Terminal"),
+      ).toHaveLength(0);
     });
 
     it("returns empty for missing event", () => {
       const config: HooksConfig = {};
-      expect(getMatchingHookGroups(config, "PreToolUse", "Bash")).toHaveLength(
-        0,
-      );
+      expect(
+        getMatchingHookGroups(config, "PreToolUse", "Terminal"),
+      ).toHaveLength(0);
     });
 
     it("matches all groups for an event when matcher value is undefined (no-matcher events)", () => {
@@ -107,16 +108,16 @@ describe("hookConfig", () => {
         PreToolUse: [{ matcher: "[invalid", hooks: baseGroup.hooks }],
       };
       // Invalid regex should not match
-      expect(getMatchingHookGroups(config, "PreToolUse", "Bash")).toHaveLength(
-        0,
-      );
+      expect(
+        getMatchingHookGroups(config, "PreToolUse", "Terminal"),
+      ).toHaveLength(0);
     });
 
     it("filters multiple groups correctly", () => {
       const config: HooksConfig = {
         PreToolUse: [
           {
-            matcher: "^Bash$",
+            matcher: "^Terminal$",
             hooks: [{ type: "command", command: "echo a" }],
           },
           {
@@ -126,8 +127,8 @@ describe("hookConfig", () => {
           { hooks: [{ type: "command", command: "echo c" }] }, // matches all
         ],
       };
-      const result = getMatchingHookGroups(config, "PreToolUse", "Bash");
-      expect(result).toHaveLength(2); // ^Bash$ and wildcard
+      const result = getMatchingHookGroups(config, "PreToolUse", "Terminal");
+      expect(result).toHaveLength(2); // ^Terminal$ and wildcard
     });
   });
 
@@ -179,7 +180,7 @@ describe("hookConfig", () => {
           hooks: {
             PreToolUse: [
               {
-                matcher: "Bash",
+                matcher: "Terminal",
                 hooks: [{ type: "command", command: "echo test" }],
               },
             ],
@@ -189,7 +190,7 @@ describe("hookConfig", () => {
 
       const result = loadIsolated();
       expect(result.hooks.PreToolUse).toHaveLength(1);
-      expect(result.hooks.PreToolUse![0].matcher).toBe("Bash");
+      expect(result.hooks.PreToolUse![0].matcher).toBe("Terminal");
     });
 
     it("loads hooks from .claude/settings.json for cross-compatibility", () => {
@@ -305,7 +306,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: { command: "ls" },
         tool_use_id: "test-id",
       };
@@ -336,7 +337,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: { command: "rm -rf /" },
         tool_use_id: "test-id",
       };
@@ -365,7 +366,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -432,7 +433,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -469,7 +470,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -517,7 +518,7 @@ describeUnix("hookRunner", () => {
       const config: HooksConfig = {
         PreToolUse: [
           {
-            matcher: "^Bash$",
+            matcher: "^Terminal$",
             hooks: [{ type: "command", command: "echo matched" }],
           },
           {
@@ -532,7 +533,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -587,7 +588,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -614,7 +615,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -694,7 +695,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PostToolUse" as const,
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_response: "ok",
         tool_use_id: "test-id",
@@ -733,7 +734,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -770,7 +771,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -791,7 +792,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -816,7 +817,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -848,7 +849,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: testCwd,
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
@@ -880,7 +881,7 @@ describeUnix("hookRunner", () => {
         transcript_path: "",
         cwd: process.cwd(),
         hook_event_name: "PreToolUse",
-        tool_name: "Bash",
+        tool_name: "Terminal",
         tool_input: {},
         tool_use_id: "test-id",
       };
