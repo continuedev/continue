@@ -3,6 +3,7 @@
 
 import { execSync } from "child_process";
 import { existsSync, readFileSync } from "fs";
+import { createRequire } from "module";
 import { dirname, resolve } from "path";
 import { fileURLToPath } from "url";
 
@@ -39,6 +40,26 @@ function execCommand(command, options = {}) {
     stdio: "pipe",
     ...options,
   });
+}
+
+// workerpool を使う非同期テスト用。結果は末尾でまとめて await する。
+const pendingAsyncTests = [];
+
+function runAsyncTest(name, testFn) {
+  process.stdout.write(`Testing ${name}... `);
+  pendingAsyncTests.push(
+    Promise.resolve()
+      .then(testFn)
+      .then(() => {
+        console.log(`${colors.green}✓${colors.reset}`);
+        testsPassed++;
+      })
+      .catch((error) => {
+        console.log(`${colors.red}✗${colors.reset}`);
+        console.error(`  Error: ${error.message}`);
+        testsFailed++;
+      }),
+  );
 }
 
 console.log("🧪 Running smoke tests for bundled CLI...\n");
@@ -220,7 +241,54 @@ runTest("CLI works via npm link", () => {
   }
 });
 
+// Test 11: Tokenizer worker pools are bundled next to the CLI bundle
+// (core/llm/asyncEncoder.ts resolves them as path.join(__dirname, "xxxWorkerPool.mjs"),
+//  i.e. relative to dist/, and they run as separate processes so they must be
+//  self-contained bundles rather than raw sources importing node_modules)
+runTest("Tokenizer worker pools are bundled", () => {
+  const workerFiles = [
+    "dist/llamaTokenizerWorkerPool.mjs",
+    "dist/tiktokenWorkerPool.mjs",
+  ];
+  for (const workerFile of workerFiles) {
+    const workerPath = resolve(__dirname, workerFile);
+    if (!existsSync(workerPath)) {
+      throw new Error(`${workerFile} not found`);
+    }
+    const content = readFileSync(workerPath, "utf8");
+    for (const bareImport of ["workerpool", "js-tiktoken"]) {
+      if (content.includes(`from "${bareImport}"`)) {
+        throw new Error(
+          `${workerFile} still imports "${bareImport}" - it is not self-contained`,
+        );
+      }
+    }
+  }
+});
+
+// Test 12: The bundled worker pool can actually encode
+runAsyncTest("Tokenizer worker pool encodes text", async () => {
+  // workerpool は core 側の dependency なので、core の解決機構で読み込む
+  const coreRequire = createRequire(
+    resolve(__dirname, "../../core/package.json"),
+  );
+  const workerpool = coreRequire("workerpool");
+
+  const pool = workerpool.pool(
+    resolve(__dirname, "dist/llamaTokenizerWorkerPool.mjs"),
+  );
+  try {
+    const tokens = await pool.exec("encode", ["hello world"]);
+    if (!Array.isArray(tokens) || tokens.length === 0) {
+      throw new Error(`Unexpected encode result: ${JSON.stringify(tokens)}`);
+    }
+  } finally {
+    await pool.terminate();
+  }
+});
+
 // Summary
+await Promise.all(pendingAsyncTests);
 console.log("\n" + "=".repeat(50));
 if (testsFailed === 0) {
   console.log(

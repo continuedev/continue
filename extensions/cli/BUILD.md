@@ -27,7 +27,8 @@ The `build.mjs` script uses esbuild to:
 
 - **Local Package Bundling**: Local packages are bundled directly, avoiding `file:` reference issues
 - **Stub for Optional Dependencies**: `react-devtools-core` is stubbed to prevent runtime errors
-- **CommonJS Compatibility**: Adds `createRequire` to support packages that use dynamic requires
+- **CommonJS Compatibility**: Adds `createRequire` plus `__filename`/`__dirname` shims so bundled CommonJS-style code (e.g. `core/llm/asyncEncoder.ts`) can resolve paths at runtime
+- **Tokenizer Worker Bundles**: `core/llm/llamaTokenizerWorkerPool.mjs` and `core/llm/tiktokenWorkerPool.mjs` are bundled separately into `dist/`, because they run as child processes and would otherwise fail to resolve `workerpool`/`js-tiktoken`
 - **Source Maps**: Generates source maps for debugging
 - **Metadata**: Creates `dist/meta.json` with bundle analysis information
 
@@ -48,6 +49,7 @@ The smoke tests verify:
 - Bundle size is reasonable (<20MB)
 - Local packages are properly bundled
 - No missing runtime dependencies
+- Tokenizer worker pools exist in `dist/`, are self-contained, and encode text
 
 ## Troubleshooting
 

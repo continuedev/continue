@@ -521,6 +521,7 @@ core/vendor/package-lock.json
 core/vendor/package.json
 core/vitest.config.ts
 extensions/cli/AGENTS.md
+extensions/cli/BUILD.md
 extensions/cli/build.mjs
 extensions/cli/docs/artifact-uploads.md
 extensions/cli/docs/storage-sync.md
@@ -2336,6 +2337,7 @@ core/package.json
 core/tsconfig.json
 core/tsconfig.npm.json
 extensions/cli/AGENTS.md
+extensions/cli/BUILD.md
 extensions/cli/docs/artifact-uploads.md
 extensions/cli/docs/storage-sync.md
 extensions/cli/package-lock.json

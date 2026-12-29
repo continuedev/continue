@@ -20,6 +20,18 @@ const external = [
   "./xhr-sync-worker.js", // JSDOM worker file that needs to be copied separately
 ];
 
+// core/llm は CommonJS 前提で __dirname を使う（asyncEncoder.ts の workerCodeFilePath）。
+// ESM 出力では __dirname/__filename が存在しないため、バンドル先基準の shim を inject する。
+// require も既存 banner で注入済みなので、esbuild の shims オプションは使わない。
+const cjsGlobalsBanner = `
+import { createRequire as __continueCreateRequire } from "module";
+import { fileURLToPath as __continueFileURLToPath } from "url";
+import { dirname as __continueDirname } from "path";
+const require = __continueCreateRequire(import.meta.url);
+const __filename = __continueFileURLToPath(import.meta.url);
+const __dirname = __continueDirname(__filename);
+`;
+
 console.log("Building CLI with esbuild...");
 
 // Plugin to handle optional react-devtools-core
@@ -83,12 +95,36 @@ try {
       ),
     },
 
-    // Add banner to create require for CommonJS packages
+    // Add banner to create require/__filename/__dirname for CommonJS packages
     banner: {
-      js: `import { createRequire as __createRequire } from 'module';
-const require = __createRequire(import.meta.url);`,
+      js: cjsGlobalsBanner,
     },
   });
+
+  // トークナイザの worker は別プロセスとして起動されるため、メインバンドルとは
+  // 別に esbuild で自己完結化して dist/ へ出力する。
+  // （素の .mjs をコピーすると workerpool / js-tiktoken が core/node_modules 側に
+  // しか無く worker 側で解決できない）
+  // asyncEncoder.ts が "dist/xxxWorkerPool.mjs" を参照するので、出力拡張子は .mjs に固定する。
+  for (const workerName of ["llamaTokenizerWorkerPool", "tiktokenWorkerPool"]) {
+    await esbuild.build({
+      entryPoints: [resolve(__dirname, `../../core/llm/${workerName}.mjs`)],
+      bundle: true,
+      platform: "node",
+      target: "node18",
+      format: "esm",
+      outfile: `dist/${workerName}.mjs`,
+      external,
+      sourcemap: true,
+      minify: !noMinify,
+      banner: {
+        js: cjsGlobalsBanner,
+      },
+    });
+  }
+  console.log(
+    "✓ Bundled tokenizer worker pools (llamaTokenizerWorkerPool.mjs, tiktokenWorkerPool.mjs)",
+  );
 
   // Write metafile for analysis
   writeFileSync("dist/meta.json", JSON.stringify(result.metafile, null, 2));
