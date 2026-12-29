@@ -9,6 +9,12 @@ class SpicyAPI extends OpenAI {
     model: "deepseek/v4.1-flash/chat",
     useLegacyCompletionsEndpoint: false,
   };
+
+  async listModels(): Promise<string[]> {
+    // The same catalog includes image, video, and audio generation models.
+    const ids = await super.listModels();
+    return ids.filter((id) => id.endsWith("/chat"));
+  }
 }
 
 export default SpicyAPI;
