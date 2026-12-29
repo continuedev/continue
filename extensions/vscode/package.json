@@ -2,7 +2,7 @@
   "name": "sukedachi",
   "icon": "media/icon.png",
   "author": "Schwarzemona (forked from Continue Dev, Inc)",
-  "version": "3.4.8",
+  "version": "3.4.9",
   "repository": {
     "type": "git",
     "url": "https://github.com/Schwarzemona/continue"
