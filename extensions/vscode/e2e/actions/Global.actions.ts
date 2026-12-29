@@ -1,4 +1,7 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 import {
   By,
   EditorView,
@@ -47,14 +50,14 @@ export class GlobalActions {
   ): Promise<{
     editor: TextEditor;
   }> {
-    let { editor } = await GlobalActions.createAndOpenNewTextFile();
+    await GlobalActions.createAndOpenNewTextFile();
 
     await new Workbench().executeCommand("File: Save As...");
     const inputBox = await InputBox.create(DEFAULT_TIMEOUT.MD);
 
     // Get current path and replace filename
     const currentPath = await inputBox.getText();
-    const pathParts = currentPath.split(/[\/\\]/);
+    const pathParts = currentPath.split(/[\\/]/);
     pathParts[pathParts.length - 1] = filename;
     const newPath = pathParts.join("/");
 
@@ -63,7 +66,7 @@ export class GlobalActions {
     await inputBox.confirm();
     await TestUtils.waitForTimeout(DEFAULT_TIMEOUT.XS);
 
-    editor = (await new EditorView().openEditor(filename)) as TextEditor;
+    const editor = (await new EditorView().openEditor(filename)) as TextEditor;
 
     return { editor };
   }
@@ -72,9 +75,6 @@ export class GlobalActions {
     filename = GlobalActions.defaultNewFilename,
     folder = GlobalActions.defaultFolder,
   ): Promise<void> {
-    const fs = require("fs");
-    const path = require("path");
-
     const folderPath = path.join(process.cwd(), folder);
     const filePath = path.join(folderPath, filename);
 
@@ -85,69 +85,59 @@ export class GlobalActions {
     }
   }
 
+  /**
+   * ExTester の StatusBar.getItems()/テキスト検索では Continue の項目を
+   * 取得できない(実体は footer.part.statusbar 内の a[aria-label])。
+   * `.part.statusbar` にスコープした a[aria-label*='Continue'] から読み取る
+   * ことで、同じ aria-label でマッチする Activity Bar の Continue アイコンを
+   * 排除する。aria-label に "(NE)" を含む項目があれば Next Edit 有効。
+   * トグルはコマンド ID を直接実行し、コマンドパレット title のローカライズ
+   * 問題に影響されない。期待状態になるまで読み直し込みで最大3回トグルする。
+   */
   static async setNextEditEnabled(enabled: boolean) {
-    const workbench = new Workbench();
-
-    await workbench.openCommandPrompt();
     process.env.CONTINUE_E2E_NON_NEXT_EDIT_TEST = "true";
 
     // Initial wait and clear
     await TestUtils.waitForTimeout(1000);
     await GlobalActions.clearAllNotifications();
 
-    const statusBar = await workbench.getStatusBar();
-
-    // Robust element finding with text validation
-    const continueItem = await TestUtils.waitForSuccess(async () => {
-      // Clear any new notifications
-      try {
-        await GlobalActions.clearAllNotifications();
-      } catch (e) {
-        // Ignore
-      }
-
-      const element = await statusBar.findElement(
-        By.xpath("//*[contains(text(), 'Continue')]"),
+    // Continue の項目は起動後約3秒で出現するため、ステータスバーに最低1つの
+    // Continue 項目が現れるまで待ってから "(NE)" の有無を判定する。
+    const readHasNE = async (): Promise<boolean> => {
+      const items = await VSBrowser.instance.driver.findElements(
+        By.css(".part.statusbar a[aria-label*='Continue']"),
       );
-
-      // Validate we can get text
-      const text = await element.getText();
-      if (!text || text.trim() === "") {
-        // Try alternative methods
-        const textContent = await element.getAttribute("textContent");
-        if (!textContent || textContent.trim() === "") {
-          throw new Error("Text not yet available");
+      if (items.length === 0) {
+        throw new Error("Continue status bar items not found yet");
+      }
+      for (const item of items) {
+        const label = (await item.getAttribute("aria-label")) ?? "";
+        if (label.includes("(NE)")) {
+          return true;
         }
       }
+      return false;
+    };
 
-      return element;
-    }, DEFAULT_TIMEOUT.MD);
-
-    // Get text with retry
-    const text = await TestUtils.waitForSuccess(async () => {
-      const itemText = await continueItem.getText();
-      if (!itemText || itemText.trim() === "") {
-        // Fallback to textContent
-        const textContent = await continueItem.getAttribute("textContent");
-        if (textContent && textContent.trim() !== "") {
-          return textContent;
-        }
-        throw new Error("Text content not yet available");
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const hasNE = await TestUtils.waitForSuccess(
+        readHasNE,
+        DEFAULT_TIMEOUT.XL,
+      );
+      console.log("hasNE:", hasNE);
+      if (hasNE === enabled) {
+        return;
       }
-      return itemText;
-    }, DEFAULT_TIMEOUT.MD);
 
-    console.log("Final text:", text);
-
-    const hasNE = text.includes("(NE)");
-    console.log("hasNE:", hasNE);
-
-    if (hasNE !== enabled) {
-      await workbench.executeCommand("continue.toggleNextEditEnabled");
-      // Clear any resulting notifications
+      await new Workbench().executeCommand("continue.toggleNextEditEnabled");
       await TestUtils.waitForTimeout(500);
       await GlobalActions.clearAllNotifications();
     }
+
+    const hasNE = await TestUtils.waitForSuccess(readHasNE, DEFAULT_TIMEOUT.MD);
+    throw new Error(
+      `Next Edit を enabled=${enabled} に切り替えられませんでした (status bar hasNE=${hasNE})`,
+    );
   }
 
   static async disableNextEdit() {
