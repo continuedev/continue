@@ -8,7 +8,7 @@ import { ChatDescriber } from "core/util/chatDescriber.js";
 import {
   AUTO_COMPACT_MARKERS,
   compactChatHistory,
-  findCompactionIndex,
+  getLlmHistory,
 } from "../compaction.js";
 import { processCommandFlags } from "../flags/flagProcessor.js";
 import { safeStderr, safeStdout } from "../init.js";
@@ -128,7 +128,7 @@ async function handleManualCompaction(
   model: ModelConfig,
   llmApi: BaseLlmApi,
   isHeadless: boolean,
-): Promise<{ compactionIndex?: number | null } | void> {
+): Promise<void> {
   if (!isHeadless) {
     console.info(chalk.yellow("Compacting chat history..."));
   }
@@ -137,11 +137,8 @@ async function handleManualCompaction(
     const current = services.chatHistory.getHistory();
     const result = await compactChatHistory(current, model, llmApi);
 
-    // Update service-driven history (persistence handled by service)
-    services.chatHistory.compact(
-      result.compactedHistory,
-      result.compactionIndex,
-    );
+    // 履歴は保持し、cutoff 項目の要約を記録する(gui と同じ方式)
+    services.chatHistory.compact(result.history, result.compactionIndex);
 
     if (isHeadless) {
       safeStdout(
@@ -154,8 +151,6 @@ async function handleManualCompaction(
     } else {
       console.info(chalk.green("Chat history compacted successfully."));
     }
-
-    return { compactionIndex: result.compactionIndex };
   } catch (error) {
     const errorMsg = `Compaction error: ${formatError(error)}`;
     if (isHeadless) {
@@ -163,33 +158,23 @@ async function handleManualCompaction(
     } else {
       console.error(chalk.red(errorMsg));
     }
-    return;
   }
 }
 
-// Helper function to get streaming response based on compaction state
+// Helper function to get streaming response
 async function getStreamingResponse(
-  compactionIndex: number | null | undefined,
   model: ModelConfig,
   llmApi: BaseLlmApi,
 ): Promise<string> {
   const abortController = new AbortController();
 
-  if (compactionIndex !== null && compactionIndex !== undefined) {
-    // Use service to compute history for LLM
-    const historyForLLM =
-      services.chatHistory.getHistoryForLLM(compactionIndex);
-
-    return streamChatResponse(historyForLLM, model, llmApi, abortController);
-  } else {
-    // No compaction - get full history from service
-    return streamChatResponse(
-      services.chatHistory.getHistory(),
-      model,
-      llmApi,
-      abortController,
-    );
-  }
+  // 圧縮済みの履歴選択(cutoff 以降 + 復元された要約)は streamChatResponse 側で適用される
+  return streamChatResponse(
+    services.chatHistory.getHistory(),
+    model,
+    llmApi,
+    abortController,
+  );
 }
 
 // Helper function to process and output response in headless mode
@@ -224,7 +209,7 @@ async function handleAutoCompaction(
   llmApi: BaseLlmApi,
   isHeadless: boolean,
   format?: "json",
-): Promise<number | null> {
+): Promise<void> {
   const { handleAutoCompaction: coreAutoCompaction } =
     await import("../stream/streamChatResponse.autoCompaction.js");
 
@@ -242,7 +227,7 @@ async function handleAutoCompaction(
               contextUsage:
                 calculateContextUsagePercentage(
                   countChatHistoryTokens(
-                    services.chatHistory.getHistory(),
+                    getLlmHistory(services.chatHistory.getHistory()),
                     model,
                   ),
                   model,
@@ -291,8 +276,6 @@ async function handleAutoCompaction(
 
   // Update service-driven history
   services.chatHistory.setHistory(result.chatHistory);
-
-  return result.compactionIndex;
 }
 
 /**
@@ -330,13 +313,10 @@ interface ProcessMessageOptions {
   isHeadless: boolean;
   format?: "json";
   silent?: boolean;
-  compactionIndex?: number | null;
   firstAssistantResponse?: boolean;
 }
 
-async function processMessage(
-  options: ProcessMessageOptions,
-): Promise<{ compactionIndex?: number | null } | void> {
+async function processMessage(options: ProcessMessageOptions): Promise<void> {
   const {
     userInput,
     chatHistory,
@@ -345,28 +325,17 @@ async function processMessage(
     isHeadless,
     format,
     silent,
-    compactionIndex: initialCompactionIndex,
     firstAssistantResponse = false,
   } = options;
-  let compactionIndex = initialCompactionIndex;
   // Check for slash commands in headless mode
   if (userInput.trim() === "/compact") {
-    return handleManualCompaction(chatHistory, model, llmApi, isHeadless);
+    await handleManualCompaction(chatHistory, model, llmApi, isHeadless);
+    return;
   }
 
   // Check if auto-compacting is needed BEFORE adding user message
   // The handleAutoCompaction function decides whether compaction is actually needed
-  const autoCompactionResult = await handleAutoCompaction(
-    chatHistory,
-    model,
-    llmApi,
-    isHeadless,
-    format,
-  );
-  if (autoCompactionResult !== null) {
-    compactionIndex = autoCompactionResult;
-    // Service already updated in handleAutoCompaction via setHistory
-  }
+  await handleAutoCompaction(chatHistory, model, llmApi, isHeadless, format);
 
   // Add user message to history AFTER potential compaction
   services.chatHistory.addUserMessage(userInput);
@@ -378,11 +347,7 @@ async function processMessage(
 
   try {
     // Get AI response with potential tool usage
-    const finalResponse = await getStreamingResponse(
-      compactionIndex,
-      model,
-      llmApi,
-    );
+    const finalResponse = await getStreamingResponse(model, llmApi);
 
     // Generate session title after first assistant response
     if (firstAssistantResponse && finalResponse?.trim()) {
@@ -453,10 +418,8 @@ async function runHeadlessMode(
 
   // Initialize service-driven history (resume if requested)
   const chatHistory = await initializeChatHistory(options);
-  let compactionIndex: number | null = null;
   if (options.resume || options.fork) {
     services.chatHistory.setHistory(chatHistory);
-    compactionIndex = findCompactionIndex(chatHistory);
   }
 
   // Handle additional prompts from --prompt flags
@@ -511,7 +474,7 @@ async function runHeadlessMode(
 
     isFirstMessage = false;
 
-    const result = await processMessage({
+    await processMessage({
       userInput,
       chatHistory,
       model,
@@ -519,14 +482,8 @@ async function runHeadlessMode(
       isHeadless: true,
       format: options.format,
       silent: options.silent,
-      compactionIndex,
       firstAssistantResponse: isFirstMessage && !options.resume, // Only generate title for new conversations
     });
-
-    // Update compaction index if compaction occurred
-    if (result && result.compactionIndex !== undefined) {
-      compactionIndex = result.compactionIndex;
-    }
   }
 
   // exit after headless mode completes

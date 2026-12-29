@@ -547,6 +547,7 @@ extensions/cli/src/__mocks__/services/index.ts
 extensions/cli/src/__mocks__/services/ServiceContainerContext.ts
 extensions/cli/src/__mocks__/systemMessage.ts
 extensions/cli/src/__tests__/CtrlCProcessHandling.test.ts
+extensions/cli/src/commands/BaseCommandOptions.ts
 extensions/cli/src/commands/chat.ts
 extensions/cli/src/commands/checks.ts
 extensions/cli/src/commands/commands.ts
@@ -573,6 +574,8 @@ extensions/cli/src/e2e/local-config-switching.test.tsx
 extensions/cli/src/e2e/resume-flag.test.ts
 extensions/cli/src/env.ts
 extensions/cli/src/environment/environmentHandler.ts
+extensions/cli/src/flags/flagProcessor.test.ts
+extensions/cli/src/flags/flagProcessor.ts
 extensions/cli/src/flags/flagValidator.ts
 extensions/cli/src/hooks/hookConfig.ts
 extensions/cli/src/hooks/hookRunner.ts
@@ -601,6 +604,7 @@ extensions/cli/src/services/AuthService.ts
 extensions/cli/src/services/BackgroundJobService.ts
 extensions/cli/src/services/BaseService.test.ts
 extensions/cli/src/services/BaseService.ts
+extensions/cli/src/services/ChatHistoryService.test.ts
 extensions/cli/src/services/ChatHistoryService.ts
 extensions/cli/src/services/circular-dependencies.test.ts
 extensions/cli/src/services/ConfigService.test.ts
@@ -633,6 +637,7 @@ extensions/cli/src/stream/handleToolCalls.ts
 extensions/cli/src/stream/streamChatResponse.autoCompaction.test.ts
 extensions/cli/src/stream/streamChatResponse.autoCompaction.ts
 extensions/cli/src/stream/streamChatResponse.autoContinuation.test.ts
+extensions/cli/src/stream/streamChatResponse.compactionHelpers.ts
 extensions/cli/src/stream/streamChatResponse.getAllTools.test.ts
 extensions/cli/src/stream/streamChatResponse.helpers.ts
 extensions/cli/src/stream/streamChatResponse.modeSwitch.test.ts
@@ -713,6 +718,7 @@ extensions/cli/src/ui/EditMessageSelector.test.tsx
 extensions/cli/src/ui/EditMessageSelector.tsx
 extensions/cli/src/ui/FileSearchUI.tsx
 extensions/cli/src/ui/hooks/useChat.clear.test.ts
+extensions/cli/src/ui/hooks/useChat.compaction.ts
 extensions/cli/src/ui/hooks/useChat.helpers.ts
 extensions/cli/src/ui/hooks/useChat.imageProcessing.ts
 extensions/cli/src/ui/hooks/useChat.remote.helpers.ts
@@ -721,6 +727,7 @@ extensions/cli/src/ui/hooks/useChat.stream.helpers.ts
 extensions/cli/src/ui/hooks/useChat.ts
 extensions/cli/src/ui/hooks/useChat.types.ts
 extensions/cli/src/ui/hooks/useClipboardMonitor.ts
+extensions/cli/src/ui/hooks/useContextPercentage.ts
 extensions/cli/src/ui/hooks/useTerminalSize.ts
 extensions/cli/src/ui/hooks/useUserInput.ts
 extensions/cli/src/ui/ImagePaste.test.ts
@@ -758,6 +765,7 @@ extensions/cli/src/util/loadMarkdownSkills.ts
 extensions/cli/src/util/logger.ts
 extensions/cli/src/util/prompt.test.ts
 extensions/cli/src/util/tokenizer.contextValidation.test.ts
+extensions/cli/src/util/tokenizer.test.ts
 extensions/cli/src/util/tokenizer.ts
 extensions/cli/src/util/truncateOutput.test.ts
 extensions/cli/src/util/withExponentialBackoff.test.ts
@@ -1381,6 +1389,8 @@ core/tools/implementations/removeFile.ts
 core/tools/implementations/removeFile.vitest.ts
 core/tools/implementations/resolveFileUri.ts
 core/tools/implementations/searchScope.ts
+core/util/compactionCutoff.ts
+core/util/compactionCutoff.vitest.ts
 core/util/conversationCompaction.vitest.ts
 core/util/nameOrder.ts
 core/util/nameOrder.vitest.ts
@@ -1935,9 +1945,12 @@ extensions/cli/src/e2e/serve-starttls-pairing.test.ts
 extensions/cli/src/e2e/serve-tls.test.ts
 extensions/cli/src/i18n.test.ts
 extensions/cli/src/i18n.ts
+extensions/cli/src/shared-options.test.ts
 extensions/cli/src/silence-dotenv.ts
+extensions/cli/src/stream/streamChatResponse.compactedView.test.ts
 extensions/cli/src/test-helpers/starttls-client.ts
 extensions/cli/src/test-helpers/tls-fixtures.ts
+extensions/cli/src/util/autoCompactionFlag.ts
 extensions/cli/src/util/chatCompletionTools.ts
 extensions/cli/src/util/localBlocks.test.ts
 extensions/cli/src/util/localBlocks.ts
@@ -1993,8 +2006,6 @@ gui/src/redux/thunks/streamNormalInput.test.ts
 gui/src/redux/thunks/updateFileSymbols.test.ts
 gui/src/util/clientTools/editToolQueue.test.ts
 gui/src/util/clientTools/editToolQueue.ts
-gui/src/util/compactionCutoff.test.ts
-gui/src/util/compactionCutoff.ts
 gui/src/util/errors.ts
 gui/src/util/webviewState.ts
 packages/config-yaml/vitest.config.ts

@@ -1,14 +1,16 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem } from "core/index.js";
 import { convertToUnifiedHistory } from "core/util/messageConversion.js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setAutoCompactionEnabled } from "../util/autoCompactionFlag.js";
 import { handleAutoCompaction } from "./streamChatResponse.autoCompaction.js";
 
 // Mock dependencies
 vi.mock("../compaction.js", () => ({
   compactChatHistory: vi.fn(),
   shouldAutoCompact: vi.fn(),
+  selectAutoCompactionCutoffIndex: vi.fn(),
   getAutoCompactMessage: vi.fn(),
 }));
 
@@ -76,16 +78,36 @@ describe("handleAutoCompaction", () => {
     { role: "system", content: "You are a helpful assistant." },
     { role: "user", content: "Hello" },
     { role: "assistant", content: "Hi there!" },
+    { role: "user", content: "Another question" },
   ]);
+
+  /** cutoff 項目へ summary が添付された全履歴 (cutoff 以降のみが次の context へ採用される) */
+  function buildCompactionResult(cutoffIndex: number) {
+    const history = mockChatHistory.map((item, index) =>
+      index === cutoffIndex
+        ? { ...item, conversationSummary: "Conversation summary..." }
+        : item,
+    );
+    return {
+      history,
+      compactionIndex: cutoffIndex,
+      summary: "Conversation summary...",
+    };
+  }
 
   beforeEach(() => {
     vi.clearAllMocks();
+    setAutoCompactionEnabled(true);
+  });
+
+  afterEach(() => {
+    setAutoCompactionEnabled(true);
   });
 
   it("should return original history when auto-compaction is not needed", async () => {
     const { shouldAutoCompact } = await import("../compaction.js");
-    const mockedShouldAutoCompact = shouldAutoCompact as any;
-    mockedShouldAutoCompact.mockReturnValue(false);
+
+    vi.mocked(shouldAutoCompact).mockReturnValue(false);
 
     const result = await handleAutoCompaction(
       mockChatHistory,
@@ -108,64 +130,90 @@ describe("handleAutoCompaction", () => {
     });
   });
 
-  it("should perform auto-compaction when context limit is approaching", async () => {
-    const { compactChatHistory, shouldAutoCompact, getAutoCompactMessage } =
+  it("should return original history when auto-compaction is disabled", async () => {
+    const { compactChatHistory, shouldAutoCompact } =
       await import("../compaction.js");
-    const { updateSessionHistory } = await import("../session.js");
-
-    vi.mocked(shouldAutoCompact).mockReturnValue(true);
-    vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
-
-    const mockCompactionResult = {
-      compactedHistory: convertToUnifiedHistory([
-        {
-          role: "system",
-          content: "You are a helpful assistant.",
-        },
-        {
-          role: "assistant",
-          content: "[COMPACTED HISTORY]\nConversation summary...",
-        },
-      ]),
-      compactionIndex: 1,
-      compactionContent: "Conversation summary...",
-    };
-
-    const mockedCompactChatHistory = compactChatHistory as any;
-    mockedCompactChatHistory.mockResolvedValue(mockCompactionResult);
-
-    const mockCallbacks = {
-      onSystemMessage: vi.fn(),
-    };
+    setAutoCompactionEnabled(false);
 
     const result = await handleAutoCompaction(
       mockChatHistory,
       mockModel,
       mockLlmApi,
-      {
-        isHeadless: false,
-        callbacks: mockCallbacks,
-      },
+      {},
     );
 
-    expect(shouldAutoCompact).toHaveBeenCalledWith({
+    // --no-auto-compact では閾値判定すら行わない
+    expect(shouldAutoCompact).not.toHaveBeenCalled();
+    expect(compactChatHistory).not.toHaveBeenCalled();
+    expect(result.wasCompacted).toBe(false);
+    expect(result.chatHistory).toBe(mockChatHistory);
+  });
+
+  it("should skip compaction when no usable cutoff index is selectable", async () => {
+    const {
+      compactChatHistory,
+      selectAutoCompactionCutoffIndex,
+      shouldAutoCompact,
+    } = await import("../compaction.js");
+
+    vi.mocked(shouldAutoCompact).mockReturnValue(true);
+    vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(-1);
+
+    const result = await handleAutoCompaction(
+      mockChatHistory,
+      mockModel,
+      mockLlmApi,
+      {},
+    );
+
+    expect(compactChatHistory).not.toHaveBeenCalled();
+    expect(result).toEqual({
       chatHistory: mockChatHistory,
-      model: mockModel,
-      systemMessage: undefined,
-      tools: undefined,
+      compactionIndex: null,
+      wasCompacted: false,
     });
+  });
+
+  it("should attach the summary at the cutoff and keep the whole history", async () => {
+    const {
+      compactChatHistory,
+      getAutoCompactMessage,
+      selectAutoCompactionCutoffIndex,
+      shouldAutoCompact,
+    } = await import("../compaction.js");
+    const { updateSessionHistory } = await import("../session.js");
+
+    vi.mocked(shouldAutoCompact).mockReturnValue(true);
+    vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(1);
+    vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
+
+    const compactionResult = buildCompactionResult(1);
+    vi.mocked(compactChatHistory).mockResolvedValue(compactionResult);
+
+    const mockCallbacks = { onSystemMessage: vi.fn() };
+
+    const result = await handleAutoCompaction(
+      mockChatHistory,
+      mockModel,
+      mockLlmApi,
+      { isHeadless: false, callbacks: mockCallbacks },
+    );
+
+    expect(selectAutoCompactionCutoffIndex).toHaveBeenCalledWith(
+      mockChatHistory,
+      mockModel,
+    );
     expect(getAutoCompactMessage).toHaveBeenCalledWith(mockModel);
     expect(compactChatHistory).toHaveBeenCalledWith(
       mockChatHistory,
       mockModel,
       mockLlmApi,
-      expect.objectContaining({
-        callbacks: expect.any(Object),
-        systemMessageTokens: expect.any(Number),
-      }),
+      expect.objectContaining({ cutoffIndex: 1 }),
     );
-    expect(updateSessionHistory).toHaveBeenCalledWith(
-      mockCompactionResult.compactedHistory,
+    // 履歴は削除せず、summary 添付済みの全履歴をセッションへ保存する
+    expect(updateSessionHistory).toHaveBeenCalledWith(compactionResult.history);
+    expect(vi.mocked(updateSessionHistory).mock.calls[0][0]).toHaveLength(
+      mockChatHistory.length,
     );
 
     expect(mockCallbacks.onSystemMessage).toHaveBeenCalledWith(
@@ -176,35 +224,35 @@ describe("handleAutoCompaction", () => {
     );
 
     expect(result).toEqual({
-      chatHistory: mockCompactionResult.compactedHistory,
-      compactionIndex: mockCompactionResult.compactionIndex,
+      chatHistory: compactionResult.history,
+      compactionIndex: 1,
       wasCompacted: true,
     });
   });
 
   it("should handle compaction errors gracefully", async () => {
-    const { compactChatHistory, shouldAutoCompact, getAutoCompactMessage } =
-      await import("../compaction.js");
+    const {
+      compactChatHistory,
+      getAutoCompactMessage,
+      selectAutoCompactionCutoffIndex,
+      shouldAutoCompact,
+    } = await import("../compaction.js");
     const { logger } = await import("../util/logger.js");
 
     vi.mocked(shouldAutoCompact).mockReturnValue(true);
+    vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(1);
     vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
     vi.mocked(compactChatHistory).mockRejectedValue(
       new Error("Compaction failed"),
     );
 
-    const mockCallbacks = {
-      onSystemMessage: vi.fn(),
-    };
+    const mockCallbacks = { onSystemMessage: vi.fn() };
 
     const result = await handleAutoCompaction(
       mockChatHistory,
       mockModel,
       mockLlmApi,
-      {
-        isHeadless: false,
-        callbacks: mockCallbacks,
-      },
+      { isHeadless: false, callbacks: mockCallbacks },
     );
 
     expect(logger.error).toHaveBeenCalledWith(
@@ -223,27 +271,82 @@ describe("handleAutoCompaction", () => {
     });
   });
 
+  it("should stay silent when the summary stream is aborted by the user", async () => {
+    const {
+      compactChatHistory,
+      getAutoCompactMessage,
+      selectAutoCompactionCutoffIndex,
+      shouldAutoCompact,
+    } = await import("../compaction.js");
+    const { logger } = await import("../util/logger.js");
+
+    const abortController = new AbortController();
+    vi.mocked(shouldAutoCompact).mockReturnValue(true);
+    vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(1);
+    vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
+    vi.mocked(compactChatHistory).mockImplementation(async () => {
+      abortController.abort();
+      throw new Error("圧縮が中断されました");
+    });
+
+    const mockCallbacks = { onSystemMessage: vi.fn() };
+
+    const result = await handleAutoCompaction(
+      mockChatHistory,
+      mockModel,
+      mockLlmApi,
+      { isHeadless: false, callbacks: mockCallbacks, abortController },
+    );
+
+    // 中断はエラーとして扱わない (警告を出さず履歴も変えない)
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(mockCallbacks.onSystemMessage).not.toHaveBeenCalledWith(
+      expect.stringContaining("Warning"),
+    );
+    expect(result).toEqual({
+      chatHistory: mockChatHistory,
+      compactionIndex: null,
+      wasCompacted: false,
+    });
+  });
+
+  it("should pass the abort controller to the summary generation", async () => {
+    const {
+      compactChatHistory,
+      getAutoCompactMessage,
+      selectAutoCompactionCutoffIndex,
+      shouldAutoCompact,
+    } = await import("../compaction.js");
+
+    const abortController = new AbortController();
+    vi.mocked(shouldAutoCompact).mockReturnValue(true);
+    vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(1);
+    vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
+    vi.mocked(compactChatHistory).mockResolvedValue(buildCompactionResult(1));
+
+    await handleAutoCompaction(mockChatHistory, mockModel, mockLlmApi, {
+      abortController,
+    });
+
+    expect(
+      vi.mocked(compactChatHistory).mock.calls[0][3]?.abortController,
+    ).toBe(abortController);
+  });
+
   it("should not call system message callback in headless mode", async () => {
-    const { compactChatHistory, shouldAutoCompact, getAutoCompactMessage } =
-      await import("../compaction.js");
+    const {
+      compactChatHistory,
+      getAutoCompactMessage,
+      selectAutoCompactionCutoffIndex,
+      shouldAutoCompact,
+    } = await import("../compaction.js");
 
     vi.mocked(shouldAutoCompact).mockReturnValue(true);
+    vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(1);
     vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
+    vi.mocked(compactChatHistory).mockResolvedValue(buildCompactionResult(1));
 
-    const mockCompactionResult = {
-      compactedHistory: convertToUnifiedHistory([
-        { role: "system", content: "System" },
-      ]),
-      compactionIndex: 0,
-      compactionContent: "Summary",
-    };
-
-    const mockedCompactChatHistory = compactChatHistory as any;
-    mockedCompactChatHistory.mockResolvedValue(mockCompactionResult);
-
-    const mockCallbacks = {
-      onSystemMessage: vi.fn(),
-    };
+    const mockCallbacks = { onSystemMessage: vi.fn() };
 
     await handleAutoCompaction(mockChatHistory, mockModel, mockLlmApi, {
       isHeadless: true,

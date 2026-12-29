@@ -5,20 +5,15 @@ import { convertToUnifiedHistory } from "core/util/messageConversion.js";
 import { describe, expect, it, vi } from "vitest";
 
 import { compactChatHistory } from "./compaction.js";
-import { streamChatResponse } from "./stream/streamChatResponse.js";
+import { processStreamingResponse } from "./stream/streamChatResponse.js";
 
-// Mock the dependencies
+// 要約生成は processStreamingResponse を経由する
 vi.mock("./stream/streamChatResponse.js", () => ({
+  processStreamingResponse: vi.fn(),
   streamChatResponse: vi.fn(),
 }));
 
-vi.mock("./util/tokenizer.js", () => ({
-  countChatHistoryTokens: vi.fn(),
-  getModelContextLimit: vi.fn(),
-  getModelMaxTokens: vi.fn(),
-}));
-
-describe("compaction infinite loop prevention", () => {
+describe("compaction request fitting", () => {
   const mockModel: ModelConfig = {
     name: "test-model",
     provider: "test",
@@ -31,107 +26,82 @@ describe("compaction infinite loop prevention", () => {
 
   const mockLlmApi = {} as BaseLlmApi;
 
-  it("should not loop infinitely when pruning doesn't reduce history size", async () => {
-    const { countChatHistoryTokens, getModelContextLimit } =
-      await import("./util/tokenizer.js");
-    const mockStreamResponse = vi.mocked(streamChatResponse);
-    const mockCountTokens = vi.mocked(countChatHistoryTokens);
-    const mockGetContextLimit = vi.mocked(getModelContextLimit);
-
-    // Setup mocks
-    mockGetContextLimit.mockReturnValue(4000);
-    mockCountTokens.mockReturnValue(5000); // Always too big
-    mockStreamResponse.mockImplementation(
-      async (history, model, api, controller, callbacks) => {
-        callbacks?.onContent?.("Summary");
-        callbacks?.onContentComplete?.("Summary");
-        return "Summary";
+  function mockSummaryStream(summary: string) {
+    vi.mocked(processStreamingResponse).mockImplementation(
+      async ({ callbacks }) => {
+        callbacks?.onContent?.(summary);
+        return {
+          content: summary,
+          finalContent: summary,
+          toolCalls: [],
+          shouldContinue: false,
+        };
       },
     );
+  }
 
-    // History that can't be pruned further (only system message)
+  it("should finish without looping when the request can never fit", async () => {
+    mockSummaryStream("Summary");
+
+    // 予算 (contextLength - 出力予約 - 安全バッファ) を大きく超える単項目の履歴
     const history = convertToUnifiedHistory([
-      { role: "system", content: "System message" },
+      { role: "user", content: "huge filler ".repeat(3000) },
+      { role: "assistant", content: "last answer" },
     ]);
 
-    // This should not hang - it should break out of the loop
     const result = await compactChatHistory(history, mockModel, mockLlmApi);
 
-    // Should complete successfully even though token count is still too high
-    expect(result.compactedHistory).toBeDefined();
-    expect(mockCountTokens).toHaveBeenCalled();
+    // ループで停止せず、要約は添付され履歴は保持される
+    expect(result.history).toHaveLength(history.length);
+    expect(result.history[result.compactionIndex].conversationSummary).toBe(
+      "Summary",
+    );
+    // 要約依頼は最低 1 項目 + 要約依頼の構成まで削られる
+    const requestItems = vi.mocked(processStreamingResponse).mock.calls[0][0]
+      .chatHistory;
+    expect(requestItems.length).toBeLessThanOrEqual(2);
   });
 
-  it("should not loop infinitely with history ending in assistant message", async () => {
-    const { countChatHistoryTokens, getModelContextLimit } =
-      await import("./util/tokenizer.js");
-    const mockStreamResponse = vi.mocked(streamChatResponse);
-    const mockCountTokens = vi.mocked(countChatHistoryTokens);
-    const mockGetContextLimit = vi.mocked(getModelContextLimit);
+  it("should finish without looping when the oldest item is also the cutoff", async () => {
+    mockSummaryStream("Summary");
 
-    // Setup mocks
-    mockGetContextLimit.mockReturnValue(4000);
-    mockCountTokens.mockReturnValue(5000); // Always too big
-    mockStreamResponse.mockImplementation(
-      async (history, model, api, controller, callbacks) => {
-        callbacks?.onContent?.("Summary");
-        callbacks?.onContentComplete?.("Summary");
-        return "Summary";
-      },
+    const history = convertToUnifiedHistory([
+      { role: "user", content: "huge filler ".repeat(3000) },
+    ]);
+
+    // 1 項目しかないと cutoff を選べないため圧縮対象なしで終わる
+    await expect(
+      compactChatHistory(history, mockModel, mockLlmApi),
+    ).rejects.toThrow("圧縮対象の会話履歴がありません");
+  });
+
+  it("should keep the tail of a long history in the summarization request", async () => {
+    mockSummaryStream("Summary");
+
+    const history = convertToUnifiedHistory(
+      Array.from({ length: 40 }, (_, i) => ({
+        role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+        content: `message ${i} ${"filler ".repeat(120)}`,
+      })),
     );
 
-    // History that ends with assistant - pruning won't change it
-    const history = convertToUnifiedHistory([
-      { role: "system", content: "System message" },
-      { role: "user", content: "Hello" },
-      { role: "assistant", content: "Hi there" },
-    ]);
-
-    // This should not hang
-    const result = await compactChatHistory(history, mockModel, mockLlmApi);
-
-    expect(result.compactedHistory).toBeDefined();
-  });
-
-  it("should successfully prune when pruning actually reduces size", async () => {
-    const { countChatHistoryTokens, getModelContextLimit } =
-      await import("./util/tokenizer.js");
-    const mockStreamResponse = vi.mocked(streamChatResponse);
-    const mockCountTokens = vi.mocked(countChatHistoryTokens);
-    const mockGetContextLimit = vi.mocked(getModelContextLimit);
-
-    // Setup mocks
-    mockGetContextLimit.mockReturnValue(4000);
-
-    // Mock token counting to show reduction after pruning
-    let callCount = 0;
-    mockCountTokens.mockImplementation(() => {
-      callCount++;
-      if (callCount === 1) return 5000; // Initial too big
-      if (callCount === 2) return 3000; // After pruning, fits
-      return 2000; // Subsequent calls
+    const cutoffIndex = history.length - 2;
+    const result = await compactChatHistory(history, mockModel, mockLlmApi, {
+      cutoffIndex,
     });
 
-    mockStreamResponse.mockImplementation(
-      async (history, model, api, controller, callbacks) => {
-        callbacks?.onContent?.("Summary");
-        callbacks?.onContentComplete?.("Summary");
-        return "Summary";
-      },
-    );
-
-    // History that can be successfully pruned
-    const history = convertToUnifiedHistory([
-      { role: "system", content: "System message" },
-      { role: "user", content: "Hello" },
-      { role: "assistant", content: "Hi there" },
-      { role: "user", content: "Another question" },
-    ]);
-
-    const result = await compactChatHistory(history, mockModel, mockLlmApi);
-
-    expect(result.compactedHistory).toBeDefined();
-    // The function will call countTokens multiple times during the process
-    expect(mockCountTokens).toHaveBeenCalled();
+    const requestItems = vi.mocked(processStreamingResponse).mock.calls[0][0]
+      .chatHistory;
+    // 送信品数は予算内に収まり、末尾側の項目は残る
+    expect(requestItems.length).toBeLessThan(history.length);
+    expect(
+      requestItems.some(
+        (item) =>
+          typeof item.message.content === "string" &&
+          item.message.content.startsWith(`message ${cutoffIndex}`),
+      ),
+    ).toBe(true);
+    // 履歴は全件保持
+    expect(result.history).toHaveLength(history.length);
   });
 });

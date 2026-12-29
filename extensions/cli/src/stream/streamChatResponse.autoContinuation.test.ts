@@ -13,7 +13,10 @@ vi.mock("../compaction.js", () => ({
   compactChatHistory: vi.fn(),
   pruneLastMessage: vi.fn((history) => history.slice(0, -1)),
   shouldAutoCompact: vi.fn(),
+  selectAutoCompactionCutoffIndex: vi.fn(() => -1),
   getAutoCompactMessage: vi.fn(() => "Auto-compacting..."),
+  // 圧縮 cutoff 以降のみを採用するビュー (ここでは全履歴をそのまま返す)
+  getLlmHistory: (history: ChatHistoryItem[]) => history,
 }));
 
 vi.mock("../session.js", () => ({

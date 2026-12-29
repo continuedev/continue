@@ -2,29 +2,41 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem } from "core/index.js";
-import { encode } from "gpt-tokenizer";
-import { ChatCompletionTool } from "openai/resources.mjs";
+import {
+  COMPACTION_SYSTEM_PROMPT,
+  COMPACTION_USER_PROMPT,
+  formatConversationSummaryMessage,
+} from "core/util/conversationCompaction.js";
+import {
+  AUTO_COMPACT_THRESHOLD,
+  availableTokensForCompaction,
+  findLatestSummaryIndex,
+  getLlmHistory,
+  selectCompactionCutoffIndex,
+  selectManualCompactionCutoffIndex,
+} from "core/util/compactionCutoff.js";
+import type { ChatCompletionTool } from "openai/resources.mjs";
 
 import { t } from "./i18n.js";
-import { streamChatResponse } from "./stream/streamChatResponse.js";
-import { StreamCallbacks } from "./stream/streamChatResponse.types.js";
+import { processStreamingResponse } from "./stream/streamChatResponse.js";
 import { logger } from "./util/logger.js";
 import {
   countChatHistoryTokens,
-  countToolDefinitionTokens,
   countTotalInputTokens,
   getModelContextLimit,
-  getModelMaxTokens,
 } from "./util/tokenizer.js";
 
-// Buffer cap/ratio for auto-compaction threshold calculation
-export const AUTO_COMPACT_BUFFER_CAP = 15_000;
-export const AUTO_COMPACT_BUFFER_RATIO = 0.8;
+/** 要約依頼のストリームで確保しておく出力トークン見込み */
+const SUMMARY_OUTPUT_RESERVE_RATIO = 0.35;
+/** トークナイザ見積りの誤差に対する安全バッファ */
+const COMPACTION_SAFETY_BUFFER = 100;
 
 export interface CompactionResult {
-  compactedHistory: ChatHistoryItem[];
+  /** cutoff 項目へ `conversationSummary` を添付した全履歴(履歴は削除しない) */
+  history: ChatHistoryItem[];
+  /** summary を添付した history index */
   compactionIndex: number;
-  compactionContent: string;
+  summary: string;
 }
 
 export interface CompactionCallbacks {
@@ -36,158 +48,185 @@ export interface CompactionCallbacks {
 export interface CompactionOptions {
   callbacks?: CompactionCallbacks;
   abortController?: AbortController;
-  systemMessageTokens?: number;
+  /** summary を添付する位置。未指定時は手動圧縮の cutoff(末尾 1 項目を残す境界) */
+  cutoffIndex?: number;
 }
 
-const COMPACTION_PROMPT =
-  "Please provide a concise summary of our conversation so far, capturing the key context, decisions made, and current state. Format this as a single comprehensive message that preserves all important information needed to continue our work. You do not need to recap the system message, as this will remain. Make sure it is clear what the current stream of work was at the very end prior to compaction so that you can continue exactly where you left off without missing any information.";
-
-const COMPACTION_PROMPT_TOKENS = 150; // rough generous token count of ^
+/**
+ * 最新の要約保持項目の index を返す(存在しなければ null)。
+ * 要約保持項目より後ろの履歴だけが次のコンテキストへ採用される。
+ */
+export function findCompactionIndex(
+  chatHistory: ChatHistoryItem[],
+): number | null {
+  return findLatestSummaryIndex(chatHistory) ?? null;
+}
 
 /**
- * Compacts a chat history into a summarized form
- * @param chatHistory The current chat history to compact
- * @param model The model configuration
- * @param llmApi The LLM API instance
- * @param options Optional configuration including callbacks, abort controller, and system message tokens
- * @returns The compacted history with compaction index
+ * LLM へ実際に送る履歴ビュー(最新要約より後ろ + 復元された要約 user 項目)。
+ * 規則自体は core/gui と共有しているため、ここでは再エクスポートのみ行う。
+ */
+export { getLlmHistory };
+
+/**
+ * 要約依頼として送る品数を contextLength に収めるため、古い項目から順に落としていく。
+ * CLI の履歴は tool 結果を assistant の toolCallStates に持つため、先頭からの除去で
+ * 孤立した tool メッセージは生まれない。
+ */
+function fitCompactionRequest(
+  items: ChatHistoryItem[],
+  model: ModelConfig,
+): ChatHistoryItem[] {
+  const contextLimit = getModelContextLimit(model);
+  const maxTokens = model.defaultCompletionOptions?.maxTokens || 0;
+  const reservedForOutput =
+    maxTokens > 0
+      ? maxTokens
+      : Math.ceil(contextLimit * SUMMARY_OUTPUT_RESERVE_RATIO);
+  const budget = contextLimit - reservedForOutput - COMPACTION_SAFETY_BUFFER;
+
+  // system プロンプト分も同じ関数で計数する
+  const withSystem = (slice: ChatHistoryItem[]): ChatHistoryItem[] => [
+    {
+      message: { role: "system", content: COMPACTION_SYSTEM_PROMPT },
+      contextItems: [],
+    },
+    ...slice,
+  ];
+
+  // 要約依頼(末尾 1 項目)と最低 1 項目は常に残す
+  let dropped = 0;
+  while (
+    items.length - dropped > 2 &&
+    countChatHistoryTokens(withSystem(items.slice(dropped)), model) > budget
+  ) {
+    dropped++;
+  }
+
+  if (dropped > 0) {
+    logger.debug("Pruned oldest history items for compaction request", {
+      dropped,
+      budget,
+    });
+  }
+
+  return items.slice(dropped);
+}
+
+/**
+ * 会話履歴を cutoff 位置で圧縮する。
+ * 履歴は保持したまま cutoff 項目へ `conversationSummary` を添付するため、
+ * 表示・セッションは欠損せず、次以降の送信では cutoff より後ろの履歴だけが使われる。
+ *
+ * @param chatHistory 現在の全履歴
+ * @param model 対象モデル
+ * @param llmApi 要約生成に使う LLM API
+ * @param options cutoff 位置・中断・コールバック
  */
 export async function compactChatHistory(
   chatHistory: ChatHistoryItem[],
   model: ModelConfig,
   llmApi: BaseLlmApi,
-  options?: CompactionOptions,
+  options: CompactionOptions = {},
 ): Promise<CompactionResult> {
-  const { callbacks, abortController, systemMessageTokens = 0 } = options ?? {};
-  // Create a prompt to summarize the conversation
-  const compactionPrompt: ChatHistoryItem = {
-    message: {
-      role: "user" as const,
-      content: COMPACTION_PROMPT,
-    },
-    contextItems: [],
-  };
+  const {
+    callbacks,
+    abortController,
+    cutoffIndex: providedCutoffIndex,
+  } = options;
 
-  // Check if the history with compaction prompt is too long, prune if necessary
-  let historyToUse = chatHistory;
-  let historyForCompaction = [...historyToUse, compactionPrompt];
-
-  const contextLimit = getModelContextLimit(model);
-  const maxTokens = getModelMaxTokens(model);
-
-  // Check if system message is already in the history to avoid double-counting
-  const hasSystemMessageInHistory = chatHistory.some(
-    (item) => item.message.role === "system",
-  );
-
-  // Account for system message (if not already in history) AND compaction prompt
-  const systemMessageReservation = hasSystemMessageInHistory
-    ? 0
-    : systemMessageTokens;
-
-  const availableForInput =
-    contextLimit -
-    maxTokens -
-    systemMessageReservation -
-    COMPACTION_PROMPT_TOKENS;
-
-  // Check if we need to prune to fit within context
-  while (
-    countChatHistoryTokens(historyForCompaction, model) > availableForInput &&
-    historyToUse.length > 0
-  ) {
-    logger.debug("Compaction history too long, pruning last message", {
-      tokenCount: countChatHistoryTokens(historyForCompaction, model),
-      availableForInput,
-      historyLength: historyToUse.length,
-    });
-    const prunedHistory = pruneLastMessage(historyToUse);
-
-    // Break if pruning didn't change the history (prevents infinite loop)
-    if (prunedHistory.length === historyToUse.length) {
-      logger.warn(
-        "Cannot prune history further while maintaining valid conversation structure",
-      );
-      break;
-    }
-
-    historyToUse = prunedHistory;
-    historyForCompaction = [...historyToUse, compactionPrompt];
+  const cutoffIndex =
+    providedCutoffIndex ?? selectManualCompactionCutoffIndex(chatHistory);
+  if (cutoffIndex < 0 || cutoffIndex >= chatHistory.length) {
+    throw new Error(
+      "圧縮対象の会話履歴がありません(cutoff を選択できませんでした)",
+    );
   }
 
-  // Stream the compaction response (service drives updates; this collects content locally)
-  const controller = abortController ?? new AbortController();
+  // cutoff より前の最新要約までを含めた範囲を要約対象にする(core の再圧縮と同じ扱い)
+  const previousSummaryIndex =
+    findLatestSummaryIndex(chatHistory.slice(0, cutoffIndex)) ?? -1;
+  const previousSummary =
+    previousSummaryIndex >= 0
+      ? chatHistory[previousSummaryIndex].conversationSummary
+      : undefined;
 
-  let compactionContent = "";
-  const streamCallbacks: StreamCallbacks = {
-    onContent: (content: string) => {
-      compactionContent += content;
-      callbacks?.onStreamContent?.(content);
-    },
-    onContentComplete: () => {
-      callbacks?.onStreamComplete?.();
-    },
-  };
-
-  try {
-    await streamChatResponse(
-      historyForCompaction,
-      model,
-      llmApi,
-      controller,
-      streamCallbacks,
-      true,
-    );
-
-    // Create the compacted history with a special marker
-    const systemMessage = chatHistory.find(
-      (item) => item.message.role === "system",
-    );
-    const compactionMessage: ChatHistoryItem = {
+  const rangeItems: ChatHistoryItem[] = [];
+  if (previousSummary?.trim()) {
+    rangeItems.push({
       message: {
-        role: "assistant",
-        content: compactionContent,
+        role: "user",
+        content: formatConversationSummaryMessage(previousSummary),
       },
       contextItems: [],
-      conversationSummary: compactionContent,
-    };
+    });
+  }
+  // system 項目は会話ではなく送信時に別建てで付与されるため、要約依頼へ含めない
+  rangeItems.push(
+    ...chatHistory
+      .slice(previousSummaryIndex + 1, cutoffIndex + 1)
+      .filter((item) => item.message?.role !== "system"),
+  );
 
-    const compactedHistory: ChatHistoryItem[] = systemMessage
-      ? [systemMessage, compactionMessage]
-      : [compactionMessage];
+  const requestItems = fitCompactionRequest(
+    [
+      ...rangeItems,
+      {
+        message: { role: "user", content: COMPACTION_USER_PROMPT },
+        contextItems: [],
+      },
+    ],
+    model,
+  );
 
-    return {
-      compactedHistory,
-      compactionContent,
-      compactionIndex: systemMessage ? 1 : 0,
-    };
+  const controller = abortController ?? new AbortController();
+  let summary: string;
+  try {
+    const result = await processStreamingResponse({
+      chatHistory: requestItems,
+      model,
+      llmApi,
+      abortController: controller,
+      // 要約本文を会話へ混入させないため、stream 内容は callbacks でのみ扱う
+      callbacks: callbacks?.onStreamContent
+        ? { onContent: callbacks.onStreamContent }
+        : undefined,
+      isHeadless: true,
+      tools: undefined,
+      systemMessage: COMPACTION_SYSTEM_PROMPT,
+    });
+    summary = result.content ?? "";
   } catch (error) {
     logger.error("Compaction failed", error);
     callbacks?.onError?.(error as Error);
     throw error;
   }
+
+  if (controller.signal.aborted) {
+    throw new Error("圧縮が中断されました");
+  }
+  if (!summary.trim()) {
+    throw new Error("要約を生成できませんでした");
+  }
+
+  const history = [...chatHistory];
+  history[cutoffIndex] = {
+    ...history[cutoffIndex],
+    conversationSummary: summary,
+  };
+
+  return { history, compactionIndex: cutoffIndex, summary };
 }
 
 /**
- * Finds the compaction index in a chat history
- * @param chatHistory The chat history to search
- * @returns The index of the compaction message, or null if not found
+ * chat history を末尾まで保持したまま圧縮する手動コマンド(/compact 等)用の cutoff を返す
  */
-export function findCompactionIndex(
+export function selectManualCutoffIndex(
   chatHistory: ChatHistoryItem[],
-): number | null {
-  const compactedIndex = chatHistory.findIndex(
-    (item) => item.conversationSummary !== undefined,
-  );
-  return compactedIndex === -1 ? null : compactedIndex;
+): number {
+  return selectManualCompactionCutoffIndex(chatHistory);
 }
 
-/**
- * Gets the history to send to the LLM, taking compaction into account
- * @param fullHistory The complete chat history
- * @param compactionIndex The index of the compaction message, if any
- * @returns The history to send to the LLM
- */
 /**
  * Prunes chat history by removing messages from the end while ensuring
  * the history ends with either an assistant message or a tool result message
@@ -221,24 +260,6 @@ export function pruneLastMessage(
   return chatHistory.slice(0, -1);
 }
 
-export function getHistoryForLLM(
-  fullHistory: ChatHistoryItem[],
-  compactionIndex: number | null,
-): ChatHistoryItem[] {
-  if (compactionIndex === null || compactionIndex >= fullHistory.length) {
-    return fullHistory;
-  }
-
-  // Include system message (if at index 0) and everything from compaction index forward
-  const systemMessage =
-    fullHistory[0]?.message?.role === "system" ? fullHistory[0] : null;
-  const messagesFromCompaction = fullHistory.slice(compactionIndex);
-
-  return systemMessage && compactionIndex > 0
-    ? [systemMessage, ...messagesFromCompaction]
-    : messagesFromCompaction;
-}
-
 /**
  * Parameters for auto-compaction check
  */
@@ -249,11 +270,6 @@ export interface AutoCompactParams {
   tools?: ChatCompletionTool[];
 }
 
-/**
- * Get a descriptive message for auto-compaction that shows the context limit
- * @param model The model configuration
- * @returns A descriptive message explaining why compaction is needed
- */
 export const AUTO_COMPACT_MARKERS = [
   "Auto-compacting",
   "Approaching",
@@ -261,6 +277,11 @@ export const AUTO_COMPACT_MARKERS = [
   "接近中",
 ];
 
+/**
+ * Get a descriptive message for auto-compaction that shows the context limit
+ * @param model The model configuration
+ * @returns A descriptive message explaining why compaction is needed
+ */
 export function getAutoCompactMessage(model: ModelConfig): string {
   const limit = getModelContextLimit(model);
   const limitLabel = `${(limit / 1000).toFixed(0)}K`;
@@ -271,58 +292,54 @@ export function getAutoCompactMessage(model: ModelConfig): string {
 }
 
 /**
- * Check if the chat history exceeds the auto-compact threshold.
- * Accounts for system message and tool definitions in the calculation.
- * @param params Object containing chatHistory, model, optional systemMessage, and optional tools
- * @returns Whether auto-compacting should be triggered
+ * 自動圧縮を発動すべきかを GUI と同じ閾値で判定する。
+ * 基準は「実際に送られる履歴ビュー」(cutoff 以降 + 復元された要約)で、
+ * 利用可能トークン(contextLength - 安全バッファ - 出力予約)の
+ * AUTO_COMPACT_THRESHOLD 比率以上の使用率で発動する。
  */
 export function shouldAutoCompact(params: AutoCompactParams): boolean {
   const { chatHistory, model, systemMessage, tools } = params;
 
+  const llmHistory = getLlmHistory(chatHistory);
   const inputTokens = countTotalInputTokens({
-    chatHistory,
+    chatHistory: llmHistory,
     systemMessage,
     tools,
     model,
   });
   const contextLimit = getModelContextLimit(model);
-  const maxTokens = getModelMaxTokens(model);
+  const availableTokens = availableTokensForCompaction(contextLimit);
+  const threshold = AUTO_COMPACT_THRESHOLD * availableTokens;
 
-  // Additional buffer matching the auto-compaction threshold formula
-  const ratioCompactionBuffer = Math.ceil(
-    (1 - AUTO_COMPACT_BUFFER_RATIO) * (contextLimit - maxTokens),
-  );
-  const safeCompactionBuffer = Math.max(maxTokens, ratioCompactionBuffer);
-  const compactionBuffer = Math.min(
-    safeCompactionBuffer,
-    AUTO_COMPACT_BUFFER_CAP,
-  );
-
-  const compactionThreshold = contextLimit - maxTokens - compactionBuffer;
-
-  // Ensure we have positive space available for input
-  if (compactionThreshold <= 0) {
+  if (threshold <= 0) {
     throw new Error(
-      `max_tokens is larger than context_length, which should not be possible. Please check your configuration.`,
+      `context_length が出力予約と安全バッファを下回っています。モデル設定 (context_length / max_tokens) を確認してください`,
     );
   }
 
-  const toolTokens = tools ? countToolDefinitionTokens(tools) : 0;
-  const systemTokens = systemMessage ? encode(systemMessage).length : 0;
-  const shouldCompact = inputTokens >= compactionThreshold;
+  const shouldCompact = inputTokens >= threshold;
 
   logger.debug("Context usage check", {
     inputTokens,
-    historyTokens: countChatHistoryTokens(chatHistory, model),
-    systemTokens,
-    toolTokens,
     contextLimit,
-    maxTokens,
-    reservedForOutput: maxTokens,
-    compactionBuffer,
-    compactionThreshold,
+    availableTokens,
+    threshold,
+    contextUsage: inputTokens / availableTokens,
     shouldCompact,
   });
 
   return shouldCompact;
+}
+
+/**
+ * 自動圧縮を発動する場合の cutoff index を返す(-1 はスキップ意思表示)
+ */
+export function selectAutoCompactionCutoffIndex(
+  chatHistory: ChatHistoryItem[],
+  model: ModelConfig,
+): number {
+  return selectCompactionCutoffIndex({
+    history: chatHistory,
+    contextLength: getModelContextLimit(model),
+  });
 }

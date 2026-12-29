@@ -9,7 +9,7 @@ import type {
   ChatCompletionTool,
 } from "openai/resources.mjs";
 
-import { pruneLastMessage } from "../compaction.js";
+import { getLlmHistory, pruneLastMessage } from "../compaction.js";
 import { t } from "../i18n.js";
 import { services } from "../services/index.js";
 import { applyChatCompletionToolOverrides } from "../tools/applyToolOverrides.js";
@@ -219,6 +219,9 @@ export async function processStreamingResponse(
   } = options;
 
   let chatHistory = options.chatHistory;
+
+  // 圧縮済み履歴は cutoff 以降 + 復元された要約のみを送る(gui の constructMessages と同じ規則)
+  chatHistory = getLlmHistory(chatHistory);
 
   // Safety buffer to account for tokenization estimation errors
   const SAFETY_BUFFER = 100;
@@ -462,6 +465,7 @@ export async function streamChatResponse(
       callbacks,
       systemMessage,
       tools,
+      abortController,
     });
     chatHistory = preCompactionResult.chatHistory;
     if (preCompactionResult.wasCompacted) {
@@ -529,6 +533,7 @@ export async function streamChatResponse(
         callbacks,
         systemMessage,
         tools,
+        abortController,
       },
     );
     chatHistory = postToolResult.chatHistory;
@@ -548,6 +553,7 @@ export async function streamChatResponse(
         callbacks,
         systemMessage,
         tools,
+        abortController,
       },
     );
     chatHistory = compactionResult.chatHistory;

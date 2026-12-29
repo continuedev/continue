@@ -6,12 +6,12 @@ import type {
   PromptLog,
   Session,
 } from "core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import {
   AUTO_COMPACT_THRESHOLD,
   selectCompactionCutoffIndex,
-} from "../../util/compactionCutoff";
+} from "core/util/compactionCutoff";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { createMockStore, getEmptyRootState } from "../../util/test/mockStore";
 import type { RootState } from "../store";
 import { cancelStream } from "./cancelStream";

@@ -248,7 +248,6 @@ interface ExecuteStreamingOptions {
   llmApi: any;
   controller: AbortController;
   streamCallbacks: any;
-  currentCompactionIndex: number | null;
 }
 
 /**
@@ -260,39 +259,20 @@ export async function executeStreaming({
   llmApi,
   controller,
   streamCallbacks,
-  currentCompactionIndex,
 }: ExecuteStreamingOptions): Promise<void> {
-  const { getHistoryForLLM } = await import("../../compaction.js");
   const { streamChatResponse } =
     await import("../../stream/streamChatResponse.js");
 
   if (model && llmApi) {
-    if (
-      currentCompactionIndex !== null &&
-      currentCompactionIndex !== undefined
-    ) {
-      const historyForLLM = getHistoryForLLM(
-        chatHistory,
-        currentCompactionIndex,
-      );
+    // 圧縮済みの履歴選択(cutoff 以降 + 復元された要約)は streamChatResponse 側で適用する
+    await streamChatResponse(
+      chatHistory,
+      model,
+      llmApi,
+      controller,
+      streamCallbacks,
+    );
 
-      await streamChatResponse(
-        historyForLLM,
-        model,
-        llmApi,
-        controller,
-        streamCallbacks,
-      );
-
-      // Service-driven streaming; history updates occur via ChatHistoryService
-    } else {
-      await streamChatResponse(
-        chatHistory,
-        model,
-        llmApi,
-        controller,
-        streamCallbacks,
-      );
-    }
+    // Service-driven streaming; history updates occur via ChatHistoryService
   }
 }

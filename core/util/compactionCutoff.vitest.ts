@@ -1,11 +1,13 @@
-// File name: compactionCutoff.test.ts
+// File name: compactionCutoff.vitest.ts
 // © 2026 Schwarzemona All rights reserved.
-import type { ChatHistoryItem, ContextItem, ToolCallState } from "core";
+import type { ChatHistoryItem, ContextItem, ToolCallState } from "../index.js";
 import { describe, expect, it } from "vitest";
 import {
   AUTO_COMPACT_THRESHOLD,
+  availableTokensForCompaction,
   selectCompactionCutoffIndex,
-} from "./compactionCutoff";
+  selectManualCompactionCutoffIndex,
+} from "./compactionCutoff.js";
 
 function uniqueWords(itemIndex: number, count: number): string {
   return Array.from(
@@ -255,5 +257,44 @@ describe("AUTO_COMPACT_THRESHOLD", () => {
   it("手動 UI の表示閾値(0.6)より高い", () => {
     expect(AUTO_COMPACT_THRESHOLD).toBeGreaterThan(0.6);
     expect(AUTO_COMPACT_THRESHOLD).toBeLessThan(1);
+  });
+});
+
+describe("availableTokensForCompaction", () => {
+  it("安全バッファと出力予約を差し引いた利用可能トークンを返す", () => {
+    // 128000 * 0.02 = 2560 > 1000 なので安全バッファは上限 1000
+    expect(availableTokensForCompaction(128_000)).toBe(128_000 - 1000 - 1000);
+  });
+
+  it("小さな contextLength では安全バッファが比率側で決まる", () => {
+    // 2000 * 0.02 = 40
+    expect(availableTokensForCompaction(2000)).toBe(2000 - 40 - 1000);
+  });
+});
+
+describe("selectManualCompactionCutoffIndex", () => {
+  it("末尾 1 項目を残す最後の選択可能境界を返す", () => {
+    const history = makeLongHistory(4, 10);
+    expect(selectManualCompactionCutoffIndex(history)).toBe(2);
+  });
+
+  it("直後が tool result の境界は避け、さらに前へ戻る", () => {
+    const history = makeLongHistory(4, 10);
+    history[3] = {
+      ...history[3],
+      message: {
+        id: "tool-3",
+        role: "tool",
+        content: "tool output",
+        toolCallId: "tc-2",
+      } as any,
+    };
+    const cutoff = selectManualCompactionCutoffIndex(history);
+    expect(cutoff).toBe(1);
+    expect(history[cutoff + 1]?.message.role).not.toBe("tool");
+  });
+
+  it("選択可能な境界がなければ -1 を返す", () => {
+    expect(selectManualCompactionCutoffIndex([makeItem(0, 10)])).toBe(-1);
   });
 });

@@ -131,6 +131,13 @@ export function addCommonOptions(command: Command): Command {
       [] as string[],
     )
     .option(
+      "--no-auto-compact",
+      t(
+        "Disable automatic conversation compaction near the context limit",
+        "コンテキスト上限付近での会話の自動圧縮を無効化する",
+      ),
+    )
+    .option(
       "--agent <slug>",
       t(
         "Load agent file from the hub (slug in format 'owner/package')",
@@ -160,6 +167,7 @@ export function mergeParentOptions(parentCommand: Command, options: any): any {
     "ask",
     "exclude",
     "agent",
+    "autoCompact",
   ];
 
   for (const optName of inheritableOptions) {

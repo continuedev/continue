@@ -1,8 +1,10 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import {
   convertLegacyModeFlags,
   buildPermissionOverrides,
   processCommandFlags,
 } from "./flagProcessor.js";
+import { isAutoCompactionEnabled } from "../util/autoCompactionFlag.js";
 
 describe("convertLegacyModeFlags", () => {
   test("should return 'plan' when readonly is true", () => {
@@ -78,6 +80,7 @@ describe("processCommandFlags", () => {
 
     expect(result).toEqual({
       mode: "plan",
+      autoCompactEnabled: true,
       permissionOverrides: {
         allow: ["readFile"],
         ask: undefined,
@@ -95,6 +98,7 @@ describe("processCommandFlags", () => {
 
     expect(result).toEqual({
       mode: "auto",
+      autoCompactEnabled: true,
       permissionOverrides: {
         allow: undefined,
         ask: ["writeFile"],
@@ -111,6 +115,7 @@ describe("processCommandFlags", () => {
 
     expect(result).toEqual({
       mode: undefined,
+      autoCompactEnabled: true,
       permissionOverrides: {
         allow: ["readFile", "searchCode"],
         ask: undefined,
@@ -134,6 +139,7 @@ describe("processCommandFlags", () => {
 
     expect(result).toEqual({
       mode: undefined,
+      autoCompactEnabled: true,
       permissionOverrides: {
         allow: undefined,
         ask: undefined,
@@ -141,5 +147,18 @@ describe("processCommandFlags", () => {
         mode: undefined,
       },
     });
+  });
+
+  test("should disable auto compaction for --no-auto-compact", () => {
+    const result = processCommandFlags({ autoCompact: false });
+
+    expect(result.autoCompactEnabled).toBe(false);
+    // 処理直後は実行時フラグも無効化されている
+    expect(isAutoCompactionEnabled()).toBe(false);
+  });
+
+  test("should keep auto compaction enabled by default", () => {
+    expect(processCommandFlags({}).autoCompactEnabled).toBe(true);
+    expect(isAutoCompactionEnabled()).toBe(true);
   });
 });

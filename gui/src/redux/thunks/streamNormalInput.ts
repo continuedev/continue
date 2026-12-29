@@ -38,7 +38,7 @@ import { SystemMessageToolCodeblocksFramework } from "core/tools/systemMessageTo
 import {
   AUTO_COMPACT_THRESHOLD,
   selectCompactionCutoffIndex,
-} from "../../util/compactionCutoff";
+} from "core/util/compactionCutoff";
 import {
   selectCurrentToolCalls,
   selectPendingToolCalls,

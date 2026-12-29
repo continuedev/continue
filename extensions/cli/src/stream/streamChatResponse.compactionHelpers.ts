@@ -1,8 +1,10 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem } from "core/index.js";
 import type { ChatCompletionTool } from "openai/resources/chat/completions.mjs";
 
+import { getLlmHistory } from "../compaction.js";
 import { services } from "../services/index.js";
 import { ToolCall } from "../tools/index.js";
 import { logger } from "../util/logger.js";
@@ -19,6 +21,8 @@ export interface CompactionHelperOptions {
   callbacks?: StreamCallbacks;
   systemMessage: string;
   tools?: ChatCompletionTool[];
+  /** 要約生成を会話の中断に連動させるための controller */
+  abortController?: AbortController;
 }
 
 /**
@@ -36,6 +40,7 @@ export async function handlePreApiCompaction(
     callbacks,
     systemMessage,
     tools,
+    abortController,
   } = options;
 
   if (isCompacting) {
@@ -51,6 +56,7 @@ export async function handlePreApiCompaction(
       },
       systemMessage,
       tools,
+      abortController,
     });
 
   if (wasCompacted) {
@@ -77,8 +83,15 @@ export async function handlePostToolValidation(
   chatHistory: ChatHistoryItem[],
   options: CompactionHelperOptions,
 ): Promise<{ chatHistory: ChatHistoryItem[]; wasCompacted: boolean }> {
-  const { model, llmApi, isHeadless, callbacks, systemMessage, tools } =
-    options;
+  const {
+    model,
+    llmApi,
+    isHeadless,
+    callbacks,
+    systemMessage,
+    tools,
+    abortController,
+  } = options;
 
   if (toolCalls.length === 0) {
     return { chatHistory, wasCompacted: false };
@@ -94,8 +107,9 @@ export async function handlePostToolValidation(
   }
 
   const SAFETY_BUFFER = 100;
+  // 実際の送信品数は cutoff 以降 + 復元された要約なので、判定も同じビューで行う
   const postToolValidation = validateContextLength({
-    chatHistory,
+    chatHistory: getLlmHistory(chatHistory),
     model,
     safetyBuffer: SAFETY_BUFFER,
     systemMessage,
@@ -119,6 +133,7 @@ export async function handlePostToolValidation(
         },
         systemMessage,
         tools,
+        abortController,
       });
 
     if (wasCompacted) {
@@ -133,7 +148,7 @@ export async function handlePostToolValidation(
 
       // Verify compaction brought us under the limit
       const postCompactionValidation = validateContextLength({
-        chatHistory,
+        chatHistory: getLlmHistory(chatHistory),
         model,
         safetyBuffer: SAFETY_BUFFER,
         systemMessage,
@@ -141,45 +156,49 @@ export async function handlePostToolValidation(
       });
 
       if (!postCompactionValidation.isValid) {
-        logger.error(
-          "Compaction failed to bring context under limit, stopping execution",
+        // 圧縮でも収まらない場合は送信側の prune とエラーに委ねる
+        logger.warn(
+          "Compaction did not bring context under limit, relying on send-time pruning",
           {
             inputTokens: postCompactionValidation.inputTokens,
             contextLimit: postCompactionValidation.contextLimit,
           },
         );
-        throw new Error(
-          `Context limit exceeded even after compaction: ${postCompactionValidation.error}`,
-        );
+      } else {
+        logger.info("Successfully compacted after tool overflow", {
+          inputTokens: postCompactionValidation.inputTokens,
+          contextLimit: postCompactionValidation.contextLimit,
+        });
       }
-
-      logger.info("Successfully compacted after tool overflow", {
-        inputTokens: postCompactionValidation.inputTokens,
-        contextLimit: postCompactionValidation.contextLimit,
-      });
       return { chatHistory, wasCompacted: true };
-    } else {
-      // Compaction failed, cannot continue
-      logger.error("Failed to compact history after tool execution overflow");
-      throw new Error(
-        "Context limit exceeded and compaction failed. Unable to continue.",
-      );
     }
+
+    // 圧縮がスキップ・失敗しても送信側の validate がエラーを出すためここでは停止しない
+    logger.warn(
+      "Context overflow after tool execution but compaction was skipped or failed",
+    );
   }
 
   return { chatHistory, wasCompacted: false };
 }
 
 /**
- * Handle normal auto-compaction check at 80% threshold
+ * Handle normal auto-compaction check (GUI と同じ利用可能トークン比率の閾値)
  */
 export async function handleNormalAutoCompaction(
   chatHistory: ChatHistoryItem[],
   shouldContinue: boolean,
   options: CompactionHelperOptions,
 ): Promise<{ chatHistory: ChatHistoryItem[]; wasCompacted: boolean }> {
-  const { model, llmApi, isHeadless, callbacks, systemMessage, tools } =
-    options;
+  const {
+    model,
+    llmApi,
+    isHeadless,
+    callbacks,
+    systemMessage,
+    tools,
+    abortController,
+  } = options;
 
   if (!shouldContinue) {
     return { chatHistory, wasCompacted: false };
@@ -202,6 +221,7 @@ export async function handleNormalAutoCompaction(
       },
       systemMessage,
       tools,
+      abortController,
     });
 
   if (wasCompacted) {

@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * Base interface for command options that are shared across multiple commands
  * Uses command-line flag names for direct compatibility
@@ -23,6 +24,8 @@ export interface BaseCommandOptions {
   exclude?: string[];
   /** Agent file slug from the hub (--agent) */
   agent?: string;
+  /** 会話の自動圧縮を有効にする (--no-auto-compact で false) */
+  autoCompact?: boolean;
   /** Enable beta UploadArtifact tool */
   betaUploadArtifactTool?: boolean;
   /** Enable beta Subagent tool */

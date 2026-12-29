@@ -2,18 +2,21 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem } from "core/index.js";
+import { COMPACTION_USER_PROMPT } from "core/util/conversationCompaction.js";
 import { convertToUnifiedHistory } from "core/util/messageConversion.js";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   compactChatHistory,
   findCompactionIndex,
-  getHistoryForLLM,
+  getLlmHistory,
+  selectManualCutoffIndex,
 } from "./compaction.js";
-import { streamChatResponse } from "./stream/streamChatResponse.js";
+import { processStreamingResponse } from "./stream/streamChatResponse.js";
 
-// Mock the streamChatResponse function
+// 要約生成は processStreamingResponse を経由するため、ここだけを mock する
 vi.mock("./stream/streamChatResponse.js", () => ({
+  processStreamingResponse: vi.fn(),
   streamChatResponse: vi.fn(),
 }));
 
@@ -22,15 +25,34 @@ describe("compaction", () => {
     name: "test-model",
     provider: "test",
     model: "test-model",
-  };
-
-  const _claudeModel: ModelConfig = {
-    name: "claude-3-5-sonnet",
-    provider: "anthropic",
-    model: "claude-3-5-sonnet-20241022",
+    defaultCompletionOptions: {
+      maxTokens: 1000,
+      contextLength: 4000,
+    },
   };
 
   const mockLlmApi = {} as BaseLlmApi;
+
+  /** 要約ストリームの mock。返された requestItems は captured で参照できる */
+  function mockSummaryStream(
+    summary: string,
+    captured?: { items: ChatHistoryItem[] },
+  ) {
+    const mock = vi.mocked(processStreamingResponse);
+    mock.mockImplementation(async ({ chatHistory, callbacks }) => {
+      if (captured) {
+        captured.items = [...chatHistory];
+      }
+      callbacks?.onContent?.(summary);
+      return {
+        content: summary,
+        finalContent: summary,
+        toolCalls: [],
+        shouldContinue: false,
+      };
+    });
+    return mock;
+  }
 
   describe("findCompactionIndex", () => {
     it("should find compaction marker in chat history", () => {
@@ -38,18 +60,12 @@ describe("compaction", () => {
         { role: "system", content: "System message" },
         { role: "user", content: "Hello" },
         { role: "assistant", content: "Hi there" },
-        {
-          role: "assistant",
-          content: `\nThis is a summary`,
-        },
+        { role: "assistant", content: "Summary holder" },
         { role: "user", content: "Another message" },
       ]);
-
-      // Add conversationSummary to mark this as a compaction message
       history[3].conversationSummary = "This is a summary";
 
-      const index = findCompactionIndex(history);
-      expect(index).toBe(3);
+      expect(findCompactionIndex(history)).toBe(3);
     });
 
     it("should return null if no compaction marker found", () => {
@@ -59,359 +75,160 @@ describe("compaction", () => {
         { role: "assistant", content: "Hi there" },
       ]);
 
-      const index = findCompactionIndex(history);
-      expect(index).toBeNull();
+      expect(findCompactionIndex(history)).toBeNull();
     });
 
-    it("should return first compaction marker when multiple exist", () => {
+    it("should return the latest compaction marker when multiple exist", () => {
       const history = convertToUnifiedHistory([
         { role: "system", content: "System message" },
-        { role: "assistant", content: `\nFirst summary` },
+        { role: "assistant", content: "First summary" },
         { role: "user", content: "Hello" },
-        { role: "assistant", content: `\nSecond summary` },
+        { role: "assistant", content: "Second summary" },
       ]);
-
-      // Add conversationSummary to mark these as compaction messages
       history[1].conversationSummary = "First summary";
       history[3].conversationSummary = "Second summary";
 
-      const index = findCompactionIndex(history);
-      expect(index).toBe(1);
+      // cutoff 以降のみが採用されるため、基準は常に最新の要約保持項目
+      expect(findCompactionIndex(history)).toBe(3);
     });
 
     it("should return null for empty chat history", () => {
-      const history = convertToUnifiedHistory([]);
-      const index = findCompactionIndex(history);
-      expect(index).toBeNull();
+      expect(findCompactionIndex(convertToUnifiedHistory([]))).toBeNull();
     });
 
-    it("should not match marker in middle of content", () => {
+    it("should only match items with conversationSummary", () => {
       const history = convertToUnifiedHistory([
-        { role: "system", content: "System message" },
-        {
-          role: "assistant",
-          content: `Some text  in the middle`,
-        },
-        { role: "user", content: "Hello" },
+        { role: "system", content: "System compaction?" },
+        { role: "user", content: "User compaction?" },
+        { role: "assistant", content: "Real compaction" },
       ]);
-
-      // Don't add conversationSummary - this should not be found
-      const index = findCompactionIndex(history);
-      expect(index).toBeNull();
-    });
-
-    it("should handle non-string content", () => {
-      // Create history items manually since convertToUnifiedHistory will throw on invalid content
-      const history: ChatHistoryItem[] = [
-        {
-          message: { role: "system", content: "System message" },
-          contextItems: [],
-        },
-        {
-          message: { role: "assistant", content: null as any },
-          contextItems: [],
-        },
-        {
-          message: { role: "assistant", content: undefined as any },
-          contextItems: [],
-        },
-        {
-          message: {
-            role: "assistant",
-            content: `\\nValid compaction`,
-          },
-          contextItems: [],
-          conversationSummary: "Valid compaction",
-        },
-      ];
-
-      const index = findCompactionIndex(history);
-      expect(index).toBe(3);
-    });
-
-    it("should only match messages with conversationSummary", () => {
-      const history = convertToUnifiedHistory([
-        { role: "system", content: `\nSystem compaction?` },
-        { role: "user", content: `\nUser compaction?` },
-        { role: "assistant", content: `\nReal compaction` },
-      ]);
-
-      // Only add conversationSummary to the assistant message
       history[2].conversationSummary = "Real compaction";
 
-      const index = findCompactionIndex(history);
-      expect(index).toBe(2);
-    });
-  });
-
-  describe("getHistoryForLLM", () => {
-    it("should return full history when no compaction index", () => {
-      const history = convertToUnifiedHistory([
-        { role: "system", content: "System message" },
-        { role: "user", content: "Hello" },
-        { role: "assistant", content: "Hi there" },
-      ]);
-
-      const result = getHistoryForLLM(history, null);
-      expect(result).toEqual(history);
-    });
-
-    it("should return compacted history with system message", () => {
-      const history = convertToUnifiedHistory([
-        { role: "system", content: "System message" },
-        { role: "user", content: "Hello" },
-        { role: "assistant", content: "Hi there" },
-        {
-          role: "assistant",
-          content: `\nThis is a summary`,
-        },
-        { role: "user", content: "Another message" },
-      ]);
-
-      const result = getHistoryForLLM(history, 3);
-      expect(result).toEqual([
-        {
-          message: { role: "system", content: "System message" },
-          contextItems: [],
-        },
-        {
-          message: {
-            role: "assistant",
-            content: `\nThis is a summary`,
-          },
-          contextItems: [],
-        },
-        {
-          message: { role: "user", content: "Another message" },
-          contextItems: [],
-        },
-      ]);
-    });
-
-    it("should return compacted history without system message when compaction is at index 0", () => {
-      const history = convertToUnifiedHistory([
-        {
-          role: "assistant",
-          content: `\nThis is a summary`,
-        },
-        { role: "user", content: "Another message" },
-      ]);
-
-      const result = getHistoryForLLM(history, 0);
-      expect(result).toEqual(history);
-    });
-
-    it("should return full history when compactionIndex is out of bounds", () => {
-      const history = convertToUnifiedHistory([
-        { role: "system", content: "System message" },
-        { role: "user", content: "Hello" },
-      ]);
-
-      const result = getHistoryForLLM(history, 10);
-      expect(result).toEqual(history);
-    });
-
-    it("should handle negative compactionIndex", () => {
-      const history = convertToUnifiedHistory([
-        { role: "system", content: "System message" },
-        { role: "user", content: "Hello" },
-      ]);
-
-      const result = getHistoryForLLM(history, -1);
-      // Negative index with slice means "from the end", so -1 gives us only the last message
-      // Since compactionIndex is not > 0, system message is not included
-      expect(result).toEqual([
-        {
-          message: { role: "user", content: "Hello" },
-          contextItems: [],
-        },
-      ]);
-    });
-
-    it("should handle empty history", () => {
-      const history = convertToUnifiedHistory([]);
-      const result = getHistoryForLLM(history, 0);
-      expect(result).toEqual([]);
-    });
-
-    it("should handle history with only system message", () => {
-      const history = convertToUnifiedHistory([
-        { role: "system", content: "System message" },
-      ]);
-
-      const result = getHistoryForLLM(history, 0);
-      expect(result).toEqual(history);
-    });
-
-    it("should handle history without system message but with compaction", () => {
-      const history = convertToUnifiedHistory([
-        { role: "user", content: "First message" },
-        { role: "assistant", content: `\nSummary` },
-        { role: "user", content: "New message" },
-      ]);
-
-      const result = getHistoryForLLM(history, 1);
-      expect(result).toEqual([
-        {
-          message: {
-            role: "assistant",
-            content: `\nSummary`,
-          },
-          contextItems: [],
-        },
-        {
-          message: { role: "user", content: "New message" },
-          contextItems: [],
-        },
-      ]);
-    });
-
-    it("should include system message when first message is not system", () => {
-      const history = convertToUnifiedHistory([
-        { role: "user", content: "First user message" },
-        { role: "system", content: "System message in wrong position" },
-        { role: "assistant", content: `\nSummary` },
-        { role: "user", content: "New message" },
-      ]);
-
-      // Since system message is not at index 0, it's not included
-      const result = getHistoryForLLM(history, 2);
-      expect(result).toEqual([
-        {
-          message: {
-            role: "assistant",
-            content: `\nSummary`,
-          },
-          contextItems: [],
-        },
-        {
-          message: { role: "user", content: "New message" },
-          contextItems: [],
-        },
-      ]);
-    });
-
-    it("should preserve message order from compaction point", () => {
-      const history = convertToUnifiedHistory([
-        { role: "system", content: "System" },
-        { role: "user", content: "Old 1" },
-        { role: "assistant", content: "Old 2" },
-        { role: "assistant", content: `\nSummary` },
-        { role: "user", content: "New 1" },
-        { role: "assistant", content: "New 2" },
-        { role: "user", content: "New 3" },
-      ]);
-
-      const result = getHistoryForLLM(history, 3);
-      expect(result).toEqual([
-        {
-          message: { role: "system", content: "System" },
-          contextItems: [],
-        },
-        {
-          message: {
-            role: "assistant",
-            content: `\nSummary`,
-          },
-          contextItems: [],
-        },
-        {
-          message: { role: "user", content: "New 1" },
-          contextItems: [],
-        },
-        {
-          message: { role: "assistant", content: "New 2" },
-          contextItems: [],
-        },
-        {
-          message: { role: "user", content: "New 3" },
-          contextItems: [],
-        },
-      ]);
+      expect(findCompactionIndex(history)).toBe(2);
     });
   });
 
   describe("compactChatHistory", () => {
-    it("should compact chat history successfully", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-      const mockContent = "This is a summary of the conversation";
-
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.(mockContent);
-          callbacks?.onContentComplete?.(mockContent);
-          return mockContent;
-        },
-      );
+    it("should keep the whole history and attach the summary at the manual cutoff", async () => {
+      const summary = "This is a summary of the conversation";
+      mockSummaryStream(summary);
 
       const history = convertToUnifiedHistory([
         { role: "system", content: "System message" },
         { role: "user", content: "Hello" },
         { role: "assistant", content: "Hi there" },
+        { role: "user", content: "Another question" },
+        { role: "assistant", content: "Answer" },
       ]);
 
       const result = await compactChatHistory(history, mockModel, mockLlmApi);
 
-      expect(result.compactedHistory).toHaveLength(2);
-      expect(result.compactedHistory[0]).toEqual({
-        message: {
-          role: "system",
-          content: "System message",
-        },
-        contextItems: [],
-      });
-      expect(result.compactedHistory[1]).toEqual({
-        message: {
-          role: "assistant",
-          content: mockContent,
-        },
-        contextItems: [],
-        conversationSummary: mockContent,
-      });
-      expect(result.compactionIndex).toBe(1);
-      expect(result.compactionContent).toBe(mockContent);
+      // 履歴は削除しない (gui と同じ方式)
+      expect(result.history).toHaveLength(history.length);
+      for (let i = 0; i < history.length; i++) {
+        if (i !== result.compactionIndex) {
+          expect(result.history[i]).toEqual(history[i]);
+        }
+      }
+      expect(result.summary).toBe(summary);
+      expect(result.history[result.compactionIndex].conversationSummary).toBe(
+        summary,
+      );
+      // 手動圧縮の cutoff は「末尾 1 項目だけが残る」最後の選択位置
+      expect(result.compactionIndex).toBe(history.length - 2);
     });
 
-    it("should handle callbacks correctly", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-      const mockContent = "Summary content";
-      const onStreamContent = vi.fn();
-      const onStreamComplete = vi.fn();
+    it("should attach the summary at the given cutoff for auto compaction", async () => {
+      const summary = "Auto summary";
+      mockSummaryStream(summary);
 
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.("Summary ");
-          callbacks?.onContent?.("content");
-          callbacks?.onContentComplete?.(mockContent);
-          return mockContent;
-        },
+      const history = convertToUnifiedHistory([
+        { role: "system", content: "System message" },
+        { role: "user", content: "Old question" },
+        { role: "assistant", content: "Old answer" },
+        { role: "user", content: "Recent question" },
+        { role: "assistant", content: "Recent answer" },
+      ]);
+
+      const result = await compactChatHistory(history, mockModel, mockLlmApi, {
+        cutoffIndex: 2,
+      });
+
+      expect(result.compactionIndex).toBe(2);
+      expect(result.history[2].conversationSummary).toBe(summary);
+      // cutoff より後ろの履歴だけが次のコンテキストへ採用される (先頭の system は保持)
+      const llmHistory = getLlmHistory(result.history);
+      expect(llmHistory.map((item) => item.message.content)).toEqual([
+        "System message",
+        `${summary}\n\nこれまでの会話の要約です。`,
+        "Recent question",
+        "Recent answer",
+      ]);
+    });
+
+    it("should include the previous summary in the summarization range", async () => {
+      const summary = "Merged summary";
+      const captured: { items: ChatHistoryItem[] } = { items: [] };
+      mockSummaryStream(summary, captured);
+
+      const history = convertToUnifiedHistory([
+        { role: "system", content: "System message" },
+        { role: "assistant", content: "Old compaction holder" },
+        { role: "user", content: "Question after first compaction" },
+        { role: "assistant", content: "Answer" },
+      ]);
+      history[1].conversationSummary = "First summary text";
+
+      const result = await compactChatHistory(history, mockModel, mockLlmApi, {
+        cutoffIndex: 3,
+      });
+
+      // 以前の要約 (cutoff 前の最新 summary) も要約依頼へ含める (core と同じ扱い)
+      const firstRequestItem = captured.items[0];
+      expect(firstRequestItem.message.role).toBe("user");
+      expect(firstRequestItem.message.content).toContain("First summary text");
+      expect(firstRequestItem.message.content).toContain(
+        "これまでの会話の要約です。",
       );
+      expect(result.history[1].conversationSummary).toBe("First summary text");
+    });
+
+    it("should forward stream content and completion through callbacks", async () => {
+      const onStreamContent = vi.fn();
+      const mock = vi.mocked(processStreamingResponse);
+      mock.mockImplementation(async ({ callbacks }) => {
+        callbacks?.onContent?.("Summary ");
+        callbacks?.onContent?.("content");
+        return {
+          content: "Summary content",
+          finalContent: "Summary content",
+          toolCalls: [],
+          shouldContinue: false,
+        };
+      });
 
       const history = convertToUnifiedHistory([
         { role: "user", content: "Hello" },
+        { role: "assistant", content: "Hi" },
       ]);
 
-      await compactChatHistory(history, mockModel, mockLlmApi, {
-        callbacks: {
-          onStreamContent,
-          onStreamComplete,
-        },
+      const result = await compactChatHistory(history, mockModel, mockLlmApi, {
+        callbacks: { onStreamContent },
       });
 
       expect(onStreamContent).toHaveBeenCalledWith("Summary ");
       expect(onStreamContent).toHaveBeenCalledWith("content");
-      expect(onStreamComplete).toHaveBeenCalled();
+      expect(result.summary).toBe("Summary content");
     });
 
-    it("should handle errors correctly", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
+    it("should report and rethrow stream errors", async () => {
       const mockError = new Error("Stream failed");
       const onError = vi.fn();
-
-      mockStreamResponse.mockRejectedValue(mockError);
+      vi.mocked(processStreamingResponse).mockRejectedValue(mockError);
 
       const history = convertToUnifiedHistory([
         { role: "user", content: "Hello" },
+        { role: "assistant", content: "Hi" },
       ]);
 
       await expect(
@@ -419,71 +236,55 @@ describe("compaction", () => {
           callbacks: { onError },
         }),
       ).rejects.toThrow("Stream failed");
-
       expect(onError).toHaveBeenCalledWith(mockError);
     });
 
-    it("should handle history with only system message", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-      const mockContent = "Summary of system setup";
-
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.(mockContent);
-          callbacks?.onContentComplete?.(mockContent);
-          return mockContent;
-        },
-      );
-
-      const history = convertToUnifiedHistory([
-        { role: "system", content: "You are a helpful assistant" },
-      ]);
-
-      const result = await compactChatHistory(history, mockModel, mockLlmApi);
-
-      expect(result.compactedHistory).toHaveLength(2);
-      expect(result.compactedHistory[0].message).toEqual({
-        role: "system",
-        content: "You are a helpful assistant",
-      });
-      expect(result.compactedHistory[1].message.content).toContain(
-        "Summary of system setup",
-      );
-    });
-
-    it("should handle empty content from stream", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.("");
-          callbacks?.onContentComplete?.("");
-          return "";
+    it("should fail without touching history when the stream is aborted", async () => {
+      const abortController = new AbortController();
+      vi.mocked(processStreamingResponse).mockImplementation(
+        async ({ abortController: controller }) => {
+          controller.abort();
+          return {
+            content: "途中で止まった要約",
+            finalContent: "途中で止まった要約",
+            toolCalls: [],
+            shouldContinue: false,
+          };
         },
       );
 
       const history = convertToUnifiedHistory([
         { role: "user", content: "Hello" },
+        { role: "assistant", content: "Hi" },
       ]);
 
-      const result = await compactChatHistory(history, mockModel, mockLlmApi);
+      await expect(
+        compactChatHistory(history, mockModel, mockLlmApi, { abortController }),
+      ).rejects.toThrow("中断");
 
-      expect(result.compactionContent).toBe("");
-      expect(result.compactedHistory[0].message.content).toBe("");
+      // 中断時は summary を添付しない (次以降の送信で履歴が失われないようにする)
+      const summaryItem = history.find(
+        (item) => item.conversationSummary !== undefined,
+      );
+      expect(summaryItem).toBeUndefined();
     });
 
-    it("should correctly construct prompt for compaction", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-      let capturedHistory: ChatHistoryItem[] = [];
+    it("should fail when the model returns an empty summary", async () => {
+      mockSummaryStream("   ");
 
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          capturedHistory = [...history];
-          callbacks?.onContent?.("Summary");
-          callbacks?.onContentComplete?.("Summary");
-          return "Summary";
-        },
-      );
+      const history = convertToUnifiedHistory([
+        { role: "user", content: "Hello" },
+        { role: "assistant", content: "Hi" },
+      ]);
+
+      await expect(
+        compactChatHistory(history, mockModel, mockLlmApi),
+      ).rejects.toThrow("要約を生成できませんでした");
+    });
+
+    it("should send the compaction prompt as the last request item", async () => {
+      const captured: { items: ChatHistoryItem[] } = { items: [] };
+      mockSummaryStream("Summary", captured);
 
       const history = convertToUnifiedHistory([
         { role: "system", content: "System" },
@@ -493,297 +294,95 @@ describe("compaction", () => {
 
       await compactChatHistory(history, mockModel, mockLlmApi);
 
-      // Should have original history plus the compaction prompt
-      expect(capturedHistory).toHaveLength(4);
-      expect(capturedHistory[3].message).toEqual({
+      const lastItem = captured.items[captured.items.length - 1];
+      expect(lastItem.message).toEqual({
         role: "user",
-        content: expect.stringContaining("provide a concise summary"),
+        content: COMPACTION_USER_PROMPT,
       });
+      // 手動 cutoff (index 1) までの会話項目 (system は除く) + 要約依頼
+      expect(captured.items.map((item) => item.message.role)).toEqual([
+        "user",
+        "user",
+      ]);
+      // 要約生成の system プロンプトが設定されている
+      const request = vi.mocked(processStreamingResponse).mock.calls[0][0];
+      expect(request.systemMessage).toContain("Continueの要約機能");
+      expect(request.tools).toBeUndefined();
     });
 
-    it("should handle history with tool calls and mixed message types", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-      const mockContent = "Summary including tool usage";
+    it("should drop the oldest items when the request does not fit", async () => {
+      const captured: { items: ChatHistoryItem[] } = { items: [] };
+      mockSummaryStream("Summary", captured);
 
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.(mockContent);
-          callbacks?.onContentComplete?.(mockContent);
-          return mockContent;
-        },
-      );
-
+      // contextLength 4000 / maxTokens 1000 のため、要約依頼の予算は約 2900 token。
+      // 古い項目を落とさないと収まらない長さの履歴を用意する
+      const filler = (label: string) =>
+        `${label} ${"long filler text ".repeat(900)}`;
       const history = convertToUnifiedHistory([
-        { role: "system", content: "System" },
-        { role: "user", content: "Do something" },
-        { role: "assistant", content: "I'll help", tool_calls: [{} as any] },
-        { role: "tool", content: "Tool result", tool_call_id: "123" },
-        { role: "assistant", content: "Done" },
+        { role: "user", content: filler("Oldest") },
+        { role: "assistant", content: filler("Old answer") },
+        { role: "user", content: filler("Middle") },
+        { role: "assistant", content: filler("Newer answer") },
+        { role: "user", content: "Newest" },
       ]);
 
-      const result = await compactChatHistory(history, mockModel, mockLlmApi);
+      const result = await compactChatHistory(history, mockModel, mockLlmApi, {
+        cutoffIndex: 4,
+      });
 
-      expect(result.compactedHistory).toHaveLength(2);
-      expect(result.compactionContent).toBe(mockContent);
-    });
-
-    it("should handle very long chat histories", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.("Long summary");
-          callbacks?.onContentComplete?.("Long summary");
-          return "Long summary";
-        },
+      // 収まらない場合は古い項目から落とす (無限ループしない)
+      const conversationItems = captured.items.filter(
+        (item) =>
+          item.message.content !== COMPACTION_USER_PROMPT &&
+          item.message.role !== "system",
       );
-
-      // Create a very long history
-      const history = convertToUnifiedHistory([
-        { role: "system", content: "System" },
-      ]);
-
-      for (let i = 0; i < 100; i++) {
-        history.push({
-          message: { role: "user", content: `User message ${i}` },
-          contextItems: [],
-        });
-        history.push({
-          message: { role: "assistant", content: `Assistant response ${i}` },
-          contextItems: [],
-        });
-      }
-
-      const result = await compactChatHistory(history, mockModel, mockLlmApi);
-
-      expect(result.compactedHistory).toHaveLength(2); // System + compaction
-      expect(result.compactionIndex).toBe(1);
-    });
-
-    it("should handle history without system message", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-      const mockContent = "Summary without system";
-
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.(mockContent);
-          callbacks?.onContentComplete?.(mockContent);
-          return mockContent;
-        },
-      );
-
-      const history = convertToUnifiedHistory([
-        { role: "user", content: "Hello" },
-        { role: "assistant", content: "Hi" },
-      ]);
-
-      const result = await compactChatHistory(history, mockModel, mockLlmApi);
-
-      expect(result.compactedHistory).toHaveLength(1); // Only compaction
-      expect(result.compactedHistory[0].message.role).toBe("assistant");
-      expect(result.compactionIndex).toBe(0);
+      expect(conversationItems.length).toBeLessThan(history.length);
+      expect(
+        conversationItems.some((item) => item.message.content === "Newest"),
+      ).toBe(true);
+      // 履歴自体は全件保持されている
+      expect(result.history).toHaveLength(history.length);
+      expect(result.compactionIndex).toBe(4);
     });
   });
 
-  describe("property-based tests", () => {
-    it("getHistoryForLLM should always return a subset of the original history", () => {
-      const testCases: Array<{
-        history: ChatHistoryItem[];
-        compactionIndex: number | null;
-      }> = [
-        {
-          history: convertToUnifiedHistory([
-            { role: "system", content: "System" },
-            { role: "user", content: "User 1" },
-            { role: "assistant", content: "Assistant 1" },
-          ]),
-          compactionIndex: 1,
-        },
-        {
-          history: convertToUnifiedHistory([
-            { role: "user", content: "User 1" },
-            { role: "assistant", content: "Assistant 1" },
-            { role: "user", content: "User 2" },
-          ]),
-          compactionIndex: 2,
-        },
-        {
-          history: [],
-          compactionIndex: null,
-        },
-      ];
-
-      testCases.forEach(({ history, compactionIndex }) => {
-        const result = getHistoryForLLM(history, compactionIndex);
-
-        // Every message in result should exist in original history
-        result.forEach((msg) => {
-          expect(history).toContainEqual(msg);
-        });
-
-        // Result length should be <= original length
-        expect(result.length).toBeLessThanOrEqual(history.length);
-      });
-    });
-
-    it("getHistoryForLLM should always include system message if it exists at index 0", () => {
-      const _systemMessage: ChatHistoryItem = {
-        message: {
-          role: "system",
-          content: "System",
-        },
-        contextItems: [],
-      };
-      const testCases: Array<{
-        history: ChatHistoryItem[];
-        compactionIndex: number | null;
-      }> = [
-        {
-          history: convertToUnifiedHistory([
-            { role: "system", content: "System" },
-            { role: "user", content: "User 1" },
-            { role: "assistant", content: `\nSummary` },
-          ]),
-          compactionIndex: 2,
-        },
-        {
-          history: convertToUnifiedHistory([
-            { role: "system", content: "System" },
-            { role: "assistant", content: `\nSummary` },
-          ]),
-          compactionIndex: 1,
-        },
-      ];
-
-      testCases.forEach(({ history, compactionIndex }) => {
-        const result = getHistoryForLLM(history, compactionIndex);
-
-        if (
-          history[0]?.message?.role === "system" &&
-          compactionIndex !== null &&
-          compactionIndex > 0
-        ) {
-          expect(result[0]).toEqual(history[0]);
-        }
-      });
-    });
-
-    it("compaction should always reduce message count for non-trivial histories", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.("Summary");
-          callbacks?.onContentComplete?.("Summary");
-          return "Summary";
-        },
-      );
-
-      const testHistories: ChatHistoryItem[][] = [
-        convertToUnifiedHistory([
-          { role: "system", content: "System" },
-          { role: "user", content: "User 1" },
-          { role: "assistant", content: "Assistant 1" },
-          { role: "user", content: "User 2" },
-          { role: "assistant", content: "Assistant 2" },
-        ]),
-        convertToUnifiedHistory([
-          { role: "user", content: "User 1" },
-          { role: "assistant", content: "Assistant 1" },
-          { role: "user", content: "User 2" },
-        ]),
-      ];
-
-      for (const history of testHistories) {
-        const result = await compactChatHistory(history, mockModel, mockLlmApi);
-
-        // Compacted history should be shorter than original
-        // (system + compaction) or just compaction
-        expect(result.compactedHistory.length).toBeLessThanOrEqual(2);
-        expect(result.compactedHistory.length).toBeLessThan(history.length);
-      }
-    });
-  });
-
-  describe("invariant tests", () => {
-    it("compactionIndex should always point to a message with conversationSummary", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.("Summary content");
-          callbacks?.onContentComplete?.("Summary content");
-          return "Summary content";
-        },
-      );
-
-      const histories: ChatHistoryItem[][] = [
-        convertToUnifiedHistory([
-          { role: "system", content: "System" },
-          { role: "user", content: "Hello" },
-        ]),
-        convertToUnifiedHistory([
-          { role: "user", content: "Hello" },
-          { role: "assistant", content: "Hi" },
-        ]),
-        convertToUnifiedHistory([{ role: "system", content: "System" }]),
-      ];
-
-      for (const history of histories) {
-        const result = await compactChatHistory(history, mockModel, mockLlmApi);
-
-        // The message at compactionIndex should have a conversationSummary
-        const compactionMessage =
-          result.compactedHistory[result.compactionIndex];
-        expect(compactionMessage.message.role).toBe("assistant");
-        expect(compactionMessage.conversationSummary).toBeDefined();
-      }
-    });
-
-    it("system message should always be preserved in the same position", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.("Summary");
-          callbacks?.onContentComplete?.("Summary");
-          return "Summary";
-        },
-      );
-
+  describe("selectManualCutoffIndex", () => {
+    it("should keep the last conversational item", () => {
       const history = convertToUnifiedHistory([
-        { role: "system", content: "You are helpful" },
+        { role: "system", content: "System" },
         { role: "user", content: "Hello" },
         { role: "assistant", content: "Hi" },
       ]);
 
-      const result = await compactChatHistory(history, mockModel, mockLlmApi);
-
-      // System message should still be at index 0
-      expect(result.compactedHistory[0]).toEqual(history[0]);
+      // cutoff 項目自体はコンテキストへ採用されないため、末尾 1 項目が残る位置が cutoff
+      expect(selectManualCutoffIndex(history)).toBe(history.length - 2);
     });
 
-    it("findCompactionIndex should be consistent with compactChatHistory result", async () => {
-      const mockStreamResponse = vi.mocked(streamChatResponse);
-
-      mockStreamResponse.mockImplementation(
-        async (history, model, api, controller, callbacks) => {
-          callbacks?.onContent?.("Summary");
-          callbacks?.onContentComplete?.("Summary");
-          return "Summary";
-        },
-      );
-
-      const history = convertToUnifiedHistory([
+    it("should keep a tool call round trip inside the summarized range", () => {
+      const history: ChatHistoryItem[] = convertToUnifiedHistory([
+        { role: "system", content: "System" },
         { role: "user", content: "Hello" },
-        { role: "assistant", content: "Hi" },
+        {
+          role: "assistant",
+          content: "Calling a tool",
+          tool_calls: [{ id: "call_1" } as any],
+        },
+        { role: "user", content: "After the tool result" },
       ]);
 
-      const result = await compactChatHistory(history, mockModel, mockLlmApi);
+      const cutoff = selectManualCutoffIndex(history);
 
-      // findCompactionIndex should find the same index
-      const foundIndex = findCompactionIndex(result.compactedHistory);
-      expect(foundIndex).toBe(result.compactionIndex);
+      // tool 実行済みの項目を途中で割らず、末尾 1 項目だけを残す
+      expect(cutoff).toBe(history.length - 2);
+      expect((history[2].message as any).toolCalls).toBeDefined();
+    });
+
+    it("should report no target for empty or single item history", () => {
+      expect(selectManualCutoffIndex([])).toBe(-1);
+      const single = convertToUnifiedHistory([
+        { role: "user", content: "Hello" },
+      ]);
+      expect(selectManualCutoffIndex(single)).toBe(-1);
     });
   });
 });

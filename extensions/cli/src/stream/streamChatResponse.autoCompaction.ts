@@ -8,12 +8,14 @@ import React from "react";
 import {
   compactChatHistory,
   getAutoCompactMessage,
+  selectAutoCompactionCutoffIndex,
   shouldAutoCompact,
 } from "../compaction.js";
 import { t } from "../i18n.js";
 import { updateSessionHistory } from "../session.js";
 import { formatError } from "../util/formatError.js";
 import { logger } from "../util/logger.js";
+import { isAutoCompactionEnabled } from "../util/autoCompactionFlag.js";
 
 interface AutoCompactionCallbacks {
   // For streaming mode
@@ -34,6 +36,21 @@ interface AutoCompactionOptions {
   callbacks?: AutoCompactionCallbacks;
   systemMessage?: string;
   tools?: ChatCompletionTool[];
+  /** 要約生成を中断可能にするための controller (TUI の interrupt 連携) */
+  abortController?: AbortController;
+}
+
+interface AutoCompactionOutcome {
+  chatHistory: ChatHistoryItem[];
+  compactionIndex: number | null;
+  wasCompacted: boolean;
+}
+
+function unchanged(
+  chatHistory: ChatHistoryItem[],
+  compactionIndex: number | null = null,
+): AutoCompactionOutcome {
+  return { chatHistory, compactionIndex, wasCompacted: false };
 }
 
 /**
@@ -57,7 +74,7 @@ function notifyCompactionStart(
  * Handle successful compaction state updates
  */
 function handleCompactionSuccess(
-  result: any,
+  result: { history: ChatHistoryItem[]; compactionIndex: number },
   isHeadless: boolean,
   callbacks?: AutoCompactionCallbacks,
 ) {
@@ -70,23 +87,22 @@ function handleCompactionSuccess(
 
   if (callbacks?.onSystemMessage) {
     callbacks.onSystemMessage(successMessage);
-  } else if (
-    callbacks?.setMessages &&
-    callbacks?.setChatHistory &&
-    callbacks?.setCompactionIndex
-  ) {
-    callbacks.setChatHistory(result.compactedHistory);
+  } else if (callbacks?.setChatHistory && callbacks?.setCompactionIndex) {
+    // 履歴は保持され、cutoff 項目に要約が添付される(会話は削除されない)
+    callbacks.setChatHistory(result.history);
     callbacks.setCompactionIndex(result.compactionIndex);
-    callbacks.setMessages((prev: ChatHistoryItem[]) => [
-      ...prev,
-      {
-        message: {
-          role: "system",
-          content: successMessage,
+    if (callbacks.setMessages) {
+      callbacks.setMessages((prev: ChatHistoryItem[]) => [
+        ...prev,
+        {
+          message: {
+            role: "system",
+            content: successMessage,
+          },
+          contextItems: [],
         },
-        contextItems: [],
-      },
-    ]);
+      ]);
+    }
   }
 }
 
@@ -137,90 +153,74 @@ export async function handleAutoCompaction(
   model: ModelConfig,
   llmApi: BaseLlmApi,
   options: AutoCompactionOptions = {},
-): Promise<{
-  chatHistory: ChatHistoryItem[];
-  compactionIndex: number | null;
-  wasCompacted: boolean;
-}> {
+): Promise<AutoCompactionOutcome> {
   const {
     isHeadless = false,
     callbacks,
-    systemMessage: providedSystemMessage,
+    systemMessage,
     tools,
+    abortController,
   } = options;
+
+  if (!isAutoCompactionEnabled()) {
+    logger.debug("Auto-compaction is disabled (--no-auto-compact)");
+    return unchanged(chatHistory);
+  }
 
   if (
     !model ||
-    !shouldAutoCompact({
-      chatHistory,
-      model,
-      systemMessage: providedSystemMessage,
-      tools,
-    })
+    !shouldAutoCompact({ chatHistory, model, systemMessage, tools })
   ) {
-    return { chatHistory, compactionIndex: null, wasCompacted: false };
+    return unchanged(chatHistory);
+  }
+
+  // GUI と同じ cutoff 選定。圧縮対象や利得がない場合は発動しない
+  const cutoffIndex = selectAutoCompactionCutoffIndex(chatHistory, model);
+  if (cutoffIndex < 0) {
+    logger.debug("Auto-compaction skipped: no usable cutoff index");
+    return unchanged(chatHistory);
   }
 
   logger.info(
-    `Auto-compaction triggered${isHeadless ? " in headless mode" : ""}`,
+    `Auto-compaction triggered at index ${cutoffIndex}${isHeadless ? " in headless mode" : ""}`,
   );
 
   // Notify about compaction start
   notifyCompactionStart(getAutoCompactMessage(model), isHeadless, callbacks);
 
   try {
-    // Get system message to calculate its token count for compaction pruning
-    // Use provided message if available, otherwise fetch it (for backward compatibility)
-    const systemMessage =
-      providedSystemMessage ??
-      (async () => {
-        const { services } = await import("../services/index.js");
-        return services.systemMessage.getSystemMessage(
-          services.toolPermissions.getState().currentMode,
-        );
-      })();
-    const resolvedSystemMessage =
-      typeof systemMessage === "string" ? systemMessage : await systemMessage;
-
-    const { countChatHistoryItemTokens } = await import("../util/tokenizer.js");
-    const systemMessageTokens = countChatHistoryItemTokens(
-      {
-        message: {
-          role: "system",
-          content: resolvedSystemMessage,
-        },
-        contextItems: [],
-      },
-      model,
-    );
-
-    // Compact the history
     const result = await compactChatHistory(chatHistory, model, llmApi, {
+      cutoffIndex,
+      abortController,
       callbacks: isHeadless
         ? undefined
         : {
             onStreamContent: callbacks?.onContent,
             onStreamComplete: () => {},
           },
-      systemMessageTokens,
     });
 
-    // Save the compacted session
-    updateSessionHistory(result.compactedHistory);
+    // Save the compacted session (full history with the attached summary)
+    updateSessionHistory(result.history);
 
     // Handle success notification
     handleCompactionSuccess(result, isHeadless, callbacks);
 
     return {
-      chatHistory: result.compactedHistory,
+      chatHistory: result.history,
       compactionIndex: result.compactionIndex,
       wasCompacted: true,
     };
   } catch (error: any) {
+    if (abortController?.signal.aborted) {
+      logger.info("Auto-compaction cancelled by user");
+      return unchanged(chatHistory);
+    }
+
     // Handle error notification
     handleCompactionError(error, isHeadless, callbacks);
 
     // Continue without compaction on error
-    return { chatHistory, compactionIndex: null, wasCompacted: false };
+    return unchanged(chatHistory);
   }
 }

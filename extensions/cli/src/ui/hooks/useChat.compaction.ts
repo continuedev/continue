@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem, Session } from "core/index.js";
 
 import { compactChatHistory } from "../../compaction.js";
@@ -43,7 +44,7 @@ export async function handleCompactCommand({
   setCompactionStartTime(Date.now());
 
   try {
-    // Compact the chat history directly (already in unified format) with abort controller
+    // 履歴は保持したまま cutoff 項目へ要約を添付する(gui と同じ方式)
     const result = await compactChatHistory(chatHistory, model, llmApi, {
       abortController: compactionController,
     });
@@ -53,16 +54,16 @@ export async function handleCompactCommand({
       return;
     }
 
-    // Replace chat history with compacted version
-    setChatHistory(result.compactedHistory);
+    // Keep the full history and record the summary carrier index
+    setChatHistory(result.history);
     setCompactionIndex(result.compactionIndex);
 
-    // Save the compacted session
+    // Save the session with the attached summary
     const updatedSession: Session = {
       ...currentSession,
-      history: result.compactedHistory,
+      history: result.history,
     };
-    updateSessionHistory(result.compactedHistory);
+    updateSessionHistory(result.history);
     setCurrentSession(updatedSession);
 
     // Add success message to chat
@@ -128,29 +129,29 @@ export async function handleAutoCompaction({
   chatHistory,
   model,
   llmApi,
-  compactionIndex: _compactionIndex,
+  compactionIndex,
   setChatHistory,
   setCompactionIndex,
-  abortController: _abortController,
+  abortController,
 }: HandleAutoCompactionOptions): Promise<{
   currentChatHistory: ChatHistoryItem[];
   currentCompactionIndex: number | null;
 }> {
   // Delegate to core handleAutoCompaction which decides whether compaction is needed
-  // Note: TUI mode doesn't have access to tools/systemMessage at this point,
-  // so the core function uses a simplified check.
   const result = await coreHandleAutoCompaction(chatHistory, model, llmApi, {
     isHeadless: false,
     callbacks: {
       setChatHistory,
       setCompactionIndex,
     },
+    // 圧縮中の interrupt を要約ストリームへ届ける
+    abortController,
   });
 
   if (!result.wasCompacted) {
     return {
-      currentChatHistory: chatHistory,
-      currentCompactionIndex: _compactionIndex,
+      currentChatHistory: result.chatHistory,
+      currentCompactionIndex: compactionIndex,
     };
   }
 

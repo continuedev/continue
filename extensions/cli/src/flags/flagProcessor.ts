@@ -1,8 +1,10 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * Shared flag processing utilities to eliminate duplication between TUI and headless modes
  */
 
 import { PermissionMode } from "../permissions/types.js";
+import { setAutoCompactionEnabled } from "../util/autoCompactionFlag.js";
 
 export interface PermissionOverrides {
   allow?: string[];
@@ -14,6 +16,8 @@ export interface PermissionOverrides {
 export interface ProcessedFlags {
   mode?: PermissionMode;
   permissionOverrides: PermissionOverrides;
+  /** 自動圧縮の on/off (既定 on、--no-auto-compact で off) */
+  autoCompactEnabled: boolean;
 }
 
 /**
@@ -67,6 +71,7 @@ export function processCommandFlags(options: {
   allow?: string[];
   ask?: string[];
   exclude?: string[];
+  autoCompact?: boolean;
 }): ProcessedFlags {
   // Convert legacy flags to mode
   const mode = convertLegacyModeFlags(options.readonly, options.auto);
@@ -79,8 +84,13 @@ export function processCommandFlags(options: {
     mode,
   );
 
+  // 自動圧縮の on/off を解決し、streamChatResponse 系のチェックポイントが参照できるよう設定する
+  const autoCompactEnabled = options.autoCompact !== false;
+  setAutoCompactionEnabled(autoCompactEnabled);
+
   return {
     mode,
     permissionOverrides,
+    autoCompactEnabled,
   };
 }

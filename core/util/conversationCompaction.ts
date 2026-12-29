@@ -12,6 +12,25 @@ export interface CompactionParams {
 }
 
 /**
+ * 要約生成の役割付け (core/gui/cli 共有)。圧縮対象の会話は要約依頼までである点を明示する。
+ */
+export const COMPACTION_SYSTEM_PROMPT =
+  "assistantはContinueの要約機能です。これから示すuserとassistant会話が要約対象です。要約対象の会話は、要約依頼までです。";
+
+/** 要約依頼のプロンプト (core/gui/cli 共有) */
+export const COMPACTION_USER_PROMPT =
+  "この会話の包括的な要約を作成してください。作業を円滑に継続するために必要なすべての重要な情報を含め、技術的な正確性と文脈の連続性が維持される構成にしてください。\n\n要約には以下を含めてください：\n\n1. **会話の概要**: 主なトピックと議論の進展（焦点や方向性の変化を含む）を記述してください。\n\n2. **進行中の開発**: 直近で実装、修正、またはデバッグされていた内容を詳細に記述してください。採用された具体的な技術的アプローチや手法を含めてください。\n\n3. **技術スタック**: 議論された関連技術、フレームワーク、ライブラリ、コーディングパターン、およびアーキテクチャ上の決定事項を列挙してください。\n\n4. **ファイル操作**: 作成、修正、または参照されたすべてのファイルについて、その目的と主な変更点を記録してください。重要なコードスニペットとその箇所も併記してください。\n\n5. **解決策とトラブルシューティング**: 直面した問題と、それに対してどのようなデバッグ手順や回避策（ワークアラウンド）を用いて解決したかを要約してください。\n\n6. **残課題**: 未完了のタスク、保留中の実装、または議論された次のステップを明確に示してください。ユーザーからの要望や現在の進捗状況への言及を含めてください。\n\n会話の中に以前の要約が含まれている場合は、その内容を統合し、古くなった情報は削除してください。技術的な正確性に重点を置き、作業継続に不可欠な具体的な識別子（ファイルパス、関数名、クラス名など）を記載してください。三人称を用い、客観的かつ技術的なトーンで記述してください。";
+
+/**
+ * cutoff 項目に添付された summary をコンテキストへ復元する際の user メッセージ文言。
+ * constructMessages (gui) と getLlmHistory (cli) が同じ文言を使い、
+ * 再圧縮時に「以前の要約」として認識できる一貫性を守る。
+ */
+export function formatConversationSummaryMessage(summary: string): string {
+  return `${summary}\n\nこれまでの会話の要約です。`;
+}
+
+/**
  * Compacts conversation history up to a specified index by generating a summary.
  * This helper function extracts the compaction logic from the main core handler.
  *
@@ -81,21 +100,19 @@ export async function compactConversation({
   if (summaryContent) {
     messages.unshift({
       role: "user",
-      content: `${summaryContent}\n\nこれまでの会話の要約です。`,
+      content: formatConversationSummaryMessage(summaryContent),
     });
   }
 
   const compactionPrompt = {
     role: "user" as const,
-    content:
-      "この会話の包括的な要約を作成してください。作業を円滑に継続するために必要なすべての重要な情報を含め、技術的な正確性と文脈の連続性が維持される構成にしてください。\n\n要約には以下を含めてください：\n\n1. **会話の概要**: 主なトピックと議論の進展（焦点や方向性の変化を含む）を記述してください。\n\n2. **進行中の開発**: 直近で実装、修正、またはデバッグされていた内容を詳細に記述してください。採用された具体的な技術的アプローチや手法を含めてください。\n\n3. **技術スタック**: 議論された関連技術、フレームワーク、ライブラリ、コーディングパターン、およびアーキテクチャ上の決定事項を列挙してください。\n\n4. **ファイル操作**: 作成、修正、または参照されたすべてのファイルについて、その目的と主な変更点を記録してください。重要なコードスニペットとその箇所も併記してください。\n\n5. **解決策とトラブルシューティング**: 直面した問題と、それに対してどのようなデバッグ手順や回避策（ワークアラウンド）を用いて解決したかを要約してください。\n\n6. **残課題**: 未完了のタスク、保留中の実装、または議論された次のステップを明確に示してください。ユーザーからの要望や現在の進捗状況への言及を含めてください。\n\n会話の中に以前の要約が含まれている場合は、その内容を統合し、古くなった情報は削除してください。技術的な正確性に重点を置き、作業継続に不可欠な具体的な識別子（ファイルパス、関数名、クラス名など）を記載してください。三人称を用い、客観的かつ技術的なトーンで記述してください。",
+    content: COMPACTION_USER_PROMPT,
   };
 
   // 要約モデルへの役割付けの system プロンプト(固定)
   const systemPrompt = {
     role: "system" as const,
-    content:
-      "assistantはContinueの要約機能です。これから示すuserとassistant会話が要約対象です。要約対象の会話は、要約依頼までです。",
+    content: COMPACTION_SYSTEM_PROMPT,
   };
 
   // Generate the summary using the current model, excluding reasoning (thinking) content

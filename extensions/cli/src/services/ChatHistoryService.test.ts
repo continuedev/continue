@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem } from "core/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -358,14 +359,41 @@ describe("ChatHistoryService", () => {
       expect(historyForLLM).toEqual(fullHistory);
     });
 
-    it("should return history after compaction index", () => {
+    it("should restore the summary and keep only history after the cutoff", () => {
       const history: ChatHistoryItem[] = [
         {
           message: { role: "user", content: "Old message" },
           contextItems: [],
         },
         {
-          message: { role: "system", content: "[Compacted] Summary" },
+          message: { role: "assistant", content: "Summary carrier" },
+          contextItems: [],
+          conversationSummary: "Compacted summary",
+        },
+        {
+          message: { role: "user", content: "New message" },
+          contextItems: [],
+        },
+      ];
+
+      service.setHistory(history);
+
+      const historyForLLM = service.getHistoryForLLM();
+
+      // 最新要約より後ろだけを採用し、要約は先頭の user メッセージとして復元する
+      expect(historyForLLM).toHaveLength(2);
+      expect(historyForLLM[0].message.content).toContain("Compacted summary");
+      expect(historyForLLM[1].message.content).toBe("New message");
+    });
+
+    it("should use the summary item rather than compactionIndex as the cutoff", () => {
+      const history: ChatHistoryItem[] = [
+        {
+          message: { role: "user", content: "Old message" },
+          contextItems: [],
+        },
+        {
+          message: { role: "assistant", content: "Second message" },
           contextItems: [],
         },
         {
@@ -377,11 +405,8 @@ describe("ChatHistoryService", () => {
       service.setHistory(history);
       service.setCompactionIndex(1);
 
-      const historyForLLM = service.getHistoryForLLM();
-
-      expect(historyForLLM).toHaveLength(2); // Compacted message + new message
-      expect(historyForLLM[0].message.content).toBe("[Compacted] Summary");
-      expect(historyForLLM[1].message.content).toBe("New message");
+      // conversationSummary のない history では全件が対象 (index 指定だけで履歴は削れない)
+      expect(service.getHistoryForLLM()).toHaveLength(3);
     });
   });
 

@@ -288,10 +288,7 @@ export function useChat({
     }
   }, [initialPrompt, additionalPrompts, isChatHistoryInitialized]);
 
-  const executeStreamingResponse = async (
-    newHistory: ChatHistoryItem[],
-    currentCompactionIndex: number | null,
-  ) => {
+  const executeStreamingResponse = async (newHistory: ChatHistoryItem[]) => {
     // Clean up previous abort controller if it exists
     if (abortController && !abortController.signal.aborted) {
       abortController.abort();
@@ -322,7 +319,6 @@ export function useChat({
         llmApi,
         controller,
         streamCallbacks,
-        currentCompactionIndex,
       });
 
       // Save the updated session with the latest chat history that includes the assistant's reply
@@ -398,7 +394,7 @@ export function useChat({
       setWasInterrupted(false);
 
       // Re-execute streaming with the truncated history
-      await executeStreamingResponse(truncatedHistory, compactionIndex);
+      await executeStreamingResponse(truncatedHistory);
       return true;
     }
 
@@ -540,7 +536,7 @@ export function useChat({
       };
       setQueuedMessages((prev) => [...prev, queuedMessageForDisplay]);
 
-      let currentChatHistory, currentCompactionIndex;
+      let currentChatHistory;
       try {
         const result = await handleAutoCompaction({
           chatHistory: currentHistory,
@@ -552,7 +548,6 @@ export function useChat({
           abortController: compactionController,
         });
         currentChatHistory = result.currentChatHistory;
-        currentCompactionIndex = result.currentCompactionIndex;
       } catch (error) {
         // If compaction fails, remove the queued message from display
         setQueuedMessages((prev) =>
@@ -575,7 +570,7 @@ export function useChat({
       );
 
       // Execute the streaming response with the updated history
-      await executeStreamingResponse(newHistory, currentCompactionIndex);
+      await executeStreamingResponse(newHistory);
     } else {
       // Format message with attached files and images
       logger.debug("Processing message with images", {
@@ -607,7 +602,7 @@ export function useChat({
       };
       setQueuedMessages((prev) => [...prev, compactionQueuedMessage]);
 
-      let currentChatHistory, currentCompactionIndex;
+      let currentChatHistory;
       try {
         const result = await handleAutoCompaction({
           chatHistory: currentHistory,
@@ -619,7 +614,6 @@ export function useChat({
           abortController: compactionController,
         });
         currentChatHistory = result.currentChatHistory;
-        currentCompactionIndex = result.currentCompactionIndex;
       } catch (error) {
         // If compaction fails, remove the triggering message from queue display
         setQueuedMessages((prev) =>
@@ -642,7 +636,7 @@ export function useChat({
       );
 
       // Execute the streaming response
-      await executeStreamingResponse(newHistory, currentCompactionIndex);
+      await executeStreamingResponse(newHistory);
     }
   };
 

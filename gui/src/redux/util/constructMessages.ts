@@ -21,6 +21,7 @@ import {
 import { convertToolCallStatesToSystemCallsAndOutput } from "core/tools/systemMessageTools/convertSystemTools";
 import type { SystemMessageToolsFramework } from "core/tools/systemMessageTools/types";
 import { findLast, findLastIndex } from "core/util/findLast";
+import { formatConversationSummaryMessage } from "core/util/conversationCompaction";
 import {
   normalizeToMessageParts,
   renderContextItems,
@@ -215,7 +216,7 @@ export function constructMessages(
       ctxItems: [],
       message: {
         role: "user",
-        content: `${summaryContent}\n\nこれまでの会話の要約です。`,
+        content: formatConversationSummaryMessage(summaryContent),
       },
     });
   }

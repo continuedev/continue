@@ -1,5 +1,9 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem, ToolStatus } from "core/index.js";
+import {
+  findLatestSummaryIndex,
+  getLlmHistory,
+} from "core/util/compactionCutoff.js";
 import { createHistoryItem } from "core/util/messageConversion.js";
 
 import { loadSessionById, updateSessionHistory } from "../session.js";
@@ -410,18 +414,10 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
 
   /**
    * Get history for LLM (considering compaction)
+   * 最新要約より後ろだけを採用し、要約は先頭の user メッセージとして復元する
    */
-  getHistoryForLLM(compactionIndex?: number | null): ChatHistoryItem[] {
-    const index = compactionIndex ?? this.currentState.compactionIndex;
-    const full = this.currentState.history;
-    if (index === null || index === undefined || index >= full.length) {
-      return this.getHistory();
-    }
-    const systemMessage = full[0]?.message?.role === "system" ? full[0] : null;
-    const messagesFromCompaction = full.slice(index);
-    return systemMessage && index > 0
-      ? [systemMessage, ...messagesFromCompaction]
-      : messagesFromCompaction;
+  getHistoryForLLM(): ChatHistoryItem[] {
+    return getLlmHistory(this.currentState.history);
   }
 
   /**
@@ -446,13 +442,10 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
   }
 
   /**
-   * Find compaction index in history
+   * Find compaction index in history (最新の要約保持項目)
    */
   private findCompactionIndex(history: ChatHistoryItem[]): number | null {
-    const idx = history.findIndex(
-      (item) => item.conversationSummary !== undefined,
-    );
-    return idx === -1 ? null : idx;
+    return findLatestSummaryIndex(history) ?? null;
   }
 
   // Undo/Redo API

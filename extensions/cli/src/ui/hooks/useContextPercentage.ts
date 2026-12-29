@@ -1,7 +1,9 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { ModelConfig } from "@continuedev/config-yaml";
 import type { ChatHistoryItem } from "core/index.js";
 import { useMemo } from "react";
 
+import { getLlmHistory } from "../../compaction.js";
 import {
   calculateContextUsagePercentage,
   countChatHistoryTokens,
@@ -28,7 +30,11 @@ export function useContextPercentage({
     }
 
     // Calculate token count and percentage
-    const tokenCount = countChatHistoryTokens(chatHistory, model);
+    // 圧縮後は実際に送られる履歴(cutoff 以降 + 復元された要約)で表示する
+    const tokenCount = countChatHistoryTokens(
+      getLlmHistory(chatHistory),
+      model,
+    );
     const percentage = calculateContextUsagePercentage(tokenCount, model);
 
     return {
