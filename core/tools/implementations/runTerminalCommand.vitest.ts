@@ -272,11 +272,9 @@ describe("runTerminalCommandImpl", () => {
 
     const result = await runTerminalCommandImpl(args, extras);
 
-    // Result should indicate background running in either content or status
-    expect(result[0].content || result[0].status).toContain(
-      "コマンドはバックグラウンドで実行中",
-    );
-    // Verify status field indicates background running
+    // バックグラウンド実行の返事本文はツールコール ID のみになる
+    expect(result[0].content).toBe("test-tool-call");
+    // UI 側の分流は status を使う
     expect(result[0].status).toBe("コマンドはバックグラウンドで実行中……");
 
     // Initial notification should indicate background running
@@ -286,7 +284,7 @@ describe("runTerminalCommandImpl", () => {
     if (firstCallData && typeof firstCallData === "object") {
       const contextItems = firstCallData.contextItems;
       if (contextItems && Array.isArray(contextItems) && contextItems[0]) {
-        expect(contextItems[0].content).toContain("");
+        expect(contextItems[0].content).toBe("");
         expect(contextItems[0].status).toMatch(/バックグラウンドで実行中/);
       }
     }
@@ -469,8 +467,8 @@ describe("runTerminalCommandImpl", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].name).toBe("端末");
-    // Verify both content and status fields for background commands
-    expect(result[0].content).toBe("コマンドはバックグラウンドで実行中……");
+    // バックグラウンド実行では本文は ID、UI 状態は status だけを返す
+    expect(result[0].content).toBe("test-tool-call");
     expect(result[0].status).toBe("コマンドはバックグラウンドで実行中……");
   });
 
@@ -760,7 +758,8 @@ describe("runTerminalCommandImpl", () => {
         extras,
       );
 
-      // 待機せず即解決し、完了待機の status を返す
+      // 待機せず即解決し、返事本文は ID、UI 状態は status を返す
+      expect(result[0].content).toBe("test-tool-call");
       expect(result[0].status).toBe("コマンドはバックグラウンドで実行中……");
 
       // 完走後の出力は partial output で toolCallStates.output に書き戻る。
@@ -778,6 +777,7 @@ describe("runTerminalCommandImpl", () => {
         createMockExtras(),
       );
 
+      expect(result[0].content).toBe("test-tool-call");
       expect(result[0].status).toBe("コマンドはバックグラウンドで実行中……");
     }, 15_000);
   });

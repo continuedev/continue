@@ -33,20 +33,15 @@ export const moveTerminalProcessToBackground = createAsyncThunk<
       return;
     }
 
-    // Find existing terminal output to preserve it
-    const existingOutput = toolCall.output?.find(
-      (item) => item.name === "端末",
-    );
-    const existingContent = existingOutput?.content || "";
-
+    // GUI からの移行時も、LLM へ返すツール応答の本文は ID のみにする
     const status = "コマンドをバックグラウンドへ移動しました。";
 
     const contextItems: ContextItem[] = [
       {
         name: "端末",
         description: "端末コマンド出力",
-        content: existingContent,
-        status: status,
+        content: toolCallId,
+        status,
       },
     ];
 

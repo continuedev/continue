@@ -2058,6 +2058,7 @@ gui/src/redux/thunks/autoCompaction.test.ts
 gui/src/redux/thunks/continueAssistantTurn.test.ts
 gui/src/redux/thunks/continueAssistantTurn.ts
 gui/src/redux/thunks/editToolSessionTitle.test.ts
+gui/src/redux/thunks/moveTerminalProcessToBackground.test.ts
 gui/src/redux/thunks/respondToQuestion.test.ts
 gui/src/redux/thunks/respondToQuestion.ts
 gui/src/redux/thunks/saveCurrentSessionTitle.test.ts

@@ -92,7 +92,7 @@ export const runTerminalCommandTool: Tool = {
     );
   },
   systemMessageDescription: {
-    prefix: `端末コマンドを実行するには、${BuiltInToolNames.RunTerminalCommand} ツールを使用してください。\n${RUN_COMMAND_NOTES}\n完了を待つかは waitForCompletion で指定してください。未指定時は30秒でタイムアウトします。\n例えば、git log を表示するには、次のように応答できます:`,
+    prefix: `端末コマンドを実行するには、${BuiltInToolNames.RunTerminalCommand} ツールを使用してください。\n${RUN_COMMAND_NOTES}\n完了を待つかは waitForCompletion で指定してください。未指定時は30秒でタイムアウトし、完了を待たない場合はツールコール ID のみ返します。\n例えば、git log を表示するには、次のように応答できます:`,
     exampleArgs: [["command", "git log"]],
   },
 };

@@ -16,6 +16,21 @@ const MAX_TIMEOUT_SECONDS = 3_600;
 // maxOutputBytes 未指定時の、LLM へ返す出力のバイト上限
 const DEFAULT_MAX_OUTPUT_BYTES = 8_192;
 
+const TERMINAL_BACKGROUND_STATUS = "コマンドはバックグラウンドで実行中……";
+
+/**
+ * バックグラウンド実行では、LLM へ返す本文をツールコール ID だけにする。
+ * UI 側は status でバックグラウンド実行を判定するため、status は別途残す。
+ */
+function backgroundToolItem(toolCallId: string): ContextItem {
+  return {
+    name: "端末",
+    description: "端末コマンド出力",
+    content: toolCallId,
+    status: TERMINAL_BACKGROUND_STATUS,
+  };
+}
+
 // SIGTERM 後の猶予期間に SIGKILL へのエスカレーションと stream 破棄を行う。
 // 孫プロセスが stdio を掴んだままだと close が発火しないため、
 // stream を破棄して解決を進める。
@@ -363,20 +378,15 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
         let sigkillTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         if (!waitForCompletion) {
-          const status = "コマンドはバックグラウンドで実行中……";
-          if (extras.onPartialOutput) {
-            extras.onPartialOutput({
-              toolCallId,
-              contextItems: [
-                {
-                  name: "端末",
-                  description: "端末コマンド出力",
-                  content: "",
-                  status: status,
-                },
-              ],
-            });
-          }
+          extras.onPartialOutput?.({
+            toolCallId,
+            contextItems: [
+              {
+                ...backgroundToolItem(toolCallId),
+                content: "",
+              },
+            ],
+          });
         }
 
         // Use spawn with color environment
@@ -488,15 +498,7 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
 
         // If we don't need to wait for completion, resolve immediately
         if (!waitForCompletion) {
-          const status = "コマンドはバックグラウンドで実行中……";
-          resolve([
-            {
-              name: "端末",
-              description: "端末コマンド出力",
-              content: terminalOutput,
-              status: status,
-            },
-          ]);
+          resolve([backgroundToolItem(toolCallId)]);
         }
 
         childProc.on("close", (code, signal) => {
@@ -759,15 +761,7 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
 
           // Unref the child to allow the Node.js process to exit
           childProc.unref();
-          const status = "コマンドはバックグラウンドで実行中……";
-          return [
-            {
-              name: "端末",
-              description: "端末コマンドの出力",
-              content: status,
-              status: status,
-            },
-          ];
+          return [backgroundToolItem(toolCallId)];
         } catch (error) {
           const status = `コマンドが失敗しました: ${(error as any).message || (error as any).toString()}`;
           return [
