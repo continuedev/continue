@@ -1,0 +1,55 @@
+---
+title: "SpicyAPI"
+description: "Configure SpicyAPI with Continue to access DeepSeek, OpenAI, Anthropic, Google, Qwen, and GLM models through one OpenAI-compatible pay-as-you-go API"
+---
+
+[SpicyAPI](https://spicyapi.ai) provides an OpenAI-compatible API at `https://api.spicyapi.ai/v1/` for chat completions, responses, embeddings, and media models with transparent pay-as-you-go USD pricing.
+
+<Info>
+  You can create an API key in the
+  [SpicyAPI Console](https://spicyapi.ai/console/keys). Chat model IDs use the
+  `publisher/model/chat` format from the [model catalog](https://spicyapi.ai/models).
+</Info>
+
+## Chat Model
+
+We recommend configuring **deepseek/v4.1-flash/chat** (or any chat model ending in `/chat` from the live catalog) as your chat model.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: DeepSeek V4.1 Flash (SpicyAPI)
+        provider: spicyapi
+        model: deepseek/v4.1-flash/chat
+        apiKey: <YOUR_SPICY_API_KEY>
+        roles:
+          - chat
+          - edit
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "DeepSeek V4.1 Flash (SpicyAPI)",
+          "provider": "spicyapi",
+          "model": "deepseek/v4.1-flash/chat",
+          "apiKey": "<YOUR_SPICY_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+## Embeddings Model
+
+SpicyAPI exposes OpenAI-compatible embeddings at `POST /v1/embeddings`. Browse the [model catalog](https://spicyapi.ai/models) or read the [OpenAI migration guide](https://docs.spicyapi.ai/docs/migrate-from-openai) for current model IDs.
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/SpicyAPI.ts)
