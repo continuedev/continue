@@ -2,17 +2,13 @@
 import { HookService } from "../hooks/HookService.js";
 import { t } from "../i18n.js";
 import { initializeWithOnboarding } from "../onboarding.js";
-import {
-  setBetaSubagentToolEnabled,
-  setBetaUploadArtifactToolEnabled,
-} from "../tools/toolsConfig.js";
+import { setBetaSubagentToolEnabled } from "../tools/toolsConfig.js";
 import { logger } from "../util/logger.js";
 
 import { AgentFileService } from "./AgentFileService.js";
 import { ApiClientService } from "./ApiClientService.js";
 import { ArtifactUploadService } from "./ArtifactUploadService.js";
 import { AuthService } from "./AuthService.js";
-import { backgroundJobService } from "./BackgroundJobService.js";
 import { ChatHistoryService } from "./ChatHistoryService.js";
 import { ConfigService } from "./ConfigService.js";
 import { FileIndexService } from "./FileIndexService.js";
@@ -65,9 +61,6 @@ export async function initializeServices(initOptions: ServiceInitOptions = {}) {
   const commandOptions = initOptions.options ?? {};
 
   // Configure beta tools based on command options
-  if (commandOptions.betaUploadArtifactTool) {
-    setBetaUploadArtifactToolEnabled(true);
-  }
   if (commandOptions.betaSubagentTool) {
     setBetaSubagentToolEnabled(true);
   }
@@ -377,7 +370,6 @@ export const services = {
   toolPermissions: toolPermissionService,
   artifactUpload: artifactUploadService,
   gitAiIntegration: gitAiIntegrationService,
-  backgroundJobs: backgroundJobService,
   quiz: quizService,
   hooks: hookService,
 } as const;

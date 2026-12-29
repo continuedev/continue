@@ -16,12 +16,11 @@ export const BUILT_IN_TOOL_NAMES = [
   "Read",
   "ReportFailure",
   "Bash",
+  "CheckBackgroundJob",
   "Search",
   "Status",
   "Subagent",
   "Skills",
-  "UploadArtifact",
-  "Diff",
   "Checklist",
   "Write",
   // core 実装を再利用するツール（名前は CLI 側の PascalCase に揃える）

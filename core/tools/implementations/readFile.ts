@@ -13,7 +13,7 @@ export const readFileImpl: ToolImpl = async (args, extras) => {
 
   // Resolve the path first to get the actual path for security check
   const resolvedPath = await resolveInputPath(extras.ide, filepath);
-  if (!resolvedPath) {
+  if (!resolvedPath || !(await extras.ide.fileExists(resolvedPath.uri))) {
     throw new ContinueError(
       ContinueErrorReason.FileNotFound,
       `ファイル「${filepath}」が存在しないか、アクセスできません。`,

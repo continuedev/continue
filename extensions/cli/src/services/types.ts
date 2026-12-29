@@ -112,10 +112,6 @@ export interface ArtifactUploadServiceState {
   lastError: string | null;
 }
 
-export type {
-  BackgroundJob,
-  BackgroundJobStatus,
-} from "./BackgroundJobService.js";
 export type { ChatHistoryState } from "./ChatHistoryService.js";
 export type { FileIndexServiceState } from "./FileIndexService.js";
 export type { GitAiIntegrationServiceState } from "./GitAiIntegrationService.js";
@@ -138,7 +134,6 @@ export const SERVICE_NAMES = {
   AGENT_FILE: "agentFile",
   ARTIFACT_UPLOAD: "artifactUpload",
   GIT_AI_INTEGRATION: "gitAiIntegration",
-  BACKGROUND_JOBS: "backgroundJobs",
   QUIZ: "quiz",
   HOOKS: "hooks",
 } as const;

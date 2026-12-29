@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import fs from "fs";
 import path from "path";
 
@@ -103,7 +104,6 @@ export function parseToolPattern(
         Search: "query",
         Bash: "command",
         Fetch: "url",
-        Diff: "file_path",
       };
 
       const argKey = toolArgMappings[normalizedName] || "pattern";

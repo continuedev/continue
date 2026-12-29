@@ -1,7 +1,18 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-import * as fs from "fs";
+// File name: readFile.ts
+// © 2026 Schwarzemona All rights reserved.
+/**
+ * CLI の `Read` は core の `read_file` 実装を土台にする。
+ *
+ * - 解決・セキュリティ検査・core の token 制限は core 側へ寄せる。
+ * - CLI 固有の文字数/行数上限と Edit 用の既読フラグはここで維持する。
+ */
+import * as fs from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { throwIfFileIsSecurityConcern } from "core/indexing/ignore.js";
+import { readFileTool as coreReadFileTool } from "core/tools/definitions/readFile.js";
+import { readFileImpl } from "core/tools/implementations/readFile.js";
 import {
   throwIfFileExceedsReadTokenLimit,
   type ReadTokenLimitModel,
@@ -11,11 +22,19 @@ import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 import { getCliIde } from "../coreBridge/cliIde.js";
 import { getCliChatModelInfo } from "../coreBridge/chatModel.js";
 import {
+  createCoreToolExtras,
+  formatCoreContextItems,
+  getCoreToolMaxOutputChars,
+} from "../coreBridge/toolExtras.js";
+import {
   resolveExistingLocalPath,
   throwPathNotFound,
 } from "../coreBridge/paths.js";
 import { t } from "../i18n.js";
-import { parseEnvNumber } from "../util/truncateOutput.js";
+import {
+  parseEnvNumber,
+  truncateOutputFromEnd,
+} from "../util/truncateOutput.js";
 
 import { formatToolArgument } from "./formatters.js";
 import { Tool, ToolRunContext } from "./types.js";
@@ -108,29 +127,39 @@ export async function throwIfContentExceedsReadLimits(
   }
 }
 
+function markFileAsReadFromUri(uri: unknown): void {
+  if (
+    !uri ||
+    typeof uri !== "object" ||
+    !("type" in uri) ||
+    uri.type !== "file" ||
+    !("value" in uri) ||
+    typeof uri.value !== "string"
+  ) {
+    return;
+  }
+
+  try {
+    markFileAsRead(fs.realpathSync(fileURLToPath(uri.value)));
+  } catch {
+    // 読み取り自体を失敗させない。Edit 側の既読検査は別経路で拾える場合がある。
+  }
+}
+
 export const readFileTool: Tool = {
   name: "Read",
   displayName: "Read",
-  description: "指定したパスのファイル内容を読み取ります",
-  parameters: {
-    type: "object",
-    required: ["filepath"],
-    properties: {
-      filepath: {
-        type: "string",
-        description: "読み取るファイルへのパス",
-      },
-    },
-  },
+  description: coreReadFileTool.function.description,
+  parameters: coreReadFileTool.function.parameters,
   readonly: true,
   isBuiltIn: true,
   preprocess: async (args) => {
-    // core の read_file と同じ規則で解決し、解決後のパスでセキュリティ判定する
     const target = await resolveExistingLocalPath(getCliIde(), args.filepath);
     if (!target) {
       throwPathNotFound(args.filepath);
     }
     throwIfFileIsSecurityConcern(target.displayPath);
+
     return {
       args,
       preview: [
@@ -148,51 +177,30 @@ export const readFileTool: Tool = {
     args: { filepath: string },
     context?: ToolRunContext,
   ): Promise<string> => {
-    try {
-      // preprocess を経由しない呼び出しでも core と同じ解決・検査を通す
-      const target = await resolveExistingLocalPath(getCliIde(), args.filepath);
-      if (!target) {
-        throwPathNotFound(args.filepath);
-      }
-      throwIfFileIsSecurityConcern(target.displayPath);
+    const items = await readFileImpl(
+      { filepath: args.filepath },
+      createCoreToolExtras({
+        tool: coreReadFileTool,
+        toolCallId: context?.toolCallId,
+        ide: getCliIde(),
+      }),
+    );
 
-      if (!fs.existsSync(target.localPath)) {
-        throw new ContinueError(
-          ContinueErrorReason.Unspecified,
-          t(
-            `File does not exist: ${target.localPath}`,
-            `ファイルが存在しません: ${target.localPath}`,
-          ),
-        );
-      }
-      // Edit ツールの「先に読む」検査は realpath をキーにするため、ここも realpath を使う
-      const realPath = fs.realpathSync(target.localPath);
-      const content = fs.readFileSync(realPath, "utf-8");
+    const content = items[0]?.content ?? "";
+    markFileAsReadFromUri(items[0]?.uri);
 
-      await throwIfContentExceedsReadLimits({
-        content,
-        filepath: target.localPath,
-        parallelToolCallCount: context?.parallelToolCallCount,
-        tokenLimitModel: getCliChatModelInfo(),
-      });
+    await throwIfContentExceedsReadLimits({
+      content,
+      filepath: args.filepath,
+      parallelToolCallCount: context?.parallelToolCallCount,
+      tokenLimitModel: getCliChatModelInfo(),
+    });
 
-      // Mark this file as read for the edit tool
-      markFileAsRead(realPath);
-
-      return t(
-        `Content of ${target.localPath}:\n${content}`,
-        `${target.localPath} の内容:\n${content}`,
-      );
-    } catch (error) {
-      if (error instanceof ContinueError) {
-        throw error;
-      }
-      throw new Error(
-        `Error reading file: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        { cause: error },
-      );
-    }
+    const combined = formatCoreContextItems(items);
+    return truncateOutputFromEnd(
+      combined,
+      getCoreToolMaxOutputChars(),
+      "tool output",
+    ).output;
   },
 };

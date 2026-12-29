@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { execSync } from "child_process";
 import fs from "fs/promises";
 import path from "path";
@@ -29,7 +30,7 @@ describe.skipIf(!ANTHROPIC_API_KEY)(
         "line one\nline two\nline three\n",
       );
 
-      // Initialize a git repo so Diff tool works
+      // Initialize a git repo so GitDiff tool works
       const gitEnv = {
         ...process.env,
         GIT_AUTHOR_NAME: "test",
@@ -55,7 +56,7 @@ describe.skipIf(!ANTHROPIC_API_KEY)(
 5. MultiEdit: edit "seed.txt" — replace "line one" with "LINE ONE" and "line two" with "LINE TWO"
 6. Search: search for "LINE" in the current directory "."
 7. Bash: run the command "echo tool-test-ok"
-8. Diff: show the git diff in the current directory
+8. GitDiff: show the git diff in the current directory
 9. Fetch: fetch the URL "https://httpbin.org/get"
 10. Checklist: create a checklist with a single item "smoke test passed"
 

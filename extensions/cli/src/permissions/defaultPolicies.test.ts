@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { describe, expect, it } from "vitest";
 
 import { getDefaultToolPolicies } from "./defaultPolicies.js";
@@ -11,7 +12,6 @@ describe("defaultPolicies", () => {
       "Search",
       "Fetch",
       "Exit",
-      "Diff",
       "Checklist",
     ];
 

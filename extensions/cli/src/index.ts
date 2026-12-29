@@ -435,17 +435,17 @@ program
     ),
   )
   .option(
+    "--monitor",
+    t(
+      "Print user, assistant, tool, and system progress to this console",
+      "このサーバーのコンソールにユーザー入力・assistant応答・ツール進行を表示する",
+    ),
+  )
+  .option(
     "--id <storageId>",
     t(
       "Upload session snapshots to Continue-managed storage using the provided identifier",
       "指定の識別子を用いて、Continue管理のストレージへセッションスナップショットをアップロードする",
-    ),
-  )
-  .option(
-    "--beta-upload-artifact-tool",
-    t(
-      "Enable beta UploadArtifact tool for uploading screenshots, videos, and logs",
-      "スクリーンショット・動画・ログをアップロードするベータ版 UploadArtifact ツールを有効化する",
     ),
   )
   .action(async (prompt, options) => {

@@ -1,7 +1,8 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ChatHistoryItem } from "core/index.js";
 
-import { backgroundJobService } from "../services/BackgroundJobService.js";
+import { killAllTerminalProcesses } from "core/util/processTerminalStates.js";
+
 import { getSessionUsage } from "../session.js";
 
 import { hadUnhandledError } from "./errorState.js";
@@ -195,13 +196,14 @@ export async function gracefulExit(code: number = 0): Promise<void> {
   displaySessionUsage();
 
   try {
-    const runningJobs = backgroundJobService.getRunningJobCount();
-    if (runningJobs > 0) {
-      logger.debug(`Killing ${runningJobs} background job(s) on exit`);
-      backgroundJobService.killAllJobs();
+    const killedProcessIds = await killAllTerminalProcesses();
+    if (killedProcessIds.length > 0) {
+      logger.debug(
+        `Killing ${killedProcessIds.length} terminal process(es) on exit`,
+      );
     }
   } catch (err) {
-    logger.debug("Background job cleanup error (ignored)", err as any);
+    logger.debug("Terminal process cleanup error (ignored)", err as any);
   }
 
   // If we're trying to exit with success (0) but had unhandled errors,

@@ -253,6 +253,8 @@ describe("core-backed CLI tools", () => {
       "ReadTail",
       "GrepFile",
       "ReadGrepFile",
+      "Search",
+      "CheckBackgroundJob",
       "Glob",
       "CreateDir",
       "RemoveFile",
@@ -299,7 +301,14 @@ describe("core-backed CLI tools", () => {
       expect(planPermissions.get(name)).toBe("exclude");
     }
     // 読み取り系は両モードで自動承認
-    for (const name of ["ReadRange", "ReadTail", "GrepFile", "GitStatus"]) {
+    for (const name of [
+      "ReadRange",
+      "ReadTail",
+      "GrepFile",
+      "Search",
+      "CheckBackgroundJob",
+      "GitStatus",
+    ]) {
       expect(defaultPermissions.get(name)).toBe("allow");
       expect(planPermissions.get(name)).toBe("allow");
     }

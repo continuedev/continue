@@ -6,6 +6,15 @@ import { streamChatResponse } from "../stream/streamChatResponse.js";
 import { StreamCallbacks } from "../stream/streamChatResponse.types.js";
 import { logger } from "../util/logger.js";
 
+import {
+  formatServeMonitorAssistant,
+  formatServeMonitorPermission,
+  formatServeMonitorSystem,
+  formatServeMonitorToolError,
+  formatServeMonitorToolResult,
+  formatServeMonitorToolStart,
+} from "./serve.monitor.js";
+
 /**
  * Remove partial assistant message if the last message is an empty assistant message.
  * Used when a response is interrupted.
@@ -36,6 +45,7 @@ export async function streamChatResponseWithInterruption(
   llmApi: any,
   abortController: AbortController,
   shouldInterrupt: () => boolean,
+  monitor = false,
 ): Promise<string> {
   // Import the original streamChatResponse logic but add interruption checks
   // Create a wrapper that checks for interruption
@@ -49,27 +59,40 @@ export async function streamChatResponseWithInterruption(
   // Set up periodic interruption checks
   const interruptionChecker = setInterval(checkInterruption, 100);
 
+  const monitorLine = (line: string): void => {
+    if (!monitor) {
+      return;
+    }
+    console.log(line);
+  };
+
   // Create callbacks to capture tool events
   const callbacks: StreamCallbacks = {
     onContent: (_: string) => {
       // onContent is empty - doesn't update history during streaming
-      // This is just for real-time display purposes
+      // Monitor mode prints complete turns instead of raw deltas to keep logs readable.
     },
-    onContentComplete: (_: string) => {
+    onContentComplete: (content: string) => {
       // Note: streamChatResponse already adds messages to history via handleToolCalls
       // so we don't need to add them here - this callback is just for notification
       // that content streaming is complete
+      if (content.trim()) {
+        monitorLine(formatServeMonitorAssistant(content));
+      }
     },
-    onToolStart: (__: string, _?: any) => {
+    onToolStart: (toolName: string, args?: any) => {
       // Note: handleToolCalls already adds the tool call message to history
       // This callback is just for notification/UI updates
       // The tool call state is already created and added by handleToolCalls
+      monitorLine(formatServeMonitorToolStart(toolName, args));
     },
-    onToolResult: (_result: string, _toolName: string, _status: ToolStatus) => {
+    onToolResult: (result: string, toolName: string, status: ToolStatus) => {
       // No-op when using ChatHistoryService; it updates tool states/results
+      monitorLine(formatServeMonitorToolResult(toolName, status, result));
     },
-    onToolError: (_error: string, _toolName?: string) => {
+    onToolError: (error: string, toolName?: string) => {
       // No-op; errors are added to history via handleToolCalls flow
+      monitorLine(formatServeMonitorToolError(toolName, error));
     },
     onToolPermissionRequest: (
       toolName: string,
@@ -100,6 +123,8 @@ export async function streamChatResponseWithInterruption(
         );
       }
 
+      monitorLine(formatServeMonitorPermission(toolName, requestId));
+
       // Don't wait here - the streamChatResponse will handle waiting
     },
     onSystemMessage: (message: string) => {
@@ -113,6 +138,8 @@ export async function streamChatResponseWithInterruption(
           { context: "onSystemMessage" },
         );
       }
+
+      monitorLine(formatServeMonitorSystem(message));
     },
   };
 

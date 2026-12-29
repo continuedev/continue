@@ -1,68 +1,27 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-import type { BackgroundJob } from "../services/BackgroundJobService.js";
-import { services } from "../services/index.js";
+// File name: checkBackgroundJob.ts
+// © 2026 Schwarzemona All rights reserved.
+/**
+ * CLI の `CheckBackgroundJob` は core の `get_terminal_output` 定義・実装を使う。
+ *
+ * core 側は `run_terminal_command` が保持した `toolCallId` 単位で出力を取り出す。
+ * CLI 公開名は既存プロンプトとの互換性のため `CheckBackgroundJob` のまま。
+ */
+import { getTerminalOutputTool } from "core/tools/definitions/getTerminalOutput.js";
+import { getTerminalOutputImpl } from "core/tools/implementations/getTerminalOutput.js";
+
+import { createCoreBackedTool } from "../coreBridge/coreTool.js";
 
 import { Tool } from "./types.js";
 
-export const checkBackgroundJobTool: Tool = {
+export const checkBackgroundJobTool: Tool = createCoreBackedTool({
+  coreTool: getTerminalOutputTool,
+  impl: getTerminalOutputImpl,
   name: "CheckBackgroundJob",
-  displayName: "Check Background Job",
-  description: `バックグラウンドジョブのステータスと出力を確認します。
-現在のステータス、終了コード（終了している場合）、および利用可能なすべての出力を返します。
-ジョブがまだ実行中の場合は、"running" ステータスと共に部分的な出力を返します。`,
-  parameters: {
-    type: "object",
-    required: ["job_id"],
-    properties: {
-      job_id: {
-        type: "string",
-        description:
-          "確認するバックグラウンドジョブのID（例: bg-1-1234567890）",
-      },
-    },
-  },
-  readonly: true,
-  isBuiltIn: true,
-  run: async ({ job_id }: { job_id: string }): Promise<string> => {
-    const job = services.backgroundJobs.getJob(job_id);
-
-    if (!job) {
-      return JSON.stringify({
-        error: `ジョブ ${job_id} が見つかりません`,
-        available_jobs: services.backgroundJobs
-          .getAllJobs()
-          .map((j: BackgroundJob) => ({
-            id: j.id,
-            status: j.status,
-            command:
-              j.command.substring(0, 50) + (j.command.length > 50 ? "..." : ""),
-          })),
-      });
-    }
-
-    const result: Record<string, unknown> = {
-      job_id: job.id,
-      status: job.status,
-      command: job.command,
-      output: job.output,
-      started_at: job.startTime.toISOString(),
-    };
-
-    if (job.endTime) {
-      result.ended_at = job.endTime.toISOString();
-      result.duration_seconds = Math.round(
-        (job.endTime.getTime() - job.startTime.getTime()) / 1000,
-      );
-    }
-
-    if (job.exitCode !== null) {
-      result.exit_code = job.exitCode;
-    }
-
-    if (job.error) {
-      result.error = job.error;
-    }
-
-    return JSON.stringify(result, null, 2);
-  },
-};
+  description:
+    "バックグラウンド化されたターミナル実行の状態・終了状況・出力を取り出します。toolCallId を省略すると実行中/保持中のIDを一覧します。",
+  preview: (args) =>
+    typeof args.toolCallId === "string" && args.toolCallId
+      ? `ターミナル出力取得予定: ${args.toolCallId}`
+      : "実行中/保持中のターミナル実行を一覧表示します",
+});

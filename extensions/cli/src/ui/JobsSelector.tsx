@@ -1,12 +1,17 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+// File name: JobsSelector.tsx
+// © 2026 Schwarzemona All rights reserved.
 import { Box, Text, useInput } from "ink";
 import React, { useEffect, useState } from "react";
 
-import { t } from "../i18n.js";
 import {
-  BackgroundJob,
-  backgroundJobService,
-} from "../services/BackgroundJobService.js";
+  cancelCliTerminalJob,
+  getCliTerminalJob,
+  getCliTerminalJobs,
+  type CliTerminalJob,
+  type CliTerminalJobStatus,
+} from "../coreBridge/terminalJobs.js";
+import { t } from "../i18n.js";
 import { truncateOutputFromStart } from "../util/truncateOutput.js";
 
 import { defaultBoxStyles } from "./styles.js";
@@ -17,27 +22,25 @@ interface JobsSelectorProps {
 
 type ViewMode = "list" | "detail";
 
-function getStatusColor(status: BackgroundJob["status"]): string {
-  if (status === "running" || status === "pending") return "yellow";
+function getStatusColor(status: CliTerminalJobStatus): string {
+  if (status === "running" || status === "background") return "yellow";
   if (status === "completed") return "green";
   return "red";
 }
 
-function formatDuration(job: BackgroundJob): string {
-  const endTime = job.endTime ? job.endTime.getTime() : Date.now();
-  return `${Math.round((endTime - job.startTime.getTime()) / 1000)}s`;
+function formatDuration(job: CliTerminalJob): string {
+  const endTime = job.endedAt ?? Date.now();
+  return `${Math.round((endTime - job.startedAt) / 1000)}s`;
 }
 
-function getStatusLabel(status: BackgroundJob["status"]): string {
+function getStatusLabel(status: CliTerminalJobStatus): string {
   switch (status) {
     case "running":
       return t("running", "実行中");
-    case "pending":
-      return t("pending", "待機中");
+    case "background":
+      return t("background", "バックグラウンド");
     case "completed":
       return t("completed", "完了");
-    case "cancelled":
-      return t("cancelled", "キャンセル済み");
     case "failed":
       return t("failed", "失敗");
     default:
@@ -48,26 +51,23 @@ function getStatusLabel(status: BackgroundJob["status"]): string {
 export function JobsSelector({ onCancel }: JobsSelectorProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [viewMode, setViewMode] = useState<ViewMode>("list");
-  const [selectedJob, setSelectedJob] = useState<BackgroundJob | null>(null);
-  const [jobs, setJobs] = useState(() => backgroundJobService.getAllJobs());
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [jobs, setJobs] = useState(() => getCliTerminalJobs());
 
-  // Refetch the job details every 1 second
+  // Refetch the core-backed terminal state every 1 second
   useEffect(() => {
     const interval = setInterval(() => {
-      if (viewMode === "detail" && selectedJob) {
-        const freshJob = backgroundJobService.getJob(selectedJob.id);
-        if (freshJob) {
-          setSelectedJob(freshJob);
-        }
-      } else {
-        setJobs(backgroundJobService.getAllJobs());
-      }
+      setJobs(getCliTerminalJobs());
     }, 1000);
 
     return () => {
       clearInterval(interval);
     };
-  }, [viewMode, selectedJob]);
+  }, []);
+
+  const selectedJob = selectedJobId
+    ? (getCliTerminalJob(selectedJobId) ?? null)
+    : null;
 
   useInput((input, key) => {
     // Handle key input when viewing job details
@@ -75,14 +75,16 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
       // Go back to list view
       if (key.escape || input === "b") {
         setViewMode("list");
-        setSelectedJob(null);
+        setSelectedJobId(null);
         return;
       }
-      // Cancel the selected job if it's still active
+      // Cancel the selected job if it is still active
       if (input === "x" && selectedJob) {
-        const job = backgroundJobService.getJob(selectedJob.id);
-        if (job && (job.status === "running" || job.status === "pending")) {
-          backgroundJobService.cancelJob(selectedJob.id);
+        if (
+          selectedJob.status === "running" ||
+          selectedJob.status === "background"
+        ) {
+          void cancelCliTerminalJob(selectedJob.id);
         }
         return;
       }
@@ -107,7 +109,7 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
 
     // Select a job to view its details
     if (key.return && jobs[selectedIndex]) {
-      setSelectedJob(jobs[selectedIndex]);
+      setSelectedJobId(jobs[selectedIndex].id);
       setViewMode("detail");
       return;
     }
@@ -130,8 +132,7 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
   }
 
   if (viewMode === "detail" && selectedJob) {
-    const freshJob = selectedJob;
-    const { output: lastOutput } = truncateOutputFromStart(freshJob.output, {
+    const { output: lastOutput } = truncateOutputFromStart(selectedJob.output, {
       maxLines: 10,
       maxChars: 2000,
     });
@@ -151,39 +152,32 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
 
         <Box flexDirection="row" gap={1}>
           <Text color="gray">ID:</Text>
-          <Text color="cyan">{freshJob.id}</Text>
+          <Text color="cyan">{selectedJob.id}</Text>
         </Box>
 
         <Box flexDirection="row" gap={1}>
           <Text color="gray">{t("Status:", "状態:")}</Text>
-          <Text color={getStatusColor(freshJob.status)}>
-            {getStatusLabel(freshJob.status)}
+          <Text color={getStatusColor(selectedJob.status)}>
+            {getStatusLabel(selectedJob.status)}
           </Text>
         </Box>
 
         <Box flexDirection="row" gap={1}>
           <Text color="gray">{t("Duration:", "経過時間:")}</Text>
-          <Text>{formatDuration(freshJob)}</Text>
+          <Text>{formatDuration(selectedJob)}</Text>
         </Box>
 
-        <Box flexDirection="row" gap={1}>
-          <Text color="gray">{t("Command:", "コマンド:")}</Text>
-          <Text>{freshJob.command}</Text>
-        </Box>
-
-        {freshJob.exitCode !== null && (
+        {selectedJob.command && (
           <Box flexDirection="row" gap={1}>
-            <Text color="gray">{t("Exit Code:", "終了コード:")}</Text>
-            <Text color={freshJob.exitCode === 0 ? "green" : "red"}>
-              {freshJob.exitCode}
-            </Text>
+            <Text color="gray">{t("Command:", "コマンド:")}</Text>
+            <Text>{selectedJob.command}</Text>
           </Box>
         )}
 
-        {freshJob.error && (
+        {selectedJob.completionStatus && (
           <Box flexDirection="row" gap={1}>
-            <Text color="gray">{t("Error:", "エラー:")}</Text>
-            <Text color="red">{freshJob.error}</Text>
+            <Text color="gray">{t("Completion:", "完了状態:")}</Text>
+            <Text>{selectedJob.completionStatus}</Text>
           </Box>
         )}
 
@@ -215,6 +209,8 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
       {jobs.map((job, index) => {
         const isSelected = index === selectedIndex;
         const prefix = isSelected ? "❯ " : "  ";
+        const command =
+          job.command || t("(terminal command)", "(ターミナルコマンド)");
 
         return (
           <Box key={job.id} flexDirection="row" gap={1}>
@@ -225,8 +221,8 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
             <Text color="cyan">{job.id}</Text>
             <Text color="gray">({formatDuration(job)})</Text>
             <Text>
-              {job.command.substring(0, 30)}
-              {job.command.length > 30 ? "..." : ""}
+              {command.substring(0, 30)}
+              {command.length > 30 ? "..." : ""}
             </Text>
           </Box>
         );

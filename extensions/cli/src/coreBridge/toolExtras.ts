@@ -48,6 +48,8 @@ export interface CoreToolExtrasParams {
    * 未指定なら `getCliChatModelInfo()` が ModelService から取得し、取得できなければ判定は省略される。
    */
   tokenLimitModel?: ReadTokenLimitModel | null;
+  /** core の partial output を CLI のチャット履歴へ書き戻すための回调 */
+  onPartialOutput?: ToolExtras["onPartialOutput"];
 }
 
 /**
@@ -95,6 +97,7 @@ export function createCoreToolExtras(params: CoreToolExtrasParams): ToolExtras {
     fetch,
     tool: params.tool,
     toolCallId: params.toolCallId,
+    onPartialOutput: params.onPartialOutput,
     config: createCliToolConfig(tokenLimitModel),
   };
 }

@@ -58,6 +58,10 @@ import {
   type ServerState,
 } from "./serve.helpers.js";
 import {
+  formatServeMonitorSystem,
+  formatServeMonitorUser,
+} from "./serve.monitor.js";
+import {
   createPairHandler,
   createPairingDisabledHandler,
   createPairingRegistry,
@@ -107,6 +111,8 @@ interface ServeOptions extends ExtendedCommandOptions {
   pairing?: boolean;
   /** Storage identifier for remote sync */
   id?: string;
+  /** Print user, assistant, tool, and system progress to this server's console */
+  monitor?: boolean;
 }
 
 /**
@@ -400,6 +406,9 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
     }
 
     // Queue the message
+    if (options.monitor) {
+      console.log(formatServeMonitorUser(String(message)));
+    }
     await messageQueue.enqueueMessage(message);
 
     res.json({
@@ -900,6 +909,9 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
           })() ?? [];
 
         if (shouldQueueInitialPrompt(existingHistory, initialPrompt)) {
+          if (options.monitor) {
+            console.log(formatServeMonitorUser(initialPrompt));
+          }
           logger.info(chalk.dim("\nProcessing initial prompt..."));
           await messageQueue.enqueueMessage(initialPrompt);
           void processMessages(state, llmApi);
@@ -991,6 +1003,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
           llmApi,
           state.currentAbortController,
           () => false,
+          Boolean(options.monitor),
         );
 
         // No direct persistence here; ChatHistoryService handles persistence when appropriate
@@ -1013,9 +1026,15 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       } catch (e: any) {
         if (e.name === "AbortError") {
           logger.debug("Response interrupted");
+          if (options.monitor) {
+            console.log(formatServeMonitorSystem("Response interrupted"));
+          }
           removePartialAssistantMessage(state.session.history);
         } else {
           logger.error(`Error: ${formatError(e)}`);
+          if (options.monitor) {
+            console.log(formatServeMonitorSystem(`Error: ${formatError(e)}`));
+          }
 
           // Add error message via ChatHistoryService
           const errorMessage = `Error: ${formatError(e)}`;

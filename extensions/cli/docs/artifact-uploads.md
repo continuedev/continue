@@ -133,40 +133,9 @@ sessions/
 
 ## CLI の使用方法
 
-### UploadArtifact ツールの使用（推奨）
+### UploadArtifact ツール
 
-`UploadArtifact` ツールは beta フラグ付きで実行した場合に利用可能になります。
-
-```bash
-cn serve --id <agentSessionId> --beta-upload-artifact-tool
-```
-
-エージェントは組み込みの `UploadArtifact` ツールを使ってファイルをアップロードできます。
-
-```typescript
-// エージェントがファイルパスを指定してこのツールを呼び出す
-{
-  "name": "UploadArtifact",
-  "parameters": {
-    "filePath": "/tmp/screenshot.png"
-  }
-}
-```
-
-このツールは次の処理を行います。
-
-- ファイルが存在し、許可された形式であることを検証
-- ファイルサイズの上限をチェック（1 ファイル最大 50MB）
-- セッションストレージへアップロード
-- 成功メッセージまたは詳細なエラーを返却
-
-**ツールの説明:** "Upload a file (screenshot, video, log) to the session artifacts for user review. Supported formats: images (png, jpg, jpeg, gif, webp), videos (mp4, mov, avi, webm), and text files (log, txt, json, xml, csv, html). Maximum file size: 50MB. **If an artifact with the same filename already exists, it will be overwritten with the new file.**"
-
-**必要条件:**
-
-- `--id <agentSessionId>`（エージェントモード）で実行していること
-- `--beta-upload-artifact-tool` フラグを有効にしていること
-- ユーザーが認証済みであること（`cn login`）
+`UploadArtifact` 組み込みツールは削除済みです。CLI ツール一覧には含まれません。
 
 ### プログラムによるアップロード（サービス API）
 

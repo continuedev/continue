@@ -8,9 +8,11 @@
  * （`core/tools/implementations/*`）は `extras.ide` 経由でこれらのメソッドを呼ぶため、
  * このクラスを作ると core ツールの多くが CLI でそのまま動く。
  */
-import { pathToFileURL } from "node:url";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import type { Range } from "core/index.js";
+import type { IdeInfo, Range } from "core/index.js";
 import { defaultSearchIgnoreGlobs } from "core/indexing/ignore.js";
 import FileSystemIde from "core/util/filesystem.js";
 import { localPathOrUriToPath } from "core/util/pathToUri.js";
@@ -39,9 +41,28 @@ export class CliIde extends FileSystemIde {
     return Promise.resolve([this.workspaceUri]);
   }
 
+  /** core の run_terminal_command がローカル spawn 分支へ進むようにする。 */
+  getIdeInfo(): Promise<IdeInfo> {
+    return Promise.resolve({
+      ideType: "vscode",
+      name: "Continue CLI",
+      version: "0.1",
+      remoteName: "local",
+      extensionVersion: "na",
+      isPrerelease: false,
+    });
+  }
+
   /** ワークスペースルートのローカル絶対パス（ripgrep の cwd など URI を受け取らない場所用） */
   getWorkspaceLocalPath(): string {
     return localPathOrUriToPath(this.workspaceUri);
+  }
+
+  /** core の create_new_file 相当で親ディレクトリ作成を許容する。 */
+  async writeFile(fileUri: string, contents: string): Promise<void> {
+    const localPath = fileURLToPath(fileUri);
+    await fs.promises.mkdir(path.dirname(localPath), { recursive: true });
+    await fs.promises.writeFile(localPath, contents, "utf8");
   }
 
   /** core は 0 始まり・終端行を含む range で呼ぶ（readFileRange 参照） */

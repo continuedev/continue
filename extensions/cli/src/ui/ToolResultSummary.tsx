@@ -271,12 +271,15 @@ const ToolResultSummary: React.FC<ToolResultSummaryProps> = ({
 
       case "Search":
         return t(
-          `Found ${lines} ${lines === 1 ? "match" : "matches"}`,
-          `${lines} 件見つかりました`,
+          `Found ${lines} matching ${lines === 1 ? "file" : "files"}`,
+          `一致ファイル ${lines} 件`,
         );
 
-      case "Diff":
-        return t(`Diff output (${lines} lines)`, `diff 出力（${lines} 行）`);
+      case "GitDiff":
+        return t(
+          `Git diff output (${lines} lines)`,
+          `git diff 出力（${lines} 行）`,
+        );
 
       default:
         // Fallback for all tools using display name

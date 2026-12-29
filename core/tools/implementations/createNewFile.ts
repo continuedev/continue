@@ -1,5 +1,6 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { inferResolvedUriFromRelativePath } from "../../util/ideUtils";
+import { resolveInputPath } from "../../util/pathResolver";
 
 import type { ToolImpl } from ".";
 import { throwIfFileIsSecurityConcern } from "../../indexing/ignore";
@@ -11,10 +12,10 @@ export const createNewFileImpl: ToolImpl = async (args, extras) => {
   const filepath = getStringArg(args, "filepath");
   const contents = getStringArg(args, "contents", true);
 
-  const resolvedFileUri = await inferResolvedUriFromRelativePath(
-    filepath,
-    extras.ide,
-  );
+  const resolvedInputPath = await resolveInputPath(extras.ide, filepath);
+  const resolvedFileUri =
+    resolvedInputPath?.uri ??
+    (await inferResolvedUriFromRelativePath(filepath, extras.ide));
   if (resolvedFileUri) {
     throwIfFileIsSecurityConcern(getCleanUriPath(resolvedFileUri));
     const exists = await extras.ide.fileExists(resolvedFileUri);

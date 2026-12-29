@@ -1,8 +1,7 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-import {
-  isRunningInWsl,
-  runTerminalCommandTool,
-} from "./runTerminalCommand.js";
+// File name: runTerminalCommand.test.ts
+// © 2026 Schwarzemona All rights reserved.
+import { runTerminalCommandTool } from "./runTerminalCommand.js";
 
 describe("runTerminalCommandTool", () => {
   const isWindows = process.platform === "win32";
@@ -11,71 +10,53 @@ describe("runTerminalCommandTool", () => {
 
   describe("basic platform-specific terminal execution", () => {
     it("should execute a simple echo command", async () => {
-      let command: string;
-      let expectedOutput: string;
-
-      if (isWindows) {
-        command = 'Write-Output "hello world"';
-        expectedOutput = "hello world";
-      } else {
-        command = 'echo "hello world"';
-        expectedOutput = "hello world";
-      }
+      const command = isWindows
+        ? 'Write-Output "hello world"'
+        : 'echo "hello world"';
 
       const result = await runTerminalCommandTool.run({ command });
-      expect(result.trim()).toBe(expectedOutput);
+      expect(result).toContain("hello world");
     });
 
     it("should get current directory", async () => {
-      let command: string;
-
-      if (isWindows) {
-        command = "Get-Location | Select-Object -ExpandProperty Path";
-      } else {
-        command = "pwd";
-      }
+      const command = isWindows
+        ? "Get-Location | Select-Object -ExpandProperty Path"
+        : "pwd";
 
       const result = await runTerminalCommandTool.run({ command });
 
       if (isWindows) {
-        // Windows paths like C:\path\to\dir
-        expect(result.trim()).toMatch(/^[A-Za-z]:\\.*/);
+        expect(result).toMatch(/[A-Za-z]:\\/);
       } else {
-        // Unix paths like /path/to/dir
-        expect(result.trim()).toMatch(/^\/.*$/);
+        expect(result).toContain("/");
       }
     });
 
     it("should list directory contents", async () => {
-      let command: string;
-
-      if (isWindows) {
-        command = "Get-ChildItem | Select-Object -ExpandProperty Name";
-      } else {
-        command = "ls";
-      }
+      const command = isWindows
+        ? "Get-ChildItem | Select-Object -ExpandProperty Name"
+        : "ls";
 
       const result = await runTerminalCommandTool.run({ command });
-      // Should return some directory content (not empty)
       expect(result.length).toBeGreaterThan(0);
     });
 
     it("should handle command that produces version info", async () => {
-      // Node.js should be available on all platforms in CI
-      const command = "node --version";
-      const result = await runTerminalCommandTool.run({ command });
+      const result = await runTerminalCommandTool.run({
+        command: "node --version",
+      });
 
-      // Should contain version number (starts with v)
-      expect(result.trim()).toMatch(/^v\d+\.\d+\.\d+/);
+      expect(result).toMatch(/v\d+\.\d+\.\d+/);
     });
   });
 
   describe("basic error handling", () => {
-    it("should handle non-existent commands", async () => {
+    it("should return the terminal failure state for non-existent commands", async () => {
       const command = "definitely-not-a-real-command-xyz123";
+      const result = await runTerminalCommandTool.run({ command });
 
-      await expect(runTerminalCommandTool.run({ command })).rejects.toThrow(
-        /Error \(exit code|Command timed out|not found|not recognized/,
+      expect(result).toMatch(
+        /not found|not recognized|認識されません|用語|コマンドが|終了コード|タイムアウト/,
       );
     });
   });
@@ -86,7 +67,7 @@ describe("runTerminalCommandTool", () => {
         const result = await runTerminalCommandTool.run({
           command: "Write-Output $env:OS",
         });
-        expect(result.trim()).toBe("Windows_NT");
+        expect(result).toContain("Windows_NT");
       });
     }
 
@@ -95,7 +76,7 @@ describe("runTerminalCommandTool", () => {
         const result = await runTerminalCommandTool.run({
           command: "uname -s",
         });
-        expect(result.trim()).toBe("Darwin");
+        expect(result).toContain("Darwin");
       });
     }
 
@@ -104,21 +85,7 @@ describe("runTerminalCommandTool", () => {
         const result = await runTerminalCommandTool.run({
           command: "uname -s",
         });
-        expect(result.trim()).toBe("Linux");
-      });
-    }
-  });
-
-  describe("WSL detection", () => {
-    it("should cache the WSL detection result", () => {
-      const firstResult = isRunningInWsl();
-      const secondResult = isRunningInWsl();
-      expect(firstResult).toBe(secondResult);
-    });
-
-    if (!isLinux) {
-      it("should return false on non-Linux platforms", () => {
-        expect(isRunningInWsl()).toBe(false);
+        expect(result).toContain("Linux");
       });
     }
   });

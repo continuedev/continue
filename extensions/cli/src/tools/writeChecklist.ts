@@ -1,24 +1,24 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-import type { Tool } from "./types.js";
+// File name: writeChecklist.ts
+// © 2026 Schwarzemona All rights reserved.
+/**
+ * CLI の `Checklist` は core の `write_checklist` 定義・実装を使う。
+ * 既存の `Task list status:` 出力は TUI/ヘッドレスでの表示互換として維持する。
+ */
+import { writeChecklistTool as coreWriteChecklistTool } from "core/tools/definitions/writeChecklist.js";
+import { writeChecklistImpl } from "core/tools/implementations/writeChecklist.js";
+
+import { createCoreToolExtras } from "../coreBridge/toolExtras.js";
+
+import { Tool } from "./types.js";
 
 export const writeChecklistTool: Tool = {
   name: "Checklist",
   displayName: "Checklist",
-  description:
-    "タスクリストを作成または更新します。既存のリストはチャット履歴で確認できます。新しいリストの作成や既存リストの編集にこのツールを使用してください。",
-  readonly: false,
+  description: coreWriteChecklistTool.function.description,
+  parameters: coreWriteChecklistTool.function.parameters,
+  readonly: coreWriteChecklistTool.readonly,
   isBuiltIn: true,
-  parameters: {
-    type: "object",
-    required: ["checklist"],
-    properties: {
-      checklist: {
-        type: "string",
-        description:
-          "未完了タスクは - [ ]、完了タスクは - [x] で記述した、Markdown形式の完全なタスクリスト。チェックボックスをグループ化する場合を除き、見出しや追加内容包括は避けてください。リストは短めに保ち、各項目を具体的で実行可能なものにしてください。",
-      },
-    },
-  },
   preprocess: async (args: { checklist: string }) => {
     return {
       preview: [
@@ -30,7 +30,14 @@ export const writeChecklistTool: Tool = {
       args,
     };
   },
-  run: async (args: { checklist: string }) => {
-    return `Task list status:\n${args.checklist}`;
+  run: async (args: { checklist: string }): Promise<string> => {
+    const items = await writeChecklistImpl(
+      { checklist: args.checklist ?? "" },
+      createCoreToolExtras({
+        tool: coreWriteChecklistTool,
+      }),
+    );
+
+    return `Task list status:\n${items[0]?.content ?? args.checklist ?? ""}`;
   },
 };

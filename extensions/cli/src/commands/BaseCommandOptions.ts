@@ -26,8 +26,6 @@ export interface BaseCommandOptions {
   agent?: string;
   /** 会話の自動圧縮を有効にする (--no-auto-compact で false) */
   autoCompact?: boolean;
-  /** Enable beta UploadArtifact tool */
-  betaUploadArtifactTool?: boolean;
   /** Enable beta Subagent tool */
   betaSubagentTool?: boolean;
 }

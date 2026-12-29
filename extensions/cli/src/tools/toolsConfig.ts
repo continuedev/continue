@@ -1,18 +1,10 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 /**
  * Global configuration for tools system.
  * This stores command-line flags that affect tool availability.
  */
 
-let betaUploadArtifactToolEnabled = false;
 let betaSubagentToolEnabled = false;
-
-export function setBetaUploadArtifactToolEnabled(enabled: boolean): void {
-  betaUploadArtifactToolEnabled = enabled;
-}
-
-export function isBetaUploadArtifactToolEnabled(): boolean {
-  return betaUploadArtifactToolEnabled;
-}
 
 export function setBetaSubagentToolEnabled(enabled: boolean): void {
   betaSubagentToolEnabled = enabled;

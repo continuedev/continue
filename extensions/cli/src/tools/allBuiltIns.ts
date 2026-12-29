@@ -2,6 +2,7 @@
 import { SUBAGENT_TOOL_META } from "../subagent/index.js";
 
 import { askQuestionTool } from "./askQuestion.js";
+import { checkBackgroundJobTool } from "./checkBackgroundJob.js";
 import { countLinesCliTool } from "./countLines.js";
 import { createDirCliTool } from "./createDir.js";
 import { editTool } from "./edit.js";
@@ -23,8 +24,6 @@ import { runTerminalCommandTool } from "./runTerminalCommand.js";
 import { searchCodeTool } from "./searchCode.js";
 import { SKILLS_TOOL_META } from "./skills.js";
 import { statusTool } from "./status.js";
-import { uploadArtifactTool } from "./uploadArtifact.js";
-import { viewDiffTool } from "./viewDiff.js";
 import { writeChecklistTool } from "./writeChecklist.js";
 import { writeFileTool } from "./writeFile.js";
 
@@ -43,10 +42,9 @@ export const ALL_BUILT_IN_TOOLS = [
   statusTool,
   SUBAGENT_TOOL_META,
   SKILLS_TOOL_META,
-  uploadArtifactTool,
-  viewDiffTool,
   writeChecklistTool,
   writeFileTool,
+  checkBackgroundJobTool,
   readRangeTool,
   countLinesCliTool,
   createDirCliTool,

@@ -1,4 +1,6 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+// File name: skills.test.ts
+// © 2026 Schwarzemona All rights reserved.
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +10,16 @@ import { skillsTool } from "./skills.js";
 
 vi.mock("../util/loadMarkdownSkills.js");
 vi.mock("../util/logger.js");
+vi.mock("core/config/markdown/loadMarkdownSkills.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("core/config/markdown/loadMarkdownSkills.js")
+  >("core/config/markdown/loadMarkdownSkills.js");
+
+  return {
+    ...actual,
+    loadMarkdownSkills: vi.fn(),
+  };
+});
 
 const mockSkills: Skill[] = [
   {
@@ -29,10 +41,17 @@ const mockSkills: Skill[] = [
 describe("skillsTool", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
-    const { loadMarkdownSkills } =
-      await import("../util/loadMarkdownSkills.js");
-    vi.mocked(loadMarkdownSkills).mockResolvedValue({
+
+    const cliLoader = await import("../util/loadMarkdownSkills.js");
+    vi.mocked(cliLoader.loadMarkdownSkills).mockResolvedValue({
       skills: mockSkills,
+      errors: [],
+    });
+
+    const coreLoader =
+      await import("core/config/markdown/loadMarkdownSkills.js");
+    vi.mocked(coreLoader.loadMarkdownSkills).mockResolvedValue({
+      skills: mockSkills as never,
       errors: [],
     });
   });
@@ -50,6 +69,7 @@ describe("skillsTool", () => {
       expect(result.preview).toEqual([
         { type: "text", content: "Reading skill: test-skill" },
       ]);
+      expect(result.args.skill_name).toBe("test-skill");
     });
   });
 
@@ -57,21 +77,15 @@ describe("skillsTool", () => {
     it("should return skill content when found", async () => {
       const tool = await skillsTool();
       const result = await tool.run({ skill_name: "test-skill" });
-      expect(result).toContain("<skill_name>test-skill</skill_name>");
-      expect(result).toContain(
-        "<skill_description>A test skill</skill_description>",
-      );
-      expect(result).toContain(
-        "<skill_content>Skill content here</skill_content>",
-      );
+      expect(result).toContain("test-skill");
+      expect(result).toContain("Skill content here");
     });
 
     it("should include files when skill has files", async () => {
       const tool = await skillsTool();
       const result = await tool.run({ skill_name: "skill-with-files" });
-      expect(result).toContain("<skill_files>");
+      expect(result).toContain("サポートファイル");
       expect(result).toContain("/path/to/file1.ts");
-      expect(result).toContain("<other_instructions>");
     });
 
     it("should throw ContinueError when skill not found", async () => {

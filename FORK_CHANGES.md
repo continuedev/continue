@@ -592,10 +592,12 @@ extensions/cli/src/integration/rule-duplication.test.ts
 extensions/cli/src/logging.ts
 extensions/cli/src/onboarding.test.ts
 extensions/cli/src/onboarding.ts
+extensions/cli/src/permissions/defaultPolicies.test.ts
 extensions/cli/src/permissions/defaultPolicies.ts
 extensions/cli/src/permissions/permissionChecker.test.ts
 extensions/cli/src/permissions/permissionChecker.ts
 extensions/cli/src/permissions/permissionManager.test.ts
+extensions/cli/src/permissions/permissionsYamlLoader.ts
 extensions/cli/src/permissions/policyWriter.ts
 extensions/cli/src/permissions/yamlPermissions.test.ts
 extensions/cli/src/services/agent-file-integration.test.ts
@@ -603,7 +605,6 @@ extensions/cli/src/services/AgentFileService.test.ts
 extensions/cli/src/services/AgentFileService.ts
 extensions/cli/src/services/ArtifactUploadService.ts
 extensions/cli/src/services/AuthService.ts
-extensions/cli/src/services/BackgroundJobService.ts
 extensions/cli/src/services/BaseService.test.ts
 extensions/cli/src/services/BaseService.ts
 extensions/cli/src/services/ChatHistoryService.test.ts
@@ -633,6 +634,7 @@ extensions/cli/src/shared-options.ts
 extensions/cli/src/slashCommands.info.test.ts
 extensions/cli/src/slashCommands.test.ts
 extensions/cli/src/slashCommands.ts
+extensions/cli/src/smoke-api/headless-all-tools.test.ts
 extensions/cli/src/smoke-api/smoke-api-helpers.ts
 extensions/cli/src/stream/handleToolCalls.test.ts
 extensions/cli/src/stream/handleToolCalls.ts
@@ -672,7 +674,6 @@ extensions/cli/src/tools/index.tsx
 extensions/cli/src/tools/listFiles.ts
 extensions/cli/src/tools/multiEdit.test.ts
 extensions/cli/src/tools/multiEdit.ts
-extensions/cli/src/tools/preprocess.test.ts
 extensions/cli/src/tools/readFile.ts
 extensions/cli/src/tools/reportFailure.ts
 extensions/cli/src/tools/runTerminalCommand.test.ts
@@ -684,8 +685,7 @@ extensions/cli/src/tools/skills.ts
 extensions/cli/src/tools/status.ts
 extensions/cli/src/tools/subagent.test.ts
 extensions/cli/src/tools/subagent.ts
-extensions/cli/src/tools/uploadArtifact.ts
-extensions/cli/src/tools/viewDiff.ts
+extensions/cli/src/tools/toolsConfig.ts
 extensions/cli/src/tools/writeChecklist.ts
 extensions/cli/src/tools/writeFile.ts
 extensions/cli/src/ui/__tests__/CtrlC.test.tsx
@@ -1950,6 +1950,8 @@ core/vendor/modules/@huggingface/transformers/src/utils/video.js
 extensions/cli/eslint.config.mjs
 extensions/cli/src/commands/serve.auth.test.ts
 extensions/cli/src/commands/serve.auth.ts
+extensions/cli/src/commands/serve.monitor.test.ts
+extensions/cli/src/commands/serve.monitor.ts
 extensions/cli/src/commands/serve.pairing.test.ts
 extensions/cli/src/commands/serve.pairing.ts
 extensions/cli/src/commands/serve.starttls.test.ts
@@ -1963,6 +1965,7 @@ extensions/cli/src/coreBridge/cliIde.ts
 extensions/cli/src/coreBridge/coreTool.ts
 extensions/cli/src/coreBridge/paths.ts
 extensions/cli/src/coreBridge/ripgrep.ts
+extensions/cli/src/coreBridge/terminalJobs.ts
 extensions/cli/src/coreBridge/toolExtras.test.ts
 extensions/cli/src/coreBridge/toolExtras.ts
 extensions/cli/src/e2e/serve-auth.test.ts
@@ -2192,9 +2195,11 @@ extensions/cli/.github/
 extensions/cli/.github/workflows/
 extensions/cli/media/
 extensions/cli/spec/
-extensions/cli/src/services/
+extensions/cli/src/services/ (2)
 extensions/cli/src/telemetry/ (4)
+extensions/cli/src/tools/ (3)
 extensions/cli/src/ui/ (3)
+extensions/cli/src/util/
 extensions/intellij/ (11)
 extensions/intellij/.run/ (11)
 extensions/intellij/gradle/wrapper/ (2)

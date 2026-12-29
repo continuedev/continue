@@ -44,10 +44,7 @@ import { runTerminalCommandTool } from "./runTerminalCommand.js";
 import { checkIfRipgrepIsInstalled, searchCodeTool } from "./searchCode.js";
 import { skillsTool } from "./skills.js";
 import { subagentTool } from "./subagent.js";
-import {
-  isBetaSubagentToolEnabled,
-  isBetaUploadArtifactToolEnabled,
-} from "./toolsConfig.js";
+import { isBetaSubagentToolEnabled } from "./toolsConfig.js";
 import {
   type Tool,
   type ToolCall,
@@ -56,7 +53,6 @@ import {
   ParameterSchema,
   PreprocessedToolCall,
 } from "./types.js";
-import { uploadArtifactTool } from "./uploadArtifact.js";
 import { writeChecklistTool } from "./writeChecklist.js";
 import { writeFileTool } from "./writeFile.js";
 
@@ -119,11 +115,6 @@ export async function getAllAvailableTools(
   const agentId = getAgentIdFromArgs();
   if (agentId) {
     tools.push(reportFailureTool);
-
-    // UploadArtifact tool is gated behind beta flag
-    if (isBetaUploadArtifactToolEnabled()) {
-      tools.push(uploadArtifactTool);
-    }
   }
 
   // If model is capable, exclude editTool in favor of multiEditTool

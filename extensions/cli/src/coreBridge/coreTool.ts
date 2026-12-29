@@ -8,7 +8,8 @@
  * - 出力は `ContextItem[]` を平坦化して文字列化し、CLI の出力上限を適用する
  * - 承認判定は CLI 側の `permissions/defaultPolicies.ts`（ツール名基準）に委ねる
  */
-import type { Tool as CoreTool } from "core/index.js";
+import type { ToolPolicy } from "@continuedev/terminal-security";
+import type { Tool as CoreTool, ToolExtras } from "core/index.js";
 
 import type { Tool, ToolParametersSchema } from "../tools/types.js";
 
@@ -30,10 +31,16 @@ export interface CoreBackedToolOptions {
   preview?: (args: Record<string, unknown>) => string;
   /** テストや別ワークスペース操作用に IDE 実装を差し替える */
   ide?: CliIde;
+  /** CLI の公開パラメータから core 実装が期待する引数へ寄せる */
+  mapArgs?: (args: Record<string, unknown>) => Record<string, unknown>;
+  /** core の partial output を CLI の表示/履歴へ反映する */
+  onPartialOutput?: ToolExtras["onPartialOutput"];
 }
 
 export function createCoreBackedTool(options: CoreBackedToolOptions): Tool {
-  const { coreTool, impl, name, description, ide } = options;
+  const { coreTool, impl, name, description, ide, mapArgs, onPartialOutput } =
+    options;
+  const coreEvaluateToolCallPolicy = coreTool.evaluateToolCallPolicy;
 
   return {
     name,
@@ -44,6 +51,10 @@ export function createCoreBackedTool(options: CoreBackedToolOptions): Tool {
       (coreTool.function.parameters as unknown as ToolParametersSchema),
     readonly: coreTool.readonly,
     isBuiltIn: true,
+    evaluateToolCallPolicy: coreEvaluateToolCallPolicy
+      ? (basePolicy: ToolPolicy, parsedArgs: Record<string, unknown>) =>
+          coreEvaluateToolCallPolicy(basePolicy, parsedArgs)
+      : undefined,
     preprocess: async (args: Record<string, unknown>) => ({
       args,
       preview: options.preview
@@ -51,10 +62,11 @@ export function createCoreBackedTool(options: CoreBackedToolOptions): Tool {
         : [],
     }),
     run: (args: Record<string, unknown>, context) =>
-      runCoreToolImpl(impl, args, {
+      runCoreToolImpl(impl, mapArgs ? mapArgs(args) : args, {
         tool: coreTool,
         toolCallId: context?.toolCallId,
         ide,
+        onPartialOutput,
       }),
   };
 }

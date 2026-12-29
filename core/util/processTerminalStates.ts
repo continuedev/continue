@@ -12,6 +12,7 @@ export interface BackgroundCompletion {
 
 export interface BackgroundProcessInfo {
   toolCallId: string;
+  command?: string;
   childProc?: ChildProcess;
   output: string;
   droppedFrontBytes: number;
@@ -47,6 +48,8 @@ function sweepExpiredBackgroundProcesses(now: number = Date.now()): void {
 // Track which foreground processes are currently running
 interface RunningProcessInfo {
   process: ChildProcess;
+  command?: string;
+  startedAt: number;
   onPartialOutput?: (params: {
     toolCallId: string;
     contextItems: unknown[];
@@ -58,7 +61,10 @@ const processTerminalForegroundStates = new Map<string, RunningProcessInfo>();
 
 // Background process functions
 /** foreground の実行状態を background へ移す。foreground に無い場合は空で開始する */
-export function markProcessAsBackgrounded(toolCallId: string): void {
+export function markProcessAsBackgrounded(
+  toolCallId: string,
+  command?: string,
+): void {
   if (processTerminalBackgroundStates.has(toolCallId)) {
     return;
   }
@@ -66,6 +72,7 @@ export function markProcessAsBackgrounded(toolCallId: string): void {
   const foreground = processTerminalForegroundStates.get(toolCallId);
   processTerminalBackgroundStates.set(toolCallId, {
     toolCallId,
+    command: foreground?.command ?? command,
     childProc: foreground?.process,
     output: foreground?.currentOutput ?? "",
     droppedFrontBytes: 0,
@@ -135,12 +142,29 @@ export function markProcessAsRunning(
     contextItems: unknown[];
   }) => void,
   currentOutput = "",
+  command?: string,
 ): void {
   processTerminalForegroundStates.set(toolCallId, {
     process,
+    command,
+    startedAt: Date.now(),
     onPartialOutput,
     currentOutput,
   });
+}
+
+export function getRunningProcessCommand(
+  toolCallId: string,
+): string | undefined {
+  return processTerminalForegroundStates.get(toolCallId)?.command;
+}
+
+export function getRunningProcessOutput(toolCallId: string): string {
+  return processTerminalForegroundStates.get(toolCallId)?.currentOutput ?? "";
+}
+
+export function getRunningProcessStartedAt(toolCallId: string): number {
+  return processTerminalForegroundStates.get(toolCallId)?.startedAt ?? 0;
 }
 
 export function isProcessRunning(toolCallId: string): boolean {
@@ -212,22 +236,42 @@ export function killProcessTree(
   }
 }
 
-export function killTerminalProcess(toolCallId: string): Promise<void> {
-  const processInfo = processTerminalForegroundStates.get(toolCallId);
-  if (processInfo && !processInfo.process.killed) {
-    const { process } = processInfo;
+function isChildProcessRunning(childProc: ChildProcess): boolean {
+  // モックや生成直後の子プロセスでは exitCode / signalCode が未設定のことがあるため、
+  // `== null` で null / undefined をまとめて「まだ終了していない」と扱う。
+  return (
+    !childProc.killed &&
+    childProc.exitCode == null &&
+    childProc.signalCode == null
+  );
+}
 
-    killProcessTree(process, "SIGTERM");
-
-    // Force kill after 5 seconds if still running
-    setTimeout(() => {
-      if (!process.killed) {
-        killProcessTree(process, "SIGKILL");
-      }
-    }, 5000);
-
-    processTerminalForegroundStates.delete(toolCallId);
+function killChildProcessTree(childProc: ChildProcess): void {
+  if (!isChildProcessRunning(childProc)) {
+    return;
   }
+
+  killProcessTree(childProc, "SIGTERM");
+  setTimeout(() => {
+    if (isChildProcessRunning(childProc)) {
+      killProcessTree(childProc, "SIGKILL");
+    }
+  }, 5000);
+}
+
+export function killTerminalProcess(toolCallId: string): Promise<void> {
+  const foreground = processTerminalForegroundStates.get(toolCallId);
+  if (foreground) {
+    killChildProcessTree(foreground.process);
+    processTerminalForegroundStates.delete(toolCallId);
+    return Promise.resolve();
+  }
+
+  const background = processTerminalBackgroundStates.get(toolCallId);
+  if (background?.childProc) {
+    killChildProcessTree(background.childProc);
+  }
+
   return Promise.resolve();
 }
 
@@ -247,7 +291,22 @@ export async function killAllRunningTerminalProcesses(): Promise<string[]> {
   if (runningIds.length > 0) {
     await killMultipleTerminalProcesses(runningIds);
   }
-  return runningIds; // Return the IDs that were cancelled
+  return runningIds;
+}
+
+/** foreground / background を問わず、生存中のターミナル実行を停止する */
+export async function killAllTerminalProcesses(): Promise<string[]> {
+  const runningIds = getAllRunningProcessIds();
+  const backgroundIds = getAllBackgroundedProcessIds().filter((toolCallId) => {
+    const info = processTerminalBackgroundStates.get(toolCallId);
+    return Boolean(info?.childProc && isChildProcessRunning(info.childProc));
+  });
+  const ids = [...new Set([...runningIds, ...backgroundIds])];
+
+  if (ids.length > 0) {
+    await killMultipleTerminalProcesses(ids);
+  }
+  return ids;
 }
 
 // Utility functions
@@ -257,6 +316,17 @@ export function getAllRunningProcessIds(): string[] {
 
 export function getAllBackgroundedProcessIds(): string[] {
   return Array.from(processTerminalBackgroundStates.keys());
+}
+
+export function isBackgroundProcessRunning(toolCallId: string): boolean {
+  const info = processTerminalBackgroundStates.get(toolCallId);
+  if (!info) {
+    return false;
+  }
+  if (info.completion) {
+    return false;
+  }
+  return info.childProc ? isChildProcessRunning(info.childProc) : true;
 }
 
 // Utility function for testing - clears all background process states
