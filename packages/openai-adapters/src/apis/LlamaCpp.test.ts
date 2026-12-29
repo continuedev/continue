@@ -12,6 +12,9 @@ const api = new LlamaCppApi({
 
 type WithTemplateKwargs = ChatCompletionCreateParams & {
   reasoning_effort?: string | null;
+  min_p?: number;
+  top_k?: number;
+  mirostat?: number;
   chat_template_kwargs?: {
     enable_thinking: boolean;
     reasoning_effort?: string;
@@ -59,4 +62,23 @@ describe("LlamaCppApi", () => {
       });
     });
   });
+});
+
+test("LlamaCppApi modifyChatBody injects completionOptions minP/topK/mirostat as min_p/top_k/mirostat", () => {
+  const samplerApi = new LlamaCppApi({
+    provider: "llama.cpp",
+    apiKey: "test-key",
+    completionOptions: { minP: 0.1, topK: 40, mirostat: 2 },
+  });
+  const body = samplerApi.modifyChatBody(baseBody()) as WithTemplateKwargs;
+  expect(body.min_p).toBe(0.1);
+  expect(body.top_k).toBe(40);
+  expect(body.mirostat).toBe(2);
+});
+
+test("LlamaCppApi modifyChatBody omits sampler params when completionOptions unset", () => {
+  const body = api.modifyChatBody(baseBody()) as WithTemplateKwargs;
+  expect(body).not.toHaveProperty("min_p");
+  expect(body).not.toHaveProperty("top_k");
+  expect(body).not.toHaveProperty("mirostat");
 });

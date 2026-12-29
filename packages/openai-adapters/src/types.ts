@@ -1,5 +1,6 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import * as z from "zod";
+import { completionOptionsSchema } from "@continuedev/config-yaml";
 
 export const ClientCertificateOptionsSchema = z.object({
   cert: z.string(),
@@ -28,6 +29,11 @@ export const BaseConfig = z.object({
 export const BasePlusConfig = BaseConfig.extend({
   apiBase: z.string().optional(),
   apiKey: z.string().optional(),
+  /**
+   * モデル設定の completionOptions。
+   * プロバイダアダプタがサンプラー等の既定値として使用する(例: LlamaCppApi の minP/topK/mirostat)。
+   */
+  completionOptions: completionOptionsSchema.optional(),
 });
 
 // OpenAIおよびOpenAI互換（llama.cpp）

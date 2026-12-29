@@ -52,6 +52,9 @@ export function createLlmApi(
     apiBase: model.apiBase,
     requestOptions: model.requestOptions,
     env: model.env,
+    // llama.cpp アダプター 등이サンプラー既定値(minP/topK/mirostat等)として使用するため、
+    // モデル設定の completionOptions をそのまま渡す。
+    completionOptions: model.defaultCompletionOptions,
   } as unknown as LLMConfig;
 
   return constructLlmApi(config) ?? null;

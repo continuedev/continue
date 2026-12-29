@@ -52,6 +52,7 @@ export const completionOptionsSchema = z.object({
   topP: z.number().optional(),
   topK: z.number().optional(),
   minP: z.number().optional(),
+  mirostat: z.number().optional(),
   presencePenalty: z.number().optional(),
   frequencyPenalty: z.number().optional(),
   stop: z.array(z.string()).optional(),
