@@ -178,7 +178,20 @@ mcpServers:
       - /Users/NAME/test.db
 ```
 
-You'll then be able to type "@" and see "MCP" in the context providers dropdown.
+Type `@` in the IDE and look for the server name followed by `resources`, such as **My MCP Server resources**. Continue adds this menu only when the server lists at least one resource or resource template. A server that only exposes tools won't appear here.
+
+For a remote example, add [Bitpont](https://www.bitpont.com/help/ai-agents/connect-bitpont-mcp/) to your `mcpServers` list:
+
+```yaml config.yaml
+mcpServers:
+  - name: Bitpont
+    type: streamable-http
+    url: https://www.bitpont.com/api/v1/mcp
+```
+
+In the `@` menu, select **Bitpont resources** and then **Bridge**. Continue reads `bitpont://products/bridge` and adds its text to the conversation. Reading this public resource requires no API key or wallet.
+
+If Continue reports an error for `resources/templates/list`, check the menu for individual resources. A server can list those even when it doesn't support templates.
 
 ## Deprecated Context Providers
 
