@@ -14,10 +14,7 @@ import { handleInfoSlashCommand } from "./infoScreen.js";
 import { getCurrentSession, updateSessionTitle } from "./session.js";
 import { buildImportSkillPrompt } from "./tools/skills.js";
 import { SlashCommandResult } from "./ui/hooks/useChat.types.js";
-import {
-  getSkillSlashCommandName,
-  loadMarkdownSkills,
-} from "./util/loadMarkdownSkills.js";
+import { loadMarkdownSkills } from "./util/loadMarkdownSkills.js";
 
 type CommandHandler = (
   args: string[],
@@ -369,19 +366,7 @@ export async function handleSlashCommands(
     return { newInput };
   }
 
-  const { skills } = await loadMarkdownSkills();
-  if (skills.length) {
-    const normalizedCommand = command.trim().toLowerCase();
-    const matchingSkill = skills.find(
-      (skill) => getSkillSlashCommandName(skill) === normalizedCommand,
-    );
-
-    if (matchingSkill) {
-      return {
-        newInput: `Load the skill using the **Skills** tool and then set the **skill_name** parameter to "${matchingSkill.name}".`,
-      };
-    }
-  }
+  // Markdownスキル名での直接呼び出しは行わない(/skills で一覧し、読み込みは Skills ツールに委ねる)
 
   // Check if this command would match any available commands (same logic as UI)
   const allCommands = await getAllSlashCommands(assistant);

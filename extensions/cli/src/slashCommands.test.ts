@@ -68,6 +68,22 @@ vi.mock("path", () => ({
   resolve: vi.fn((...parts) => parts.join("/")),
 }));
 
+// Mock markdown skills to keep skill handling deterministic (no fs reads)
+vi.mock("./util/loadMarkdownSkills.js", () => ({
+  loadMarkdownSkills: vi.fn(async () => ({
+    skills: [
+      {
+        name: "Test Skill",
+        description: "A test skill",
+        path: ".continue/skills/test-skill/SKILL.md",
+        content: "skill body",
+        files: [],
+      },
+    ],
+    errors: [],
+  })),
+}));
+
 // Mock history manager to avoid file system operations
 vi.mock("core/util/history.js", () => ({
   default: {
@@ -396,6 +412,25 @@ describe("slashCommands", () => {
       expect(result?.newInput).toBe(
         "Analyze the following code for patterns: my code",
       );
+    });
+
+    it("should not resolve a skill name as a slash command", async () => {
+      const result = await handleSlashCommands(
+        "/skill-test-skill",
+        mockAssistant,
+      );
+
+      // スキル名はスラッシュコマンドとして扱わず、通常のテキストとして扱う
+      expect(result).toBeNull();
+    });
+
+    it("should still list skills with the /skills command", async () => {
+      const result = await handleSlashCommands("/skills", mockAssistant);
+
+      expect(result).toBeDefined();
+      expect(result?.output).toContain("Test Skill");
+      expect(result?.output).toContain("A test skill");
+      expect(result?.exit).toBe(false);
     });
   });
 });

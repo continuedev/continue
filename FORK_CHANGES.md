@@ -1959,6 +1959,7 @@ core/vendor/modules/@huggingface/transformers/src/utils/random.js
 core/vendor/modules/@huggingface/transformers/src/utils/tensor.js
 core/vendor/modules/@huggingface/transformers/src/utils/video.js
 extensions/cli/eslint.config.mjs
+extensions/cli/src/commands/commands.skills.test.ts
 extensions/cli/src/commands/serve.auth.test.ts
 extensions/cli/src/commands/serve.auth.ts
 extensions/cli/src/commands/serve.monitor.test.ts

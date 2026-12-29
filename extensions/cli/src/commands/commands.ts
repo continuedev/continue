@@ -2,10 +2,6 @@
 import { type AssistantConfig } from "@continuedev/sdk";
 
 import { t } from "../i18n.js";
-import {
-  getSkillSlashCommandName,
-  loadMarkdownSkills,
-} from "../util/loadMarkdownSkills.js";
 
 // Export command functions
 export { chat } from "./chat.js";
@@ -207,15 +203,9 @@ export async function getAllSlashCommands(
   // Get invokable rule commands
   const invokableRuleCommands = getInvokableRuleSlashCommands(assistant);
 
-  // Get skill commands
-  const skillCommands = await getSkillSlashCommands();
-
-  return [
-    ...systemCommands,
-    ...assistantCommands,
-    ...invokableRuleCommands,
-    ...skillCommands,
-  ];
+  // Markdownスキルは / の補完一覧には出さない。
+  // 一覧確認は /skills、読み込みは Skills ツールで行う。
+  return [...systemCommands, ...assistantCommands, ...invokableRuleCommands];
 }
 
 /**
@@ -261,17 +251,4 @@ export function getInvokableRuleSlashCommands(
         category: "assistant" as const,
       };
     });
-}
-
-/**
- * Get skill-based slash commands from Markdown skills
- */
-export async function getSkillSlashCommands(): Promise<SlashCommand[]> {
-  const { skills } = await loadMarkdownSkills();
-
-  return skills.map((skill) => ({
-    name: getSkillSlashCommandName(skill),
-    description: skill.description,
-    category: "assistant" as const,
-  }));
 }
