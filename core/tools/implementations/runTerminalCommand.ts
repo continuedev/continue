@@ -237,6 +237,7 @@ import {
   isProcessBackgrounded,
   isStopRequested,
   killProcessTree,
+  markProcessAsBackgrounded,
   markProcessAsRunning,
   removeBackgroundedProcess,
   removeRunningProcess,
@@ -394,6 +395,14 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
             extras.onPartialOutput as any,
             terminalOutput,
           );
+        } else if (toolCallId) {
+          // 待機しない実行は spawn 直後から background 登録する。
+          // これがないと appendBackgroundOutput / completeBackgroundProcess の
+          // isProcessBackgrounded 判定が常に false になり、
+          // get_terminal_output が参照する保持マップに何も残らない。
+          // GUI の「バックグラウンドへ」経由(markProcessAsBackgrounded)と同じ状態へ
+          // 最初から置いるだけの差異にする。
+          markProcessAsBackgrounded(toolCallId);
         }
 
         // Check if the child process is still running.

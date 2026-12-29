@@ -352,6 +352,39 @@ describe("runTerminalCommandImpl", () => {
     expect(partialItems.at(-1)?.status).toContain("バックグラウンド処理完了");
   });
 
+  it("should record waitForCompletion: false runs for get_terminal_output", async () => {
+    // 回帰テスト: 待機しない実行が core の保持マップに記録され、
+    // get_terminal_output が参照できること（登録漏れ時は常に空だった）
+    const command = `node -e "console.log('bg retained output'); setTimeout(() => console.log('bg done'), 300);"`;
+    const args = { command, waitForCompletion: false };
+    const extras = createMockExtras({ onPartialOutput: vi.fn() });
+
+    await runTerminalCommandImpl(args, extras);
+
+    // spawn 直後から background 登録されている
+    expect(
+      await waitForCondition(() =>
+        processTerminalStates.isProcessBackgrounded("test-tool-call"),
+      ),
+    ).toBe(true);
+
+    // 完走後に完了状態が記録される
+    expect(
+      await waitForCondition(
+        () =>
+          processTerminalStates.getBackgroundProcess("test-tool-call")
+            ?.completion !== undefined,
+      ),
+    ).toBe(true);
+
+    const background =
+      processTerminalStates.getBackgroundProcess("test-tool-call");
+    expect(background?.output).toContain("bg retained output");
+    expect(background?.output).toContain("bg done");
+    expect(background?.completion?.succeeded).toBe(true);
+    expect(background?.completion?.status).toBe("実行完了");
+  });
+
   it("should handle remote environments", async () => {
     // We'll keep mocking for remote environments as we can't test those directly
     const args = { command: "echo 'test'", waitForCompletion: true };
