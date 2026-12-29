@@ -25,6 +25,21 @@ describe("parseChecklistLines", () => {
   it("skips blank lines", () => {
     expect(parseChecklistLines("- [ ] a\n\n   \n- [x] b")).toHaveLength(2);
   });
+
+  it("normalizes a JSON array checklist from the model to checkbox lines", () => {
+    const json =
+      '[{"content": "lint 指摘を修正する", "status": "done"}, {"content": "テストを書く", "status": "pending"}]';
+    expect(parseChecklistLines(json)).toEqual([
+      { text: "lint 指摘を修正する", checked: true },
+      { text: "テストを書く", checked: false },
+    ]);
+  });
+
+  it("passes malformed JSON-like text through as a plain line", () => {
+    expect(parseChecklistLines("[{bad")).toEqual([
+      { text: "[{bad", checked: false },
+    ]);
+  });
 });
 
 describe("ChecklistDisplay", () => {

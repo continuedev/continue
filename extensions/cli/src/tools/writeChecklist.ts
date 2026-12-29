@@ -6,7 +6,10 @@
  * 既存の `Task list status:` 出力は TUI/ヘッドレスでの表示互換として維持する。
  */
 import { writeChecklistTool as coreWriteChecklistTool } from "core/tools/definitions/writeChecklist.js";
-import { writeChecklistImpl } from "core/tools/implementations/writeChecklist.js";
+import {
+  normalizeChecklist,
+  writeChecklistImpl,
+} from "core/tools/implementations/writeChecklist.js";
 
 import { createCoreToolExtras } from "../coreBridge/toolExtras.js";
 
@@ -24,7 +27,7 @@ export const writeChecklistTool: Tool = {
       preview: [
         {
           type: "checklist" as const,
-          content: args.checklist,
+          content: normalizeChecklist(args.checklist ?? ""),
         },
       ],
       args,
