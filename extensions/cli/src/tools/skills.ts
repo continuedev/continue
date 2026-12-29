@@ -2,8 +2,9 @@
 // File name: skills.ts
 // © 2026 Schwarzemona All rights reserved.
 /**
- * CLI の `Skills` は core の `read_skill` 実装を使う。
- * 動的なスキル一覧表示は CLI 側の UX なので、一覧生成は CLI の loadMarkdownSkills を使う。
+ * CLI の `Skills` は core の `read_skill` 定義・実装を使う。
+ * LLM へ告知するスキル一覧も core 定義側の生成に揃えるため、
+ * `readSkillImpl` が解決できる集合・順序と常に一致する。
  */
 import { readSkillTool as getCoreReadSkillTool } from "core/tools/definitions/readSkill.js";
 import { readSkillImpl } from "core/tools/implementations/readSkill.js";
@@ -14,7 +15,6 @@ import {
   formatCoreContextItems,
 } from "../coreBridge/toolExtras.js";
 import { t } from "../i18n.js";
-import { loadMarkdownSkills } from "../util/loadMarkdownSkills.js";
 import { logger } from "../util/logger.js";
 
 import { Tool, ToolParametersSchema } from "./types.js";
@@ -34,8 +34,10 @@ const SKILLS_PARAMETERS: ToolParametersSchema = {
 export const SKILLS_TOOL_META: Tool = {
   name: "Skills",
   displayName: "Skills",
+  // 一覧付きの本体は skillsTool() で core の read_skill 定義から生成する。
+  // ここは config 未初期化時の表示用なので、core 定義の先頭文に揃える。
   description:
-    "スキル名を指定して内容を読み取ります。スキルには特定のタスクに関する詳細な手順が含まれています。",
+    "スキルの内容を返します。descriptionに当てはまるタイミングには、そのスキルを必ず読みます。",
   readonly: true,
   isBuiltIn: true,
   parameters: SKILLS_PARAMETERS,
@@ -52,18 +54,13 @@ export const skillsTool = async (): Promise<Tool> => {
     ide,
     subagentModelNames: [],
   });
-  const { skills } = await loadMarkdownSkills();
 
   return {
     ...SKILLS_TOOL_META,
 
-    description: `スキル名を指定して内容を読み取ります。スキル名は以下の一覧に記載されたいずれかの名前と一致する必要があります:
-${skills
-  .map(
-    (skill) =>
-      `\nname: ${skill.name}\ndescription: ${Array.isArray(skill.description) ? skill.description.join(" ") : skill.description}\n`,
-  )
-  .join("")}`,
+    // 一覧は core の read_skill 定義側で生成する（readSkillImpl が解決できる
+    // スキルと同じ集合・同じ順序を LLM へ告知するため）。
+    description: coreReadSkillTool.function.description,
 
     preprocess: async (args: any) => {
       const skillName = args.skill_name ?? args.skillName;

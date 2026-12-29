@@ -16,8 +16,6 @@ export function buildGrepFileTool(ide?: CliIde): Tool {
     coreTool: coreGrepFile,
     impl: grepFileImpl,
     name: "GrepFile",
-    description:
-      "1ファイル内で正規表現に一致した行番号を返します。行番号は1始まり、最大200件です。",
     preview: (args) =>
       `行番号検索予定: ${String(args.filepath)} / ${String(args.pattern)}`,
     ide,

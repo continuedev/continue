@@ -38,13 +38,6 @@ export const runTerminalCommandTool: Tool = createCoreBackedTool({
   coreTool: coreRunTerminalCommand,
   impl: runTerminalCommandImpl,
   name: "Terminal",
-  description: `ターミナルコマンドを実行し、その出力を返します
-
-コマンドは現在の作業ディレクトリ（${process.cwd()}）から自動的に実行されるため、「cd」コマンドでディレクトリを変更する必要はありません。
-完了を待たずに背面実行へ回すかは waitForCompletion で指定します。背面実行の結果は CheckBackgroundJob で取り出せます。
-
-重要: ファイルの編集には bash コマンド（sed、awk など）ではなく Edit/MultiEdit ツールを使用してください。
-`,
   preview: (args) => previewCommand(args.command),
   onPartialOutput: ({ toolCallId, contextItems }) => {
     if (!toolCallId) return;

@@ -1,11 +1,13 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import { getSpawnSubagentTool } from "core/tools/definitions/spawnSubagent.js";
+
+import { getCliIde } from "../coreBridge/cliIde.js";
 import { t } from "../i18n.js";
 import { services } from "../services/index.js";
 import { serviceContainer } from "../services/ServiceContainer.js";
 import { ModelServiceState, SERVICE_NAMES } from "../services/types.js";
 import { executeSubAgent } from "../subagent/executor.js";
 import {
-  generateSubagentToolDescription,
   getSubagent,
   getAgentNames as getSubagentNames,
 } from "../subagent/get-agents.js";
@@ -22,7 +24,17 @@ export const subagentTool = async (): Promise<Tool> => {
   return {
     ...SUBAGENT_TOOL_META,
 
-    description: generateSubagentToolDescription(modelServiceState),
+    // 起動可能なエージェント一覧付きの説明は core の spawn_subagent 定義で生成する。
+    description: getSpawnSubagentTool({
+      rules: [],
+      enableExperimentalTools: false,
+      isRemote: false,
+      modelName: undefined,
+      ide: getCliIde(),
+      subagentModelNames: modelServiceState
+        ? getSubagentNames(modelServiceState)
+        : [],
+    }).function.description,
 
     parameters: {
       ...SUBAGENT_TOOL_META.parameters,

@@ -16,8 +16,6 @@ export function buildRemoveFileTool(ide?: CliIde): Tool {
     coreTool: coreRemoveFile,
     impl: removeFileImpl,
     name: "RemoveFile",
-    description:
-      "ファイルを削除します。ディレクトリは削除できず、必要なら配下のファイルを1つずつ削除します。",
     preview: (args) => `削除予定: ${String(args.filepath)}`,
     ide,
   });

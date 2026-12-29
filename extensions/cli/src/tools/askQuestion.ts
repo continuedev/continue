@@ -1,4 +1,6 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import { askQuestionTool as coreAskQuestionTool } from "core/tools/definitions/askQuestion.js";
+
 import { quizService } from "../services/QuizService.js";
 
 import { Tool } from "./types.js";
@@ -6,11 +8,7 @@ import { Tool } from "./types.js";
 export const askQuestionTool: Tool = {
   name: "AskQuestion",
   displayName: "Ask Question",
-  description: `作業を進める前に、要件、好み、または実装の詳細を確認するために、ユーザーに明確化のための質問を行います。
-ガイドライン:
-- 仮定を明確にしたい場合や、計画を立てるための回答が必要な場合は、**常に**このツールを使用してください。
-- 「その他」や「上記のいずれでもない」といった選択肢は提供しないでください。必要に応じて、ユーザーは自由記述で回答できます。
-`,
+  description: coreAskQuestionTool.function.description,
   parameters: {
     type: "object",
     required: ["question", "options"],

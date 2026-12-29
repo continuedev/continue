@@ -1,5 +1,6 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { ContextItem } from "core/index.js";
+import { fetchUrlContentTool as coreFetchUrlContentTool } from "core/tools/definitions/fetchUrlContent.js";
 import { fetchUrlContentImpl } from "core/tools/implementations/fetchUrlContent.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 
@@ -23,8 +24,7 @@ function getFetchMaxChars(): number {
 export const fetchTool: Tool = {
   name: "Fetch",
   displayName: "Fetch",
-  description:
-    "URLからコンテンツを取得し、Markdownに変換します。長いコンテンツは切り詰めて扱います",
+  description: coreFetchUrlContentTool.function.description,
   parameters: {
     type: "object",
     required: ["url"],

@@ -23,8 +23,11 @@ export interface CoreBackedToolOptions {
   impl: CoreToolImpl;
   /** CLI で公開する名前（PascalCase） */
   name: string;
-  /** LLM へ送る説明（日本語リテラル、ADR 023 に従う） */
-  description: string;
+  /**
+   * LLM へ送る説明の上書き（日本語リテラル、ADR 023 に従う）。
+   * 省略時は core 定義の `function.description` をそのまま使う（単一の源泉）。
+   */
+  description?: string;
   /** 省略時は core 定義のパラメータをそのまま使う */
   parameters?: ToolParametersSchema;
   /** 実行前に表示するプレビュー文言 */
@@ -45,7 +48,8 @@ export function createCoreBackedTool(options: CoreBackedToolOptions): Tool {
   return {
     name,
     displayName: name,
-    description,
+    // core 組み込み定義は description を持つが、型上は optional のため空文字で受ける
+    description: description ?? coreTool.function.description ?? "",
     parameters:
       options.parameters ??
       (coreTool.function.parameters as unknown as ToolParametersSchema),

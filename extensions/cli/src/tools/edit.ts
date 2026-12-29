@@ -5,6 +5,7 @@ import path from "path";
 import { validateSingleEdit } from "core/edit/searchAndReplace/findAndReplaceUtils.js";
 import { executeFindAndReplace } from "core/edit/searchAndReplace/performReplace.js";
 import { throwIfFileIsSecurityConcern } from "core/indexing/ignore.js";
+import { singleFindAndReplaceTool as coreSingleFindAndReplaceTool } from "core/tools/definitions/singleFindAndReplace.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 
 import { t } from "../i18n.js";
@@ -69,18 +70,7 @@ export const editTool: Tool = {
   displayName: "Edit",
   readonly: false,
   isBuiltIn: true,
-  description: `ファイル内の文字列を正確に置換します。
-
-使用方法: 
-- 編集を行う直前には、必ず \`${readFileTool.name}\` ツールを使用して、ファイルの最新の内容と文脈を把握してください。
-- \`${readFileTool.name}\` ツールの出力からテキストを編集する場合、空白やインデントを正確に保持するようにしてください。
-- コードベース内の既存のファイルを編集することを優先してください。明示的に要求されない限り、新しいファイルは作成しないでください。
-- ユーザーから明示的に要求されない限り、絵文字を使用しないでください。ファイルへの絵文字の追加は避けてください。
-- ファイル全体で文字列の置換や名前変更を行う場合は、\`replace_all\` を使用してください。これは、例えば変数の名前を変更したい場合に便利です。
-
-警告:
-- \`replace_all\` を使用しない場合、\`old_string\` がファイル内で一意でないと、編集は失敗します。より多くの文脈を含む大きな文字列を指定するか、\`replace_all\` を使用して \`old_string\` のすべての出現箇所を変更してください。
-- 最新のファイル内容を確認するために、直近で \`${readFileTool.name}\` ツールを使用していない場合、編集は失敗します。`,
+  description: coreSingleFindAndReplaceTool.function.description,
   parameters: {
     type: "object",
     required: ["file_path", "old_string", "new_string"],

@@ -15,8 +15,6 @@ export function buildMoveFileTool(ide?: CliIde): Tool {
     coreTool: coreMoveFile,
     impl: moveFileImpl,
     name: "MoveFile",
-    description:
-      "ファイルまたはディレクトリを移動・名前変更します。移動先の既存ファイルは上書きされません。",
     preview: (args) => `移動予定: ${String(args.from)} → ${String(args.to)}`,
     ide,
   });

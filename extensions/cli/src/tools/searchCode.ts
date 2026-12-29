@@ -24,8 +24,6 @@ export const searchCodeTool: Tool = createCoreBackedTool({
   coreTool: coreGrepSearchTool,
   impl: grepSearchImpl,
   name: "Search",
-  description:
-    "プロジェクト内のファイル内容に対して正規表現で検索し、一致したファイルパスを返します。出力が切り詰められることがあるため、対象を絞ったパターンを使用します。一致行の本文が必要場合は ReadGrepFile を使ってください。",
   preview: (args) => {
     const query = typeof args.query === "string" ? args.query : "";
     const truncated = query.length > 50 ? `${query.slice(0, 50)}...` : query;

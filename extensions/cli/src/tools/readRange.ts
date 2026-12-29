@@ -16,8 +16,6 @@ export function buildReadRangeTool(ide?: CliIde): Tool {
     coreTool: coreReadFileRange,
     impl: readFileRangeImpl,
     name: "ReadRange",
-    description:
-      "既存ファイルの指定行範囲を読み取ります(行番号は1始まり)。長いファイルの部分読み込みに適します。",
     preview: (args) =>
       `読み込み予定: ${String(args.filepath)} (${String(args.startLine)}-${String(args.endLine)}行目)`,
     ide,

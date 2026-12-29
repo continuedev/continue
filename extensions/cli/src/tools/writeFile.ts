@@ -46,8 +46,7 @@ export function generateDiff(
 export const writeFileTool: Tool = {
   name: "Write",
   displayName: "Write",
-  description:
-    "新しいファイルを作成し、コンテンツを書き込みます。既存ファイルは上書きしません。既存ファイルの編集には Edit / MultiEdit を使用してください。",
+  description: coreCreateNewFileTool.function.description,
   parameters: {
     type: "object",
     required: ["filepath", "content"],

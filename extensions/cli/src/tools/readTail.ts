@@ -15,8 +15,6 @@ export function buildReadTailTool(ide?: CliIde): Tool {
     coreTool: coreReadFileTail,
     impl: readFileTailImpl,
     name: "ReadTail",
-    description:
-      "既存ファイルの末尾の数行を読み取ります。ログなど末尾が重要なファイルに向きます。",
     preview: (args) =>
       `読み込み予定: ${String(args.filepath)} (末尾${String(args.lines)}行)`,
     ide,

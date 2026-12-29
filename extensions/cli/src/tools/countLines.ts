@@ -15,8 +15,6 @@ export function buildCountLinesTool(ide?: CliIde): Tool {
     coreTool: coreCountLines,
     impl: countLinesImpl,
     name: "CountLines",
-    description:
-      "ファイルの総行数を返します。ファイル末尾の行番号を知りたいときに使います。",
     preview: (args) => `行数取得予定: ${String(args.filepath)}`,
     ide,
   });

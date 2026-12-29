@@ -137,7 +137,7 @@ describe("fetchTool", () => {
     expect(fetchTool.name).toBe("Fetch");
     expect(fetchTool.displayName).toBe("Fetch");
     expect(fetchTool.description).toBe(
-      "URLからコンテンツを取得し、Markdownに変換します。長いコンテンツは切り詰めて扱います",
+      "URLを使用してウェブサイトの内容を返します。",
     );
     expect(fetchTool.readonly).toBe(true);
     expect(fetchTool.isBuiltIn).toBe(true);

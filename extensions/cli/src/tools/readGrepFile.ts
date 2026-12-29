@@ -16,8 +16,6 @@ export function buildReadGrepFileTool(ide?: CliIde): Tool {
     coreTool: coreReadGrepFile,
     impl: readGrepFileImpl,
     name: "ReadGrepFile",
-    description:
-      "1ファイル内で正規表現に一致した行を「行番号: 本文」で返します。ripgrep が無くても使えます。",
     preview: (args) =>
       `一致行取得予定: ${String(args.filepath)} / ${String(args.pattern)}`,
     ide,

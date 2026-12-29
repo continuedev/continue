@@ -17,8 +17,7 @@ import { Tool } from "./types.js";
 export const listFilesTool: Tool = {
   name: "List",
   displayName: "List",
-  description:
-    "ディレクトリ内のファイル・フォルダを一覧表示します。recursive:true で再帰列挙します(200件で切り詰め)",
+  description: coreLsTool.function.description,
   parameters: {
     type: "object",
     required: ["dirpath"],

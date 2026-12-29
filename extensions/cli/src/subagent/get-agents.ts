@@ -13,26 +13,7 @@ export function getSubagent(modelState: ModelServiceState, name: string) {
   );
 }
 
-/**
- * Generate dynamic tool description listing available agents
- */
-export function generateSubagentToolDescription(
-  modelState: ModelServiceState,
-): string {
-  const agentList = ModelService.getSubagentModels(modelState)
-    .map(
-      (subagentModel) =>
-        `  - ${subagentModel.model.name}: ${subagentModel.model.chatOptions?.baseSystemMessage}`,
-    )
-    .join("\n");
-
-  // todo: refine this prompt later
-  return `専門化されたサブエージェントを起動して、特定のタスクを処理させます。
-
-利用可能なサブエージェント:
-${agentList}
-`;
-}
+// 説明生成は core の `getSpawnSubagentTool` が担う（一覧文言の単一の源泉）。
 
 export function getAgentNames(modelState: ModelServiceState): string[] {
   return ModelService.getSubagentModels(modelState).map(

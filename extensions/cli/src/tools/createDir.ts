@@ -15,8 +15,6 @@ export function buildCreateDirTool(ide?: CliIde): Tool {
     coreTool: coreCreateDir,
     impl: createDirImpl,
     name: "CreateDir",
-    description:
-      "新しいディレクトリを作成します。既に存在するパスには作成できません。",
     preview: (args) => `作成予定: ${String(args.dirpath)}`,
     ide,
   });

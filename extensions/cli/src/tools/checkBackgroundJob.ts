@@ -18,8 +18,6 @@ export const checkBackgroundJobTool: Tool = createCoreBackedTool({
   coreTool: getTerminalOutputTool,
   impl: getTerminalOutputImpl,
   name: "CheckBackgroundJob",
-  description:
-    "バックグラウンド化されたターミナル実行の状態・終了状況・出力を取り出します。toolCallId を省略すると実行中/保持中のIDを一覧します。",
   preview: (args) =>
     typeof args.toolCallId === "string" && args.toolCallId
       ? `ターミナル出力取得予定: ${args.toolCallId}`

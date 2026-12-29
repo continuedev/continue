@@ -17,8 +17,6 @@ export function buildGlobTool(ide?: CliIde): Tool {
     coreTool: coreGlobSearch,
     impl: fileGlobSearchImpl,
     name: "Glob",
-    description:
-      "ワークスペース内のファイル名を Glob パターンで検索して一覧を返します。ripgrep が必要で、結果は100件で切り詰められます。",
     preview: (args) => {
       const dirPath = typeof args.dirPath === "string" ? args.dirPath : "";
       const scope = dirPath ? ` in ${dirPath}` : "";
