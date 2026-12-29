@@ -88,6 +88,7 @@ import {
   endWait,
   streamUpdate,
 } from "../slices/sessionSlice";
+import { holdAtBoundary } from "../sessions/runControl";
 import { ThunkApiType } from "../store";
 import { arrivalRepair } from "../../util/toolCallState";
 import { buildChatRequest } from "../util/buildChatRequest";
@@ -1146,6 +1147,10 @@ export const streamNormalInput = createAsyncThunk<
           );
           dispatch(dropTrailingEmptyAssistant());
           dispatch(setInlineErrorMessage(undefined));
+          // Pause: the retry is a new request, so it waits for Resume
+          if (await holdAtBoundary({ dispatch, getState, extra }, "request")) {
+            return;
+          }
           unwrapResult(
             await dispatch(
               streamNormalInput({ depth: depth + 1, emptyRetry: true }),
@@ -1164,6 +1169,11 @@ export const streamNormalInput = createAsyncThunk<
             ideMessenger: extra.ideMessenger,
           })
         ) {
+          // Pause: the nudge is in the history; the request that answers it
+          // waits
+          if (await holdAtBoundary({ dispatch, getState, extra }, "request")) {
+            return;
+          }
           unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
           return;
         }

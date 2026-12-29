@@ -1,4 +1,5 @@
 import { formatTokens } from "core/llm/utils/sessionUsage";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import {
   continueAfterCompactionHold,
@@ -30,11 +31,13 @@ export function CompactionHoldNotice() {
 
   const send = () =>
     void dispatch(
-      streamResponseThunk({
-        editorState: hold.editorState,
-        modifiers: hold.modifiers,
-        ...(hold.index !== undefined && { index: hold.index }),
-      }),
+      pinToShown(
+        streamResponseThunk({
+          editorState: hold.editorState,
+          modifiers: hold.modifiers,
+          ...(hold.index !== undefined && { index: hold.index }),
+        }),
+      ),
     );
 
   return (

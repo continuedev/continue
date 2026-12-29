@@ -1,4 +1,5 @@
 import { BuiltInToolNames } from "core/tools/builtIn";
+import { pinToShown } from "../../../../redux/thunks/sendSessionInput";
 import { useEffect } from "react";
 import { useAppDispatch, useAppSelector } from "../../../../redux/hooks";
 import {
@@ -109,10 +110,14 @@ export function LumpToolbar() {
   // (NI8), and so does a click while a tool runs, which can be left to
   // finish; a click with only a reply streaming stops at once.
   const handleStopAction = (fromKeyboard: boolean) => {
+    // The session on screen at the click, also when the question is answered
+    // after a switch
     void dispatch(
-      fromKeyboard || runningToolCalls.length > 0
-        ? askToStopResponse()
-        : stopResponseThunk(),
+      pinToShown(
+        fromKeyboard || runningToolCalls.length > 0
+          ? askToStopResponse()
+          : stopResponseThunk(),
+      ),
     );
   };
 
@@ -127,7 +132,9 @@ export function LumpToolbar() {
         event.stopPropagation();
 
         void dispatch(
-          callToolById({ toolCallId: firstPendingToolCall.toolCallId }),
+          pinToShown(
+            callToolById({ toolCallId: firstPendingToolCall.toolCallId }),
+          ),
         );
       }
     };

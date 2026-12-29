@@ -15,7 +15,11 @@ import type { ChatHistoryItem, Session, SessionRunFields } from "../index.js";
 
 import { forkSession } from "./forkSession.js";
 import { HistoryManager } from "./history.js";
-import { getSessionLogFilePath, getSessionsListPath } from "./paths.js";
+import {
+  getSessionFilePath,
+  getSessionLogFilePath,
+  getSessionsListPath,
+} from "./paths.js";
 
 function user(text: string): ChatHistoryItem {
   return { message: { role: "user", content: text }, contextItems: [] };
@@ -254,6 +258,133 @@ describe("run fields in the session log, with other windows", () => {
     expect(runOf(new HistoryManager().load(diverged[0]))).toEqual({
       agent: RUN.agent,
     });
+  });
+});
+
+/**
+ * `history/setRunFields`: the status a window derives for a session it runs
+ * (multi-session MS1), written through `setLiveStatus`.
+ */
+describe.each([
+  ["json", false],
+  ["log", true],
+] as const)("a live status with %s storage", (_name, useLog) => {
+  function manager(): HistoryManager {
+    const m = new HistoryManager();
+    m.setSessionLog(useLog);
+    return m;
+  }
+  const listIds = () =>
+    (
+      JSON.parse(fs.readFileSync(getSessionsListPath(), "utf8")) as {
+        sessionId: string;
+      }[]
+    ).map((e) => e.sessionId);
+
+  it("writes the status and its time, and nothing else: not the history, the title, the list order or the date", async () => {
+    const m = manager();
+    const a = session([user("a"), assistant("1")]);
+    const b = session([user("b"), assistant("2")]);
+    m.save(a);
+    m.save(b);
+    await m.flush();
+    const orderBefore = listIds();
+    const entryBefore = listed(a.sessionId);
+
+    const entry = m.setLiveStatus(a.sessionId, {
+      status: "queued",
+      statusAt: 99,
+    });
+    await m.flush();
+
+    expect(entry).toMatchObject({ status: "queued", statusAt: 99 });
+    expect(listIds()).toEqual(orderBefore);
+    const entryAfter = listed(a.sessionId);
+    expect(entryAfter.dateCreated).toBe(entryBefore.dateCreated);
+    expect(entryAfter.title).toBe(entryBefore.title);
+    expect(entryAfter.messageCount).toBe(entryBefore.messageCount);
+    expect(runOf(entryAfter)).toEqual({ status: "queued", statusAt: 99 });
+    const back = new HistoryManager().load(a.sessionId);
+    expect(back.history).toEqual(a.history);
+    expect(back.title).toBe(a.title);
+    expect(runOf(back)).toEqual({ status: "queued", statusAt: 99 });
+    expect(runOf(listed(b.sessionId))).toEqual({});
+  });
+
+  it("does not bring back a session that is not listed: never saved, or in the trash", async () => {
+    const m = manager();
+    const never = session([user("q")]);
+    expect(m.setLiveStatus(never.sessionId, { status: "working" })).toBe(
+      undefined,
+    );
+    expect(listIds()).not.toContain(never.sessionId);
+    expect(fs.existsSync(getSessionFilePath(never.sessionId))).toBe(false);
+    expect(fs.existsSync(getSessionLogFilePath(never.sessionId))).toBe(false);
+
+    const trashed = session([user("q"), assistant("a")]);
+    m.save(trashed);
+    await m.flush();
+    expect((await m.trash(trashed.sessionId)).status).toBe("trashed");
+    expect(
+      m.setLiveStatus(trashed.sessionId, { status: "stopped", statusAt: 1 }),
+    ).toBe(undefined);
+    await m.flush();
+    expect(listIds()).not.toContain(trashed.sessionId);
+    expect(fs.existsSync(getSessionFilePath(trashed.sessionId))).toBe(false);
+    expect(fs.existsSync(getSessionLogFilePath(trashed.sessionId))).toBe(false);
+    expect(m.listTrash().map((t) => t.sessionId)).toContain(trashed.sessionId);
+  });
+
+  it("takes only the status and its time, and refuses a status core does not know, naming the ones it does", async () => {
+    const m = manager();
+    const s = session([user("q"), assistant("a")]);
+    m.save(s);
+    await m.flush();
+    m.setLiveStatus(s.sessionId, {
+      status: "working",
+      statusAt: 5,
+      parent: { sessionId: "x" },
+      agent: "explore",
+    } as never);
+    await m.flush();
+    expect(runOf(new HistoryManager().load(s.sessionId))).toEqual({
+      status: "working",
+      statusAt: 5,
+    });
+    expect(() => m.setLiveStatus(s.sessionId, { status: "new" })).toThrow(
+      /not a session status\. Use one of: working, needs-you, queued/,
+    );
+  });
+});
+
+describe("a live status in the session log, with another window", () => {
+  it("another window's status does not turn this window's next delta into a copy", async () => {
+    const mine = new HistoryManager();
+    mine.setSessionLog(true);
+    const diverged: string[] = [];
+    mine.onSessionDiverged((e) => diverged.push(e.copyId));
+    const s = session([user("q")]);
+    const { rev } = mine.save(s);
+    await mine.flush(s.sessionId);
+
+    // The window that runs the session writes its status
+    const other = new HistoryManager();
+    other.setSessionLog(true);
+    other.setLiveStatus(s.sessionId, { status: "working", statusAt: 7 });
+    await other.flush(s.sessionId);
+
+    mine.saveDelta({
+      sessionId: s.sessionId,
+      baseRev: rev!,
+      length: 2,
+      items: [{ index: 1, item: assistant("a") }],
+      meta: { title: s.title, workspaceDirectory: s.workspaceDirectory },
+    });
+    await mine.flush(s.sessionId);
+    expect(diverged).toEqual([]);
+    const back = new HistoryManager().load(s.sessionId);
+    expect(back.history).toHaveLength(2);
+    expect(runOf(back)).toEqual({ status: "working", statusAt: 7 });
   });
 });
 

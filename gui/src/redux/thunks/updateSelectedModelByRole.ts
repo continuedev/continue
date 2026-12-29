@@ -4,14 +4,16 @@ import { ProfileDescription } from "core/config/ProfileLifecycleManager";
 import { updateConfig } from "../slices/configSlice";
 import { ThunkApiType } from "../store";
 
+export type UpdateSelectedModelArgs = {
+  role: ModelRole;
+  /** null: no model for this role. */
+  modelTitle: string | null;
+  selectedProfile: ProfileDescription | null;
+};
+
 export const updateSelectedModelByRole = createAsyncThunk<
   void,
-  {
-    role: ModelRole;
-    /** null: no model for this role. */
-    modelTitle: string | null;
-    selectedProfile: ProfileDescription | null;
-  },
+  UpdateSelectedModelArgs,
   ThunkApiType
 >(
   "config/updateSelectedModel",

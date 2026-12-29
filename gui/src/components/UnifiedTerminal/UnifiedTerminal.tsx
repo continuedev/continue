@@ -1,4 +1,5 @@
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
 import Anser, { AnserJsonEntry } from "anser";
 import { ToolCallState } from "core";
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
@@ -444,9 +445,11 @@ export function UnifiedTerminalCommand({
   const handleMoveToBackground = () => {
     if (toolCallId) {
       void dispatch(
-        moveTerminalProcessToBackground({
-          toolCallId,
-        }),
+        pinToShown(
+          moveTerminalProcessToBackground({
+            toolCallId,
+          }),
+        ),
       );
     }
   };

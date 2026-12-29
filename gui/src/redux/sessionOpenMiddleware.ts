@@ -3,17 +3,37 @@ import type { IIdeMessenger } from "../context/IdeMessenger";
 import { pendingSavesSettled } from "./util/pendingSaves";
 import { savesSettled } from "./util/sessionDelta";
 
+interface Live {
+  id: string;
+  history: readonly unknown[];
+}
+
+/** The sessions live in this window: the shown one, then the parked ones */
+function liveSessions(state: unknown): Map<string, Live> {
+  const s = state as
+    | { session?: Live; runtimes?: { parked?: Record<string, Live> } }
+    | undefined;
+  const live = new Map<string, Live>();
+  if (s?.session?.id) live.set(s.session.id, s.session);
+  for (const [id, runtime] of Object.entries(s?.runtimes?.parked ?? {})) {
+    live.set(id, runtime);
+  }
+  return live;
+}
+
 /**
- * Tells core which session this window shows (history/open, history/close),
+ * Tells core which sessions this window holds (history/open, history/close),
  * so a cleanup or a trash in another window leaves it alone however long ago
  * it was saved, and takes it up again once the window has moved on.
  *
- * One place for every path: a session is opened when it is the shown one and
- * has messages (a session without any is never saved, so core never hears of
- * it), and closed when another id replaces it, whichever action did that
- * (a load, a new session, a fork, an edit, the tab bar, an error page). The
- * close waits until the left session's last save has settled, and is dropped
- * when that session has been shown again in the meantime.
+ * One place for every path: a session is opened when it is live in this
+ * window (shown, or parked and running behind the shown one) and has
+ * messages (a session without any is never saved, so core never hears of
+ * it), and closed when it leaves the window: another id replaces it on
+ * screen (a load, a new session, a fork, an edit, the tab bar, an error
+ * page), or its parked runtime is closed. A switch that parks it keeps it
+ * open. The close waits until the left session's last save has settled, and
+ * is dropped when that session is live again in the meantime.
  */
 export function sessionOpenMiddleware(ideMessenger: IIdeMessenger): Middleware {
   return (api) => (next) => {
@@ -21,7 +41,6 @@ export function sessionOpenMiddleware(ideMessenger: IIdeMessenger): Middleware {
     const opened = new Set<string>();
     /** Sessions whose close is waiting for their save */
     const closing = new Set<string>();
-    let shownId: string | undefined = api.getState()?.session?.id;
 
     // A webview that reloads inside a core process that already ran one: what
     // the old webview opened stays open in core, and this one's `opened` set
@@ -43,8 +62,8 @@ export function sessionOpenMiddleware(ideMessenger: IIdeMessenger): Middleware {
         // closed all the same
       }
       closing.delete(id);
-      // Shown again while it waited: still open
-      if (api.getState()?.session?.id === id || !opened.has(id)) return;
+      // Live again while it waited (shown, or parked): still open
+      if (liveSessions(api.getState()).has(id) || !opened.has(id)) return;
       opened.delete(id);
       void Promise.resolve(ideMessenger.request("history/close", { id })).catch(
         () => {
@@ -55,14 +74,12 @@ export function sessionOpenMiddleware(ideMessenger: IIdeMessenger): Middleware {
 
     return (action) => {
       const result = next(action);
-      const session = api.getState()?.session;
-      const id: string | undefined = session?.id;
-      if (id !== shownId) {
-        const left = shownId;
-        shownId = id;
-        if (left && opened.has(left)) void closeWhenSaved(left);
+      const live = liveSessions(api.getState());
+      for (const id of opened) {
+        if (!live.has(id)) void closeWhenSaved(id);
       }
-      if (id && session.history.length > 0 && !opened.has(id)) {
+      for (const [id, runtime] of live) {
+        if (runtime.history.length === 0 || opened.has(id)) continue;
         opened.add(id);
         void Promise.resolve(
           ideMessenger.request("history/open", { id }),

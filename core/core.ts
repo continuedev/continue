@@ -817,6 +817,10 @@ export class Core {
     on("history/rename", (msg) =>
       historyManager.rename(msg.data.id, msg.data.title),
     );
+    // A live session's status from the window that runs it (multi-session)
+    on("history/setRunFields", (msg) =>
+      historyManager.setLiveStatus(msg.data.id, msg.data.fields ?? {}),
+    );
     on("history/listTrash", () => historyManager.listTrash());
     on("history/deleteFromTrash", (msg) => {
       historyManager.deleteFromTrash(msg.data.id);

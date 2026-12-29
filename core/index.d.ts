@@ -506,11 +506,12 @@ export interface Session {
 /**
  * Where a session stands while sessions run side by side
  * (plans/multi-session.md, Design §2): working, waiting for the person
- * (an approval, a question, a held plan), ended well or badly, stopped by
- * someone, or paused.
+ * (an approval, a question, a held plan), queued (its next request waits:
+ * for a free request slot, or the person's queued messages wait to be sent
+ * as its next turn), ended well or badly, stopped by someone, or paused.
  */
 export type SessionStatus =
-  "working" | "needs-you" | "done" | "failed" | "stopped" | "paused";
+  "working" | "needs-you" | "queued" | "done" | "failed" | "stopped" | "paused";
 
 /** The session and tool call that started a session (a subagent's parent). */
 export interface SessionParent {

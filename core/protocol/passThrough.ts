@@ -30,6 +30,7 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "history/closeOthers",
     "history/pin",
     "history/rename",
+    "history/setRunFields",
     "history/listTrash",
     "history/deleteFromTrash",
     "history/emptyTrash",

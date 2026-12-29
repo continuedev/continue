@@ -6,6 +6,7 @@ import {
 import { useMemo } from "react";
 import { useLastRequestContext } from "../../hooks/useLastRequestContext";
 import { useAppSelector } from "../../redux/hooks";
+import { selectSelectedChatModel } from "../../redux/slices/configSlice";
 import { Popover, PopoverButton, PopoverPanel } from "../ui";
 import { formatUpdatedAt } from "../ModelInfoFreshness";
 import { HoverButton } from "./InputToolbar/HoverItem";
@@ -23,9 +24,7 @@ import { useToolbarWidthTier } from "./InputToolbar/widthTier";
 export function UsageIndicator() {
   const tier = useToolbarWidthTier();
   const { usage, context } = useLastRequestContext();
-  const selected = useAppSelector(
-    (s) => s.config.config.selectedModelByRole.chat,
-  );
+  const selected = useAppSelector(selectSelectedChatModel);
   const answered = useAppSelector((s) => s.session.answeredRoute);
   // For a model with routes: the account that answered, and whether it is
   // a fallback rather than the model's first route

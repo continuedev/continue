@@ -1,0 +1,222 @@
+/**
+ * Records each live session's status in core, so other windows and the
+ * session list can show it (plans/design/session-runtime.md, section 5,
+ * "Where it is stored").
+ *
+ * One subscriber diffs `deriveStatus` per live runtime and writes on
+ * transitions only:
+ *   - a status is never written twice in a row for a session;
+ *   - writes for one session are at least `minIntervalMs` apart (1 s), the
+ *     first change of a burst goes at once and the last one follows when
+ *     the interval has passed;
+ *   - the end of a turn (done, failed, stopped, paused) is written at once,
+ *     and a runtime that closes writes its last status once;
+ *   - an empty new session is never written.
+ *
+ * The first look at the store, when the writer starts, only records what
+ * each session already is: it is not a transition.
+ *
+ * Core stores every status but `new` (core `SessionStatus`), which is never
+ * written: a session with no messages has no file.
+ *
+ * Nothing starts this yet, on purpose. With one session it would not be
+ * invisible: each transition writes the session file (a meta line in its
+ * log, or the whole `.json`) and its `sessions.json` entry, and a second
+ * window showing the same session sees those writes. It starts with the
+ * switch of pull request 7, when there is something to show it for.
+ */
+import type { SessionStatus as CoreSessionStatus } from "core";
+import type { IIdeMessenger } from "../../context/IdeMessenger";
+import type { RootState } from "../store";
+import { selectLiveRuntimeIds, selectRuntime } from "./scope";
+import {
+  deriveStatus,
+  liveFlagsOf,
+  type LiveFlags,
+  type SessionStatus,
+} from "./status";
+import type { SessionRuntime } from "./runtime";
+
+export type DurableStatus = Exclude<SessionStatus, "new">;
+
+// Fails to compile unless core holds exactly the statuses the writer writes
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const _sameStatuses: Same<DurableStatus, CoreSessionStatus> = true;
+void _sameStatuses;
+
+/** What core can hold for a status, or undefined when nothing is written */
+export function durableStatus(s: SessionStatus): DurableStatus | undefined {
+  return s === "new" ? undefined : s;
+}
+
+/** Where a status goes: the one place that talks to core */
+export interface StatusSink {
+  writeStatus(
+    sessionId: string,
+    status: DurableStatus,
+    at: number,
+  ): void | Promise<void>;
+}
+
+/**
+ * The binding to core: `history/setRunFields` with the status and when it
+ * changed. Core writes it through the path a save takes, and answers
+ * `undefined` for a session it does not list (not saved yet, deleted, in the
+ * trash) without writing anything, so a late status cannot bring a session
+ * back. Such an answer, or an error, rejects: the writer then keeps the
+ * status as unwritten, and the next change tries again.
+ */
+export function coreStatusSink(ideMessenger: IIdeMessenger): StatusSink {
+  return {
+    async writeStatus(sessionId, status, at) {
+      const reply = await ideMessenger.request("history/setRunFields", {
+        id: sessionId,
+        fields: { status, statusAt: at },
+      });
+      if (reply.status !== "success") throw new Error(reply.error);
+      if (!reply.content) {
+        throw new Error(`Session ${sessionId} is not saved yet`);
+      }
+    },
+  };
+}
+
+export interface StatusWriterStore {
+  getState(): RootState;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface StatusWriterOptions {
+  /** Least time between two writes for one session. Default 1000 */
+  minIntervalMs?: number;
+  now?: () => number;
+  /** Work outside the store that keeps a session busy. Default: the registries */
+  liveFlags?: (runtime: SessionRuntime) => LiveFlags;
+}
+
+export interface StatusWriter {
+  /** Looks at the store now; called by the subscription on every change */
+  check(): void;
+  /** Writes whatever is held back */
+  flush(): void;
+  /** Stops listening and flushes */
+  dispose(): void;
+}
+
+interface Entry {
+  /** What core holds, as far as this writer knows (written, or found at start) */
+  known: DurableStatus | undefined;
+  /** The derived status at the last look */
+  seen: SessionStatus;
+  pending?: { status: DurableStatus; at: number };
+  timer?: ReturnType<typeof setTimeout>;
+  lastWriteAt?: number;
+}
+
+const TURN_END = new Set<SessionStatus>([
+  "done",
+  "failed",
+  "stopped",
+  "paused",
+]);
+
+/** What a closed runtime reads as: its work was aborted */
+function statusAtClose(seen: SessionStatus): SessionStatus {
+  return seen === "working" ||
+    seen === "queued" ||
+    seen === "needs-you" ||
+    seen === "paused"
+    ? "stopped"
+    : seen;
+}
+
+export function startStatusWriter(
+  store: StatusWriterStore,
+  sink: StatusSink,
+  options: StatusWriterOptions = {},
+): StatusWriter {
+  const minIntervalMs = options.minIntervalMs ?? 1000;
+  const now = options.now ?? Date.now;
+  const liveFlags = options.liveFlags ?? liveFlagsOf;
+  const entries = new Map<string, Entry>();
+
+  function write(id: string, e: Entry): void {
+    if (e.timer) clearTimeout(e.timer);
+    e.timer = undefined;
+    const p = e.pending;
+    e.pending = undefined;
+    if (!p || p.status === e.known) return;
+    const before = e.known;
+    e.known = p.status;
+    e.lastWriteAt = now();
+    const failed = () => {
+      // Unwritten: the next change looks different from what core holds
+      if (e.known === p.status) e.known = before;
+    };
+    try {
+      void Promise.resolve(sink.writeStatus(id, p.status, p.at)).catch(failed);
+    } catch {
+      failed();
+    }
+  }
+
+  function change(id: string, e: Entry, status: SessionStatus, at: number) {
+    const durable = durableStatus(status);
+    if (durable === undefined || durable === e.known) {
+      // Back to what core holds, or nothing to write: drop what was held
+      if (e.timer) clearTimeout(e.timer);
+      e.timer = undefined;
+      e.pending = undefined;
+      return;
+    }
+    e.pending = { status: durable, at };
+    const since = e.lastWriteAt === undefined ? Infinity : at - e.lastWriteAt;
+    if (TURN_END.has(status) || since >= minIntervalMs) {
+      write(id, e);
+    } else if (!e.timer) {
+      e.timer = setTimeout(() => write(id, e), minIntervalMs - since);
+    }
+  }
+
+  function look(initial: boolean): void {
+    const state = store.getState();
+    const liveIds = new Set(selectLiveRuntimeIds(state));
+    const at = now();
+    for (const id of liveIds) {
+      const rt = selectRuntime(state, id);
+      if (!rt) continue;
+      const status = deriveStatus(rt, liveFlags(rt));
+      let e = entries.get(id);
+      if (!e) {
+        e = {
+          known: initial ? durableStatus(status) : undefined,
+          seen: status,
+        };
+        entries.set(id, e);
+        if (initial) continue;
+      } else if (e.seen === status) continue;
+      e.seen = status;
+      change(id, e, status, at);
+    }
+    for (const [id, e] of entries) {
+      if (liveIds.has(id)) continue;
+      change(id, e, statusAtClose(e.seen), at);
+      write(id, e);
+      entries.delete(id);
+    }
+  }
+
+  look(true);
+  const unsubscribe = store.subscribe(() => look(false));
+  return {
+    check: () => look(false),
+    flush: () => {
+      for (const [id, e] of entries) write(id, e);
+    },
+    dispose: () => {
+      unsubscribe();
+      for (const [id, e] of entries) write(id, e);
+      entries.clear();
+    },
+  };
+}

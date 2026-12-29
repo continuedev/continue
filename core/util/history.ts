@@ -5,6 +5,7 @@ import {
   BaseSessionMetadata,
   Session,
   SessionRunFields,
+  SessionStatus,
   SessionStorage,
 } from "../index.js";
 import { ListHistoryOptions } from "../protocol/core.js";
@@ -368,6 +369,22 @@ function metadataFromSessionFile(
     return undefined;
   }
 }
+
+/** Every SessionStatus, for checking a status a client sends */
+export const SESSION_STATUSES = [
+  "working",
+  "needs-you",
+  "queued",
+  "done",
+  "failed",
+  "stopped",
+  "paused",
+] as const satisfies readonly SessionStatus[];
+// Fails to compile when SessionStatus gains a value this list lacks
+const _everyStatus: Record<SessionStatus, true> = Object.fromEntries(
+  SESSION_STATUSES.map((s) => [s, true]),
+) as Record<(typeof SESSION_STATUSES)[number], true>;
+void _everyStatus;
 
 /** The run fields (SessionRunFields) `source` holds, unset ones absent. */
 export function runFieldsOf(source: object): SessionRunFields {
@@ -847,6 +864,50 @@ export class HistoryManager {
     });
     if (!result) throw notListed();
     return result;
+  }
+
+  /**
+   * The status a window derives for a session it runs
+   * (`history/setRunFields`): only `status` and `statusAt` are taken, and
+   * they are written by `setRunFields`, the path a save takes (the log's
+   * queue, or the file under its lock). Answers undefined, writing nothing,
+   * when no session with that id is listed: a session never saved, deleted
+   * or in the trash is not brought back by its status. Throws for a status
+   * core does not know.
+   */
+  setLiveStatus(
+    sessionId: string,
+    fields: { status?: unknown; statusAt?: unknown },
+  ): BaseSessionMetadata | undefined {
+    if (!isSafeSessionId(sessionId)) return undefined;
+    const clean: { status?: SessionStatus; statusAt?: number } = {};
+    if (fields.status !== undefined) {
+      if (!(SESSION_STATUSES as readonly unknown[]).includes(fields.status)) {
+        throw new Error(
+          `"${String(fields.status)}" is not a session status. Use one of: ${SESSION_STATUSES.join(", ")}.`,
+        );
+      }
+      clean.status = fields.status as SessionStatus;
+    }
+    if (
+      typeof fields.statusAt === "number" &&
+      Number.isFinite(fields.statusAt)
+    ) {
+      clean.statusAt = fields.statusAt;
+    }
+    if (
+      !readSessionsList(getSessionsListPath()).some(
+        (s) => s.sessionId === sessionId,
+      )
+    ) {
+      return undefined;
+    }
+    if (Object.keys(clean).length === 0) {
+      return readSessionsList(getSessionsListPath()).find(
+        (s) => s.sessionId === sessionId,
+      );
+    }
+    return this.setRunFields(sessionId, clean);
   }
 
   /**

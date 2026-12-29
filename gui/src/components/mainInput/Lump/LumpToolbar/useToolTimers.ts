@@ -1,9 +1,17 @@
 import { useEffect, useState } from "react";
+import { useStore } from "react-redux";
 
 import { useAppDispatch, useAppSelector } from "../../../../redux/hooks";
 import { selectPendingToolCalls } from "../../../../redux/selectors/selectToolCalls";
+import {
+  selectScopedRoot,
+  withSession,
+} from "../../../../redux/sessions/scope";
+import type { RootState } from "../../../../redux/store";
 import { lapseToolCallThunk } from "../../../../redux/thunks/lapseToolCall";
+import { pinToShown } from "../../../../redux/thunks/sendSessionInput";
 import { startToolTimersThunk } from "../../../../redux/thunks/startToolTimers";
+import { findAllCurToolCallsByStatus } from "../../../../redux/util";
 
 /** How often a running countdown redraws and checks for the end of its window. */
 const TICK_MS = 250;
@@ -28,7 +36,7 @@ export function useToolTimers(): number {
 
   const ids = pending.map((p) => p.toolCallId).join(",");
   useEffect(() => {
-    if (configured && ids) void dispatch(startToolTimersThunk());
+    if (configured && ids) void dispatch(pinToShown(startToolTimersThunk()));
   }, [configured, ids, dispatch]);
 
   const running = pending.some((p) => p.askTimer && !p.askTimer.kept);
@@ -44,10 +52,88 @@ export function useToolTimers(): number {
       const t = p.askTimer;
       if (!t || t.kept) continue;
       if (t.startedAt + t.seconds * 1000 <= now) {
-        void dispatch(lapseToolCallThunk({ toolCallId: p.toolCallId }));
+        // A lapse can approve a call and start the turn after it: that turn
+        // belongs to the session whose call it is
+        void dispatch(
+          pinToShown(lapseToolCallThunk({ toolCallId: p.toolCallId })),
+        );
       }
     }
   }, [now, pending, dispatch]);
 
   return now;
+}
+
+/** The asks waiting in a session, read from its own runtime */
+function waitingAsks(root: RootState, sessionId: string) {
+  return findAllCurToolCallsByStatus(
+    selectScopedRoot(root, sessionId).session.history,
+    "generated",
+  );
+}
+
+/**
+ * The decision timers of a session that is not on screen. The toolbar runs
+ * them for the session that is shown (`useToolTimers`, which also redraws the
+ * countdown); a parked session has no toolbar, so a window on its waiting asks
+ * would never start, and an ask that should lapse would wait for a person who
+ * is looking elsewhere. Runs under that session's scope.
+ */
+export function useParkedToolTimers(sessionId: string, enabled: boolean) {
+  const dispatch = useAppDispatch();
+  const store = useStore<RootState>();
+  const configured = useAppSelector((s) => {
+    const t = s.ui.policyExtras?.timer;
+    return !!t && Object.keys(t).length > 0;
+  });
+  // Primitives only: a selector that built an array would be a new value on
+  // every change of the store
+  const ids = useAppSelector((s) =>
+    waitingAsks(s, sessionId)
+      .map((p) => p.toolCallId)
+      .join(","),
+  );
+  // When the first running window ends, if one is running
+  const deadline = useAppSelector((s) => {
+    let first: number | undefined;
+    for (const p of waitingAsks(s, sessionId)) {
+      const t = p.askTimer;
+      if (!t || t.kept) continue;
+      const end = t.startedAt + t.seconds * 1000;
+      if (first === undefined || end < first) first = end;
+    }
+    return first;
+  });
+
+  useEffect(() => {
+    if (enabled && configured && ids) {
+      void dispatch(withSession(sessionId, startToolTimersThunk()));
+    }
+  }, [enabled, configured, ids, sessionId, dispatch]);
+
+  // A timer that fires a hair early finds nothing due: look again
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (!enabled || deadline === undefined) return;
+    const timer = setTimeout(
+      () => {
+        const now = Date.now();
+        let lapsed = false;
+        for (const p of waitingAsks(store.getState(), sessionId)) {
+          const t = p.askTimer;
+          if (!t || t.kept || t.startedAt + t.seconds * 1000 > now) continue;
+          lapsed = true;
+          void dispatch(
+            withSession(
+              sessionId,
+              lapseToolCallThunk({ toolCallId: p.toolCallId }),
+            ),
+          );
+        }
+        if (!lapsed) setAgain((n) => n + 1);
+      },
+      Math.max(0, deadline - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [enabled, deadline, again, sessionId, dispatch, store]);
 }
