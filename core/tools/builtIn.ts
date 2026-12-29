@@ -35,6 +35,9 @@ export enum BuiltInToolNames {
   GitCommit = "git_commit",
   GitPull = "git_pull",
   GitPush = "git_push",
+  AskQuestion = "ask_question",
+  WriteChecklist = "write_checklist",
+  SpawnSubagent = "spawn_subagent",
 }
 
 export const BUILT_IN_GROUP_NAME = "Built-In";
@@ -44,3 +47,10 @@ export const CLIENT_TOOLS_IMPLS = [
   BuiltInToolNames.SingleFindAndReplace,
   BuiltInToolNames.MultiEdit,
 ];
+
+/**
+ * GUI側で実装されるが、edit系の編集ロック対象にはならないインタラクティブ
+ * クライアントツール。編集ロック対象に混入させると、ユーザー操作待ちで
+ * ロックが解かれず後続のeditツールが詰まるため別扱いとする。
+ */
+export const INTERACTIVE_CLIENT_TOOLS = [BuiltInToolNames.AskQuestion];

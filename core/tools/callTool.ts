@@ -39,6 +39,8 @@ import { removeFileImpl } from "./implementations/removeFile";
 import { requestRuleImpl } from "./implementations/requestRule";
 import { runTerminalCommandImpl } from "./implementations/runTerminalCommand";
 import { searchWebImpl } from "./implementations/searchWeb";
+import { spawnSubagentImpl } from "./implementations/spawnSubagent";
+import { writeChecklistImpl } from "./implementations/writeChecklist";
 import { coerceArgsToSchema, safeParseToolCallArgs } from "./parseArgs";
 
 async function callHttpTool(
@@ -277,6 +279,10 @@ export async function callBuiltInTool(
       return codebaseToolImpl(args, extras);
     case BuiltInToolNames.ReadSkill:
       return readSkillImpl(args, extras);
+    case BuiltInToolNames.WriteChecklist:
+      return writeChecklistImpl(args, extras);
+    case BuiltInToolNames.SpawnSubagent:
+      return spawnSubagentImpl(args, extras);
     default:
       throw new Error(`ツール "${functionName}" が見つかりませんでした`);
   }

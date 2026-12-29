@@ -320,6 +320,9 @@ export default async function doLoadConfig(options: {
       isRemote: await ide.isWorkspaceRemote(),
       modelName: newConfig.selectedModelByRole.chat?.model,
       ide,
+      subagentModelNames: (newConfig.modelsByRole?.subagent ?? []).map(
+        (model) => model.title ?? model.model,
+      ),
     })),
   );
 

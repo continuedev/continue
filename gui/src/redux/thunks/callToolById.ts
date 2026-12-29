@@ -1,7 +1,11 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
 import type { ContextItem, McpUiState } from "core";
-import { type BuiltInToolNames, CLIENT_TOOLS_IMPLS } from "core/tools/builtIn";
+import {
+  CLIENT_TOOLS_IMPLS,
+  INTERACTIVE_CLIENT_TOOLS,
+  type BuiltInToolNames,
+} from "core/tools/builtIn";
 import { ContinueError, ContinueErrorReason } from "core/util/errors";
 
 import { callClientTool } from "../../util/clientTools/callClientTool";
@@ -66,6 +70,12 @@ export const callToolById = createAsyncThunk<
       // 組み込みツール名との比較は enum 同士に絞る（LLM 応答由来のツール名は string）。
       (toolCallState.toolCall.function.name as BuiltInToolNames),
   );
+  // ask_question など、編集ロック対象にならないクライアントツールもクライアント側実行に含める。
+  const isClientTool =
+    isClientEditTool ||
+    INTERACTIVE_CLIENT_TOOLS.includes(
+      toolCallState.toolCall.function.name as BuiltInToolNames,
+    );
   let editLockHeld = false;
   if (isClientEditTool) {
     await acquireEditToolLock(toolCallId);
@@ -86,7 +96,7 @@ export const callToolById = createAsyncThunk<
   // Are caught and passed in output as context items
   // Errors that occur outside specifically calling the tool
   // Should not be caught here - should be handled as normal stream errors
-  if (isClientEditTool) {
+  if (isClientTool) {
     // Tool is called on client side
     const {
       output: clientToolOutput,

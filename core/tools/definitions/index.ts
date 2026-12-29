@@ -1,4 +1,5 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+export { askQuestionTool } from "./askQuestion";
 export { codebaseTool } from "./codebaseTool";
 export { countLinesTool } from "./countLines";
 export { createDirTool } from "./createDir";
@@ -35,3 +36,5 @@ export { requestRuleTool } from "./requestRule";
 export { runTerminalCommandTool } from "./runTerminalCommand";
 export { searchWebTool } from "./searchWeb";
 export { singleFindAndReplaceTool } from "./singleFindAndReplace";
+export { getSpawnSubagentTool } from "./spawnSubagent";
+export { writeChecklistTool } from "./writeChecklist";

@@ -2,6 +2,8 @@
 import type { ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
 import type { EditOperation } from "core/tools/definitions/multiEdit";
+import { AskQuestion } from "./AskQuestion";
+import { ChecklistDisplay } from "./ChecklistDisplay";
 import { CreateFile } from "./CreateFile";
 import { EditFile } from "./EditFile";
 import { FindAndReplaceDisplay } from "./FindAndReplace";
@@ -81,6 +83,10 @@ function FunctionSpecificToolCallDiv({
           toolCallId={toolCall.id}
         />
       );
+    case BuiltInToolNames.AskQuestion:
+      return <AskQuestion toolCallState={toolCallState} />;
+    case BuiltInToolNames.WriteChecklist:
+      return <ChecklistDisplay checklist={args?.checklist ?? ""} />;
     default:
       return null;
   }

@@ -12,11 +12,13 @@ describe("Tool Definitions", () => {
     isRemote: false,
     modelName: "a model",
     ide: {} as any,
+    subagentModelNames: ["test-agent"],
   };
 
   // Helper function to get the actual tool object
   const getToolObject = async (
-    toolDefinition: Tool | GetTool,
+    toolDefinition:
+      Tool | GetTool | ((params: ConfigDependentToolParams) => Tool),
   ): Promise<Tool> => {
     if (typeof toolDefinition === "function") {
       return toolDefinition(mockParams);

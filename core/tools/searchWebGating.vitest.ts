@@ -10,6 +10,7 @@ test("searchWeb tool is always available", async () => {
     isRemote: false,
     modelName: "",
     ide: {} as any,
+    subagentModelNames: [],
   });
 
   const searchWebTool = tools.find(

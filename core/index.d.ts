@@ -1198,6 +1198,8 @@ export interface ConfigDependentToolParams {
   isRemote: boolean;
   modelName: string | undefined;
   ide: IDE;
+  /** roles に "subagent" を持つモデル名の一覧(spawn_subagent の説明生成用) */
+  subagentModelNames: string[];
 }
 
 export type GetTool = (params: ConfigDependentToolParams) => Promise<Tool>;
