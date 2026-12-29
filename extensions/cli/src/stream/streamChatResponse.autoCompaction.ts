@@ -7,7 +7,6 @@ import React from "react";
 
 import {
   compactChatHistory,
-  getAutoCompactMessage,
   selectAutoCompactionCutoffIndex,
   shouldAutoCompact,
 } from "../compaction.js";
@@ -51,23 +50,6 @@ function unchanged(
   compactionIndex: number | null = null,
 ): AutoCompactionOutcome {
   return { chatHistory, compactionIndex, wasCompacted: false };
-}
-
-/**
- * Notify user about compaction start
- */
-function notifyCompactionStart(
-  message: string,
-  isHeadless: boolean,
-  callbacks?: AutoCompactionCallbacks,
-) {
-  if (isHeadless) return;
-
-  if (callbacks?.onSystemMessage) {
-    callbacks.onSystemMessage(message);
-  } else if (callbacks?.setMessages) {
-    // TUI mode - handled by caller
-  }
 }
 
 /**
@@ -184,9 +166,6 @@ export async function handleAutoCompaction(
   logger.info(
     `Auto-compaction triggered at index ${cutoffIndex}${isHeadless ? " in headless mode" : ""}`,
   );
-
-  // Notify about compaction start
-  notifyCompactionStart(getAutoCompactMessage(model), isHeadless, callbacks);
 
   try {
     const result = await compactChatHistory(chatHistory, model, llmApi, {

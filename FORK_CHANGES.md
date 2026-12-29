@@ -650,7 +650,6 @@ extensions/cli/src/stream/handleToolCalls.test.ts
 extensions/cli/src/stream/handleToolCalls.ts
 extensions/cli/src/stream/streamChatResponse.autoCompaction.test.ts
 extensions/cli/src/stream/streamChatResponse.autoCompaction.ts
-extensions/cli/src/stream/streamChatResponse.autoContinuation.test.ts
 extensions/cli/src/stream/streamChatResponse.compactionHelpers.ts
 extensions/cli/src/stream/streamChatResponse.getAllTools.test.ts
 extensions/cli/src/stream/streamChatResponse.helpers.ts
@@ -1988,6 +1987,7 @@ extensions/cli/src/i18n.ts
 extensions/cli/src/shared-options.test.ts
 extensions/cli/src/silence-dotenv.ts
 extensions/cli/src/stream/streamChatResponse.compactedView.test.ts
+extensions/cli/src/stream/streamChatResponse.noAutoContinuation.test.ts
 extensions/cli/src/test-helpers/starttls-client.ts
 extensions/cli/src/test-helpers/tls-fixtures.ts
 extensions/cli/src/tools/coreBackedTools.test.ts
@@ -2209,6 +2209,7 @@ extensions/cli/.github/workflows/
 extensions/cli/media/
 extensions/cli/spec/
 extensions/cli/src/services/ (2)
+extensions/cli/src/stream/
 extensions/cli/src/telemetry/ (4)
 extensions/cli/src/tools/ (3)
 extensions/cli/src/ui/ (3)

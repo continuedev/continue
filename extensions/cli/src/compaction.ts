@@ -17,7 +17,6 @@ import {
 } from "core/util/compactionCutoff.js";
 import type { ChatCompletionTool } from "openai/resources.mjs";
 
-import { t } from "./i18n.js";
 import { processStreamingResponse } from "./stream/streamChatResponse.js";
 import { logger } from "./util/logger.js";
 import {
@@ -268,27 +267,6 @@ export interface AutoCompactParams {
   model: ModelConfig;
   systemMessage?: string;
   tools?: ChatCompletionTool[];
-}
-
-export const AUTO_COMPACT_MARKERS = [
-  "Auto-compacting",
-  "Approaching",
-  "自動圧縮",
-  "接近中",
-];
-
-/**
- * Get a descriptive message for auto-compaction that shows the context limit
- * @param model The model configuration
- * @returns A descriptive message explaining why compaction is needed
- */
-export function getAutoCompactMessage(model: ModelConfig): string {
-  const limit = getModelContextLimit(model);
-  const limitLabel = `${(limit / 1000).toFixed(0)}K`;
-  return t(
-    `Approaching context limit (${limitLabel} tokens). Auto-compacting chat history...`,
-    `コンテキスト上限に接近中です (${limitLabel} トークン)。チャット履歴を自動圧縮しています...`,
-  );
 }
 
 /**

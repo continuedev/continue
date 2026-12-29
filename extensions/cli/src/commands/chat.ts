@@ -5,11 +5,7 @@ import chalk from "chalk";
 import { ChatHistoryItem, Session } from "core";
 import { ChatDescriber } from "core/util/chatDescriber.js";
 
-import {
-  AUTO_COMPACT_MARKERS,
-  compactChatHistory,
-  getLlmHistory,
-} from "../compaction.js";
+import { compactChatHistory } from "../compaction.js";
 import { processCommandFlags } from "../flags/flagProcessor.js";
 import { safeStderr, safeStdout } from "../init.js";
 import { configureLogger } from "../logger.js";
@@ -33,10 +29,6 @@ import { formatAnthropicError, formatError } from "../util/formatError.js";
 import { logger } from "../util/logger.js";
 import { question } from "../util/prompt.js";
 import { prependPrompt } from "../util/promptProcessor.js";
-import {
-  calculateContextUsagePercentage,
-  countChatHistoryTokens,
-} from "../util/tokenizer.js";
 
 import { ExtendedCommandOptions } from "./BaseCommandOptions.js";
 
@@ -216,26 +208,7 @@ async function handleAutoCompaction(
   // Custom callbacks for headless mode console output
   const callbacks = {
     onSystemMessage: (message: string) => {
-      if (AUTO_COMPACT_MARKERS.some((marker) => message.includes(marker))) {
-        if (!isHeadless) {
-          console.info(chalk.yellow(`\n${message}`));
-        } else if (format === "json") {
-          safeStdout(
-            JSON.stringify({
-              status: "info",
-              message: "Auto-compacting triggered",
-              contextUsage:
-                calculateContextUsagePercentage(
-                  countChatHistoryTokens(
-                    getLlmHistory(services.chatHistory.getHistory()),
-                    model,
-                  ),
-                  model,
-                ) + "%",
-            }) + "\n",
-          );
-        }
-      } else if (message.includes("✓")) {
+      if (message.includes("✓")) {
         if (!isHeadless) {
           console.info(chalk.green(message));
         } else if (format === "json") {

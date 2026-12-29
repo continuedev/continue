@@ -11,7 +11,6 @@ vi.mock("../compaction.js", () => ({
   compactChatHistory: vi.fn(),
   shouldAutoCompact: vi.fn(),
   selectAutoCompactionCutoffIndex: vi.fn(),
-  getAutoCompactMessage: vi.fn(),
 }));
 
 vi.mock("../session.js", () => ({
@@ -177,7 +176,6 @@ describe("handleAutoCompaction", () => {
   it("should attach the summary at the cutoff and keep the whole history", async () => {
     const {
       compactChatHistory,
-      getAutoCompactMessage,
       selectAutoCompactionCutoffIndex,
       shouldAutoCompact,
     } = await import("../compaction.js");
@@ -185,7 +183,6 @@ describe("handleAutoCompaction", () => {
 
     vi.mocked(shouldAutoCompact).mockReturnValue(true);
     vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(1);
-    vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
 
     const compactionResult = buildCompactionResult(1);
     vi.mocked(compactChatHistory).mockResolvedValue(compactionResult);
@@ -203,7 +200,6 @@ describe("handleAutoCompaction", () => {
       mockChatHistory,
       mockModel,
     );
-    expect(getAutoCompactMessage).toHaveBeenCalledWith(mockModel);
     expect(compactChatHistory).toHaveBeenCalledWith(
       mockChatHistory,
       mockModel,
@@ -216,9 +212,8 @@ describe("handleAutoCompaction", () => {
       mockChatHistory.length,
     );
 
-    expect(mockCallbacks.onSystemMessage).toHaveBeenCalledWith(
-      "Auto-compacting...",
-    );
+    // 開始通知は表示しない。完了通知だけが残る。
+    expect(mockCallbacks.onSystemMessage).toHaveBeenCalledTimes(1);
     expect(mockCallbacks.onSystemMessage).toHaveBeenCalledWith(
       "Chat history auto-compacted successfully.",
     );
@@ -233,7 +228,6 @@ describe("handleAutoCompaction", () => {
   it("should handle compaction errors gracefully", async () => {
     const {
       compactChatHistory,
-      getAutoCompactMessage,
       selectAutoCompactionCutoffIndex,
       shouldAutoCompact,
     } = await import("../compaction.js");
@@ -241,7 +235,6 @@ describe("handleAutoCompaction", () => {
 
     vi.mocked(shouldAutoCompact).mockReturnValue(true);
     vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(1);
-    vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
     vi.mocked(compactChatHistory).mockRejectedValue(
       new Error("Compaction failed"),
     );
@@ -274,7 +267,6 @@ describe("handleAutoCompaction", () => {
   it("should stay silent when the summary stream is aborted by the user", async () => {
     const {
       compactChatHistory,
-      getAutoCompactMessage,
       selectAutoCompactionCutoffIndex,
       shouldAutoCompact,
     } = await import("../compaction.js");
@@ -283,7 +275,6 @@ describe("handleAutoCompaction", () => {
     const abortController = new AbortController();
     vi.mocked(shouldAutoCompact).mockReturnValue(true);
     vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(1);
-    vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
     vi.mocked(compactChatHistory).mockImplementation(async () => {
       abortController.abort();
       throw new Error("圧縮が中断されました");
@@ -313,7 +304,6 @@ describe("handleAutoCompaction", () => {
   it("should pass the abort controller to the summary generation", async () => {
     const {
       compactChatHistory,
-      getAutoCompactMessage,
       selectAutoCompactionCutoffIndex,
       shouldAutoCompact,
     } = await import("../compaction.js");
@@ -321,7 +311,6 @@ describe("handleAutoCompaction", () => {
     const abortController = new AbortController();
     vi.mocked(shouldAutoCompact).mockReturnValue(true);
     vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(1);
-    vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
     vi.mocked(compactChatHistory).mockResolvedValue(buildCompactionResult(1));
 
     await handleAutoCompaction(mockChatHistory, mockModel, mockLlmApi, {
@@ -336,14 +325,12 @@ describe("handleAutoCompaction", () => {
   it("should not call system message callback in headless mode", async () => {
     const {
       compactChatHistory,
-      getAutoCompactMessage,
       selectAutoCompactionCutoffIndex,
       shouldAutoCompact,
     } = await import("../compaction.js");
 
     vi.mocked(shouldAutoCompact).mockReturnValue(true);
     vi.mocked(selectAutoCompactionCutoffIndex).mockReturnValue(1);
-    vi.mocked(getAutoCompactMessage).mockReturnValue("Auto-compacting...");
     vi.mocked(compactChatHistory).mockResolvedValue(buildCompactionResult(1));
 
     const mockCallbacks = { onSystemMessage: vi.fn() };

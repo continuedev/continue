@@ -26,7 +26,6 @@ import { validateContextLength } from "../util/tokenizer.js";
 import { getRequestTools, handleToolCalls } from "./handleToolCalls.js";
 import {
   handleNormalAutoCompaction,
-  handlePostToolValidation,
   handlePreApiCompaction,
 } from "./streamChatResponse.compactionHelpers.js";
 import {
@@ -94,42 +93,6 @@ function refreshChatHistoryFromService(
     }
   }
   return chatHistory;
-}
-
-// Helper function to handle auto-continuation after compaction
-function handleAutoContinuation(
-  compactionOccurred: boolean,
-  shouldContinue: boolean,
-  chatHistory: ChatHistoryItem[],
-): { shouldAutoContinue: boolean; chatHistory: ChatHistoryItem[] } {
-  if (!compactionOccurred || shouldContinue) {
-    return { shouldAutoContinue: false, chatHistory };
-  }
-
-  logger.debug(
-    "Auto-compaction occurred during this turn - automatically continuing session",
-  );
-
-  // Add a continuation message to the history
-  const chatHistorySvc = services.chatHistory;
-  if (
-    typeof chatHistorySvc?.isReady === "function" &&
-    chatHistorySvc.isReady()
-  ) {
-    chatHistorySvc.addUserMessage("continue");
-    chatHistory = chatHistorySvc.getHistory();
-  } else {
-    chatHistory.push({
-      message: {
-        role: "user",
-        content: "continue",
-      },
-      contextItems: [],
-    });
-  }
-
-  logger.debug("Added continuation message after compaction");
-  return { shouldAutoContinue: true, chatHistory };
 }
 
 // Helper function to process a single chunk
@@ -437,7 +400,6 @@ export async function streamChatResponse(
 
   let fullResponse = "";
   let finalResponse = "";
-  let compactionOccurredThisTurn = false; // Track if compaction happened during this conversation turn
 
   while (true) {
     // If ChatHistoryService is available, refresh local chatHistory view
@@ -468,9 +430,6 @@ export async function streamChatResponse(
       abortController,
     });
     chatHistory = preCompactionResult.chatHistory;
-    if (preCompactionResult.wasCompacted) {
-      compactionOccurredThisTurn = true;
-    }
 
     logger.debug("Tools prepared", {
       toolCount: tools.length,
@@ -521,27 +480,7 @@ export async function streamChatResponse(
       return finalResponse || content || fullResponse;
     }
 
-    // After tool execution, validate that we haven't exceeded context limit
-    const postToolResult = await handlePostToolValidation(
-      toolCalls,
-      chatHistory,
-      {
-        model,
-        llmApi,
-        isCompacting,
-        isHeadless,
-        callbacks,
-        systemMessage,
-        tools,
-        abortController,
-      },
-    );
-    chatHistory = postToolResult.chatHistory;
-    if (postToolResult.wasCompacted) {
-      compactionOccurredThisTurn = true;
-    }
-
-    // Normal auto-compaction check at 80% threshold
+    // Normal auto-compaction check at 90% threshold
     const compactionResult = await handleNormalAutoCompaction(
       chatHistory,
       shouldContinue,
@@ -557,27 +496,8 @@ export async function streamChatResponse(
       },
     );
     chatHistory = compactionResult.chatHistory;
-    if (compactionResult.wasCompacted) {
-      compactionOccurredThisTurn = true;
-    }
 
-    // If compaction happened during this turn and we're about to stop,
-    // automatically send a continuation message to keep the agent going
-    const autoContinueResult = handleAutoContinuation(
-      compactionOccurredThisTurn,
-      shouldContinue,
-      chatHistory,
-    );
-    chatHistory = autoContinueResult.chatHistory;
-    const shouldAutoContinue = autoContinueResult.shouldAutoContinue;
-
-    // Reset flag to avoid infinite continuation
-    if (shouldAutoContinue) {
-      compactionOccurredThisTurn = false;
-    }
-
-    // Check if we should continue (skip break if auto-continuing after compaction)
-    if (!shouldContinue && !shouldAutoContinue) {
+    if (!shouldContinue) {
       break;
     }
   }
