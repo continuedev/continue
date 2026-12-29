@@ -20,6 +20,7 @@ import {
   getSessionLogFilePath,
   getSessionsListPath,
 } from "./paths.js";
+import { slimHistory } from "./slimHistory.js";
 
 function user(text: string): ChatHistoryItem {
   return { message: { role: "user", content: text }, contextItems: [] };
@@ -309,6 +310,61 @@ describe.each([
     expect(back.title).toBe(a.title);
     expect(runOf(back)).toEqual({ status: "queued", statusAt: 99 });
     expect(runOf(listed(b.sessionId))).toEqual({});
+  });
+
+  it("leaves a slimmed history as the save left it, with what is read back of a finished call", async () => {
+    const m = manager();
+    const toolCall = {
+      id: "call_1",
+      type: "function" as const,
+      function: { name: "read_file", arguments: "{}" },
+    };
+    const called = {
+      message: { role: "assistant", content: "", toolCalls: [toolCall] },
+      contextItems: [],
+      toolCallStates: [
+        {
+          toolCallId: "call_1",
+          toolCall: { ...toolCall, function: { ...toolCall.function } },
+          status: "done",
+          parsedArgs: {},
+          output: [{ name: "Result", description: "", content: "x" }],
+          tool: {
+            type: "function",
+            displayTitle: "Read",
+            readonly: true,
+            group: "Built-In",
+            function: {
+              name: "read_file",
+              description: "The text the model reads",
+              parameters: { type: "object", properties: {} },
+            },
+            systemMessageDescription: { prefix: "To read a file" },
+          },
+        },
+      ],
+    } as unknown as ChatHistoryItem;
+    const s = session([user("q"), called]);
+    m.save(s);
+    await m.flush();
+    const saved = new HistoryManager().load(s.sessionId).history;
+    expect(saved).toEqual(slimHistory(s.history));
+
+    m.setLiveStatus(s.sessionId, { status: "working", statusAt: 1 });
+    await m.flush();
+    m.setLiveStatus(s.sessionId, { status: "done", statusAt: 2 });
+    await m.flush();
+
+    const back = new HistoryManager().load(s.sessionId);
+    expect(back.history).toEqual(saved);
+    // What the window reads of a call to derive a status and find its owner
+    expect(back.history[1].toolCallStates?.[0]).toMatchObject({
+      toolCallId: "call_1",
+      status: "done",
+      toolCall: { id: "call_1", function: { name: "read_file" } },
+      tool: { displayTitle: "Read", function: { name: "read_file" } },
+    });
+    expect(runOf(back)).toEqual({ status: "done", statusAt: 2 });
   });
 
   it("does not bring back a session that is not listed: never saved, or in the trash", async () => {

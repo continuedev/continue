@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSessionCommands } from "../../hooks/useSessionCommands";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { hasUnansweredToolCall } from "../../redux/thunks/backgroundReports";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
 import { tellAgentOfCommands } from "../../redux/thunks/tellAgentOfCommands";
 import { untoldRows } from "../../util/commandRows";
 
@@ -40,7 +41,8 @@ export function BackgroundCommandsIdleNotice() {
     const fresh = pending.filter((r) => !woke.current.has(r.toolCallId));
     if (fresh.length === 0) return;
     fresh.forEach((r) => woke.current.add(r.toolCallId));
-    void dispatch(tellAgentOfCommands());
+    // The session whose command ended: the report and its turn stay in it
+    void dispatch(pinToShown(tellAgentOfCommands()));
   }, [wake, busy, pending, dispatch]);
 
   if (busy || wake || shown.length === 0) return null;
@@ -63,7 +65,7 @@ export function BackgroundCommandsIdleNotice() {
       <button
         type="button"
         className="flex-shrink-0 cursor-pointer rounded border border-solid border-border bg-transparent px-1.5 text-2xs text-foreground hover:bg-input"
-        onClick={() => void dispatch(tellAgentOfCommands())}
+        onClick={() => void dispatch(pinToShown(tellAgentOfCommands()))}
       >
         Tell the agent
       </button>

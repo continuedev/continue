@@ -105,6 +105,18 @@ describe("deriveStatus: one test per row of the table", () => {
     expect(status(runtime({ isStreaming: true }))).toBe("working");
   });
 
+  it("3 working: the request is being prepared, or waits to be sent again", () => {
+    const history = [user(), assistant()];
+    expect(status(runtime({ history, preparing: { since: 1 } }))).toBe(
+      "working",
+    );
+    const waiting = { local: true } as SessionRuntime["retryNotice"];
+    expect(status(runtime({ history, retryNotice: waiting }))).toBe("working");
+    // The provider's own notice while a reply streams is not a turn by itself
+    const notice = {} as SessionRuntime["retryNotice"];
+    expect(status(runtime({ history, retryNotice: notice }))).toBe("done");
+  });
+
   it("3 working: a call generating or calling", () => {
     for (const s of ["generating", "calling"] as const) {
       const rt = runtime({ history: [user(), assistant({}, [call(s)])] });

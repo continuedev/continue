@@ -108,6 +108,9 @@ function isWorking(
   live: LiveFlags,
 ): boolean {
   if (rt.isStreaming) return true;
+  // A turn under way with nothing streaming: the request is being prepared,
+  // or waits to be sent again (selectTurnBusy, thunks/turnWaits.ts)
+  if (rt.preparing || rt.retryNotice?.local) return true;
   if (calls.some((c) => c.status === "generating" || c.status === "calling")) {
     return true;
   }

@@ -97,9 +97,11 @@ export function useHostAttention() {
   });
 
   // The turn in progress: whose it is, when it began, whether a loop drove it
-  const turn = useRef<{ key: string; at: number; inLoop: boolean } | undefined>(
-    undefined,
-  );
+  const turn = useRef<
+    { key: string; at: number; inLoop: boolean; heldSince?: number } | undefined
+  >(undefined);
+  // Paused (redux/sessions/runControl.ts): the turn has not ended, it waits for Resume
+  const paused = useAppSelector((s) => s.session.run?.pausedAt !== undefined);
   // What the person last asked. A boundary report is a user message too, but not a new turn
   const asked = useAppSelector((s) => {
     const typed = s.session.history.filter(
@@ -120,7 +122,13 @@ export function useHostAttention() {
       turn.current ??= { key: turnKey, at: Date.now(), inLoop: false };
     }
     if (turn.current && looping) turn.current.inLoop = true;
-    if (busy || onHold || !turn.current) return;
+    // The time spent paused is not time the turn took
+    if (turn.current && paused) turn.current.heldSince ??= Date.now();
+    if (turn.current && !paused && turn.current.heldSince !== undefined) {
+      turn.current.at += Date.now() - turn.current.heldSince;
+      turn.current.heldSince = undefined;
+    }
+    if (busy || onHold || paused || !turn.current) return;
     const settle = setTimeout(() => {
       const ended = turn.current;
       turn.current = undefined;
@@ -138,7 +146,16 @@ export function useHostAttention() {
       }
     }, SETTLE_MS);
     return () => clearTimeout(settle);
-  }, [busy, onHold, looping, turnKey, sessionId, enabled, ideMessenger]);
+  }, [
+    busy,
+    onHold,
+    paused,
+    looping,
+    turnKey,
+    sessionId,
+    enabled,
+    ideMessenger,
+  ]);
 
   const lastLoop = useRef({ sessionId, status: loop?.status });
   useEffect(() => {
