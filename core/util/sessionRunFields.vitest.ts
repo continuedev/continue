@@ -457,6 +457,38 @@ describe.each([
   });
 });
 
+describe("a live status with json storage does not cost a rewrite of the session", () => {
+  it("goes to the list only, and into the file with the next save", async () => {
+    const m = new HistoryManager();
+    m.setSessionLog(false);
+    const s = session([user("q"), assistant("a")], {
+      parent: RUN.parent,
+      status: "done",
+      statusAt: 1,
+    });
+    m.save(s);
+    const file = getSessionFilePath(s.sessionId);
+    const before = fs.readFileSync(file, "utf8");
+    const load = vi.spyOn(m, "loadWithStatus");
+    const save = vi.spyOn(m, "save");
+
+    m.setLiveStatus(s.sessionId, { status: "working", statusAt: 2 });
+    m.setLiveStatus(s.sessionId, { status: "needs-you", statusAt: 3 });
+    expect(load).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+    const expected = { parent: RUN.parent, status: "needs-you", statusAt: 3 };
+    expect(runOf(listed(s.sessionId))).toEqual(expected);
+    // A window that opens it now reads the newer status
+    expect(runOf(new HistoryManager().load(s.sessionId))).toEqual(expected);
+
+    const { parent, status, statusAt, ...clientView } = s;
+    m.save({ ...clientView, history: [...s.history, user("more")] });
+    expect(runOf(JSON.parse(fs.readFileSync(file, "utf8")))).toEqual(expected);
+    expect(runOf(listed(s.sessionId))).toEqual(expected);
+  });
+});
+
 describe("a live status in the session log, with another window", () => {
   it("another window's status does not turn this window's next delta into a copy", async () => {
     const mine = new HistoryManager();

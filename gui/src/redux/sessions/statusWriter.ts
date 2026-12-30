@@ -27,8 +27,9 @@
  * written: a session with no messages has no file.
  *
  * Started once per window by `useSessionHousekeeping`. Each transition writes
- * the session file (a meta line in its log, or the whole `.json`) and its
- * `sessions.json` entry.
+ * the `sessions.json` entry and a meta line in the session's log. With the log
+ * off only the entry is written: the whole `.json` is not rewritten for it, and
+ * gets the status with its next save.
  */
 import type { SessionStatus as CoreSessionStatus } from "core";
 import type { IIdeMessenger } from "../../context/IdeMessenger";
