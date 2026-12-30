@@ -2,7 +2,7 @@
   "name": "sukedachi",
   "icon": "media/icon.png",
   "author": "Schwarzemona (forked from Continue Dev, Inc)",
-  "version": "3.4.9",
+  "version": "3.4.10",
   "repository": {
     "type": "git",
     "url": "https://github.com/Schwarzemona/continue"
@@ -704,7 +704,7 @@
     "yaml": "^2.9.1"
   },
   "overrides": {
-    "tar": "^8.1.7",
+    "tar": "^8.2.3",
     "ws": "^8.23.0",
     "minimatch": "^11.0.13",
     "glob": "^15.0.5"
