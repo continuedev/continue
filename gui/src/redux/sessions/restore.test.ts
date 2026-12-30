@@ -1,7 +1,7 @@
 import type { Session, SessionStatus } from "core";
 import type { SessionLookup } from "core/util/history";
 import { createLoop } from "core/util/loopMode";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { enqueueMessage, newSession, setActive } from "../slices/sessionSlice";
 import { setupStore } from "../store";
@@ -65,7 +65,16 @@ function page() {
         },
         openElsewhere: elsewhere.has(id),
       }));
-  ide.responseHandlers["history/setRunFields"] = async ({ id, fields }) => {
+  ide.responseHandlers["history/setRunFields"] = async ({
+    id,
+    fields,
+    onlyLeftOver,
+  }) => {
+    // As core: a status that says the chat ended is not written over
+    const ended = ["done", "failed", "stopped"];
+    if (onlyLeftOver && ended.includes(listed[id]?.status ?? "")) {
+      return undefined as never;
+    }
     listed[id] = { ...listed[id], ...fields };
     return undefined as never;
   };
@@ -75,6 +84,7 @@ function page() {
   const recorder = startBackgroundRecorder(store);
   recorder.setWorkspace(WS);
   return {
+    ide,
     store,
     recorder,
     adopt: () => store.dispatch(adoptStoppedChats(recorder)),
@@ -192,6 +202,20 @@ describe("the stored status of a loop that the page ended", () => {
     await page().adopt();
     expect(listed.alpha.status).toBe(after);
   });
+});
+
+it("Resume opens the chat before it asks who else has it open", async () => {
+  // Of two windows that resume one chat at once, one then sees the other
+  listed.alpha = { status: "working", statusAt: 1 };
+  leave(left("alpha"));
+  const a = page();
+  await a.adopt();
+  const requests = vi.spyOn(a.ide, "request");
+  await a.store.dispatch(resumeStoppedChat("alpha"));
+  const types = requests.mock.calls.map(([type]) => type);
+  expect(types).toContain("history/lookup");
+  expect(types.indexOf("history/open")).toBe(0);
+  expect(types.indexOf("history/lookup")).toBeGreaterThan(0);
 });
 
 describe("Resume for a chat whose file does not hold what the record says", () => {

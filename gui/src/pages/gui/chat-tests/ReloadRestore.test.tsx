@@ -41,6 +41,7 @@ import {
   newSession,
   setActive,
   setLoop,
+  submitEditorAndInitAtIndex,
   updateHistoryItemAtIndex,
 } from "../../../redux/slices/sessionSlice";
 import { resetSessionDeltaState } from "../../../redux/util/sessionDelta";
@@ -494,6 +495,42 @@ describe("what each chat was doing", () => {
     expect(getAnnouncement("polite").text).toContain(said);
     expect(screen.queryByRole("button", { name: "Resume “alpha”" })).toBeNull();
     expect(button("Open “alpha”")).toBeInTheDocument();
+    expect(p.streams).not.toHaveBeenCalled();
+    expect(p.runtime("alpha")).toBeUndefined();
+  });
+
+  it("a turn that was not saved, after one the person had stopped: Resume does not carry on the stopped one", async () => {
+    sessionLog = false;
+    manager.setSessionLog(false);
+    const first = await page();
+    const stopped = session("alpha");
+    stopped.history[1].interrupted = "stopped";
+    await first.dispatch(switchSession({ load: stopped }));
+    await show(first, "beta");
+    await save(first, "alpha");
+    await first.inChat(
+      "alpha",
+      submitEditorAndInitAtIndex({
+        index: 2,
+        editorState: text("something else"),
+      }),
+    );
+    await first.inChat("alpha", setActive());
+    await act(() =>
+      checkpointSession(
+        () => selectScopedRoot(first.store.getState(), "alpha"),
+        first.ide,
+      ),
+    );
+    const p = await reload(first);
+    await box();
+    expect(manager.load("alpha").history).toHaveLength(2);
+    fireEvent.click(button("Resume “alpha”"));
+    await waitFor(() =>
+      expect(screen.getByTestId("stopped-chats")).toHaveTextContent(
+        "Its last turn was not saved, so it cannot be resumed.",
+      ),
+    );
     expect(p.streams).not.toHaveBeenCalled();
     expect(p.runtime("alpha")).toBeUndefined();
   });

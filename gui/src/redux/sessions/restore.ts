@@ -8,6 +8,7 @@
  * record is not believed alone. Core says what became of each chat meanwhile,
  * and whether another window or terminal agent has it open.
  */
+import type { ChatHistoryItem } from "core";
 import { copyOf } from "core/util";
 import type { SessionLookup } from "core/util/history";
 import { shortChatTitle } from "core/util/attention";
@@ -259,6 +260,15 @@ export type ResumeOutcome =
 
 const resuming = new Set<string>();
 
+/**
+ * Whether the last turn in the file is the one the page ended. One that ends as
+ * stopped or failed is an earlier turn: the chat was at work on a later one.
+ */
+function holdsCutOffTurn(history: ChatHistoryItem[]): boolean {
+  const end = history.at(-1)?.interrupted;
+  return end !== "stopped" && end !== "failed" && !!findResumableTurn(history);
+}
+
 /** Its file says something else than the record did: the list says that */
 const relabel =
   (id: string, doing: "unsaved" | "loop"): AppThunk<StoppedChat[]> =>
@@ -314,7 +324,7 @@ export const resumeStoppedChat =
         return "loop";
       }
       // With the session log off a turn is not saved while it runs
-      if (!waits && !findResumableTurn(runtime.history)) {
+      if (!waits && !holdsCutOffTurn(runtime.history)) {
         const unsaved = dispatch(relabel(id, "unsaved"));
         await writeStopped(ideMessenger, unsaved, new Map([[id, found]]));
         return "unsaved";
