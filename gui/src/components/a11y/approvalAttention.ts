@@ -6,7 +6,7 @@ export interface PendingApproval {
 export interface ApprovalAttentionInput {
   /** `ui.notifyOnApproval`, already defaulted. */
   enabled: boolean;
-  /** The panel is in front: `document.visibilityState !== "hidden"`. */
+  /** The person can see the panel (util/panelVisibility). */
   visible: boolean;
   /** Calls waiting for approval right now. */
   pending: readonly PendingApproval[];

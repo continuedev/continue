@@ -96,6 +96,13 @@ export type ToWebviewFromIdeProtocol = ToWebviewFromIdeOrCoreProtocol & {
   userInput: [{ input: string }, void];
   /** "Show" on an `attention/notify` notification: go to what is waiting. */
   focusWaitingPrompt: [{ sessionId: string; kind: AttentionKind }, void];
+  /**
+   * Whether the person can see this page's panel, on every change and once
+   * after `gui/ready`. VS Code only: there the page cannot tell, because a
+   * hidden panel's `document.visibilityState` stays "visible". Without it the
+   * page goes by its own state (gui/src/util/panelVisibility.ts).
+   */
+  panelVisibility: [{ visible: boolean }, void];
   focusContinueInput: [undefined, void];
   focusContinueInputWithoutClear: [undefined, void];
   focusContinueInputWithNewSession: [undefined, void];

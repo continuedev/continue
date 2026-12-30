@@ -135,6 +135,12 @@ export class ContinueGUIWebviewViewProvider
     });
 
     this.webviewProtocol.webview = panel.webview;
+    this.webviewProtocol.trackVisibility(
+      panel,
+      "onDidChangeViewState" in panel
+        ? panel.onDidChangeViewState
+        : panel.onDidChangeVisibility,
+    );
 
     const csp = webviewContentSecurityPolicy({
       cspSource: panel.webview.cspSource,

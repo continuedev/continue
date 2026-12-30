@@ -3,6 +3,8 @@ import type { IoSnapshot, ModelIoRecord } from "core/llm/ioRecord";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../../context/MockIdeMessenger";
 import { setupStore } from "../../../redux/store";
+import { resetPanelVisibility } from "../../../util/panelVisibility";
+import { hostSaysPanelVisible } from "../../../util/test/panelVisibility";
 import { renderWithProviders } from "../../../util/test/render";
 import { usageAndSpeedSummary } from "../modelsSummaries";
 import { ModelUsageRecord, RECORD_REFRESH_MS } from "./ModelUsageRecord";
@@ -99,10 +101,25 @@ const cells = (name: string) =>
     .map((c) => c.textContent);
 
 afterEach(() => {
+  resetPanelVisibility();
   vi.useRealTimers();
 });
 
 describe("ModelUsageRecord", () => {
+  it("does not ask while the host says the panel is hidden", async () => {
+    vi.useFakeTimers();
+    const { handler } = await setup([{ since: SINCE, models: [haiku] }]);
+    const asked = handler.mock.calls.length;
+    const wait = () =>
+      act(() => vi.advanceTimersByTimeAsync(3 * RECORD_REFRESH_MS));
+    await hostSaysPanelVisible(false);
+    await wait();
+    expect(handler).toHaveBeenCalledTimes(asked);
+    await hostSaysPanelVisible(true);
+    await wait();
+    expect(handler.mock.calls.length).toBeGreaterThan(asked);
+  });
+
   it("lists each model with its counts, tokens, rates and first-token times", async () => {
     await setup([{ since: SINCE, models: [haiku, local] }]);
     expect(

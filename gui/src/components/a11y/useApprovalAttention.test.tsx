@@ -7,6 +7,8 @@ import {
   updateHistoryItemAtIndex,
 } from "../../redux/slices/sessionSlice";
 import { setupStore } from "../../redux/store";
+import { resetPanelVisibility } from "../../util/panelVisibility";
+import { hostSaysPanelVisible } from "../../util/test/panelVisibility";
 import { renderWithProviders } from "../../util/test/render";
 import { resetAnnouncer } from "./announcer";
 import { ChatAnnouncer } from "./ChatAnnouncer";
@@ -79,7 +81,10 @@ describe("approval attention", () => {
       () => state,
     );
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    resetPanelVisibility();
+    vi.restoreAllMocks();
+  });
 
   it("sends one plain notice naming the tool when the panel is hidden", async () => {
     state = "hidden";
@@ -110,6 +115,27 @@ describe("approval attention", () => {
     expect(toasts(post)).toHaveLength(1);
     await setVisibility("visible");
     await setVisibility("hidden");
+    expect(toasts(post)).toHaveLength(1);
+  });
+
+  // VS Code: the host says it, and visibilityState stays "visible"
+  it("notifies once when the host says the panel is hidden", async () => {
+    const { store, post } = await setup();
+    await hostSaysPanelVisible(false);
+    expect(document.visibilityState).toBe("visible");
+    await setCalls(store, [call("a", "generated")]);
+    expect(toasts(post)).toHaveLength(1);
+  });
+
+  it("notifies once when the host hides the panel after the call appeared", async () => {
+    const { store, post } = await setup();
+    await hostSaysPanelVisible(true);
+    await setCalls(store, [call("a", "generated")]);
+    expect(toasts(post)).toHaveLength(0);
+    await hostSaysPanelVisible(false);
+    expect(toasts(post)).toHaveLength(1);
+    await hostSaysPanelVisible(true);
+    await hostSaysPanelVisible(false);
     expect(toasts(post)).toHaveLength(1);
   });
 

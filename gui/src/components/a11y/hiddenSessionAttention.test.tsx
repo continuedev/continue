@@ -17,6 +17,8 @@ import {
 } from "../../redux/slices/sessionSlice";
 import { setupStore } from "../../redux/store";
 import { mcpElicitationQueue } from "../../util/mcpElicitationQueue";
+import { resetPanelVisibility } from "../../util/panelVisibility";
+import { hostSaysPanelVisible } from "../../util/test/panelVisibility";
 import { renderWithProviders } from "../../util/test/render";
 import { resetAnnouncer } from "./announcer";
 import { ChatAnnouncer } from "./ChatAnnouncer";
@@ -98,6 +100,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  resetPanelVisibility();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -239,6 +242,29 @@ describe("Notify When Approval Is Needed, for a hidden session", () => {
     ]);
     expect(s.toasts()).toEqual([]);
   });
+
+  // VS Code: the host says it, and visibilityState stays "visible"
+  it.each(["before", "after"])(
+    "raises one notice when the host hides the panel %s the approval arrives",
+    async (when) => {
+      const s = await setup({});
+      await s.dispatch(switchSession({}));
+      if (when === "before") await hostSaysPanelVisible(false);
+      await s.setCalls([call("c", "generated")]);
+      if (when === "after") {
+        expect(s.events()).toEqual([]);
+        await hostSaysPanelVisible(false);
+      }
+      expect(document.visibilityState).toBe("visible");
+      expect(s.events()).toMatchObject([
+        { id: "c", title: "Fix login", atOnce: true },
+      ]);
+      await hostSaysPanelVisible(true);
+      await hostSaysPanelVisible(false);
+      expect(s.events()).toHaveLength(1);
+      expect(s.toasts()).toEqual([]);
+    },
+  );
 
   it("does not repeat what was said while the session was on screen", async () => {
     visibility = "hidden";

@@ -11,6 +11,10 @@ import {
   saveDraft,
   wasDraftShown,
 } from "../../../util/drafts";
+import {
+  isPanelVisible,
+  subscribePanelVisibility,
+} from "../../../util/panelVisibility";
 
 /** How long typing pauses before the draft is saved. */
 export const DRAFT_SAVE_DEBOUNCE_MS = 500;
@@ -23,7 +27,7 @@ export const DRAFT_SAVE_DEBOUNCE_MS = 500;
  * - When the session is opened (or the panel reloads), its draft comes back
  *   with a notice. The input remounting in the same page (Settings and
  *   back) brings back a draft that was already on screen without one.
- * - Typing saves it, 500 ms after the last change; hiding or closing the page
+ * - Typing saves it, 500 ms after the last change; hiding or closing the panel
  *   saves at once.
  * - Sending clears it (`clearNow`).
  *
@@ -111,19 +115,18 @@ export function useDraftPersistence(options: {
       if (pending.current !== undefined) clearTimeout(pending.current);
       pending.current = setTimeout(save, DRAFT_SAVE_DEBOUNCE_MS);
     };
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") flush();
-    };
 
     editor.on("update", onUpdate);
     window.addEventListener("pagehide", flush);
     window.addEventListener("beforeunload", flush);
-    document.addEventListener("visibilitychange", onVisibility);
+    const unsubscribe = subscribePanelVisibility(() => {
+      if (!isPanelVisible()) flush();
+    });
     return () => {
       editor.off("update", onUpdate);
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", flush);
-      document.removeEventListener("visibilitychange", onVisibility);
+      unsubscribe();
       flush();
     };
   }, [editor, sessionId, inputId, enabled]);

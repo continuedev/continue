@@ -10,6 +10,8 @@ import {
   resetShownDrafts,
   saveDraft,
 } from "../../../util/drafts";
+import { resetPanelVisibility } from "../../../util/panelVisibility";
+import { hostSaysPanelVisible } from "../../../util/test/panelVisibility";
 import {
   DRAFT_SAVE_DEBOUNCE_MS,
   useDraftPersistence,
@@ -52,6 +54,7 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 afterEach(() => {
+  resetPanelVisibility();
   vi.useRealTimers();
   editors.splice(0).forEach((e) => e.destroy());
 });
@@ -83,6 +86,16 @@ describe("useDraftPersistence", () => {
     );
     act(() => reloaded.result.current.dismissNotice());
     expect(reloaded.result.current.notice).toBeUndefined();
+  });
+
+  it("saves at once when the host says the panel is hidden", async () => {
+    const editor = makeEditor();
+    mount(main(editor, "s1"));
+    type(editor, "half a thought");
+    await hostSaysPanelVisible(true);
+    expect(loadDraft("s1", MAIN_DRAFT_INPUT)).toBeUndefined();
+    await hostSaysPanelVisible(false);
+    expect(loadDraft("s1", MAIN_DRAFT_INPUT)).toBeDefined();
   });
 
   it("brings the text back without a notice when the input only remounts (Settings and back)", () => {
