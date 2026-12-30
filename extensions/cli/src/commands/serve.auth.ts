@@ -62,6 +62,66 @@ export const DEFAULT_RATE_LIMIT: ServeRateLimit = {
 /** Upper bound on tracked client addresses, to keep memory use bounded. */
 const MAX_TRACKED_ADDRESSES = 4096;
 
+/**
+ * Cap on the bytes discarded from a refused request. Boundless draining would
+ * let an abusive stream pin the connection open indefinitely.
+ */
+export const MAX_REJECTED_BODY_DRAIN_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Upper bound on how long a rejection may wait for the upload to finish before
+ * the error response goes out anyway (best effort for a stalled client).
+ */
+export const REJECTED_BODY_DRAIN_TIMEOUT_MS = 2_000;
+
+/**
+ * Answer a refused request only after the remainder of its body has been read
+ * and discarded (the request is never parsed).
+ *
+ * Node tears a `connection: close` socket down right after flushing the last
+ * response. If the client is still streaming, the OS turns that teardown into a
+ * reset -- which also discards the 401/413 we just wrote -- and the client sees
+ * ECONNRESET instead of the JSON error. Draining first makes the close
+ * graceful and the response reliably deliverable; on keep-alive sockets Node
+ * already defers the next parse until the body ends, so ordering there is a
+ * no-op. A stalled client is cut off after `REJECTED_BODY_DRAIN_TIMEOUT_MS`.
+ */
+function respondAfterDrainingBody(
+  req: Request,
+  res: Response,
+  respond: () => void,
+): void {
+  if (req.complete || req.readableEnded || req.destroyed) {
+    respond();
+    return;
+  }
+
+  let replied = false;
+  const respondOnce = (): void => {
+    if (replied) {
+      return;
+    }
+    replied = true;
+    clearTimeout(timer);
+    respond();
+  };
+
+  const timer = setTimeout(respondOnce, REJECTED_BODY_DRAIN_TIMEOUT_MS);
+  timer.unref();
+
+  let discardedBytes = 0;
+  req.on("data", (chunk: Buffer) => {
+    discardedBytes += chunk.length;
+    if (discardedBytes > MAX_REJECTED_BODY_DRAIN_BYTES) {
+      // A runaway stream: give up on it. ('close' delivers the response.)
+      req.destroy();
+    }
+  });
+  req.once("end", respondOnce);
+  req.once("close", respondOnce);
+  req.resume();
+}
+
 /** Raised when the requested bind address/API key combination is unsafe. */
 export class ServeConfigurationError extends Error {}
 
@@ -542,8 +602,10 @@ export function createBearerAuthMiddleware(
     if (tracker) {
       const blocked = tracker.isBlocked(address);
       if (blocked) {
-        res.setHeader("Retry-After", String(blocked.retryAfterSeconds));
-        res.status(429).json({ error: TOO_MANY_REQUESTS_ERROR });
+        respondAfterDrainingBody(req, res, () => {
+          res.setHeader("Retry-After", String(blocked.retryAfterSeconds));
+          res.status(429).json({ error: TOO_MANY_REQUESTS_ERROR });
+        });
         return;
       }
     }
@@ -561,8 +623,10 @@ export function createBearerAuthMiddleware(
         path: req.path,
         failures,
       });
-      res.setHeader("WWW-Authenticate", "Bearer");
-      res.status(401).json({ error: UNAUTHORIZED_ERROR });
+      respondAfterDrainingBody(req, res, () => {
+        res.setHeader("WWW-Authenticate", "Bearer");
+        res.status(401).json({ error: UNAUTHORIZED_ERROR });
+      });
       return;
     }
 
@@ -616,14 +680,17 @@ export function applyServeHttpGuard(
  * API instead of express' HTML error page. Anything else is passed through.
  */
 export function createJsonBodyErrorHandler(): ErrorRequestHandler {
-  return (err: unknown, _req: Request, res: Response, next) => {
+  return (err: unknown, req: Request, res: Response, next) => {
     const type =
       typeof err === "object" && err !== null
         ? (err as { type?: unknown }).type
         : undefined;
 
     if (type === "entity.too.large") {
-      res.status(413).json({ error: PAYLOAD_TOO_LARGE_ERROR });
+      // raw-body stopped reading at the limit; the remainder is still in flight.
+      respondAfterDrainingBody(req, res, () => {
+        res.status(413).json({ error: PAYLOAD_TOO_LARGE_ERROR });
+      });
       return;
     }
 

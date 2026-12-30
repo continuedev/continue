@@ -1,5 +1,7 @@
 // File name: serve.auth.test.ts
 // © 2026 Schwarzemona All rights reserved.
+import net from "net";
+
 import express from "express";
 import request from "supertest";
 
@@ -764,4 +766,164 @@ test("POST /pair is not gated by the bearer middleware", async () => {
 
   expect(withoutCredential.status).toBe(410);
   expect(protectedRoute.status).toBe(401);
+});
+interface ClosingUploadResult {
+  /** Status line as the client actually received it, or null if none arrived. */
+  statusLine: string | null;
+  /** Connection-level failure seen by the client ("ECONNRESET", "timeout", ...). */
+  error: string | null;
+  /** Whether every body byte was accepted by the stack. */
+  wroteAll: boolean;
+}
+
+/**
+ * Streams a large body to a real listener with `connection: close`, the way
+ * supertest's agent does, and reports what the client actually got.
+ *
+ * A raw socket is deliberate: the property under test is the fate of the
+ * connection, and a reset mid-upload surfaces as ECONNRESET rather than as an
+ * HTTP response. When the server answers 401/413 while the client is still
+ * streaming, a socket torn down with unread bytes pending is reset by the OS --
+ * and the reset discards the error response from the client's receive queue too.
+ */
+function postClosingConnection(
+  port: number,
+  opts: { apiKey: string | null; totalBytes: number },
+): Promise<ClosingUploadResult> {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, "127.0.0.1");
+    let received = "";
+    let wroteAll = false;
+    let error: string | null = null;
+    let settled = false;
+
+    const settle = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve({
+        statusLine: /^HTTP\/1\.\d \d{3}/.exec(received)?.[0] ?? null,
+        error,
+        wroteAll,
+      });
+    };
+
+    const timer = setTimeout(() => {
+      error = "timeout";
+      settle();
+    }, 10_000);
+
+    const responseComplete = (): boolean => {
+      const headerEnd = received.indexOf("\r\n\r\n");
+      if (headerEnd === -1) {
+        return false;
+      }
+      const lengthMatch = /content-length: (\d+)/i.exec(
+        received.slice(0, headerEnd),
+      );
+      if (!lengthMatch) {
+        return false;
+      }
+      return received.length >= headerEnd + 4 + Number(lengthMatch[1]);
+    };
+
+    socket.on("data", (chunk) => {
+      received += chunk.toString("latin1");
+      if (wroteAll && responseComplete()) {
+        settle();
+      }
+    });
+    socket.on("error", (err: NodeJS.ErrnoException) => {
+      error = err.code ?? "error";
+      settle();
+    });
+    // No settle on 'end': the server's FIN is ordered after the whole body
+    // arrived, while the client's last write callbacks may still be in flight.
+    // The healthy path settles from the data/write path; 'close' is the fallback.
+    socket.on("close", settle);
+
+    socket.on("connect", () => {
+      const body = Buffer.from(
+        JSON.stringify({ message: "x".repeat(opts.totalBytes) }),
+        "utf8",
+      );
+      const authLine = opts.apiKey
+        ? `authorization: Bearer ${opts.apiKey}\r\n`
+        : "";
+      socket.write(
+        `POST /message HTTP/1.1\r\nhost: x\r\nconnection: close\r\n` +
+          `content-type: application/json\r\n${authLine}` +
+          `content-length: ${body.length}\r\n\r\n`,
+      );
+
+      let offset = 0;
+      const pump = (): void => {
+        if (settled) {
+          return;
+        }
+        if (offset >= body.length) {
+          // Every byte is handed to the stack; FIN behind them. The server can
+          // only finish reading (and answer, and close) after all bytes arrived,
+          // so its FIN is ordered behind our upload - no callback race here.
+          wroteAll = true;
+          socket.end();
+          if (responseComplete()) {
+            settle();
+          }
+          return;
+        }
+        const end = Math.min(offset + 64 * 1024, body.length);
+        const chunk = body.subarray(offset, end);
+        offset = end;
+        socket.write(chunk, (err) => {
+          if (settled) {
+            return;
+          }
+          if (err) {
+            error = (err as NodeJS.ErrnoException).code ?? "write-error";
+            settle();
+            return;
+          }
+          pump();
+        });
+      };
+      pump();
+    });
+  });
+}
+
+test("rejections during a large upload still reach the client over a closing connection", async () => {
+  // 4MB exceeds the loopback buffers, so an undrained rejection is certain to
+  // race the teardown: without draining, the client loses the 401/413 to ECONNRESET.
+  const { app, routeCalls } = createGuardedApp({ apiKey: API_KEY });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+
+  try {
+    const port = (server.address() as net.AddressInfo).port;
+
+    const unauthenticated = await postClosingConnection(port, {
+      apiKey: null,
+      totalBytes: 4 * 1024 * 1024,
+    });
+    expect(unauthenticated.error).toBeNull();
+    expect(unauthenticated.wroteAll).toBe(true);
+    expect(unauthenticated.statusLine).toBe("HTTP/1.1 401");
+
+    const overLimit = await postClosingConnection(port, {
+      apiKey: API_KEY,
+      totalBytes: 4 * 1024 * 1024,
+    });
+    expect(overLimit.error).toBeNull();
+    expect(overLimit.wroteAll).toBe(true);
+    expect(overLimit.statusLine).toBe("HTTP/1.1 413");
+
+    // Neither upload reached a route handler: auth still answers before parsing.
+    expect(routeCalls).toEqual([]);
+  } finally {
+    server.close();
+  }
 });

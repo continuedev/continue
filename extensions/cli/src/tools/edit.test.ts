@@ -5,7 +5,6 @@ import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { editTool } from "./edit.js";
-import { markFileAsRead, readFilesSet } from "./readFile.js";
 import { generateDiff } from "./writeFile.js";
 
 // Mock the dependencies
@@ -39,25 +38,11 @@ describe("editTool", () => {
 
   afterEach(() => {
     vi.clearAllMocks();
-    readFilesSet.clear();
   });
 
   describe("preprocess", () => {
-    it("should throw error if file has not been read", async () => {
-      const args = {
-        file_path: testFilePath,
-        old_string: "Hello world",
-        new_string: "Hi there",
-      };
-
-      const error = await editTool.preprocess!(args).catch((e) => e);
-      expect(error).toBeInstanceOf(ContinueError);
-      expect(error.reason).toBe(ContinueErrorReason.EditToolFileNotRead);
-    });
-
     it("should throw error if file does not exist", async () => {
       const nonExistentFile = "/tmp/non-existent-file.txt";
-      markFileAsRead(nonExistentFile);
       vi.mocked(fs.existsSync).mockReturnValue(false);
 
       const args = {
@@ -72,7 +57,6 @@ describe("editTool", () => {
     });
 
     it("should throw error if old_string is not found", async () => {
-      markFileAsRead(testFilePath);
       vi.mocked(fs.readFileSync).mockReturnValue("Different content");
 
       const args = {
@@ -89,8 +73,6 @@ describe("editTool", () => {
     });
 
     it("should throw error if old_string appears multiple times and replace_all is false", async () => {
-      markFileAsRead(testFilePath);
-
       const args = {
         file_path: testFilePath,
         old_string: "world",
@@ -106,8 +88,6 @@ describe("editTool", () => {
     });
 
     it("should throw error if old_string and new_string are the same", async () => {
-      markFileAsRead(testFilePath);
-
       const args = {
         file_path: testFilePath,
         old_string: "Hello world",
@@ -122,8 +102,6 @@ describe("editTool", () => {
     });
 
     it("should successfully preprocess valid single replacement", async () => {
-      markFileAsRead(testFilePath);
-
       const args = {
         file_path: testFilePath,
         old_string: "Hello world",
@@ -149,8 +127,6 @@ describe("editTool", () => {
     });
 
     it("should successfully preprocess replace_all", async () => {
-      markFileAsRead(testFilePath);
-
       const args = {
         file_path: testFilePath,
         old_string: "world",
@@ -201,21 +177,6 @@ describe("editTool", () => {
       const error = await editTool.run(args).catch((e) => e);
       expect(error).toBeInstanceOf(ContinueError);
       expect(error.reason).toBe(ContinueErrorReason.FileWriteError);
-    });
-  });
-
-  describe("markFileAsRead", () => {
-    it("should allow editing after marking file as read", async () => {
-      markFileAsRead(testFilePath);
-
-      const args = {
-        file_path: testFilePath,
-        old_string: "Hello world",
-        new_string: "Hi there",
-      };
-
-      const result = await editTool.preprocess!(args);
-      expect(result.args.newContent).toContain("Hi there");
     });
   });
 });

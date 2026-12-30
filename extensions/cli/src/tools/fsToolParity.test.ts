@@ -9,12 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { listFilesTool } from "./listFiles.js";
-import {
-  markFileAsRead,
-  readFileTool,
-  readFilesSet,
-  throwIfContentExceedsReadLimits,
-} from "./readFile.js";
+import { readFileTool, throwIfContentExceedsReadLimits } from "./readFile.js";
 import { writeFileTool } from "./writeFile.js";
 
 describe("Read/Write/List の core 基準化", () => {
@@ -26,7 +21,6 @@ describe("Read/Write/List の core 基準化", () => {
 
   afterEach(() => {
     fs.rmSync(workspace, { recursive: true, force: true });
-    readFilesSet.clear();
   });
 
   describe("Write", () => {
@@ -63,14 +57,13 @@ describe("Read/Write/List の core 基準化", () => {
   });
 
   describe("Read", () => {
-    it("絶対パスの内容を返し、Edit の「先に読む」検査が通るキーを記録する", async () => {
+    it("絶対パスの内容を返す", async () => {
       const target = path.join(workspace, "note.txt");
       fs.writeFileSync(target, "line one\nline two");
 
       const result = await readFileTool.run({ filepath: target });
 
       expect(result).toContain("line one");
-      expect(readFilesSet.has(fs.realpathSync(target))).toBe(true);
     });
 
     it("機密指定のファイルは読み取りを拒否する", async () => {
@@ -87,14 +80,6 @@ describe("Read/Write/List の core 基準化", () => {
       await expect(readFileTool.run({ filepath: target })).rejects.toThrow(
         /存在しない|解決/,
       );
-    });
-
-    it("readFilesSet のキーは realpath なので、シンボリック経由の読み取り後も Edit 検査が通る", async () => {
-      const target = path.join(workspace, "real.txt");
-      fs.writeFileSync(target, "content");
-      markFileAsRead(fs.realpathSync(target));
-
-      expect(readFilesSet.has(fs.realpathSync(target))).toBe(true);
     });
   });
 

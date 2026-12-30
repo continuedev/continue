@@ -11,7 +11,6 @@ import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 import { t } from "../i18n.js";
 
 import { EditOperation } from "./multiEdit.js";
-import { readFilesSet, readFileTool } from "./readFile.js";
 import { Tool } from "./types.js";
 import { generateDiff } from "./writeFile.js";
 
@@ -43,17 +42,6 @@ export function validateAndResolveFilePath(args: any): {
       t(
         `File ${file_path} does not exist`,
         `ファイル ${file_path} は存在しません`,
-      ),
-    );
-  }
-
-  // Check if file has been read
-  if (!readFilesSet.has(resolvedPath)) {
-    throw new ContinueError(
-      ContinueErrorReason.EditToolFileNotRead,
-      t(
-        `You must use the ${readFileTool.name} tool to read ${file_path} before editing it.`,
-        `編集する前に ${readFileTool.name} ツールで ${file_path} を読み取る必要があります。`,
       ),
     );
   }

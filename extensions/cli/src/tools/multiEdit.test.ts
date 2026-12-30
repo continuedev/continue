@@ -6,7 +6,6 @@ import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { multiEditTool } from "./multiEdit.js";
-import { markFileAsRead } from "./readFile.js";
 import { generateDiff } from "./writeFile.js";
 
 // Mock the dependencies
@@ -46,25 +45,8 @@ describe("multiEditTool CLI specific", () => {
   });
 
   describe("file system validation", () => {
-    it("should throw error if file has not been read", async () => {
-      const args = {
-        file_path: testFilePath,
-        edits: [
-          {
-            old_string: "Hello world",
-            new_string: "Hi there",
-          },
-        ],
-      };
-
-      const error = await multiEditTool.preprocess!(args).catch((e) => e);
-      expect(error).toBeInstanceOf(ContinueError);
-      expect(error.reason).toBe(ContinueErrorReason.EditToolFileNotRead);
-    });
-
     it("should throw error if file does not exist", async () => {
       const nonExistentFile = "/tmp/non-existent-file.txt";
-      markFileAsRead(nonExistentFile);
       vi.mocked(fs.existsSync).mockReturnValue(false);
 
       const args = {
@@ -102,8 +84,6 @@ describe("multiEditTool CLI specific", () => {
 
   describe("preprocess CLI specific", () => {
     it("should generate preview with diff", async () => {
-      markFileAsRead(testFilePath);
-
       const args = {
         file_path: testFilePath,
         edits: [
@@ -187,7 +167,6 @@ describe("multiEditTool CLI specific", () => {
     it("should convert relative paths to absolute paths", async () => {
       const relativePath = "test-file.txt";
       const absolutePath = path.resolve(process.cwd(), relativePath);
-      markFileAsRead(absolutePath);
 
       const args = {
         file_path: relativePath,
@@ -210,7 +189,6 @@ describe("multiEditTool CLI specific", () => {
     it("should handle relative paths with subdirectories", async () => {
       const relativePath = "src/components/test.js";
       const absolutePath = path.resolve(process.cwd(), relativePath);
-      markFileAsRead(absolutePath);
 
       const args = {
         file_path: relativePath,
@@ -230,7 +208,6 @@ describe("multiEditTool CLI specific", () => {
     it("should handle relative paths with ../ patterns", async () => {
       const relativePath = "../test-file.txt";
       const absolutePath = path.resolve(process.cwd(), relativePath);
-      markFileAsRead(absolutePath);
 
       const args = {
         file_path: relativePath,
@@ -249,7 +226,6 @@ describe("multiEditTool CLI specific", () => {
 
     it("should leave absolute paths unchanged", async () => {
       const absolutePath = "/tmp/absolute-file.txt";
-      markFileAsRead(absolutePath);
 
       const args = {
         file_path: absolutePath,
@@ -264,27 +240,6 @@ describe("multiEditTool CLI specific", () => {
       const result = await multiEditTool.preprocess!(args);
 
       expect(result.args.file_path).toBe(absolutePath);
-    });
-  });
-
-  describe("markFileAsRead", () => {
-    it("should allow editing after marking file as read", async () => {
-      markFileAsRead(testFilePath);
-
-      const args = {
-        file_path: testFilePath,
-        edits: [
-          {
-            old_string: "Hello world",
-            new_string: "Hi there",
-          },
-        ],
-      };
-
-      const result = await multiEditTool.preprocess!(args);
-      expect(result.args.newContent).toBe(
-        "Hi there\nThis is a test file\nGoodbye world",
-      );
     });
   });
 });

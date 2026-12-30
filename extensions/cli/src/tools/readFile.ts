@@ -5,11 +5,8 @@
  * CLI の `Read` は core の `read_file` 実装を土台にする。
  *
  * - 解決・セキュリティ検査・core の token 制限は core 側へ寄せる。
- * - CLI 固有の文字数/行数上限と Edit 用の既読フラグはここで維持する。
+ * - CLI 固有の文字数/行数上限はここで維持する。
  */
-import * as fs from "node:fs";
-import { fileURLToPath } from "node:url";
-
 import { throwIfFileIsSecurityConcern } from "core/indexing/ignore.js";
 import { readFileTool as coreReadFileTool } from "core/tools/definitions/readFile.js";
 import { readFileImpl } from "core/tools/implementations/readFile.js";
@@ -55,12 +52,6 @@ function getReadFileMaxLines(): number {
     process.env.CONTINUE_CLI_READ_FILE_MAX_OUTPUT_LINES,
     DEFAULT_READ_FILE_MAX_LINES,
   );
-}
-
-// Track files that have been read in the current session
-export const readFilesSet = new Set<string>();
-export function markFileAsRead(filePath: string) {
-  readFilesSet.add(filePath);
 }
 
 export interface ReadLimitCheck {
@@ -127,25 +118,6 @@ export async function throwIfContentExceedsReadLimits(
   }
 }
 
-function markFileAsReadFromUri(uri: unknown): void {
-  if (
-    !uri ||
-    typeof uri !== "object" ||
-    !("type" in uri) ||
-    uri.type !== "file" ||
-    !("value" in uri) ||
-    typeof uri.value !== "string"
-  ) {
-    return;
-  }
-
-  try {
-    markFileAsRead(fs.realpathSync(fileURLToPath(uri.value)));
-  } catch {
-    // 読み取り自体を失敗させない。Edit 側の既読検査は別経路で拾える場合がある。
-  }
-}
-
 export const readFileTool: Tool = {
   name: "Read",
   displayName: "Read",
@@ -187,7 +159,6 @@ export const readFileTool: Tool = {
     );
 
     const content = items[0]?.content ?? "";
-    markFileAsReadFromUri(items[0]?.uri);
 
     await throwIfContentExceedsReadLimits({
       content,
