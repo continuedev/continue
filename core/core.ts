@@ -2008,7 +2008,11 @@ export class Core {
     });
 
     on("history/load", (msg) => {
-      const result = historyManager.loadWithStatus(msg.data.id);
+      // Not marked as open: a window also reads sessions it does not show, and
+      // names the ones it does with history/open
+      const result = historyManager.loadWithStatus(msg.data.id, {
+        markOpen: false,
+      });
       if (result.damaged) {
         // The file was moved aside, not replaced: say where it is, once.
         const notice = damagedSessionNotice(result.damaged);

@@ -469,6 +469,40 @@ describe.each([
     expect(m.lookup([])).toEqual([]);
   });
 
+  it("a session another window only read is not open there, once that window holds one of its own", async () => {
+    const m = manager();
+    const s = session([user("q"), assistant("a")]);
+    m.save(s);
+    m.setLiveStatus(s.sessionId, { status: "working", statusAt: 1 });
+    await m.flush();
+    const other = path.join(leaseDir(), "other.json");
+    fs.mkdirSync(leaseDir(), { recursive: true });
+    const lease = (open: string[] | undefined) =>
+      fs.writeFileSync(
+        other,
+        JSON.stringify({
+          pid: process.ppid,
+          host: os.hostname(),
+          sessions: { [s.sessionId]: Date.now() },
+          open,
+        }),
+      );
+    const openElsewhere = () => m.lookup([s.sessionId])[0].openElsewhere;
+    // The terminal agent and older builds hold nothing: a recent use counts
+    lease(undefined);
+    expect(openElsewhere()).toBe(true);
+    lease([]);
+    expect(openElsewhere()).toBe(true);
+    lease(["another"]);
+    expect(openElsewhere()).toBe(false);
+    // Nor does it keep the status of a turn that is gone
+    const stopped = { status: "stopped", statusAt: 2 } as const;
+    m.correctLeftOverStatus(s.sessionId, stopped);
+    await m.flush();
+    fs.rmSync(other);
+    expect(runOf(listed(s.sessionId))).toEqual(stopped);
+  });
+
   it("takes only the status and its time, and refuses a status core does not know, naming the ones it does", async () => {
     const m = manager();
     const s = session([user("q"), assistant("a")]);

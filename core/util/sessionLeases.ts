@@ -283,6 +283,11 @@ export function openSessions(
     root?: string;
     now?: number;
     exceptPid?: number;
+    /**
+     * A process that has sessions in its open set has only those open: one it
+     * merely read or saved a while ago does not count.
+     */
+    trustOpenSet?: boolean;
     alive?: (pid: number) => boolean;
   } = {},
 ): Map<string, OpenSession> {
@@ -340,7 +345,7 @@ export function openSessions(
       }
     }
     for (const [id, at] of entries) {
-      if (held.has(id)) continue;
+      if (held.has(id) || (options.trustOpenSet && held.size > 0)) continue;
       const open = now - at < OPEN_WITHIN_MS || (local && at === newest);
       if (open) result.set(id, { pid: lease.pid, host: lease.host, at });
     }

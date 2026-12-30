@@ -270,6 +270,25 @@ describe("HistoryManager and the open set", () => {
     expect(openSessions().has(s.sessionId)).toBe(false);
   });
 
+  it("a window that reads a session does not have it open for that", () => {
+    const m = new HistoryManager();
+    const s = session([user("q"), assistant("a")]);
+    m.save(s);
+    closeSession(s.sessionId);
+    m.loadWithStatus(s.sessionId, { markOpen: false });
+    expect(openSessions().has(s.sessionId)).toBe(false);
+    // The request a window sends asks for exactly that: it reads sessions it
+    // may not show, and says which one it shows with history/open
+    const core = fs.readFileSync(
+      path.join(import.meta.dirname, "..", "core.ts"),
+      "utf8",
+    );
+    const at = core.indexOf('on("history/load"');
+    expect(core.slice(at, at + 400)).toMatch(
+      /loadWithStatus\(msg\.data\.id, \{\s*markOpen: false,?\s*\}\)/,
+    );
+  });
+
   it("closeSession writes what is queued, then closes", async () => {
     const m = new HistoryManager();
     m.setSessionLog(true);

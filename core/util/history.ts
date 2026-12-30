@@ -971,11 +971,16 @@ export class HistoryManager {
     ];
     if (
       !goesOn.includes(entry?.status) ||
-      openSessions({ exceptPid: process.pid }).has(sessionId)
+      this.runningElsewhere().has(sessionId)
     ) {
       return entry;
     }
     return this.setLiveStatus(sessionId, fields);
+  }
+
+  /** The sessions another running process has open and may be running */
+  private runningElsewhere() {
+    return openSessions({ exceptPid: process.pid, trustOpenSet: true });
   }
 
   /**
@@ -985,7 +990,7 @@ export class HistoryManager {
   lookup(sessionIds: string[]): SessionLookup[] {
     const wanted = new Set(sessionIds.filter(isSafeSessionId));
     if (wanted.size === 0) return [];
-    const open = openSessions({ exceptPid: process.pid });
+    const open = this.runningElsewhere();
     return readSessionsList(getSessionsListPath())
       .filter((s) => wanted.has(s.sessionId))
       .map((entry) => ({ entry, openElsewhere: open.has(entry.sessionId) }));
