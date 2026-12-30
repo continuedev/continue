@@ -8,7 +8,7 @@ import type { RootState } from "../store";
 import { findAllCurToolCalls } from "../util";
 import { isPaused } from "./runControl";
 import type { SessionRuntime } from "./runtime";
-import { selectRuntime } from "./scope";
+import { selectLiveRuntimeIds, selectRuntime } from "./scope";
 import {
   deriveStatus,
   liveFlagsOf,
@@ -33,6 +33,28 @@ export function selectLiveStatus(
     runtime.run.pausedAt === undefined
     ? "pausing"
     : status;
+}
+
+/**
+ * How many chats are before this one in the line it waits in for its next
+ * model request (`slots.ts`); undefined when it does not wait in one.
+ */
+export function selectQueuedAhead(
+  state: RootState,
+  sessionId: string | undefined,
+): number | undefined {
+  const runOf = (id: string) => selectRuntime(state, id)?.run;
+  const own = sessionId ? runOf(sessionId) : undefined;
+  const since = own?.waitingForSlotSince;
+  if (since === undefined) return undefined;
+  return selectLiveRuntimeIds(state).filter((id) => {
+    const run = runOf(id);
+    return (
+      run?.waitingForSlotSince !== undefined &&
+      run.waitingForSlotSince < since &&
+      run.waitingForServer === own?.waitingForServer
+    );
+  }).length;
 }
 
 export interface SessionControls {

@@ -89,6 +89,7 @@ import {
   streamUpdate,
 } from "../slices/sessionSlice";
 import { holdAtBoundary } from "../sessions/runControl";
+import { requestSlots } from "../sessions/slots";
 import { ThunkApiType } from "../store";
 import { arrivalRepair } from "../../util/toolCallState";
 import { buildChatRequest } from "../util/buildChatRequest";
@@ -458,8 +459,34 @@ export const streamNormalInput = createAsyncThunk<
       dispatch(clearContextRemovalUndo());
     }
 
-    const start = Date.now();
     const streamAborter = state.session.streamAborter;
+    // One of the window's request slots, held until the stream ends. The
+    // session on screen has it at once, with nothing awaited; a hidden one may
+    // wait its turn (sessions/slots.ts).
+    const takeSlot = () =>
+      requestSlots(extra.ideMessenger).request({
+        sessionId: state.session.id,
+        model: selectedChatModel,
+        signal: streamAborter.signal,
+        dispatch,
+        getState,
+        // Resume sends an ordinary request: a slash command would be lost
+        holdOnPause: !legacySlashCommandData,
+      });
+    let slot = takeSlot();
+    while (slot.wait) {
+      const outcome = await slot.wait;
+      if (outcome === "go") break;
+      slot.release();
+      if (outcome === "stopped") return;
+      if (await holdAtBoundary({ dispatch, getState, extra }, "request")) {
+        return;
+      }
+      // Resumed in the meantime: back in line
+      slot = takeSlot();
+    }
+
+    const start = Date.now();
     // The shapes of this reply's tool-call deltas, for the evidence record of
     // a malformed reply (core/tools/toolCallEvidence.ts). Fed from the chunks
     // here, never from the reducer; nothing is kept when the reply is clean.
@@ -479,21 +506,21 @@ export const streamNormalInput = createAsyncThunk<
     let lastStopReason: string | undefined;
     let lastStopDetail: string | undefined;
     let lastUsage: { promptTokens?: number; completionTokens?: number } = {};
-    // The activity line's clock for this request (util/streamActivity.ts)
-    dispatch(
-      noteStreamSent({
-        sentAt: start,
-        // A tool call written as text streams line by line whatever the
-        // provider does with native calls
-        toolCallsArriveWhole:
-          !systemToolsFramework && toolCallsArriveWhole(selectedChatModel),
-        silenceLimitMs: stallLimitMs({
-          sawChunk: true,
-          local: modelUsesLocalPrefixCache(selectedChatModel),
-        }),
-      }),
-    );
     try {
+      // The activity line's clock for this request (util/streamActivity.ts)
+      dispatch(
+        noteStreamSent({
+          sentAt: start,
+          // A tool call written as text streams line by line whatever the
+          // provider does with native calls
+          toolCallsArriveWhole:
+            !systemToolsFramework && toolCallsArriveWhole(selectedChatModel),
+          silenceLimitMs: stallLimitMs({
+            sawChunk: true,
+            local: modelUsesLocalPrefixCache(selectedChatModel),
+          }),
+        }),
+      );
       let gen = extra.ideMessenger.llmStreamChat(
         {
           completionOptions,
@@ -879,6 +906,8 @@ export const streamNormalInput = createAsyncThunk<
         }
         throw e;
       }
+    } finally {
+      slot.release();
     }
 
     // Tool call sequence:

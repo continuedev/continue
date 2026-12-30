@@ -31,6 +31,8 @@ export interface RunControl {
   resumeAs?: "after-tools" | "request";
   /** Waiting for a request slot */
   waitingForSlotSince?: number;
+  /** The slot is one of this model server's, not one of the window's */
+  waitingForServer?: string;
   /** Last time anything in this runtime changed, for eviction and the row */
   lastActivityAt?: number;
 }
