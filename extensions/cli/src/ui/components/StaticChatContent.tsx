@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import type { AssistantUnrolled, ModelConfig } from "@continuedev/config-yaml";
 import { Box, Static, Text, useStdout } from "ink";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -16,6 +17,7 @@ interface StaticChatContentProps {
   mcpService?: MCPService;
   organizationName?: string;
   chatHistory: ChatHistoryItem[];
+  hideInitialSystemMessage?: boolean;
   queuedMessages?: QueuedMessage[];
   renderMessage: (
     item: ChatHistoryItem,
@@ -32,6 +34,7 @@ export const StaticChatContent: React.FC<StaticChatContentProps> = ({
   mcpService,
   organizationName,
   chatHistory,
+  hideInitialSystemMessage = false,
   queuedMessages = [],
   renderMessage,
   refreshTrigger,
@@ -76,15 +79,23 @@ export const StaticChatContent: React.FC<StaticChatContentProps> = ({
     }
   }, [refreshTrigger, refreshStatic]);
 
-  // Filter out system messages without content and split large messages
+  // Hide the initial system prompt in serve mode without removing it from the
+  // history used by the LLM. Other system messages remain visible.
   const processedChatHistory = React.useMemo(() => {
-    const filtered = chatHistory.filter(
-      (item) => item.message.role !== "system" || item.message.content,
-    );
+    const filtered = chatHistory.filter((item, index) => {
+      const isInitialSystemPrompt =
+        hideInitialSystemMessage &&
+        index === 0 &&
+        item.message.role === "system";
+      return (
+        !isInitialSystemPrompt &&
+        (item.message.role !== "system" || item.message.content)
+      );
+    });
 
     // Split large messages into multiple history items
     return splitChatHistory(filtered, columns);
-  }, [chatHistory, columns]);
+  }, [chatHistory, columns, hideInitialSystemMessage]);
 
   // Split chat history into stable and pending items
   // Keep more items static now that we've split large messages

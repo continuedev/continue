@@ -724,6 +724,7 @@ extensions/cli/src/ui/components/QuizPrompt.tsx
 extensions/cli/src/ui/components/ResourceDebugBar.tsx
 extensions/cli/src/ui/components/ScreenContent.tsx
 extensions/cli/src/ui/components/SessionSelectorWithLoading.tsx
+extensions/cli/src/ui/components/StaticChatContent.tsx
 extensions/cli/src/ui/components/ToolPermissionRequest.tsx
 extensions/cli/src/ui/components/ToolPermissionSelector.tsx
 extensions/cli/src/ui/components/ToolPreview.tsx
@@ -2021,6 +2022,7 @@ extensions/cli/src/ui/components/MemoizedMessage.thinking.test.tsx
 extensions/cli/src/ui/sessionSelection.test.ts
 extensions/cli/src/ui/sessionSelection.ts
 extensions/cli/src/ui/TUIChat.scroll.test.tsx
+extensions/cli/src/ui/TUIChat.systemPrompt.test.tsx
 extensions/cli/src/util/autoCompactionFlag.ts
 extensions/cli/src/util/chatCompletionTools.ts
 extensions/cli/src/util/localBlocks.test.ts

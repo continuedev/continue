@@ -432,6 +432,7 @@ const TUIChat: React.FC<TUIChatProps> = ({
           mcpService={services.mcp?.mcpService ?? undefined}
           organizationName={organizationName}
           chatHistory={chatHistory}
+          hideInitialSystemMessage={isServeMode}
           queuedMessages={queuedMessages}
           renderMessage={renderMessage}
           refreshTrigger={staticRefreshTrigger}
