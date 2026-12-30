@@ -1,6 +1,6 @@
 # MS1: a runtime per session in the webview
 
-Status: pull requests 0 to 9 and 11 are built, 12 in part, 10 is not (section 0.2, 2026-12-29). Written 2026-12-20 for phase MS1 (rows MS1a, MS1b, MS1c) of `plans/multi-session.md`.
+Status: pull requests 0 to 11 are built, 12 in part (section 0.2, 2026-12-30). Written 2026-12-20 for phase MS1 (rows MS1a, MS1b, MS1c) of `plans/multi-session.md`.
 
 **Which code was read.** The main checkout at `D:\code\continuous` is on `203c9dc897` (2.70.0). `origin/main` is `c97a1cf2e7` (2.72.0), and 2.72.0 adds `streamActivity`, `retryNotice`, `approvalAttention` and `compactionStatus`, which the brief names. Every `file:line` below is from `origin/main` (2.72.0), read from a `git archive` copy outside the repository. Files 2.72.0 did not change (`store.ts`, `session.ts`, `sessionDelta.ts`, `cancelStream.ts`, `callToolById.ts`, `streamThunkWrapper.tsx`, `streamResponseAfterToolCall.ts`, `interruptConfirm.ts`, `ParallelListeners.tsx`, `registry.ts`, `loopWorkers.ts`) have the same line numbers on both. Statements marked **(inferred)** were reasoned out, not read in the code.
 
@@ -22,7 +22,7 @@ Pull requests 0, 1 and 2 are built on branches. Building them showed two stateme
 
 ## 0.2 What is built and what is not (2026-12-29)
 
-Pull requests 0 to 6, 8 and 11 are on main (#1389). 7, 9 and most of 12 are on the branch `wf10/session-switching`. The sections below are the design as written; where the code differs, the code is right, as listed here.
+Updated 2026-12-30. Pull requests 0 to 9, 11 and most of 12 are on main (released in 2.82.0). 10 is on the branch `wf12/reload-restore`. The sections below are the design as written; where the code differs, the code is right, as listed here.
 
 **Built, and different from the design**
 
@@ -40,9 +40,19 @@ Pull requests 0 to 6, 8 and 11 are on main (#1389). 7, 9 and most of 12 are on t
 - **Archiving** a session that works, waits or is paused stops it, after a question, whatever the setting is: its tab goes and its History row is folded away, so nobody would see it go on (`components/sessions/useStopBeforeArchive.tsx`).
 - **The background compaction summary** runs under the scope of the session it is made for. Leaving that session aborts it and clears `preparedCompaction`, so the next idle there makes it again.
 
+- **Reload recovery (10)** is `redux/sessions/backgroundRecord.ts` (what is remembered), `redux/sessions/restore.ts` (what is made of it), `hooks/useStoppedChats.ts` and `components/sessions/StoppedChatsNotice.tsx`:
+  - **There is no `runtimes.index` in the persisted store, and no new store version.** `persist:root` is one value for every window, and each window writes the whole of it from its own memory, so one window would write over what another remembers. Each page has its own key instead, `continuous.backgroundChats.v1:<page>`, as the drafts do. It is written when a fact in it changes and removed when it is empty, so with `stop` nothing is written.
+  - **The record is a hint and core is the answer.** The new request `history/lookup` gives the list entries of the chats named and whether another process has each one open. One that is not listed, is archived, or has a newer status that says it ended is dropped.
+  - **A chat that another process has open** at the start is not shown. It is asked about again after 2, 5, 15 and 60 seconds and with each new session list, because the extension host of the page that ended can still be going away. Resume opens the lease first and asks then, so two windows that resume one chat at once cannot both go on.
+  - **A call that waited for approval was not cancelled.** It is saved as waiting, and a load leaves it so. Resume therefore brings it back to be approved, and asks the model for nothing. When the page ended before that save, the call is loaded as cancelled and Resume asks the model, which is told so.
+  - **The countdown of such a call is dropped when the session is read** (`getSession`). It had run out while the window was closed, and one that lets the call run would have run it as soon as the chat was opened.
+  - A loop, a plan, a held message and queued messages without a turn offer Open alone.
+  - A reload, a crash and a closed window are not told apart: each is a page that left a record.
+  - An entry is dropped 14 days after the chat last changed what it was doing.
+
 **Not built**
 
-- **10, reload recovery.** There is no `runtimes.index` and no `restore.ts`. A reload ends background work. History shows "Was working" for such a session until it is opened, which corrects the stored status (section 5).
+- **From 10:** a message held for the choice about compaction is lost with the page, on screen or not. It is only in memory.
 - **The rest of 12:** the Sessions group in the agents panel, live sessions listed first in History, and `keep` as the default. The flip is `SESSION_SWITCH_DEFAULT` in `core/util/sessionSwitch.ts`, with the docs table, the release note and the tests of the default.
 - **Question 7, one writer per checkout.** Two sessions can edit the same files. The setting says so.
 - **The scope middleware** of section 3.3. Entry points are scoped one by one, because scoping every thunk would change what late actions do under `stop`.
@@ -460,6 +470,8 @@ The cap is `MAX_RUNNING_SESSIONS = 3`, the constant until O35/O37 give capacity.
 - **Local servers.** A server that reports its own slot count shares the existing `subagentServerSlots(apiBase, limit)` semaphore (`registry.ts:32-42`) with main-session requests. A one-slot llama.cpp then runs one conversation at a time, which is the plan's risk line about local servers.
 
 ### 4.5 Webview reload
+
+Built, with the differences in section 0.2: the index is a record per page outside the store, and Resume leaves the chat on screen.
 
 A reload ends every runtime, because the webview is the host (D1). What comes back:
 

@@ -93,9 +93,30 @@ If a request fails in a chat that is not on screen, the error dialog names the c
 
 ### What always stops a chat
 
-Three things always stop the chat, whatever you choose: leaving a chat that is in Edit mode, archiving another chat that is working or the open one from its tab, and **Open in new window**, which opens nothing if you decide to stay. **Archive**, on a tab or on the History row of a chat that is not on screen, asks before it stops one that is working, waiting for you or paused, because an archived chat is out of sight. The one exception is the chat on screen, archived from its own History row: it is not asked about or stopped, and goes on. Background chats live in the chat panel, so reloading the window ends their work. **Open in new window** ends it too, because the new window takes over from the panel: when chats in the background are working, waiting for you or paused, one question says how many will stop. **Stop and open** stops and saves them with the chat on screen, and **Keep working** opens nothing.
+Three things always stop the chat, whatever you choose: leaving a chat that is in Edit mode, archiving another chat that is working or the open one from its tab, and **Open in new window**, which opens nothing if you decide to stay. **Archive**, on a tab or on the History row of a chat that is not on screen, asks before it stops one that is working, waiting for you or paused, because an archived chat is out of sight. The one exception is the chat on screen, archived from its own History row: it is not asked about or stopped, and goes on. Background chats live in the chat panel, so [reloading the window](#after-a-reload) ends their work. **Open in new window** ends it too, because the new window takes over from the panel: when chats in the background are working, waiting for you or paused, one question says how many will stop. **Stop and open** stops and saves them with the chat on screen, and **Keep working** opens nothing.
 
 The setting is `ui.sessionsOnSwitch` (`keep`, `pause`, `stop` or `ask`).
+
+### After a reload
+
+Reloading or closing the window ends the work of every chat in it, and so does a crash. The chat that was on screen opens again. When chats in the background were working, waiting for you, queued or paused, a line above the input says which ones, for example **"Fix login" was working when the window reloaded or closed.** Two or more are a list, each with what it was doing. Nothing goes on until you say so:
+
+- **Resume** carries that chat on in the background. The chat on screen stays. **Resume all** does it for every chat in the list that can be resumed.
+- **Open** shows the chat and starts nothing.
+- **Dismiss** removes the list for good. The chats stay in History.
+
+| The chat was                         | What Resume does                                                                                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Working, queued or paused            | Asks the model to go on from what it wrote. Tools that ran are not run again. A tool that was cut off has no known result.                                    |
+| Waiting for your approval            | Brings the chat back with the same call waiting for you. Its [countdown](/ide-extensions/agent/permissions-page#decision-timer), if it has one, starts again. |
+| Running a loop                       | There is only **Open**. The loop is stopped or waits for you, and goes on from the chat.                                                                      |
+| Showing a plan                       | There is only **Open**. The plan is still there to look at.                                                                                                   |
+| Holding a message about compaction   | There is only **Open**. The message was not sent and is not kept.                                                                                             |
+| Holding queued messages, and no turn | There is only **Open**. The messages are held in the chat, as they are in any chat you open again.                                                            |
+
+With **Show Session Tabs** on, these chats have their tabs back too.
+
+A chat that is open in another window or terminal agent is not listed, because one chat runs in one place at a time. If it is opened elsewhere while it is in the list, **Resume** says so and does nothing. A chat that was deleted, archived or finished meanwhile is not listed either, nor one that belongs to another folder. What you do not deal with is listed again after the next reload, for 14 days.
 
 ## Edit an earlier message
 
