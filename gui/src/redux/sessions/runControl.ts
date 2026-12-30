@@ -22,6 +22,7 @@ import { createAction, createAsyncThunk, type Action } from "@reduxjs/toolkit";
 import { findAllCurToolCalls } from "../util";
 import {
   requestQueuedMessagesSend,
+  setActive,
   setInactive,
   type SessionState,
 } from "../slices/sessionSlice";
@@ -35,6 +36,7 @@ import { checkpointSession } from "../thunks/session";
 import { streamNormalInput } from "../thunks/streamNormalInput";
 import { continueAfterTools } from "../thunks/streamResponseAfterToolCall";
 import { streamThunkWrapper } from "../thunks/streamThunkWrapper";
+import { selectTurnBusy } from "../thunks/turnWaits";
 import { registerRuntimeCase, type RunControl } from "./runtime";
 
 /* ------------------------------------------------------------------------ */
@@ -209,9 +211,18 @@ export const resumeSession = createAsyncThunk<void, void, ThunkApiType>(
     const session = getState().session;
     if (!isPaused(session)) return;
     const resumeAs = session.run?.resumeAs;
+    // Not reached yet, or the person started something under the pause (a call
+    // they approved, a message they sent): the work in flight simply goes on
+    const reached =
+      session.run?.pausedAt !== undefined &&
+      !isWorking(session) &&
+      !selectTurnBusy(getState());
+    // The turn is busy before the pause lifts. A driver that reads the two
+    // (the Loop driver, the queue send) must not see an idle session between
+    // them and start a request of its own beside the continuation.
+    if (reached && resumeAs) dispatch(setActive());
     dispatch(clearPause());
-    // A pause not yet reached: the work in flight simply goes on
-    if (session.isStreaming) return;
+    if (!reached) return;
 
     if (resumeAs === "after-tools") {
       await dispatch(
@@ -221,7 +232,10 @@ export const resumeSession = createAsyncThunk<void, void, ThunkApiType>(
             (item) =>
               item.message.role === "assistant" && item.toolCallStates?.length,
           );
-          if (!assistantMessage) return;
+          if (!assistantMessage) {
+            dispatch(setInactive());
+            return;
+          }
           await continueAfterTools({
             dispatch,
             getState,

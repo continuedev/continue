@@ -8,6 +8,7 @@ import {
   isPaused,
   mayStartRequest,
   pauseSession,
+  reachPause,
   resumeSession,
 } from "../../../redux/sessions/runControl";
 import { switchSession } from "../../../redux/sessions/runtimesSlice";
@@ -17,6 +18,7 @@ import {
   enqueueMessage,
   newSession,
   requestQueuedMessagesSend,
+  startPreparing,
 } from "../../../redux/slices/sessionSlice";
 import { setupStore } from "../../../redux/store";
 import { callToolById } from "../../../redux/thunks/callToolById";
@@ -176,6 +178,29 @@ async function toolRunning(s: Setup) {
   expect(toolStatus(s)).toBe("calling");
 }
 
+/** A session held after its tool round, one request sent so far */
+async function pausedAfterTools() {
+  const s = setup();
+  await toolRunning(s);
+  await pause(s);
+  await act(async () => {
+    s.releaseTool();
+    await settle();
+  });
+  await waitFor(() => expect(run(s)?.resumeAs).toBe("after-tools"));
+  await waitFor(() => expect(runtime(s).isStreaming).toBe(false));
+  expect(s.streamChat).toHaveBeenCalledTimes(1);
+  return s;
+}
+
+/** Queues a message typed while the agent works */
+const queue = (s: Setup, text: string) =>
+  s.store.dispatch(
+    withSession(s.id, (d) =>
+      d(enqueueMessage({ editorState: editorStateOf(text), modifiers })),
+    ) as never,
+  );
+
 describe("Pause and Resume", () => {
   beforeEach(() => {
     vi.mocked(resolveEditorContent).mockReset();
@@ -296,6 +321,117 @@ describe("Pause and Resume", () => {
     await waitFor(() => expect(s.streamChat).toHaveBeenCalledTimes(2));
     await settle();
     expect(s.streamChat).toHaveBeenCalledTimes(2);
+  });
+
+  it("Resume while a call approved under the pause still runs only lifts the pause; the call's own continuation sends the one request", async () => {
+    const s = setup();
+    s.ideMessenger.chatResponse = READ_FILE_CALL;
+    send(s, "read it");
+    await waitFor(() => expect(toolStatus(s)).toBe("generated"));
+    await waitFor(() => expect(runtime(s).isStreaming).toBe(false));
+    await pause(s);
+    expect(run(s)?.pausedAt).toBeTypeOf("number");
+    approve(s);
+    await s.toolStarted;
+    expect(toolStatus(s)).toBe("calling");
+
+    queue(s, "later");
+
+    s.ideMessenger.chatResponse = DONE;
+    await resume(s);
+    expect(isPaused(runtime(s))).toBe(false);
+    // Nothing was started beside the running call
+    expect(runtime(s).isQueueSendRequested).toBe(false);
+    expect(s.streamChat).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      s.releaseTool();
+      await settle();
+    });
+    await waitFor(() => expect(s.streamChat).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(s.streamChat).toHaveBeenCalledTimes(2);
+    expect(runtime(s).history.at(-1)?.message.content).toBe("all done");
+    expect(runtime(s).isStreaming).toBe(false);
+  });
+
+  it("Resume before the pause is reached, while the tool runs, does not ask for the queue send mid-turn", async () => {
+    const s = setup();
+    await toolRunning(s);
+    queue(s, "later");
+    await pause(s);
+    expect(run(s)?.pausedAt).toBeUndefined();
+
+    await resume(s);
+    expect(isPaused(runtime(s))).toBe(false);
+    expect(toolStatus(s)).toBe("calling");
+    expect(runtime(s).isQueueSendRequested).toBe(false);
+
+    s.ideMessenger.chatResponse = DONE;
+    await act(async () => {
+      s.releaseTool();
+      await settle();
+    });
+    await waitFor(() => expect(s.streamChat).toHaveBeenCalledTimes(2));
+    // The turn's own end asks for it
+    await waitFor(() => expect(runtime(s).isQueueSendRequested).toBe(true));
+  });
+
+  it("Resume marks the turn busy before it lifts the pause", async () => {
+    const s = await pausedAfterTools();
+    s.ideMessenger.chatResponse = DONE;
+    const idle: boolean[] = [];
+    const stop = s.store.subscribe(() => {
+      const rt = runtime(s);
+      if (!isPaused(rt) && s.streamChat.mock.calls.length === 1) {
+        idle.push(!rt.isStreaming);
+      }
+    });
+    await resume(s);
+    stop();
+    expect(idle.length).toBeGreaterThan(0);
+    expect(idle).not.toContain(true);
+  });
+
+  it("Resume while the person's own message is being prepared adds no request beside it", async () => {
+    const s = await pausedAfterTools();
+    s.ideMessenger.chatResponse = DONE;
+    await act(async () => {
+      s.store.dispatch(withSession(s.id, (d) => d(startPreparing())) as never);
+    });
+    await resume(s);
+    await settle();
+    expect(isPaused(runtime(s))).toBe(false);
+    expect(runtime(s).isStreaming).toBe(false);
+    expect(s.streamChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("a continuation that throws leaves the session inactive", async () => {
+    const s = await pausedAfterTools();
+    s.ideMessenger.responseHandlers["llm/compileChat"] = async () => {
+      throw new Error("the request could not be built");
+    };
+    await resume(s);
+    await settle();
+    expect(s.streamChat).toHaveBeenCalledTimes(1);
+    expect(isPaused(runtime(s))).toBe(false);
+    expect(runtime(s).isStreaming).toBe(false);
+  });
+
+  it("Resume after tools with no tool round left in the history leaves the session inactive", async () => {
+    const s = setup();
+    await act(async () => {
+      s.store.dispatch(
+        withSession(s.id, (d) =>
+          d(reachPause({ at: 1, resumeAs: "after-tools" })),
+        ) as never,
+      );
+    });
+    await resume(s);
+    await settle();
+    expect(s.streamChat).not.toHaveBeenCalled();
+    expect(isPaused(runtime(s))).toBe(false);
+    expect(runtime(s).isStreaming).toBe(false);
   });
 
   it("Resume with nothing paused is a no-op", async () => {

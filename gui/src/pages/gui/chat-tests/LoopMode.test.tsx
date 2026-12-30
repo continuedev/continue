@@ -2619,4 +2619,59 @@ describe("a paused Loop", () => {
       "done",
     ]);
   });
+
+  test("Resume after a tool round continues the item with one request, and the driver does not step beside it", async () => {
+    const h = await setup(["Write the lexer"]);
+    h.ideMessenger.responseHandlers["tools/call"] = async () => ({
+      contextItems: [{ name: "a.ts", description: "a.ts", content: "src" }],
+    });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    h.turns.push(
+      async function* () {
+        yield [{ role: "assistant", content: "Reading" }];
+        await held;
+        yield* calls({
+          name: BuiltInToolNames.ReadFile,
+          args: { filepath: "a.ts" },
+        })(new AbortController().signal);
+      },
+      finish("done", "lexer written"),
+      // Only a second request beside the continuation would take this turn
+      finish("done", "reported after a nudge"),
+    );
+    await h.start();
+    await waitFor(() => expect(h.requests).toHaveLength(1));
+
+    await act(async () => {
+      h.store.dispatch(pauseSession());
+    });
+    await act(async () => release());
+    await waitFor(() =>
+      expect(h.store.getState().session.run?.pausedAt).toBeDefined(),
+    );
+    expect(h.store.getState().session.run?.resumeAs).toBe("after-tools");
+    expect(h.requests).toHaveLength(1);
+
+    await act(async () => {
+      await h.store.dispatch(resumeSession());
+    });
+    await waitFor(() => expect(h.loop().status).toBe("stopped"));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(h.requests).toHaveLength(2);
+    expect(h.loop().items[0].summary).toBe("lexer written");
+    expect(
+      h.requests.some((r) =>
+        r.messages.some((m) => text(m).includes("ended without reporting")),
+      ),
+    ).toBe(false);
+    expect(
+      warned.mock.calls.some((c) =>
+        String(c[0]).includes("while the previous request of this session"),
+      ),
+    ).toBe(false);
+  });
 });
