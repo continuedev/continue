@@ -3,6 +3,7 @@
 - **When You Switch Chats** in Settings > General chooses what happens to the chat you leave: **Keep running** in the background, **Pause** until you press Resume in it, **Stop** (the default, as before) or **Ask each time**. With Keep running, two chats working at once can edit the same files.
 - A paused chat says so above the input, with **Resume**.
 - Tabs and History rows show where each chat stands: Working, Needs you, Queued, Paused, Failed, Stopped or Done. Their **...** menu has **Open**, **Pause**, **Resume** and **Stop** for a chat that is open in this window, also when it is not on screen.
+- At most 3 chats ask the model at once, and one place is always free for the chat on screen. A background chat beyond that shows **Queued** and how many are ahead of it. On a local server that says how many requests it serves, background chats and subagents share its slots.
 - When a chat that is not on screen waits for an approval, an answer or a plan, a line above the input names it, and **Open** shows it with the call in view. With the chat panel hidden, the editor's notification names the chat.
 
 ## Behaviour changes

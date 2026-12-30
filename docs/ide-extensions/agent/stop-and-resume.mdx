@@ -56,6 +56,14 @@ Opening a chat that is still running or paused shows it as it is now. A tool cal
 
 Background chats go on while Settings, History or another page is open. The chat that was on screen sends its queued messages and takes its next loop step when you return to it.
 
+### How many chats ask the model at once
+
+At most 3 chats in a window ask the model at the same time, and one of those places is always free for the chat on screen. So two background chats can get replies at once, and a third waits its turn as **Queued**, first come first served. Only the reply counts: a chat that runs a tool or waits for you takes no place. If you leave a chat while its reply is being written, that reply is not cut off. After you leave several this way, more than 3 can run until those replies end, and no queued chat starts until fewer than two run in the background.
+
+The chat on screen never waits. Opening a queued chat sends its request at once, and **Stop** or **Pause** gives up its place.
+
+A local server that says how many requests it serves at once, such as llama.cpp, sets a lower limit when it serves fewer. Background chats and subagents then share its slots, so with one slot they take turns. The chat on screen still sends at once, and the server decides when to answer it. A subagent keeps its slot until it ends, also while it waits for your approval.
+
 ### See and control the other chats
 
 While two or more chats are open, they have tabs above the chat, also with **Show Session Tabs** off. Closing the tab of a chat that is working does not stop it: it goes on, and History lists it. Each tab, and each row in History, shows where its chat stands:
@@ -64,7 +72,7 @@ While two or more chats are open, they have tabs above the chat, also with **Sho
 | --- | --- |
 | Working | A reply, a tool, a subagent or a loop is running. |
 | Needs you | An approval, a question, a plan or a loop waits for you. |
-| Queued | Your queued messages are about to be sent. |
+| Queued | The chat waits its turn to ask the model, with how many chats are ahead of it, or your queued messages are about to be sent. |
 | Pausing | What is running finishes, then the chat is paused. |
 | Paused | Nothing more is sent until you resume it. |
 | Failed, Stopped, Done | How the last reply ended. |

@@ -1,6 +1,6 @@
 # MS1: a runtime per session in the webview
 
-Status: design note, nothing built. Written 2026-12-20 for phase MS1 (rows MS1a, MS1b, MS1c) of `plans/multi-session.md`.
+Status: pull requests 0 to 9 and 11 are built, 12 in part, 10 is not (section 0.2, 2026-12-29). Written 2026-12-20 for phase MS1 (rows MS1a, MS1b, MS1c) of `plans/multi-session.md`.
 
 **Which code was read.** The main checkout at `D:\code\continuous` is on `203c9dc897` (2.70.0). `origin/main` is `c97a1cf2e7` (2.72.0), and 2.72.0 adds `streamActivity`, `retryNotice`, `approvalAttention` and `compactionStatus`, which the brief names. Every `file:line` below is from `origin/main` (2.72.0), read from a `git archive` copy outside the repository. Files 2.72.0 did not change (`store.ts`, `session.ts`, `sessionDelta.ts`, `cancelStream.ts`, `callToolById.ts`, `streamThunkWrapper.tsx`, `streamResponseAfterToolCall.ts`, `interruptConfirm.ts`, `ParallelListeners.tsx`, `registry.ts`, `loopWorkers.ts`) have the same line numbers on both. Statements marked **(inferred)** were reasoned out, not read in the code.
 
@@ -19,6 +19,30 @@ Pull requests 0, 1 and 2 are built on branches. Building them showed two stateme
 - **The environment freeze stays one value in the webview.** The row for it in 1.4 proposes a `Set<string>` and marks its reasoning as inferred. Core freezes one terminal shell per process (`setSessionTerminalShell`, `core/util/environmentSession.ts`), so a session that sends after another was asked about must ask core again. With a set, switching A, B, A would leave B's shell in force for A. The real fix is for core to key the freeze by session id and for the request to carry that id; only then can the webview state become per session. That is a later pull request, not part of 2.
 - **Call sites pull request 2 left on today's behaviour**, for pull request 3 and later to pass a session id to: `abortLoopWorkers` in `newSession` (`sessionSlice.ts`) and in Loop's Stop and "Stop now" (`loop.ts`); `runLoopItemSubagent` in `advanceLoop` (`loop.ts`); `isLoopWorkerLive` and `stopLoopWorker` in `AgentsList.tsx` and `LoopItemList.tsx`. Closing a runtime must call `forgetSessionDelta(id)`.
 - **Pull request 1 did not build an empty runtime.** `switchSession`'s "or new" case in pull request 3 needs one.
+
+## 0.2 What is built and what is not (2026-12-29)
+
+Pull requests 0 to 6, 8 and 11 are on main (#1389). 7, 9 and most of 12 are on the branch `wf10/session-switching`. The sections below are the design as written; where the code differs, the code is right, as listed here.
+
+**Built, and different from the design**
+
+- **The setting (7)** is `ui.sessionsOnSwitch`, not `sessions.onSwitch`. Its default is `stop`.
+- **Evicted sessions** are saved, then closed. One that cannot be saved stays open. A session with queued messages, a compaction under way or an open edit does not count as idle.
+- **The notice of a hidden session (12)** goes through `attention/notify`, not `showToast`: VS Code does not return a toast's button to the webview. `useApprovalAttention` is mounted once per live session instead of becoming `useApprovalAttentionAll`.
+- **The request cap (9)** is `redux/sessions/slots.ts`:
+  - A request that goes on after its session is left still counts, now as a background one. The cap is therefore on starting background requests: a person who leaves several chats while they are being answered can have more than 3 in flight until those replies end. No new background request starts until fewer than two are running.
+  - **The session on screen never waits, on a one-slot local server either.** This replaces the exception in question 1. A subagent holds its server slot for its whole run, also while it waits for an approval, so a shown session that waited could be held up by its own subagent or by a hidden chat's approval. It takes a server slot beyond the limit instead. Others wait for it, and the server queues what it cannot serve. The cost is that a one-slot server may drop the background conversation from its cache.
+  - A background request waits for the server's slot first and for one of the window's second. It does not wait for the server while its own subagents or Loop workers are live.
+  - With one live session the server is not asked for its slot count and nothing is awaited. When a second session appears, a request already in flight is counted from then on.
+  - A pause asked for while a request waits holds the session before that request, and gives up its place.
+  - Subagents, Loop workers, compaction and titles do not count against the 3. Each editor window has its own 3.
+
+**Not built**
+
+- **10, reload recovery.** There is no `runtimes.index` and no `restore.ts`. A reload ends background work, and the stored status of such a session is not rewritten, so History shows "Was working".
+- **The rest of 12:** the Sessions group in the agents panel, live sessions listed first in History, and `keep` as the default. The flip is `SESSION_SWITCH_DEFAULT` in `core/util/sessionSwitch.ts`, with the docs table, the release note and the tests of the default.
+- **Question 7, one writer per checkout.** Two sessions can edit the same files. The setting says so.
+- **The scope middleware** of section 3.3. Entry points are scoped one by one, because scoping every thunk would change what late actions do under `stop`.
 
 ## 1. Inventory: everything that assumes one active session
 
