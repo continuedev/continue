@@ -35,9 +35,28 @@ Stop also ends running terminal commands and stops a running loop; the loop's it
 - opening another chat from History
 - switching, closing or archiving the open session tab
 
-`Enter` (or **Stop and start new**) stops the work the way **Stop** does and then switches. The chat you leave is saved with its reply marked stopped, so Resume works when you open it again. `Esc` (or **Keep working**) leaves everything as it was. Pressing `Ctrl+L` again while the question is open does nothing.
+By default, `Enter` (or **Stop and start new**) stops the work the way **Stop** does and then switches. The chat you leave is saved with its reply marked stopped, so Resume works when you open it again. `Esc` (or **Keep working**) leaves everything as it was. Pressing `Ctrl+L` again while the question is open does nothing.
 
-With nothing running nothing is asked, and there is no "don't ask again" setting: the question only comes up while work runs. Text you have typed is never lost on a switch. It moves to the new chat when that chat is empty, and otherwise stays with the chat it was typed in, which shows it again when you return.
+With nothing running nothing is asked: the question only comes up while work runs. Text you have typed is never lost on a switch. It moves to the new chat when that chat is empty, and otherwise stays with the chat it was typed in, which shows it again when you return.
+
+### Keep the chat you leave running
+
+**When You Switch Chats** in Settings > General chooses what happens to the chat you leave:
+
+| Choice | A chat that is working |
+| --- | --- |
+| Keep running | Goes on in the background: the reply finishes, tools run, queued messages are sent and a loop takes its next step. |
+| Pause | Finishes the reply or tool that is running, then waits. Open the chat and select **Resume** above the input to carry on. |
+| Stop (default) | Is stopped after the question above. |
+| Ask each time | Asks **Keep running**, **Pause**, **Stop** or **Stay**. `Enter` keeps it running and `Esc` stays. |
+
+With **Keep running**, two chats working at once can edit the same files.
+
+Opening a chat that is still running or paused shows it as it is now. A tool call that waits for your approval keeps waiting in its own chat. Up to 5 chats with nothing running also stay in memory; older ones are saved and closed, and open from disk as usual.
+
+Two things always stop the chat, whatever you choose: leaving a chat that is in Edit mode, and **Open in new window**, which opens nothing if you decide to stay. Background chats live in the chat panel, so reloading the window ends their work.
+
+The setting is `ui.sessionsOnSwitch` (`keep`, `pause`, `stop` or `ask`).
 
 ## Edit an earlier message
 
