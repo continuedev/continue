@@ -1,0 +1,90 @@
+---
+title: "CheapLLM"
+description: "Configure CheapLLM with Continue to use DeepSeek V4.1 Flash and Qwen4 models through an OpenAI-compatible API"
+---
+
+[CheapLLM](https://cheapllm.shop) provides an OpenAI-compatible API for DeepSeek V4.1 Flash and Qwen4 models.
+
+<Info>
+  You can get an API key from the [CheapLLM dashboard](https://cheapllm.shop/dashboard).
+</Info>
+
+## Chat Model
+
+We recommend configuring **deepseek-v4.1-flash-1017** as your chat model.
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: DeepSeek V4.1 Flash
+        provider: cheapllm
+        model: deepseek-v4.1-flash-1017
+        apiKey: <YOUR_CHEAPLLM_API_KEY>
+        roles:
+          - chat
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "DeepSeek V4.1 Flash",
+          "provider": "cheapllm",
+          "model": "deepseek-v4.1-flash-1017",
+          "apiKey": "<YOUR_CHEAPLLM_API_KEY>"
+        }
+      ]
+    }
+    ```
+    </Tab>
+</Tabs>
+
+Other models available on CheapLLM include `deepseek-v4.1-flash-1214`, `deepseek-v4.1-flash-1214-tee`, and `qwen4-35b-a3b`. See the [models documentation](https://cheapllm.shop/docs#models) for context windows and pricing.
+
+## Autocomplete Model
+
+<Tabs>
+    <Tab title="YAML">
+    ```yaml title="config.yaml"
+    name: My Config
+    version: 0.0.1
+    schema: v1
+
+    models:
+      - name: DeepSeek V4.1 Flash
+        provider: cheapllm
+        model: deepseek-v4.1-flash-1017
+        apiKey: <YOUR_CHEAPLLM_API_KEY>
+        roles:
+          - autocomplete
+    ```
+    </Tab>
+    <Tab title="JSON">
+    ```json title="config.json"
+    {
+      "models": [
+        {
+          "title": "DeepSeek V4.1 Flash",
+          "provider": "cheapllm",
+          "model": "deepseek-v4.1-flash-1017",
+          "apiKey": "<YOUR_CHEAPLLM_API_KEY>"
+        }
+      ],
+      "tabAutocompleteModel": {
+        "title": "DeepSeek V4.1 Flash",
+        "provider": "cheapllm",
+        "model": "deepseek-v4.1-flash-1017",
+        "apiKey": "<YOUR_CHEAPLLM_API_KEY>"
+      }
+    }
+    ```
+    </Tab>
+</Tabs>
+
+[View the source](https://github.com/continuedev/continue/blob/main/core/llm/llms/CheapLLM.ts)

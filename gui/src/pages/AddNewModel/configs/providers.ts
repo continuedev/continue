@@ -1270,6 +1270,26 @@ To get started, [register](https://dataplatform.cloud.ibm.com/registration/stepo
     packages: [{ ...models.AUTODETECT }],
     apiKeyUrl: "https://app.tensorix.ai",
   },
+  cheapllm: {
+    title: "CheapLLM",
+    provider: "cheapllm",
+    description:
+      "CheapLLM serves DeepSeek V4.1 Flash and Qwen4 models through an OpenAI-compatible API.",
+    longDescription:
+      "To get started with CheapLLM, create an account and get an API key at [cheapllm.shop](https://cheapllm.shop/dashboard). See the [docs](https://cheapllm.shop/docs) for available models and limits.",
+    tags: [ModelProviderTags.RequiresApiKey],
+    collectInputFor: [
+      {
+        inputType: "text",
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "Enter your CheapLLM API key",
+        required: true,
+      },
+    ],
+    packages: [{ ...models.AUTODETECT }],
+    apiKeyUrl: "https://cheapllm.shop/dashboard",
+  },
   venice: {
     title: "Venice",
     provider: "venice",
