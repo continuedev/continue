@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { findCompactionIndex } from "../../compaction.js";
 import { toolPermissionManager } from "../../permissions/permissionManager.js";
+import type { ToolCallRequest } from "../../permissions/types.js";
 import { services } from "../../services/index.js";
 import {
   createSession,
@@ -16,6 +17,7 @@ import {
 } from "../../session.js";
 import { handleSlashCommands } from "../../slashCommands.js";
 import { messageQueue, QueuedMessage } from "../../stream/messageQueue.js";
+import { ALL_BUILT_IN_TOOLS } from "../../tools/allBuiltIns.js";
 import { formatError } from "../../util/formatError.js";
 import { logger } from "../../util/logger.js";
 
@@ -50,6 +52,10 @@ export function useChat({
   model,
   llmApi,
   initialPrompt,
+  initialSession,
+  isServeMode = false,
+  onStreamStart,
+  onStreamEnd,
   resume,
   fork,
   additionalRules,
@@ -74,6 +80,11 @@ export function useChat({
 
   // Store the current session
   const [currentSession, setCurrentSession] = useState<Session>(() => {
+    // serve has already created or restored the session before the TUI mounts.
+    if (initialSession) {
+      return initialSession;
+    }
+
     // In remote mode, start with empty session (will be populated by polling)
     if (isRemoteMode) {
       return createSession([]);
@@ -120,8 +131,12 @@ export function useChat({
   // Initialize ChatHistoryService and subscribe to updates
   useEffect(() => {
     const svc = services.chatHistory;
-    svc
-      .initialize(currentSession, isRemoteMode)
+    // serve has already initialized the history service before mounting the
+    // TUI. Re-initializing it could overwrite an in-flight HTTP response.
+    const initialization = isServeMode
+      ? Promise.resolve()
+      : svc.initialize(currentSession, isRemoteMode);
+    initialization
       .then(() => {
         setChatHistoryView(svc.getHistory());
         const listener = () => {
@@ -139,7 +154,7 @@ export function useChat({
       serviceListenerCleanupRef.current?.();
       serviceListenerCleanupRef.current = null;
     };
-  }, []);
+  }, [isServeMode]);
 
   const [isWaitingForResponse, setIsWaitingForResponse] = useState(false);
   const [responseStartTime, setResponseStartTime] = useState<number | null>(
@@ -159,6 +174,7 @@ export function useChat({
     // If we're forking and found a session to fork from, we're already initialized
     // If we're in remote mode, we're initialized (will be populated by polling)
     isRemoteMode ||
+      Boolean(initialSession) ||
       (resume && currentSession.history.length > 0) ||
       (fork && currentSession.history.length > 0),
   );
@@ -184,18 +200,78 @@ export function useChat({
   // Track queued messages for immediate display
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([]);
 
-  // Set up message queue listeners
+  // Set up message queue listeners. In serve mode the HTTP processor owns the
+  // queue, so mirror its lifecycle into the local TUI state.
   useEffect(() => {
     const onMessageQueued = (queuedMessage: QueuedMessage) => {
       setQueuedMessages((prev) => [...prev, queuedMessage]);
+      if (isServeMode) {
+        setIsWaitingForResponse(true);
+        setResponseStartTime(Date.now());
+        setInputMode(false);
+      }
+    };
+    const onMessageProcessing = (queuedMessage: QueuedMessage) => {
+      setQueuedMessages((prev) =>
+        prev.filter((item) => item !== queuedMessage),
+      );
+      setIsWaitingForResponse(true);
+      setResponseStartTime(Date.now());
+      setInputMode(false);
+    };
+    const onMessageProcessed = (queuedMessage: QueuedMessage) => {
+      setQueuedMessages((prev) =>
+        prev.filter((item) => item !== queuedMessage),
+      );
+      const hasQueuedMessages = messageQueue.getQueueLength() > 0;
+      setIsWaitingForResponse(hasQueuedMessages);
+      setResponseStartTime(hasQueuedMessages ? Date.now() : null);
+      setInputMode(!hasQueuedMessages);
     };
 
     messageQueue.on("messageQueued", onMessageQueued);
+    if (isServeMode) {
+      messageQueue.on("messageProcessing", onMessageProcessing);
+      messageQueue.on("messageProcessed", onMessageProcessed);
+    }
 
     return () => {
       messageQueue.off("messageQueued", onMessageQueued);
+      messageQueue.off("messageProcessing", onMessageProcessing);
+      messageQueue.off("messageProcessed", onMessageProcessed);
     };
-  }, []);
+  }, [isServeMode]);
+
+  // Mirror permission requests initiated by the serve HTTP stream into the TUI.
+  useEffect(() => {
+    if (!isServeMode) return;
+
+    const onPermissionRequested = (event: {
+      requestId: string;
+      toolCall: ToolCallRequest;
+    }) => {
+      const tool = ALL_BUILT_IN_TOOLS.find(
+        (candidate) => candidate.name === event.toolCall.name,
+      );
+      setActivePermissionRequest({
+        toolName: event.toolCall.name,
+        toolArgs: event.toolCall.arguments,
+        requestId: event.requestId,
+        toolCallPreview: event.toolCall.preview,
+        hasDynamicEvaluation: !!tool?.evaluateToolCallPolicy,
+      });
+    };
+    const onPermissionResponse = () => {
+      setActivePermissionRequest(null);
+    };
+
+    toolPermissionManager.on("permissionRequested", onPermissionRequested);
+    toolPermissionManager.on("permissionResponse", onPermissionResponse);
+    return () => {
+      toolPermissionManager.off("permissionRequested", onPermissionRequested);
+      toolPermissionManager.off("permissionResponse", onPermissionResponse);
+    };
+  }, [isServeMode]);
 
   // Set up quiz service listeners
   useEffect(() => {
@@ -296,6 +372,7 @@ export function useChat({
 
     // Start streaming response
     const controller = new AbortController();
+    onStreamStart?.(controller);
     setAbortController(controller);
     setIsWaitingForResponse(true);
     setResponseStartTime(Date.now());
@@ -351,22 +428,32 @@ export function useChat({
       setResponseStartTime(null);
       setInputMode(true);
 
-      // Check if there are queued messages and process them after a microtask delay
-      // This ensures the GUI state has been updated before processing the next message
-      const queuedMessageData = messageQueue.getNextMessage();
-      if (queuedMessageData) {
-        const { message: latestQueuedMessage, imageMap } = queuedMessageData;
-        logger.debug("processing queued message", { latestQueuedMessage });
-
-        // Clear queued messages from display since they're about to be processed
-        // Note: messageQueue.getNextMessage() already cleared the actual queue
+      if (isServeMode) {
+        // The serve processor drains this queue after onStreamEnd. Dequeuing it
+        // here as well would process the same message twice.
         setQueuedMessages([]);
+      } else {
+        // Check if there are queued messages and process them after a microtask delay
+        // This ensures the GUI state has been updated before processing the next message
+        const queuedMessageData = messageQueue.getNextMessage();
+        if (queuedMessageData) {
+          const { message: latestQueuedMessage, imageMap } = queuedMessageData;
+          logger.debug("processing queued message", { latestQueuedMessage });
 
-        await new Promise((resolve) => setTimeout(resolve, 100)); // add timeout for react to render the tui
+          // Clear queued messages from display since they're about to be processed
+          // Note: messageQueue.getNextMessage() already cleared the actual queue
+          setQueuedMessages([]);
 
-        // Process the queued message - it will handle adding to history and compaction display
-        await processQueuedMessage(latestQueuedMessage, imageMap);
+          await new Promise((resolve) => setTimeout(resolve, 100)); // add timeout for react to render the tui
+
+          // Process the queued message - it will handle adding to history and compaction display
+          await processQueuedMessage(latestQueuedMessage, imageMap);
+        }
       }
+
+      // Notify serve only after local state is settled so a newly started HTTP
+      // response cannot be overwritten by these finally-block updates.
+      onStreamEnd?.(controller);
     }
   };
 
@@ -844,6 +931,7 @@ export function useChat({
   return {
     chatHistory,
     setChatHistory: setChatHistory,
+    setCurrentSession,
     isWaitingForResponse,
     responseStartTime,
     isCompacting,

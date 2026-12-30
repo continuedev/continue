@@ -1,4 +1,5 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import type { Session } from "core/index.js";
 import { Box, Text } from "ink";
 import React, {
   useCallback,
@@ -20,7 +21,6 @@ import {
 } from "../services/types.js";
 import { getTotalSessionCost } from "../session.js";
 import { terminalToolEvents } from "../util/cli.js";
-import { logger } from "../util/logger.js";
 
 import { ActionStatus } from "./components/ActionStatus.js";
 import { BottomStatusBar } from "./components/BottomStatusBar.js";
@@ -32,6 +32,7 @@ import { useChat } from "./hooks/useChat.js";
 import { useContextPercentage } from "./hooks/useContextPercentage.js";
 import { useMessageRenderer } from "./hooks/useMessageRenderer.js";
 import { useIntroMessage, useSelectors } from "./hooks/useTUIChatHooks.js";
+import { loadAndSetSession } from "./sessionSelection.js";
 
 interface TUIChatProps {
   // Remote mode props
@@ -40,50 +41,14 @@ interface TUIChatProps {
   // Local mode props - now optional since we'll get them from services
   configPath?: string;
   initialPrompt?: string;
+  initialSession?: Session;
+  isServeMode?: boolean;
+  onStreamStart?: (controller: AbortController) => void;
+  onStreamEnd?: (controller: AbortController) => void;
   resume?: boolean;
   fork?: string;
   additionalRules?: string[];
   additionalPrompts?: string[];
-}
-
-// Helper function to load and set session
-async function loadAndSetSession(
-  sessionId: string,
-  closeCurrentScreen: () => void,
-  setChatHistory: (history: any) => void,
-  setShowIntroMessage: (show: boolean) => void,
-) {
-  try {
-    // Close the session selector
-    closeCurrentScreen();
-
-    // Import session functions
-    const { loadSessionById } = await import("../session.js");
-
-    // Load the session
-    const session = loadSessionById(sessionId);
-    if (!session) {
-      logger.error(`Session ${sessionId} could not be loaded.`);
-      return;
-    }
-
-    // Set the session ID so future operations use this session
-    process.env.CONTINUE_CLI_TEST_SESSION_ID = sessionId.replace(
-      "continue-cli-",
-      "",
-    );
-
-    // Set the chat history from the session
-    setChatHistory(session.history);
-
-    // Clear the intro message since we're now showing a resumed session
-    setShowIntroMessage(false);
-  } catch (error) {
-    console.error(
-      t("Error loading session:", "セッションの読み込みに失敗しました:"),
-      error,
-    );
-  }
 }
 
 type AppendSystemMessage = (message: string) => void;
@@ -209,6 +174,10 @@ const TUIChat: React.FC<TUIChatProps> = ({
   remoteUrl,
   configPath,
   initialPrompt,
+  initialSession,
+  isServeMode,
+  onStreamStart,
+  onStreamEnd,
   resume,
   fork,
   additionalRules,
@@ -269,6 +238,7 @@ const TUIChat: React.FC<TUIChatProps> = ({
   const {
     chatHistory,
     setChatHistory,
+    setCurrentSession,
     isWaitingForResponse,
     responseStartTime,
     isCompacting,
@@ -290,6 +260,10 @@ const TUIChat: React.FC<TUIChatProps> = ({
     model: services.model?.model ?? undefined,
     llmApi: services.model?.llmApi ?? undefined,
     initialPrompt,
+    initialSession,
+    isServeMode,
+    onStreamStart,
+    onStreamEnd,
     resume,
     fork,
     additionalRules,
@@ -356,9 +330,15 @@ const TUIChat: React.FC<TUIChatProps> = ({
         closeCurrentScreen,
         setChatHistory,
         setShowIntroMessage,
+        setCurrentSession,
       );
     },
-    [closeCurrentScreen, setChatHistory, setShowIntroMessage],
+    [
+      closeCurrentScreen,
+      setChatHistory,
+      setShowIntroMessage,
+      setCurrentSession,
+    ],
   );
 
   const appendSystemMessage = useCallback(
@@ -429,7 +409,9 @@ const TUIChat: React.FC<TUIChatProps> = ({
   return (
     <Box flexDirection="column" height="100%">
       {/* Chat history - takes up all available space above input */}
-      <Box flexDirection="column" flexGrow={1} overflow="hidden">
+      {/* Keep the chat area unclipped so Ink can append static output and let
+          the terminal scroll the latest pending response into view. */}
+      <Box flexDirection="column" flexGrow={1}>
         {/* Debug component - comment out when not needed */}
         {/* {!isRemoteMode && (
           <ServiceDebugger

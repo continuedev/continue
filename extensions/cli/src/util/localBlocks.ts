@@ -55,6 +55,31 @@ function safeRealpath(filePath: string): string | undefined {
  * 同一実パスのファイル(例: continueHome が `<cwd>/.continue` である場合)は
  * 先頭を残して除去する。
  */
+function collectYamlBlockFiles(dir: string): string[] {
+  const files: string[] = [];
+
+  const visit = (currentDir: string): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      const entryPath = path.join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        visit(entryPath);
+      } else if (entry.isFile() && isYamlBlockFile(entry.name)) {
+        files.push(entryPath);
+      }
+    }
+  };
+
+  visit(dir);
+  return files;
+}
+
 export function getLocalBlockPackageIdentifiers(
   options: LocalBlockOptions = {},
 ): PackageIdentifier[] {
@@ -63,20 +88,7 @@ export function getLocalBlockPackageIdentifiers(
 
   for (const blockType of BLOCK_TYPES) {
     for (const dir of getLocalBlockDirs(blockType, options)) {
-      let entries: fs.Dirent[];
-      try {
-        entries = fs.readdirSync(dir, { withFileTypes: true });
-      } catch {
-        // ディレクトリが存在しないのは通常の状態なので無視する
-        continue;
-      }
-
-      for (const entry of entries) {
-        if (!entry.isFile() || !isYamlBlockFile(entry.name)) {
-          continue;
-        }
-
-        const filePath = path.join(dir, entry.name);
+      for (const filePath of collectYamlBlockFiles(dir)) {
         const resolvedPath = safeRealpath(filePath) ?? filePath;
         if (seen.has(resolvedPath)) {
           continue;

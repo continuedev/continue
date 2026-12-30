@@ -45,12 +45,15 @@ describe("constructSystemMessage", () => {
     expect(result).toContain("AGENTS.md");
   });
 
-  it("should include base system message components", async () => {
+  it("should omit environment and git status from the base system message", async () => {
     const result = await constructSystemMessage("normal");
 
     expect(result).toContain("assistantはContinue CLIである");
-    expect(result).toContain("<env>");
-    expect(result).toContain('<context name="gitStatus">');
+    expect(result).not.toContain("<env>");
+    expect(result).not.toContain('<context name="gitStatus">');
+    expect(result).not.toContain("ワーキングディレクトリ:");
+    expect(result).not.toContain("プラットフォーム:");
+    expect(result).not.toContain("日付:");
   });
 
   it("should handle whitespace-only rules message", async () => {
@@ -58,26 +61,6 @@ describe("constructSystemMessage", () => {
 
     expect(result).toContain("assistantはContinue CLIである");
     expect(result).toContain('<context name="userルール">');
-  });
-
-  it("should include working directory information", async () => {
-    const result = await constructSystemMessage("normal");
-
-    expect(result).toContain("ワーキングディレクトリ:");
-    expect(result).toContain("<env>");
-  });
-
-  it("should include platform information", async () => {
-    const result = await constructSystemMessage("normal");
-
-    expect(result).toContain("プラットフォーム:");
-  });
-
-  it("should include current date", async () => {
-    const result = await constructSystemMessage("normal");
-
-    expect(result).toContain("日付:");
-    expect(result).toContain(new Date().toISOString().split("T")[0]);
   });
 
   it("should format rules section correctly", async () => {

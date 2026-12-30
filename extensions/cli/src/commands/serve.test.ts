@@ -132,6 +132,8 @@ describe("serve command", () => {
     expect(initializeServicesSpy).toHaveBeenCalled();
     expect(initializeServicesSpy).toHaveBeenCalledWith(
       expect.objectContaining({
+        headless: false,
+        skipOnboarding: true,
         options: expect.objectContaining({
           org: "test-organization-slug",
         }),

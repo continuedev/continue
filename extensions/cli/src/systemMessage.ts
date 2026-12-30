@@ -1,5 +1,4 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-import { execSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -11,56 +10,29 @@ import { PermissionMode } from "./permissions/types.js";
 import { serviceContainer } from "./services/ServiceContainer.js";
 import { ConfigServiceState, SERVICE_NAMES } from "./services/types.js";
 
-/**
- * Check if current directory is a git repository
- */
-function isGitRepo(): boolean {
-  try {
-    execSync("git rev-parse --is-inside-work-tree", { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-}
+const baseSystemMessage = `assistantはContinue CLIである。`;
 
-/**
- * Get git status
- */
-function getGitStatus(): string {
-  try {
-    if (!isGitRepo()) {
-      return "gitリポジトリではありません";
-    }
-    const result = execSync("git status --porcelain", {
-      encoding: "utf-8",
-      cwd: process.cwd(),
-    });
-    return result.trim() || "作業ツリーはクリーンです";
-  } catch {
-    return "gitステータスを利用できません";
-  }
+function isAlwaysApplyRule(rule: RuleObject): boolean {
+  return (
+    rule.alwaysApply === true ||
+    (rule.alwaysApply === undefined &&
+      !rule.globs &&
+      !rule.regex &&
+      !rule.invokable)
+  );
 }
-
-const baseSystemMessage = `assistantはContinue CLIである。
-環境は以下:
-<env>
-ワーキングディレクトリ: ${process.cwd()}
-Gitリポジトリ: ${isGitRepo()}
-プラットフォーム: ${process.platform}
-日付: ${new Date().toISOString().split("T")[0]}
-</env>
-<context name="gitStatus">これは会話開始時点のGitステータスである。
-${getGitStatus()}
-</context>`;
 
 async function getConfigYamlRules(): Promise<string[]> {
   const configState = await serviceContainer.get<ConfigServiceState>(
     SERVICE_NAMES.CONFIG,
   );
   if (configState.config?.rules) {
-    // Extract systemMessage from the config if it exists
+    // Extract only rules that should always be applied to the system message.
     const rules = configState.config.rules;
     return rules
+      .filter(
+        (rule) => typeof rule === "string" || (rule && isAlwaysApplyRule(rule)),
+      )
       .map((rule) => {
         return typeof rule === "string" ? rule : rule?.rule;
       })
@@ -112,28 +84,26 @@ export function loadMarkdownRulesWithMetadata(): RuleObject[] {
       try {
         const content = fs.readFileSync(filePath, "utf-8");
         const { frontmatter, markdown } = parseMarkdownRule(content);
-
-        if (frontmatter.invokable) continue;
+        if (!markdown.trim()) continue;
 
         const isAlwaysApply =
           frontmatter.alwaysApply === true ||
           (frontmatter.alwaysApply === undefined &&
             !frontmatter.globs &&
-            !frontmatter.regex);
+            !frontmatter.regex &&
+            !frontmatter.invokable);
 
-        if (isAlwaysApply && markdown.trim()) {
-          const ruleName =
-            frontmatter.name || getRuleNameFromPath(String(file));
-          rules.push({
-            name: ruleName,
-            rule: markdown,
-            description: frontmatter.description,
-            globs: frontmatter.globs,
-            regex: frontmatter.regex,
-            alwaysApply: true,
-            sourceFile: filePath,
-          });
-        }
+        const ruleName = frontmatter.name || getRuleNameFromPath(String(file));
+        rules.push({
+          name: ruleName,
+          rule: markdown,
+          description: frontmatter.description,
+          globs: frontmatter.globs,
+          regex: frontmatter.regex,
+          alwaysApply: isAlwaysApply,
+          invokable: frontmatter.invokable === true,
+          sourceFile: filePath,
+        });
       } catch {
         // Skip files that can't be read or parsed
       }
@@ -198,6 +168,7 @@ export async function constructSystemMessage(
   // Deduplicate against already-loaded rules
   const existingRulesSet = new Set(processedRules);
   for (const rule of markdownRules) {
+    if (!rule.alwaysApply) continue;
     if (!existingRulesSet.has(rule.rule)) {
       processedRules.push(rule.rule);
       existingRulesSet.add(rule.rule);

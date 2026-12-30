@@ -27,6 +27,7 @@ import {
 import {
   createSession,
   getCompleteStateSnapshot,
+  getCurrentSession,
   loadOrCreateSessionById,
 } from "../session.js";
 import { messageQueue } from "../stream/messageQueue.js";
@@ -98,6 +99,7 @@ import {
   type CertificateReloadHandle,
   type ServeTlsMaterial,
 } from "./serve.tls.js";
+import { startServeTui } from "./serve.tui.js";
 
 interface ServeOptions extends ExtendedCommandOptions {
   timeout?: string;
@@ -223,7 +225,10 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
   await initializeServices({
     options,
     toolPermissionOverrides: permissionOverrides,
-    headless: true, // Skip onboarding in serve mode
+    // serve provides an interactive TUI, so its services must not be headless.
+    // Onboarding stays skipped because services are initialized before the TUI.
+    headless: false,
+    skipOnboarding: true,
   });
 
   // Get initialized services from the service container
@@ -302,6 +307,12 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
     currentAbortController: null,
     serverRunning: true,
     pendingPermission: null,
+  };
+
+  let serveTuiUnmount: (() => void) | null = null;
+  const stopServeTui = (): void => {
+    serveTuiUnmount?.();
+    serveTuiUnmount = null;
   };
 
   const syncSessionHistory = () => {
@@ -535,6 +546,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
 
     // Set server running flag to false to stop processing
     state.serverRunning = false;
+    stopServeTui();
     stopStorageSync();
     stopCertificateWatcher();
 
@@ -964,6 +976,33 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
           );
         }
       }
+
+      // Keep the HTTP server alive while offering the same interactive TUI as
+      // the regular chat command. Non-TTY environments retain server-only mode.
+      serveTuiUnmount = await startServeTui({
+        session: state.session,
+        onStreamStart: (controller) => {
+          state.isProcessing = true;
+          state.currentAbortController = controller;
+          state.lastActivity = Date.now();
+        },
+        onStreamEnd: (controller) => {
+          // Another HTTP stream may have taken ownership of the processor.
+          if (state.currentAbortController !== controller) {
+            return;
+          }
+          state.isProcessing = false;
+          state.currentAbortController = null;
+          state.lastActivity = Date.now();
+          if (
+            state.serverRunning &&
+            !state.isProcessing &&
+            messageQueue.getQueueLength() > 0
+          ) {
+            void processMessages(state, llmApi);
+          }
+        },
+      });
     })();
   });
 
@@ -1023,6 +1062,14 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       state.lastActivity = Date.now();
       processedMessage = true;
 
+      // Keep the server state aligned with session/model selection made in the TUI.
+      state.session = getCurrentSession();
+      state.session.history = services.chatHistory.getHistory();
+      const currentModelState = services.model.getState();
+      state.model = currentModelState.model ?? state.model;
+      const activeLlmApi = currentModelState.llmApi ?? llmApi;
+      messageQueue.emit("messageProcessing", queuedMessage);
+
       // Add user message via ChatHistoryService (single source of truth)
       try {
         services.chatHistory.addUserMessage(userMessage);
@@ -1041,7 +1088,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
         // Stream the response with interruption support
         await streamChatResponseWithInterruption(
           state,
-          llmApi,
+          activeLlmApi,
           state.currentAbortController,
           () => false,
           Boolean(options.monitor),
@@ -1103,6 +1150,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       } finally {
         state.currentAbortController = null;
         state.isProcessing = false;
+        messageQueue.emit("messageProcessed", queuedMessage);
       }
     }
 
@@ -1127,6 +1175,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
         ),
       );
       state.serverRunning = false;
+      stopServeTui();
       stopStorageSync();
       stopCertificateWatcher();
       startTlsHandle?.close();
@@ -1166,6 +1215,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       chalk.yellow(t("\nShutting down server...", "\nサーバーを停止します...")),
     );
     state.serverRunning = false;
+    stopServeTui();
     stopStorageSync();
     stopCertificateWatcher();
     startTlsHandle?.close();

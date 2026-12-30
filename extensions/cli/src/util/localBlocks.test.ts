@@ -71,16 +71,13 @@ describe("localBlocks", () => {
     expect(third.fileUri).toContain(path.join("prompts", "review.yaml"));
   });
 
-  test("ignores non-yaml files and subdirectories", () => {
+  test("ignores non-yaml files and loads nested yaml files recursively", () => {
     writeBlock(
       path.join(continueHome, "rules"),
       "rule.md",
       "---\nname: md-rule\n---\ncontent\n",
     );
     writeBlock(path.join(continueHome, "models"), "not-a-block.json", "{}");
-    fs.mkdirSync(path.join(continueHome, "models", "nested"), {
-      recursive: true,
-    });
     writeBlock(
       path.join(continueHome, "models", "nested"),
       "deeper.yaml",
@@ -92,7 +89,11 @@ describe("localBlocks", () => {
       continueHome,
     });
 
-    expect(identifiers).toHaveLength(0);
+    expect(identifiers).toHaveLength(1);
+    expect(identifiers[0]).toMatchObject({
+      uriType: "file",
+      fileUri: path.join(continueHome, "models", "nested", "deeper.yaml"),
+    });
   });
 
   test("deduplicates the same file reached from both directories", () => {

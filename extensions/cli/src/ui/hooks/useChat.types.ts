@@ -11,6 +11,10 @@ export interface UseChatProps {
   model?: ModelConfig;
   llmApi?: BaseLlmApi;
   initialPrompt?: string;
+  initialSession?: Session;
+  isServeMode?: boolean;
+  onStreamStart?: (controller: AbortController) => void;
+  onStreamEnd?: (controller: AbortController) => void;
   resume?: boolean;
   fork?: string;
   additionalRules?: string[];

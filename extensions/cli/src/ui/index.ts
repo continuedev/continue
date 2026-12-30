@@ -1,4 +1,5 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import type { Session } from "core/index.js";
 import { render, RenderOptions } from "ink";
 import React from "react";
 
@@ -15,6 +16,11 @@ export { MarkdownRenderer } from "./MarkdownRenderer.js";
 
 interface StartTUIChatOptions {
   initialPrompt?: string;
+  initialSession?: Session;
+  isServeMode?: boolean;
+  onStreamStart?: (controller: AbortController) => void;
+  onStreamEnd?: (controller: AbortController) => void;
+  manageSigint?: boolean;
   resume?: boolean;
   fork?: string;
   config?: string;
@@ -35,6 +41,11 @@ export async function startTUIChat(
 ) {
   const {
     initialPrompt,
+    initialSession,
+    isServeMode,
+    onStreamStart,
+    onStreamEnd,
+    manageSigint = true,
     resume,
     fork,
     config,
@@ -108,6 +119,10 @@ export async function startTUIChat(
       children: React.createElement(AppRoot, {
         configPath: config,
         initialPrompt,
+        initialSession,
+        isServeMode,
+        onStreamStart,
+        onStreamEnd,
         resume,
         fork,
         additionalRules: rule,
@@ -120,8 +135,10 @@ export async function startTUIChat(
   // Register unmount function with main process for two-stage Ctrl+C exit
   setTUIUnmount(unmount);
 
-  // Enable the two-stage SIGINT handler for TUI mode
-  enableSigintHandler();
+  // serve owns its SIGINT handler so HTTP shutdown remains coordinated.
+  if (manageSigint) {
+    enableSigintHandler();
+  }
 
   return { unmount };
 }

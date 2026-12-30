@@ -711,6 +711,7 @@ extensions/cli/src/ui/__tests__/TUIChat.streamStopping.test.tsx
 extensions/cli/src/ui/__tests__/TUIChat.testHelper.ts
 extensions/cli/src/ui/__tests__/TUIChat.toolDisplay.test.tsx
 extensions/cli/src/ui/__tests__/TUIChat.toolPermission.test.tsx
+extensions/cli/src/ui/AppRoot.tsx
 extensions/cli/src/ui/ColoredDiff.test.ts
 extensions/cli/src/ui/ColoredDiff.tsx
 extensions/cli/src/ui/components/ActionStatus.tsx
@@ -1976,6 +1977,8 @@ extensions/cli/src/commands/serve.starttls.test.ts
 extensions/cli/src/commands/serve.starttls.ts
 extensions/cli/src/commands/serve.tls.test.ts
 extensions/cli/src/commands/serve.tls.ts
+extensions/cli/src/commands/serve.tui.test.ts
+extensions/cli/src/commands/serve.tui.ts
 extensions/cli/src/coreBridge/chatModel.test.ts
 extensions/cli/src/coreBridge/chatModel.ts
 extensions/cli/src/coreBridge/cliIde.test.ts
@@ -1991,11 +1994,14 @@ extensions/cli/src/e2e/serve-starttls-pairing.test.ts
 extensions/cli/src/e2e/serve-tls.test.ts
 extensions/cli/src/i18n.test.ts
 extensions/cli/src/i18n.ts
+extensions/cli/src/services/ModelService.modelName.test.ts
 extensions/cli/src/shared-options.test.ts
 extensions/cli/src/silence-dotenv.ts
 extensions/cli/src/stream/streamChatResponse.compactedView.test.ts
 extensions/cli/src/stream/streamChatResponse.noAutoContinuation.test.ts
 extensions/cli/src/stream/streamChatResponse.reasoning.test.ts
+extensions/cli/src/systemMessage.rules.message.test.ts
+extensions/cli/src/systemMessage.rules.test.ts
 extensions/cli/src/test-helpers/starttls-client.ts
 extensions/cli/src/test-helpers/tls-fixtures.ts
 extensions/cli/src/tools/coreBackedTools.test.ts
@@ -2012,6 +2018,9 @@ extensions/cli/src/tools/readRange.ts
 extensions/cli/src/tools/readTail.ts
 extensions/cli/src/tools/removeFile.ts
 extensions/cli/src/ui/components/MemoizedMessage.thinking.test.tsx
+extensions/cli/src/ui/sessionSelection.test.ts
+extensions/cli/src/ui/sessionSelection.ts
+extensions/cli/src/ui/TUIChat.scroll.test.tsx
 extensions/cli/src/util/autoCompactionFlag.ts
 extensions/cli/src/util/chatCompletionTools.ts
 extensions/cli/src/util/localBlocks.test.ts

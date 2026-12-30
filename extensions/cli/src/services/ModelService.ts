@@ -13,6 +13,26 @@ import {
   ModelServiceState,
 } from "./types.js";
 
+function getModelDisplayName(model: ModelConfig): string {
+  return model.name || model.model || "unnamed";
+}
+
+function isSameModel(
+  left: ModelConfig | null | undefined,
+  right: ModelConfig | null | undefined,
+): boolean {
+  if (!left || !right) {
+    return false;
+  }
+  if (left.provider !== right.provider) {
+    return false;
+  }
+  if (left.model && right.model) {
+    return left.model === right.model;
+  }
+  return getModelDisplayName(left) === getModelDisplayName(right);
+}
+
 /**
  * Service for managing LLM and model state
  * Depends on auth config and assistant config
@@ -82,8 +102,10 @@ export class ModelService
     if (preferredModelName) {
       // During initialization, we need to check against availableModels directly
       const modelIndex = this.availableModels.findIndex((model) => {
-        const name = (model as any).name || (model as any).model;
-        return name === preferredModelName;
+        return (
+          getModelDisplayName(model) === preferredModelName ||
+          model.model === preferredModelName
+        );
       });
       if (modelIndex === -1) {
         // Preferred model not found, use default model selection
@@ -159,7 +181,7 @@ export class ModelService
 
     return {
       provider: this.currentState.model.provider,
-      name: (this.currentState.model as any).name || "unnamed",
+      name: getModelDisplayName(this.currentState.model),
     };
   }
 
@@ -200,7 +222,7 @@ export class ModelService
 
     return chatModels.map((model, index) => ({
       provider: model.provider,
-      name: (model as any).name || (model as any).model || "unnamed",
+      name: getModelDisplayName(model),
       index,
     }));
   }
@@ -315,10 +337,8 @@ export class ModelService
         model && (model.roles?.includes("chat") || model.roles === undefined),
     ) ?? []) as ModelConfig[];
 
-    return availableModels.findIndex(
-      (model) =>
-        model.provider === state.model?.provider &&
-        (model as any).name === (state.model as any).name,
+    return availableModels.findIndex((model) =>
+      isSameModel(model, state.model),
     );
   }
 
