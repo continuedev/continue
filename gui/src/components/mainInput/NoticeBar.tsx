@@ -35,6 +35,8 @@ export function NoticeBar(props: {
 export function NoticeAction(props: {
   testId: string;
   title?: string;
+  /** The accessible name, when the text alone does not say what it acts on */
+  label?: string;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -43,6 +45,7 @@ export function NoticeAction(props: {
       type="button"
       data-testid={props.testId}
       title={props.title}
+      aria-label={props.label}
       onClick={props.onClick}
       className="min-h-6 cursor-pointer border-none bg-transparent px-2 text-xs text-link underline hover:brightness-125"
     >
