@@ -3,6 +3,7 @@ import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useSmallWindowCost } from "../../hooks/useSmallWindowCost";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { leaveLoopMode } from "../../redux/thunks/loop";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
 import {
   buildUpdate,
   draftFromConfig,
@@ -71,7 +72,7 @@ export function SmallWindowNotice() {
         <NoticeAction
           testId="small-window-chat-mode"
           title="Chat mode sends no tool definitions"
-          onClick={() => void dispatch(leaveLoopMode("chat"))}
+          onClick={() => void dispatch(pinToShown(leaveLoopMode("chat")))}
         >
           Chat mode
         </NoticeAction>

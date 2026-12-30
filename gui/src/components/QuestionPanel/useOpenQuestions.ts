@@ -7,8 +7,10 @@ import {
   type PlanDecision,
 } from "core/util/planFile";
 import {
+  useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -51,7 +53,7 @@ export function useOpenQuestions(sessionId?: string): OpenQuestions {
   const taskPlan = useAppSelector((s) => of(s).session.taskPlan);
   const planCall = useAppSelector((s) => selectPlanCallToDecide(of(s)));
   const ideMessenger = useContext(IdeMessengerContext);
-  const [fileDecisions, setFileDecisions] = useState<PlanDecision[]>();
+  const [fileDecisions, setCurrentDecisions] = useState<PlanDecision[]>();
 
   const args = planCall
     ? validatePlanArgs(planCall.parsedArgs ?? {})
@@ -64,14 +66,26 @@ export function useOpenQuestions(sessionId?: string): OpenQuestions {
   const level = useAppSelector((s) => selectEffectiveLevels(of(s)).questions);
   const neverAsk = questionsNeverAsk(level);
 
+  // An answer may still be written to the file of a plan that is no longer the
+  // one on the table (another chat was opened): it is not that plan's then
+  const planKey = `${callId}:${fileUri}`;
+  const currentPlan = useRef(planKey);
+  currentPlan.current = planKey;
+  const setFileDecisions: OpenQuestions["setFileDecisions"] = useCallback(
+    (next) => {
+      if (currentPlan.current === planKey) setCurrentDecisions(next);
+    },
+    [planKey],
+  );
+
   useEffect(() => {
-    setFileDecisions(undefined);
+    setCurrentDecisions(undefined);
     if (!fileUri) return;
     let cancelled = false;
     void ideMessenger.ide
       .readFile(fileUri)
       .then((text) => {
-        if (!cancelled) setFileDecisions(parsePlanFile(text).decisions);
+        if (!cancelled) setCurrentDecisions(parsePlanFile(text).decisions);
       })
       .catch(() => undefined);
     return () => {

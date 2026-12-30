@@ -19,6 +19,7 @@ import { setShowDialog } from "../redux/slices/uiSlice";
 import { enterEdit, exitEdit } from "../redux/thunks/edit";
 import { loadPolicySettings } from "../redux/thunks/policySettings";
 import { confirmSessionSwitch } from "../redux/thunks/interruptConfirm";
+import { endBackgroundChats } from "../redux/sessions/leaveForNewWindow";
 import { switchTo, type Leave } from "../redux/sessions/switch";
 import type { RootState } from "../redux/store";
 import { fontSize } from "../util";
@@ -106,10 +107,16 @@ const Layout = () => {
 
   // "Open in new window" loads this chat from disk in the other panel, so it
   // cannot stay alive here, whatever the setting for a switch says: its work is
-  // stopped, or the person stays and nothing opens
+  // stopped, or the person stays and nothing opens. So do the chats in the
+  // background
   useWebviewListener(
     "leaveForNewWindow",
     async () => {
+      if (Object.keys(store.getState().runtimes.parked).length > 0) {
+        return (
+          (await dispatch(endBackgroundChats())) && startNewSession("stop")
+        );
+      }
       const setting = resolveSessionSwitch(store.getState().config.config.ui);
       if (setting === "stop") {
         void startNewSession();

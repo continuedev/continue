@@ -25,10 +25,11 @@ export interface RunControl {
   heldSince?: number;
   /**
    * What Resume sends on: "after-tools" runs the step that follows the
-   * recorded tool results, "request" sends the next model request. Absent: the
-   * turn was complete, so Resume only lifts the hold
+   * recorded tool results, "request" sends the next model request, "retry" lets
+   * the turn that waits in `streamThunkWrapper` send its request again. Absent:
+   * the turn was complete, so Resume only lifts the hold
    */
-  resumeAs?: "after-tools" | "request";
+  resumeAs?: "after-tools" | "request" | "retry";
   /** Waiting for a request slot */
   waitingForSlotSince?: number;
   /** The slot is one of this model server's, not one of the window's */

@@ -45,7 +45,10 @@ import type { AppThunk } from "./thunkType";
 export type Leave = Exclude<SessionSwitch, "ask">;
 
 /** The kinds of switch, which word the question */
-export type SwitchAction = Exclude<InterruptAction, "stop" | "stopRunning">;
+export type SwitchAction = Exclude<
+  InterruptAction,
+  "stop" | "stopRunning" | "newWindow"
+>;
 
 /** How many idle sessions stay in memory; the least recently used go first */
 export const MAX_IDLE_PARKED = 5;
@@ -214,7 +217,7 @@ export const afterParking =
 /* Idle sessions                                                              */
 /* ------------------------------------------------------------------------ */
 
-function isCompacting(runtime: SessionRuntime): boolean {
+export function isCompacting(runtime: SessionRuntime): boolean {
   return Object.keys(runtime.compactionLoading ?? {}).length > 0;
 }
 
@@ -252,7 +255,7 @@ export function selectIdleToEvict(state: RootState): string[] {
  * again then: it may have been opened, or given work, meanwhile. One that
  * cannot be saved is kept.
  */
-const saveAndClose =
+export const saveAndClose =
   (id: string, still: (state: RootState) => boolean): AppThunk<Promise<void>> =>
   async (dispatch, getState) => {
     // The save made when it was left may still be writing its title

@@ -43,7 +43,7 @@ const loaded = (id: string, callId: string): Session => ({
 });
 
 describe("the toolbar's Stop with two sessions", () => {
-  it("answered after a switch, it ends the tool of the session it was clicked in", async () => {
+  it("its question closes when another session is shown, and ends no tool", async () => {
     const ideMessenger = new MockIdeMessenger();
     const cancelled: unknown[] = [];
     ideMessenger.responseHandlers["tools/cancel"] = (async (data: unknown) => {
@@ -74,15 +74,15 @@ describe("the toolbar's Stop with two sessions", () => {
       store.dispatch(setToolCallCalling({ toolCallId: "b1" }));
       store.dispatch(setActive());
     });
-    await act(async () => {
-      screen.getByRole("button", { name: "Stop and end it" }).click();
-    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("interrupt-confirm")).toBeNull(),
+    );
 
     const status = (id: string) =>
       selectRuntime(store.getState(), id)?.history[1].toolCallStates?.[0]
         .status;
-    await waitFor(() => expect(status("A")).toBe("canceled"));
+    expect(status("A")).toBe("calling");
     expect(status("B")).toBe("calling");
-    expect(cancelled).toEqual([{ toolCallId: "a1" }]);
+    expect(cancelled).toEqual([]);
   });
 });

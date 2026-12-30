@@ -66,6 +66,30 @@ export async function waitToRetry(
   return result === STOPPED ? "stopped" : result;
 }
 
+/** By session: lets the turn that a pause holds before a retry go on */
+const resumeWakers = new Map<string, () => void>();
+
+/**
+ * After the wait above, while the session is paused: until Resume ("send") or
+ * Stop ("stopped").
+ */
+export async function waitForResume(
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<"send" | "stopped"> {
+  const resumed = new Promise<"send">((resolve) => {
+    resumeWakers.set(sessionId, () => resolve("send"));
+  });
+  const result = await untilStopped(signal, resumed);
+  resumeWakers.delete(sessionId);
+  return result === STOPPED ? "stopped" : result;
+}
+
+/** The pause of a session was lifted */
+export function wakeHeldRetry(sessionId: string): void {
+  resumeWakers.get(sessionId)?.();
+}
+
 export const retryNow = createAsyncThunk<void, undefined, ThunkApiType>(
   "chat/retryNow",
   async (_, { getState }) => {

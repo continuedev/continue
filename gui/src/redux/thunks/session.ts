@@ -472,25 +472,28 @@ export const loadSession = createAsyncThunk<
  * Takes a session's conversation from its file again, after core changed the
  * file (compaction). The session may have been parked meanwhile: then it is
  * brought up to date where it is, and the one on screen is left alone. With
- * new work running in it, the conversation in memory is the newer one.
+ * new work running in it, the conversation in memory is the newer one. One
+ * that is gone from this window (deleted, closed) is not brought back.
  */
 export const reloadSession = createAsyncThunk<
   void,
   { sessionId: string },
   ThunkApiType
 >("session/reload", async ({ sessionId }, { extra, dispatch, getState }) => {
-  if (!getState().runtimes.parked[sessionId]) {
+  const isShown = () => getState().session.id === sessionId;
+  if (isShown()) {
     await dispatch(loadSession({ sessionId, saveCurrentSession: false }));
     return;
   }
+  if (!getState().runtimes.parked[sessionId]) return;
   const load = await getSession(extra.ideMessenger, sessionId);
-  const { session, runtimes } = getState();
-  if (session.id === sessionId) {
+  if (isShown()) {
     // Shown again while it was read
     await dispatch(loadSession({ sessionId, saveCurrentSession: false }));
     return;
   }
-  if (runtimes.parked[sessionId]?.isStreaming) return;
+  const parked = getState().runtimes.parked[sessionId];
+  if (!parked || parked.isStreaming) return;
   dispatch(reloadParkedSession({ load }));
 });
 

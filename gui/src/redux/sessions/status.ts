@@ -110,9 +110,11 @@ export function waitOf(
 ): SessionWait | undefined {
   const approval = calls.find((c) => c.status === "generated");
   if (approval) return { kind: "approval", id: approval.toolCallId };
-  const question = (rt.loop?.questions ?? []).find(
-    (q) => !q.answerId && !q.decidedAlone,
-  );
+  // A stopped loop keeps its questions for a resume, but waits for nobody
+  const question =
+    rt.loop && rt.loop.status !== "stopped"
+      ? (rt.loop.questions ?? []).find((q) => !q.answerId && !q.decidedAlone)
+      : undefined;
   if (question) return { kind: "question", id: question.id };
   const plan = planAwaitingBuild(rt);
   if (plan) return { kind: "plan", id: plan.toolCallId };
@@ -120,6 +122,16 @@ export function waitOf(
     return { kind: "loop", id: rt.loop.waitingSince ?? "" };
   }
   return rt.compactionHold ? { kind: "hold", id: "" } : undefined;
+}
+
+/**
+ * The turn waits, by itself, to send an overloaded request again. Not when a
+ * pause holds it after that wait: it then waits for Resume.
+ */
+export function countsDownToRetry(
+  rt: Pick<SessionRuntime, "retryNotice" | "run">,
+): boolean {
+  return !!rt.retryNotice?.local && rt.run?.resumeAs !== "retry";
 }
 
 function isWorking(
@@ -130,7 +142,7 @@ function isWorking(
   if (rt.isStreaming) return true;
   // A turn under way with nothing streaming: the request is being prepared,
   // or waits to be sent again (selectTurnBusy, thunks/turnWaits.ts)
-  if (rt.preparing || rt.retryNotice?.local) return true;
+  if (rt.preparing || countsDownToRetry(rt)) return true;
   if (calls.some((c) => c.status === "generating" || c.status === "calling")) {
     return true;
   }

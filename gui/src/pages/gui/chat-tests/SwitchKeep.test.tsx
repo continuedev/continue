@@ -7,15 +7,20 @@ import Layout from "../../../components/Layout";
 import { INTERRUPT_CONFIRM_ARM_MS } from "../../../components/InterruptConfirm";
 import { MockIdeMessenger } from "../../../context/MockIdeMessenger";
 import { reachPause } from "../../../redux/sessions/runControl";
-import { selectRuntime } from "../../../redux/sessions/scope";
+import { selectRuntime, withSession } from "../../../redux/sessions/scope";
+import { selectLiveStatus } from "../../../redux/sessions/sessionView";
+import { stopSession } from "../../../redux/sessions/stopSession";
 import { updateConfig } from "../../../redux/slices/configSlice";
 import { setCodeToEdit } from "../../../redux/slices/editState";
 import {
   enqueueMessage,
   newSession,
   setAllSessionMetadata,
+  setInlineErrorMessage,
   setIsInEdit,
 } from "../../../redux/slices/sessionSlice";
+import { pinToShown } from "../../../redux/thunks/sendSessionInput";
+import { askToStopResponse } from "../../../redux/thunks/interruptConfirm";
 import { addAndSelectMockLlm } from "../../../util/test/config";
 import { renderWithProviders } from "../../../util/test/render";
 import { scriptTurns } from "../../../util/test/sessions";
@@ -438,6 +443,32 @@ describe("ask", () => {
     expect(parked(s)).toEqual([]);
   });
 
+  // Tab from the question itself: Keep running, Pause, Stop, Stay
+  it.each([
+    ["pause", 2],
+    ["stop", 3],
+  ] as const)("Tab to %s and Enter does that", async (leave, tabs) => {
+    const s = await asked();
+    for (let i = 0; i < tabs; i++) await s.user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByTestId(`interrupt-confirm-${leave}`),
+    );
+    // As for the first button, not at once
+    await s.user.keyboard("{Enter}");
+    expect(question()).toBeInTheDocument();
+    await waitArmed();
+    await s.user.keyboard("{Enter}");
+    await waitFor(() => expect(shown(s).id).not.toBe(s.A));
+    if (leave === "stop") {
+      expect(s.alpha.aborted()).toBe(true);
+      expect(parked(s)).toEqual([]);
+      return;
+    }
+    expect(s.runtime(s.A)?.run?.pauseRequested).toBe(true);
+    s.alpha.release();
+    await waitFor(() => expect(s.runtime(s.A)?.run?.pausedAt).toBeDefined());
+  });
+
   it("asks nothing when nothing runs", async () => {
     const s = await working("ask");
     s.alpha.release();
@@ -509,5 +540,196 @@ describe("whatever the setting", () => {
     await click("interrupt-confirm-keep");
     s.alpha.release();
     await waitFor(() => expect(shown(s).isStreaming).toBe(false));
+  });
+});
+
+describe("what was started in a chat stays in it", () => {
+  it("Retry on the notice of an empty reply", async () => {
+    const s = await setup("keep");
+    const [again, beta] = scriptTurns(s.ideMessenger, [
+      { prompt: "earlier", reply: "answer" },
+      { prompt: "beta", reply: "reply-beta" },
+    ]);
+    await act(async () => {
+      s.store.dispatch(newSession(saved("A")));
+      s.store.dispatch(
+        setInlineErrorMessage({
+          kind: "out-of-context",
+          detail: "The model stopped without a reply.",
+          retry: true,
+        }),
+      );
+    });
+    await act(async () => {
+      screen.getByRole("button", { name: "Retry" }).click();
+    });
+    await waitFor(() => expect(s.lastText("A")).toBe("answer"));
+    await s.ctrlL();
+    await waitFor(() => expect(parked(s)).toEqual(["A"]));
+    const B = shown(s).id;
+    await sendInputWithMockedResponse(s.ideMessenger, "beta", []);
+    await waitFor(() => expect(s.lastText(B)).toBe("reply-beta"));
+
+    again.release();
+    await waitFor(() => expect(s.runtime("A")?.isStreaming).toBe(false));
+    expect(s.lastText("A")).toBe("answer");
+    expect(s.runtime(B)?.isStreaming).toBe(true);
+    beta.release();
+    await waitFor(() => expect(s.runtime(B)?.isStreaming).toBe(false));
+    expect(s.lastText(B)).toBe("reply-beta");
+  });
+
+  it("the Stop question closes when another chat is shown, and stops neither", async () => {
+    const s = await working("keep");
+    await s.ctrlL();
+    await waitFor(() => expect(parked(s)).toEqual([s.A]));
+    const B = shown(s).id;
+    await sendInputWithMockedResponse(s.ideMessenger, "beta", []);
+    await waitFor(() => expect(s.lastText(B)).toBe("reply-beta"));
+    await act(async () => {
+      void s.store.dispatch(pinToShown(askToStopResponse()));
+    });
+    await waitFor(() => expect(question()).toBeInTheDocument());
+
+    await s.open(s.A);
+    await waitFor(() => expect(shown(s).id).toBe(s.A));
+    await waitFor(() => expect(question()).toBeNull());
+    expect(s.runtime(s.A)?.isStreaming).toBe(true);
+    expect(s.runtime(B)?.isStreaming).toBe(true);
+    s.alpha.release();
+    s.beta.release();
+    await waitFor(() => {
+      expect(s.runtime(s.A)?.isStreaming).toBe(false);
+      expect(s.runtime(B)?.isStreaming).toBe(false);
+    });
+  });
+});
+
+describe("Open in new window with chats in the background", () => {
+  const answers = (s: Setup) => {
+    const respond = vi.spyOn(s.ideMessenger, "respond");
+    return () =>
+      respond.mock.calls
+        .filter(([type]) => type === "leaveForNewWindow")
+        .map(([, answer]) => answer);
+  };
+  const leave = (s: Setup) =>
+    act(async () => {
+      s.ideMessenger.mockMessageToWebview("leaveForNewWindow", undefined);
+    });
+
+  it("asks once, naming how many stop; staying leaves them running", async () => {
+    const s = await working("keep");
+    await s.ctrlL();
+    await waitFor(() => expect(parked(s)).toEqual([s.A]));
+    const B = shown(s).id;
+    await sendInputWithMockedResponse(s.ideMessenger, "beta", []);
+    await waitFor(() => expect(s.lastText(B)).toBe("reply-beta"));
+    const answered = answers(s);
+
+    await leave(s);
+    await waitFor(() => expect(question()).toBeInTheDocument());
+    expect(question()).toHaveTextContent("1 other chat");
+    await click("interrupt-confirm-keep");
+    await waitFor(() => expect(answered()).toEqual([false]));
+    expect(s.runtime(s.A)?.isStreaming).toBe(true);
+    expect(s.runtime(B)?.isStreaming).toBe(true);
+
+    s.requests.mockClear();
+    await leave(s);
+    await waitFor(() => expect(question()).toBeInTheDocument());
+    await click("interrupt-confirm-yes");
+    await waitFor(() => expect(answered()).toEqual([false, true]));
+    expect(question()).toBeNull();
+    expect(s.alpha.aborted()).toBe(true);
+    expect(s.beta.aborted()).toBe(true);
+    // The new window reads them from disk, so none stays alive here
+    expect(parked(s)).toEqual([]);
+    const lastSave = (id: string) =>
+      s.requests.mock.calls
+        .filter(
+          ([type, data]) =>
+            type === "history/save" && (data as Session).sessionId === id,
+        )
+        .at(-1)?.[1] as Session | undefined;
+    for (const id of [s.A, B]) {
+      expect(lastSave(id)?.history.at(-1)?.interrupted).toBe("stopped");
+    }
+  });
+
+  it("asks nothing for idle ones, and closes them", async () => {
+    const s = await working("keep");
+    s.alpha.release();
+    await waitFor(() => expect(shown(s).isStreaming).toBe(false));
+    await s.ctrlL();
+    await waitFor(() => expect(parked(s)).toEqual([s.A]));
+    const answered = answers(s);
+    await leave(s);
+    await waitFor(() => expect(answered()).toEqual([true]));
+    expect(question()).toBeNull();
+    expect(parked(s)).toEqual([]);
+  });
+});
+
+describe("pause while an overloaded request waits to be sent again", () => {
+  async function waitingToRetry() {
+    const s = await setup("pause");
+    let sent = 0;
+    let fail = true;
+    const stream = s.ideMessenger.llmStreamChat.bind(s.ideMessenger);
+    vi.spyOn(s.ideMessenger, "llmStreamChat").mockImplementation((...args) => {
+      sent++;
+      if (fail) throw new Error("529 overloaded_error");
+      return stream(...args);
+    });
+    s.ideMessenger.chatResponse = [{ role: "assistant", content: "answer" }];
+    await sendInputWithMockedResponse(s.ideMessenger, "alpha", [
+      { role: "assistant", content: "answer" },
+    ]);
+    const A = shown(s).id;
+    await waitFor(() => expect(shown(s).retryNotice?.local).toBe(true));
+    expect(sent).toBe(1);
+    fail = false;
+    await s.ctrlL();
+    await waitFor(() => expect(parked(s)).toEqual([A]));
+    const status = () => selectLiveStatus(s.store.getState(), A);
+    const people = () =>
+      s.runtime(A)?.history.filter((h) => h.message.role === "user");
+    expect(status()).toBe("pausing");
+    // The wait before the first retry is 2 s
+    await act(() => new Promise((r) => setTimeout(r, 2500)));
+    return { ...s, A, sent: () => sent, status, people };
+  }
+
+  it("holds the request, keeps the message, and Resume sends it once", async () => {
+    const s = await waitingToRetry();
+    expect(s.sent()).toBe(1);
+    expect(s.status()).toBe("paused");
+    expect(s.people()).toHaveLength(1);
+
+    await s.open(s.A);
+    expect(await screen.findByTestId("paused-notice")).toHaveTextContent(
+      "This chat is paused",
+    );
+    expect(screen.queryByText("Retry now")).toBeNull();
+    await click("paused-resume");
+    await waitFor(() => expect(s.lastText(s.A)).toBe("answer"));
+    await waitFor(() => expect(shown(s).isStreaming).toBe(false));
+    expect(s.sent()).toBe(2);
+    expect(s.people()).toHaveLength(1);
+    expect(s.status()).toBe("done");
+  });
+
+  it("Stop ends it, and nothing is sent", async () => {
+    const s = await waitingToRetry();
+    await act(async () => {
+      await s.store.dispatch(withSession(s.A, stopSession()));
+    });
+    // As Stop before anything was answered: the message is back in the input
+    expect(s.runtime(s.A)?.mainEditorContentTrigger).toBeDefined();
+    expect(s.runtime(s.A)?.run?.pausedAt).toBeUndefined();
+    expect(s.runtime(s.A)?.retryNotice).toBeUndefined();
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    expect(s.sent()).toBe(1);
   });
 });

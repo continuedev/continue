@@ -65,8 +65,12 @@ describe("deriveStatus: one test per row of the table", () => {
 
   it("1 needs-you: an open loop question", () => {
     const q = { id: "q" };
-    expect(status(runtime({ loop: loop("stopped", { questions: [q] }) }))).toBe(
+    expect(status(runtime({ loop: loop("running", { questions: [q] }) }))).toBe(
       "needs-you",
+    );
+    // A stopped loop keeps its questions for a resume, and waits for nobody
+    expect(status(runtime({ loop: loop("stopped", { questions: [q] }) }))).toBe(
+      "new",
     );
     // answered, or decided alone: not open
     const closed = [

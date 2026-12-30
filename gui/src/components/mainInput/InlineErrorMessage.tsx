@@ -4,6 +4,7 @@ import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { setInlineErrorMessage } from "../../redux/slices/sessionSlice";
 import { retryEmptyReply } from "../../redux/thunks/retryEmptyReply";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
 
 export type InlineErrorMessageType =
   | "out-of-context"
@@ -65,7 +66,7 @@ export default function InlineErrorMessage() {
                 aria-label="Retry"
                 className={linkButton}
                 onClick={() => {
-                  void dispatch(retryEmptyReply());
+                  void dispatch(pinToShown(retryEmptyReply()));
                 }}
               >
                 Retry

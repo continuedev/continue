@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useStore } from "react-redux";
 import { useNavigate } from "react-router-dom";
+import { focusWaiting } from "../components/a11y/focusWaiting";
 import { useAppDispatch } from "../redux/hooks";
 import { switchTo } from "../redux/sessions/switch";
 import type { RootState } from "../redux/store";
@@ -41,10 +42,9 @@ export function useShowSession() {
       }
       void navigate(ROUTES.HOME);
       setTimeout(() => {
-        const target =
-          (focus && document.querySelector<HTMLElement>(focus)) ||
-          document.querySelector<HTMLElement>(PROMPT_SELECTOR);
-        target?.focus();
+        const waiting = focus && document.querySelector<HTMLElement>(focus);
+        if (waiting) focusWaiting(waiting);
+        else document.querySelector<HTMLElement>(PROMPT_SELECTOR)?.focus();
       }, FOCUS_DELAY_MS);
       return true;
     },

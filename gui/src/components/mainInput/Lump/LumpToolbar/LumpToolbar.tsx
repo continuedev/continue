@@ -53,7 +53,10 @@ export type LumpToolbarKind =
  */
 export function useLumpToolbarKind(): LumpToolbarKind {
   const ttsActive = useAppSelector((state) => state.ui.ttsActive);
-  const isBusy = useAppSelector(selectTurnBusy);
+  // Not while a pause holds a retry: the paused notice stands for that
+  const isBusy = useAppSelector(
+    (state) => selectTurnBusy(state) && state.session.run?.resumeAs !== "retry",
+  );
   const isInEdit = useAppSelector((state) => state.session.isInEdit);
   const pendingToolCalls = useAppSelector(selectPendingToolCalls);
   const editApplyStatus = useAppSelector(

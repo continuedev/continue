@@ -6,14 +6,14 @@ No single key stops a running reply, starts a new chat over running work or clea
 
 ## Stop a reply
 
-| How | What happens |
-| --- | --- |
-| Click **Stop** under the input | Stops at once. A pointer click is deliberate, so it does not ask. |
-| `Esc` in an empty chat input while the reply streams | Asks **Stop the response?** `Enter` stops, `Esc` keeps going. |
-| `Enter` or `Space` on the **Stop** button | Asks first, as `Esc` does. |
+| How                                                  | What happens                                                                                            |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Click **Stop** under the input                       | Stops at once. A pointer click is deliberate, so it does not ask.                                       |
+| `Esc` in an empty chat input while the reply streams | Asks **Stop the response?** `Enter` stops, `Esc` keeps going.                                           |
+| `Enter` or `Space` on the **Stop** button            | Asks first, as `Esc` does.                                                                              |
 | **Continuous: Stop Response** in the Command Palette | Asks in the chat panel. Bind a key to the command in Keyboard Shortcuts if you want one; it still asks. |
 
-With text in the input, `Esc` does what it always did (it returns focus to the editor in VS Code and closes the sidebar in JetBrains). An `Enter` pressed within 0.3 seconds of the question opening, held down or with a modifier, does not answer it. The question closes as "keep going" when the reply ends while it is open.
+With text in the input, `Esc` does what it always did (it returns focus to the editor in VS Code and closes the sidebar in JetBrains). An `Enter` pressed within 0.3 seconds of the question opening, held down or with a modifier, does not answer it. The question closes as "keep going" when the reply ends while it is open, or when you open another chat: it is about the chat it was asked in.
 
 A stopped reply keeps:
 
@@ -43,12 +43,12 @@ With nothing running nothing is asked: the question only comes up while work run
 
 **When You Switch Chats** in Settings > General chooses what happens to the chat you leave:
 
-| Choice | A chat that is working |
-| --- | --- |
-| Keep running | Goes on in the background: the reply finishes, tools run, queued messages are sent and a loop takes its next step. |
-| Pause | Finishes the reply or tool that is running, then waits. Open the chat and select **Resume** above the input to carry on. |
-| Stop (default) | Is stopped after the question above. |
-| Ask each time | Asks **Keep running**, **Pause**, **Stop** or **Stay**. `Enter` keeps it running and `Esc` stays. |
+| Choice         | A chat that is working                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Keep running   | Goes on in the background: the reply finishes, tools run, queued messages are sent and a loop takes its next step.       |
+| Pause          | Finishes the reply or tool that is running, then waits. Open the chat and select **Resume** above the input to carry on. |
+| Stop (default) | Is stopped after the question above.                                                                                     |
+| Ask each time  | Asks **Keep running**, **Pause**, **Stop** or **Stay**. `Enter` keeps it running and `Esc` stays.                        |
 
 With **Keep running**, two chats working at once can edit the same files.
 
@@ -68,20 +68,22 @@ A local server that says how many requests it serves at once, such as llama.cpp,
 
 While two or more chats are open, they have tabs above the chat, also with **Show Session Tabs** off. Closing the tab of a chat that is working does not stop it: it goes on, and History lists it. Each tab, and each row in History, shows where its chat stands:
 
-| Status | What it means |
-| --- | --- |
-| Working | A reply, a tool, a subagent or a loop is running. |
-| Needs you | An approval, a question, a plan or a loop waits for you. |
-| Queued | The chat waits its turn to ask the model, with how many chats are ahead of it, or your queued messages are about to be sent. |
-| Pausing | What is running finishes, then the chat is paused. |
-| Paused | Nothing more is sent until you resume it. |
-| Failed, Stopped, Done | How the last reply ended. |
+| Status                | What it means                                                                                                                |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Working               | A reply, a tool, a subagent or a loop is running.                                                                            |
+| Needs you             | An approval, a question, a plan or a loop waits for you.                                                                     |
+| Queued                | The chat waits its turn to ask the model, with how many chats are ahead of it, or your queued messages are about to be sent. |
+| Pausing               | What is running finishes, then the chat is paused.                                                                           |
+| Paused                | Nothing more is sent until you resume it.                                                                                    |
+| Failed, Stopped, Done | How the last reply ended.                                                                                                    |
 
-A tab shows an icon, with the word in its tooltip. In History, a chat that is not open in this window shows the status it was last saved with, such as **Was working**: another window may be running it, or the window that did was closed.
+A tab shows an icon, with the word in its tooltip. In History, a chat that is not open in this window shows the status it was last saved with, such as **Was working**: another window may be running it, or the window that did was closed. Opening a chat whose window is gone corrects that status.
 
-The **...** menu of a tab, and of the row of an open chat, has **Open**, **Pause**, **Resume** and **Stop**, each when it applies. They act on that chat and leave the one on screen alone. Stop also cancels a call that waits for your approval, and holds queued messages.
+The **...** menu of a tab, and of the row of an open chat, has **Open**, **Pause**, **Resume** and **Stop**, each when it applies. They act on that chat and leave the one on screen alone. Stop also cancels a call that waits for your approval, and holds queued messages. A question of its loop no longer counts as waiting for you, and is kept for when you resume the loop.
 
-When a chat that is not on screen needs you, a line above the input (or at the bottom of another page) says which one, for example **"Fix login" is waiting for your approval.** **Open** shows that chat with the call in view, where you accept or reject it. **Dismiss** hides the line until something else waits. With the chat panel hidden, your editor shows [a notification](/ide-extensions/agent/waiting-notifications) instead.
+When a chat that is not on screen needs you, a line above the input (or at the bottom of another page) says which one, for example **"Fix login" is waiting for your approval.** **Open** shows that chat with the call in view, where you accept or reject it. `Enter` and `Space` do nothing there for the first 0.3 seconds or while the key is held, so the key that opened the chat cannot accept the call. **Dismiss** hides the line until something else waits. With the chat panel hidden, your editor shows [a notification](/ide-extensions/agent/waiting-notifications) instead.
+
+A chat that waits to send an overloaded request again finishes that wait when you pause it, and then holds the request. **Resume** sends it.
 
 While a chat is paused, the countdown of a [decision timer](/ide-extensions/agent/permissions-page#decision-timer) stands still, and so does the wait of an Unattended loop for your answers. Both go on from the time that was left when you resume.
 
@@ -89,7 +91,7 @@ If a request fails in a chat that is not on screen, the error dialog names the c
 
 ### What always stops a chat
 
-Two things always stop the chat, whatever you choose: leaving a chat that is in Edit mode, and **Open in new window**, which opens nothing if you decide to stay. Background chats live in the chat panel, so reloading the window ends their work.
+Two things always stop the chat, whatever you choose: leaving a chat that is in Edit mode, and **Open in new window**, which opens nothing if you decide to stay. Background chats live in the chat panel, so reloading the window ends their work. **Open in new window** ends it too, because the new window takes over from the panel: when chats in the background are working, waiting for you or paused, one question says how many will stop. **Stop and open** stops and saves them with the chat on screen, and **Keep working** opens nothing.
 
 The setting is `ui.sessionsOnSwitch` (`keep`, `pause`, `stop` or `ask`).
 
@@ -108,14 +110,14 @@ The line goes away when you send the next message, dismiss it or open another ch
 
 In `continuous` (the terminal UI) the same rules apply:
 
-| Key | What happens |
-| --- | --- |
-| `Esc` while the agent works | Asks **Stop the response?** `Enter` stops, `Esc` keeps going, any other key closes the question and is typed as usual. Typed text is kept. |
-| `Ctrl+C` with text typed | Asks **Clear the input?** `Enter` clears it, and `Up` brings it back. |
-| `Ctrl+C` on an empty prompt while the agent works | Asks **Stop the response?** |
+| Key                                                                     | What happens                                                                                                                                |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Esc` while the agent works                                             | Asks **Stop the response?** `Enter` stops, `Esc` keeps going, any other key closes the question and is typed as usual. Typed text is kept.  |
+| `Ctrl+C` with text typed                                                | Asks **Clear the input?** `Enter` clears it, and `Up` brings it back.                                                                       |
+| `Ctrl+C` on an empty prompt while the agent works                       | Asks **Stop the response?**                                                                                                                 |
 | `Ctrl+C` twice within a second while a turn, a tool call or a loop runs | Asks **Exit and stop the agent?** `Enter` stops the turn, saves it and exits; `Esc` stays. A held `Ctrl+C` repeating is not a second press. |
-| `Ctrl+C` twice within a second while idle | Exits, as before. |
-| `Ctrl+D` | Exits at once when nothing runs and nothing is typed; otherwise asks **Exit and stop the agent?** |
+| `Ctrl+C` twice within a second while idle                               | Exits, as before.                                                                                                                           |
+| `Ctrl+D`                                                                | Exits at once when nothing runs and nothing is typed; otherwise asks **Exit and stop the agent?**                                           |
 
 A stopped reply keeps what the model wrote: it stays in the conversation, is saved with the session marked as stopped, and `Enter` on the empty prompt resumes from it (the model is asked to continue where it left off).
 

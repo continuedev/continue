@@ -12,6 +12,9 @@
 - While a chat is paused, decision-timer countdowns and an Unattended loop's wait for answers stand still, and go on from the time that was left when you resume.
 - **Notify When Waiting For You** and **Notify When Approval Is Needed** cover every chat open in the window. For one that is not on screen, the notification contains its title, cut to 40 characters.
 
+- An approval that has just taken the keyboard ignores `Enter` and `Space` for 0.3 seconds and while the key is held, so the key that opened a chat cannot accept a command in it.
+- **Open in new window** asks once before it stops chats that work in the background.
+
 ## Fixes
 
 - When a request fails in a chat that is not on screen, the error dialog names that chat and its model, and **Change model** and **New session** act on it.

@@ -19,7 +19,7 @@ import {
 } from "../thunks/session";
 import { forkSessionThunk } from "../thunks/forkSession";
 import { pinChatModel } from "./modelPin";
-import { switchSession } from "./runtimesSlice";
+import { closeRuntime, switchSession } from "./runtimesSlice";
 import { selectRuntime, withSession } from "./scope";
 import {
   evictIdleRuntimes,
@@ -227,6 +227,44 @@ describe("a parked session and the rest of the window", () => {
       selectRuntime(s.store.getState(), "s0")?.history.at(-1)?.message.content,
     ).toBe("with the summary");
     s.inSession("s0", setInactive());
+  });
+
+  it("a compaction that ends for a chat that is gone touches nothing", async () => {
+    // Deleted while core wrote the summary
+    const s = setup("keep");
+    await s.store.dispatch(switchTo({ action: "newSession" }));
+    const shownId = s.store.getState().session.id;
+    const { signal } = s.store.getState().session.streamAborter;
+    s.store.dispatch(setActive());
+    await s.store.dispatch(deleteSession("s0"));
+    s.ideMessenger.responseHandlers["history/load"] = async ({ id }) => ({
+      ...saved(id),
+      history: [],
+    });
+    await s.store.dispatch(reloadSession({ sessionId: "s0" }));
+    expect(s.store.getState().session.id).toBe(shownId);
+    expect(s.store.getState().session.isStreaming).toBe(true);
+    expect(signal.aborted).toBe(false);
+    s.store.dispatch(setInactive());
+
+    // Left for another one with the default
+    const d = setup("stop");
+    await d.store.dispatch(switchTo({ action: "openSession", to: "s1" }));
+    await d.store.dispatch(reloadSession({ sessionId: "s0" }));
+    expect(d.store.getState().session.id).toBe("s1");
+  });
+
+  it("nor does one whose chat goes while its file is read", async () => {
+    const s = setup("keep");
+    await s.store.dispatch(switchTo({ action: "newSession" }));
+    const shownId = s.store.getState().session.id;
+    s.ideMessenger.responseHandlers["history/load"] = async ({ id }) => {
+      s.store.dispatch(closeRuntime(id, "test"));
+      return saved(id);
+    };
+    await s.store.dispatch(reloadSession({ sessionId: "s0" }));
+    expect(s.store.getState().session.id).toBe(shownId);
+    expect(s.parked()).toEqual([]);
   });
 
   it("a fork leaves its parent as the setting says", async () => {

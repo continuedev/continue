@@ -89,17 +89,19 @@ export const confirmInterrupt = createAsyncThunk<
   const state = getState();
   if (!isInterruptStillNeeded(state, action)) return true;
   if (state.ui.interruptConfirm) return false;
-  return openQuestion(dispatch, action);
+  return openQuestion(dispatch, action, state.session.id);
 });
 
-function openQuestion(
+/** Opens the question about chat `sessionId`. None may be open already */
+export function openQuestion(
   dispatch: AppThunkDispatch,
   action: InterruptAction,
+  sessionId: string,
   options?: { chooseLeave: true },
 ): Promise<boolean> {
   const id = ++lastId;
   const answer = new Promise<boolean>((resolve) => waiting.set(id, resolve));
-  dispatch(setInterruptConfirm({ id, action, ...options }));
+  dispatch(setInterruptConfirm({ id, action, sessionId, ...options }));
   return answer;
 }
 
@@ -177,13 +179,18 @@ export const confirmSessionSwitch = createAsyncThunk<
  */
 export const askHowToLeave = createAsyncThunk<
   LeaveAnswer | "stay",
-  Exclude<InterruptAction, "stop" | "stopRunning">,
+  Exclude<InterruptAction, "stop" | "stopRunning" | "newWindow">,
   ThunkApiType
 >("interrupt/askHowToLeave", async (action, { dispatch, getState }) => {
   if (!selectRunningWork(getState())) return "keep";
   if (getState().ui.interruptConfirm) return "stay";
   lastLeave = undefined;
-  const confirmed = await openQuestion(dispatch, action, { chooseLeave: true });
+  const confirmed = await openQuestion(
+    dispatch,
+    action,
+    getState().session.id,
+    { chooseLeave: true },
+  );
   // Set by the answer, which TypeScript cannot see
   const leave = (lastLeave as LeaveAnswer | undefined) ?? "stay";
   lastLeave = undefined;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { focusWaiting } from "./focusWaiting";
 
 /** A keystroke this recent means the person is typing, whatever has focus. */
 export const TYPING_WINDOW_MS = 2000;
@@ -52,7 +53,8 @@ export function isUserTyping(
 
 /**
  * Moves focus to `target` when `key` changes to a new approval, unless the
- * person is typing: focus is never taken from the input mid-sentence.
+ * person is typing: focus is never taken from the input mid-sentence. A key
+ * already on its way (the one that opened the chat) does not answer it.
  */
 export function useApprovalFocus(
   key: string | undefined,
@@ -66,6 +68,6 @@ export function useApprovalFocus(
     if (!key || focusedFor.current === key) return;
     focusedFor.current = key;
     if (isUserTyping()) return;
-    target.current?.focus();
+    if (target.current) focusWaiting(target.current);
   }, [key, target]);
 }

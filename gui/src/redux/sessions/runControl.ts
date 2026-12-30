@@ -36,8 +36,9 @@ import { checkpointSession } from "../thunks/session";
 import { streamNormalInput } from "../thunks/streamNormalInput";
 import { continueAfterTools } from "../thunks/streamResponseAfterToolCall";
 import { streamThunkWrapper } from "../thunks/streamThunkWrapper";
-import { selectTurnBusy } from "../thunks/turnWaits";
+import { selectTurnBusy, wakeHeldRetry } from "../thunks/turnWaits";
 import { registerRuntimeCase, type RunControl } from "./runtime";
+import { countsDownToRetry } from "./status";
 
 /* ------------------------------------------------------------------------ */
 /* Predicates for drivers                                                     */
@@ -88,10 +89,14 @@ export const reachPause = createAction<{
 /** Resume, Stop and a replaced conversation lift the pause */
 export const clearPause = createAction("session/clearPause");
 
-/** A reply is streaming or a tool call is generating or running */
+/**
+ * A reply is streaming, a tool call is generating or running, or an overloaded
+ * request is about to be sent again
+ */
 function isWorking(state: SessionState): boolean {
   return (
     state.isStreaming ||
+    countsDownToRetry(state) ||
     findAllCurToolCalls(state.history).some(
       (tc) => tc.status === "generating" || tc.status === "calling",
     )
@@ -269,6 +274,8 @@ export const resumeSession = createAsyncThunk<void, void, ThunkApiType>(
     // them and start a request of its own beside the continuation.
     if (reached && resumeAs) dispatch(setActive());
     dispatch(clearPause());
+    // Held before a retry: that turn is still under way, and sends it itself
+    wakeHeldRetry(session.id);
     if (!reached) return;
 
     if (resumeAs === "after-tools") {

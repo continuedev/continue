@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { Session } from "core";
+import type { LoopState, Session } from "core";
 import { copyOf } from "core/util";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,7 @@ import {
   setActive,
   setAllSessionMetadata,
   setInactive,
+  setLoop,
   setToolCallTimer,
   updateHistoryItemAtIndex,
 } from "../../../redux/slices/sessionSlice";
@@ -322,6 +323,57 @@ describe("a session that waits off screen", () => {
     const accept = await screen.findByTestId("accept-tool-call-button-c");
     await waitFor(() => expect(document.activeElement).toBe(accept));
     expect(screen.queryByTestId("hidden-session-waiting")).toBeNull();
+  });
+
+  it("Enter held on Open, or pressed again at once, does not accept the call", async () => {
+    const s = await setup();
+    await s.setCalls([call("c", "generated")]);
+    const open = await screen.findByTestId("hidden-session-open");
+    // The input is focused 20 ms after a switch
+    await act(() => new Promise((r) => setTimeout(r, 40)));
+    await act(async () => open.focus());
+    await s.user.keyboard("{Enter>}");
+    const accept = await screen.findByTestId("accept-tool-call-button-c");
+    await waitFor(() => expect(document.activeElement).toBe(accept));
+    const status = () => s.alpha().history[1].toolCallStates![0].status;
+    // The key repeats, or is pressed a second time
+    await s.user.keyboard("{Enter}");
+    await s.user.keyboard(" ");
+    expect(status()).toBe("generated");
+    await act(() => new Promise((r) => setTimeout(r, 330)));
+    // Still down after the short wait: a repeat is not an answer
+    expect(fireEvent.keyDown(accept, { key: "Enter", repeat: true })).toBe(
+      false,
+    );
+    expect(status()).toBe("generated");
+    // A press of its own is
+    await s.user.keyboard("{Enter}");
+    await waitFor(() => expect(status()).not.toBe("generated"));
+  });
+
+  it("no longer needs you once it is stopped with a loop's question open", async () => {
+    const s = await setup();
+    await s.inAlpha(
+      setLoop({
+        status: "waiting",
+        items: [],
+        questions: [{ id: "q", question: "Which?", kind: "blocking" }],
+      } as unknown as LoopState),
+    );
+    await screen.findByTestId("hidden-session-waiting");
+    expect(statusIn(tabOf("Alpha"))).toBe("Needs you");
+    await menuOf(screen.getByRole("button", { name: "Actions for Alpha" }));
+    fireEvent.click(screen.getByTestId("session-stop"));
+    await waitFor(() => expect(s.alpha().loop?.status).toBe("stopped"));
+    expect(statusIn(tabOf("Alpha"))).toBe("Done");
+    expect(screen.queryByTestId("hidden-session-waiting")).toBeNull();
+    // Kept for when the loop is resumed
+    expect(s.alpha().loop?.questions).toHaveLength(1);
+    const menu = await menuOf(
+      screen.getByRole("button", { name: "Actions for Alpha" }),
+    );
+    expect(items(menu)).not.toContain("Stop");
+    expect(items(menu)).not.toContain("Pause");
   });
 
   it("is named on other pages, and stays dismissed until something new waits", async () => {

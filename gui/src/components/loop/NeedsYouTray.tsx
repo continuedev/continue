@@ -9,6 +9,7 @@ import {
 } from "core/util/loopWaiting";
 import type { PlanDecision } from "core/util/planFile";
 import { useContext, useEffect, useState } from "react";
+import { useStore } from "react-redux";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import {
@@ -20,6 +21,9 @@ import {
   startFreshThunk,
 } from "../../redux/thunks/loop";
 import { answerLimitQuestionThunk } from "../../redux/thunks/loopBudget";
+import { withSession } from "../../redux/sessions/scope";
+import type { RootState } from "../../redux/store";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
 import { recordPlanAnswer } from "../../util/planDecisions";
 import {
   LoopQuestionRow,
@@ -80,6 +84,7 @@ export function recommendedForDecision(
  */
 export function NeedsYouTray() {
   const dispatch = useAppDispatch();
+  const store = useStore<RootState>();
   const ideMessenger = useContext(IdeMessengerContext);
   const { mainEditor } = useMainEditor();
   const loop = useAppSelector((s) => s.session.loop);
@@ -130,6 +135,9 @@ export function NeedsYouTray() {
   const defaults = loopDefaults(loop);
 
   const useRecommended = async () => {
+    // Each answer goes to this chat, also when it is left before the last one
+    const sessionId = store.getState().session.id;
+    const isShown = () => store.getState().session.id === sessionId;
     setBulkBusy(true);
     setBulkError(undefined);
     try {
@@ -146,25 +154,33 @@ export function NeedsYouTray() {
         } else {
           const result = w.question.overBudget
             ? await dispatch(
-                answerLimitQuestionThunk({
-                  questionId: w.question.id,
-                  choice: w.recommended!,
-                }),
-              ).unwrap()
+                withSession(sessionId, (d) =>
+                  d(
+                    answerLimitQuestionThunk({
+                      questionId: w.question.id,
+                      choice: w.recommended!,
+                    }),
+                  ).unwrap(),
+                ),
+              )
             : await dispatch(
-                answerLoopQuestion({
-                  questionId: w.question.id,
-                  text: w.recommended!,
-                }),
-              ).unwrap();
+                withSession(sessionId, (d) =>
+                  d(
+                    answerLoopQuestion({
+                      questionId: w.question.id,
+                      text: w.recommended!,
+                    }),
+                  ).unwrap(),
+                ),
+              );
           if (!result.ok) {
-            setBulkError(result.error);
+            if (isShown()) setBulkError(result.error);
             break;
           }
         }
       }
     } catch (e) {
-      setBulkError(e instanceof Error ? e.message : String(e));
+      if (isShown()) setBulkError(e instanceof Error ? e.message : String(e));
     } finally {
       setBulkBusy(false);
     }
@@ -242,8 +258,13 @@ export function NeedsYouTray() {
                 aria-describedby="needs-you-reject-description"
                 onClick={async () => {
                   setRejectError(undefined);
-                  const result = await dispatch(rejectLoopPlan()).unwrap();
-                  setRejectError(result.error);
+                  const sessionId = store.getState().session.id;
+                  const result = await dispatch(
+                    pinToShown((d) => d(rejectLoopPlan()).unwrap()),
+                  );
+                  if (store.getState().session.id === sessionId) {
+                    setRejectError(result.error);
+                  }
                 }}
               >
                 Reject
@@ -254,7 +275,7 @@ export function NeedsYouTray() {
               data-testid="needs-you-accept-plan"
               className={PRIMARY}
               title="Accept this plan and start the loop's next round. Edit the file first if you like; the loop reads it again."
-              onClick={() => void dispatch(acceptLoopPlan())}
+              onClick={() => void dispatch(pinToShown(acceptLoopPlan()))}
             >
               Accept plan
             </button>
