@@ -1,0 +1,434 @@
+import {
+  act,
+  configure,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import type { Session } from "core";
+import { copyOf } from "core/util";
+import { Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { History } from "../../../components/History";
+import Layout from "../../../components/Layout";
+import { MockIdeMessenger } from "../../../context/MockIdeMessenger";
+import { pinChatModel } from "../../../redux/sessions/modelPin";
+import { pauseSession } from "../../../redux/sessions/runControl";
+import { switchSession } from "../../../redux/sessions/runtimesSlice";
+import { selectRuntime, withSession } from "../../../redux/sessions/scope";
+import { setConfigResult } from "../../../redux/slices/configSlice";
+import {
+  enqueueMessage,
+  newSession,
+  setActive,
+  setAllSessionMetadata,
+  setInactive,
+  setToolCallTimer,
+  updateHistoryItemAtIndex,
+} from "../../../redux/slices/sessionSlice";
+import {
+  setDialogMessage,
+  setPolicyExtras,
+  setShowDialog,
+} from "../../../redux/slices/uiSlice";
+import { renderWithProviders } from "../../../util/test/render";
+import { scriptTurns } from "../../../util/test/sessions";
+import { Chat } from "../Chat";
+import StreamErrorDialog from "../StreamError";
+
+/*
+ * Seeing and controlling a session that is not on screen, through the page a
+ * person uses: tabs, History rows, the notice above the input and the dialog of
+ * a failed request.
+ */
+
+configure({ asyncUtilTimeout: 10_000 });
+vi.setConfig({ testTimeout: 30_000 });
+
+const session = (id: string, title: string): Session =>
+  ({
+    sessionId: id,
+    title,
+    workspaceDirectory: "",
+    history: [
+      { message: { id: "u", role: "user", content: "go" }, contextItems: [] },
+      {
+        message: { id: "a", role: "assistant", content: `from ${title}` },
+        contextItems: [],
+      },
+    ],
+  }) as unknown as Session;
+
+const model = (title: string) => ({
+  model: "mock",
+  provider: "mock",
+  title,
+  underlyingProviderName: "mock",
+});
+
+const call = (id: string, status: string) => ({
+  toolCallId: id,
+  toolCall: {
+    id,
+    type: "function",
+    function: { name: "run_terminal_command", arguments: "{}" },
+  },
+  parsedArgs: { command: "echo hi" },
+  status,
+});
+
+/** "Alpha" off screen, "Beta" on screen */
+async function setup() {
+  const ideMessenger = new MockIdeMessenger();
+  ideMessenger.responses["context/getSymbolsForFiles"] = {};
+  ideMessenger.responseHandlers["audit/timer"] = async () => undefined;
+  ideMessenger.responseHandlers["llm/compileChat"] = async (data) => ({
+    compiledChatMessages: data.messages,
+    didPrune: false,
+    contextPercentage: 0.1,
+  });
+  const rendered = await renderWithProviders(
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="/" element={<Chat />} />
+        <Route path="/history" element={<History />} />
+      </Route>
+    </Routes>,
+    { mockIdeMessenger: ideMessenger },
+  );
+  const { store } = rendered;
+  const dispatch = (action: any) =>
+    act(async () => {
+      await store.dispatch(action);
+    });
+  const config = copyOf(store.getState().config.config);
+  config.modelsByRole.chat = [model("Model X"), model("Model Y")];
+  config.selectedModelByRole.chat = model("Model X");
+  config.ui = { ...config.ui, sessionsOnSwitch: "keep" };
+  await dispatch(
+    setConfigResult({ config, configLoadInterrupted: false, errors: [] }),
+  );
+  await dispatch(newSession(session("alpha", "Alpha")));
+  await dispatch(switchSession({ load: session("beta", "Beta") }));
+  const inAlpha = (action: any) =>
+    dispatch(withSession("alpha", (d) => d(action)));
+  const alpha = () => selectRuntime(store.getState(), "alpha")!;
+  const setCalls = (calls: object[]) =>
+    inAlpha(
+      updateHistoryItemAtIndex({
+        index: 1,
+        updates: { toolCallStates: calls },
+      } as any),
+    );
+  const goTo = (path: string) =>
+    act(async () => {
+      ideMessenger.mockMessageToWebview("navigateTo", { path });
+    });
+  const shownId = () => store.getState().session.id;
+  return {
+    ...rendered,
+    ideMessenger,
+    dispatch,
+    inAlpha,
+    alpha,
+    setCalls,
+    goTo,
+    shownId,
+  };
+}
+
+const tabOf = (title: string) => screen.getByText(title).parentElement!;
+const statusIn = (el: HTMLElement) =>
+  within(el).queryByTestId("session-status")?.getAttribute("aria-label") ??
+  within(el).queryByTestId("session-status")?.textContent;
+
+async function menuOf(button: HTMLElement) {
+  await act(async () => button.focus());
+  fireEvent.click(button);
+  return screen.findByRole("menu");
+}
+const items = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole("menuitem")
+    .map((i) => i.textContent);
+
+const queued = (text: string) =>
+  enqueueMessage({
+    editorState: {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+    },
+    modifiers: { useCodebase: false, noContext: true },
+  });
+
+afterEach(async () => {
+  await act(() => new Promise((r) => setTimeout(r, 120)));
+});
+
+describe("tabs", () => {
+  it("show by themselves while two sessions are live, each with its status", async () => {
+    const s = await setup();
+    expect(s.store.getState().config.config.ui?.showSessionTabs).toBeFalsy();
+    await waitFor(() => expect(statusIn(tabOf("Alpha"))).toBe("Done"));
+    await s.inAlpha(setActive());
+    expect(statusIn(tabOf("Alpha"))).toBe("Working");
+    expect(
+      screen.getByRole("button", { name: "Alpha, Working" }),
+    ).toHaveAttribute("tabindex", "0");
+    await s.inAlpha(setInactive());
+    await s.setCalls([call("c", "generated")]);
+    expect(statusIn(tabOf("Alpha"))).toBe("Needs you");
+    expect(statusIn(tabOf("Beta"))).toBe("Done");
+  });
+
+  it("do not show for one session", async () => {
+    const s = await setup();
+    await waitFor(() => tabOf("Alpha"));
+    // Closing the idle chat's tab closes it, and the tabs go
+    fireEvent.click(screen.getByLabelText("Close Alpha"));
+    await waitFor(() => expect(s.alpha()).toBeUndefined());
+    expect(screen.queryByTestId("tab-new-session")).toBeNull();
+  });
+
+  it("the keyboard opens a tab's chat", async () => {
+    const s = await setup();
+    const tab = await screen.findByRole("button", { name: "Alpha, Done" });
+    await act(async () => tab.focus());
+    await s.user.keyboard("{Enter}");
+    await waitFor(() => expect(s.shownId()).toBe("alpha"));
+    expect(selectRuntime(s.store.getState(), "beta")).toBeDefined();
+    expect(s.store.getState().runtimes.parked["beta"]).toBeDefined();
+  });
+
+  it("the menu pauses, resumes and stops the tab's own chat", async () => {
+    const s = await setup();
+    await s.inAlpha(setActive());
+    const button = await screen.findByRole("button", {
+      name: "Actions for Alpha",
+    });
+    let menu = await menuOf(button);
+    expect(items(menu).slice(0, 3)).toEqual(["Open", "Pause", "Stop"]);
+    fireEvent.click(screen.getByTestId("session-pause"));
+    await waitFor(() => expect(statusIn(tabOf("Alpha"))).toBe("Pausing"));
+    expect(s.store.getState().session.run?.pauseRequested).toBeUndefined();
+
+    menu = await menuOf(button);
+    expect(items(menu).slice(0, 3)).toEqual(["Open", "Resume", "Stop"]);
+    fireEvent.click(screen.getByTestId("session-resume"));
+    await waitFor(() => expect(statusIn(tabOf("Alpha"))).toBe("Working"));
+
+    await menuOf(button);
+    const { signal } = s.alpha().streamAborter;
+    fireEvent.click(screen.getByTestId("session-stop"));
+    await waitFor(() => expect(statusIn(tabOf("Alpha"))).toBe("Stopped"));
+    expect(signal.aborted).toBe(true);
+    expect(s.shownId()).toBe("beta");
+    expect(statusIn(tabOf("Beta"))).toBe("Done");
+  });
+
+  it("a closed tab of a working chat does not come back, and the chat goes on", async () => {
+    const s = await setup();
+    await s.inAlpha(setActive());
+    await screen.findByRole("button", { name: "Alpha, Working" });
+    fireEvent.click(screen.getByLabelText("Close Alpha"));
+    await waitFor(() => expect(screen.queryByText("Alpha")).toBeNull());
+    expect(s.alpha().isStreaming).toBe(true);
+    await s.goTo("/history");
+    await s.goTo("/");
+    expect(screen.queryByText("Alpha")).toBeNull();
+  });
+});
+
+describe("History rows", () => {
+  const list = (s: Awaited<ReturnType<typeof setup>>) =>
+    s.dispatch(
+      setAllSessionMetadata([
+        {
+          sessionId: "alpha",
+          title: "Alpha",
+          dateCreated: new Date().toString(),
+          workspaceDirectory: "",
+          status: "done",
+        },
+        {
+          sessionId: "old",
+          title: "Old",
+          dateCreated: new Date().toString(),
+          workspaceDirectory: "",
+          status: "working",
+        },
+      ]),
+    );
+
+  it("show the live status over the saved one, and control the live session", async () => {
+    const s = await setup();
+    await s.inAlpha(setActive());
+    await s.goTo("/history");
+    await list(s);
+    const row = await screen.findByRole("row", { name: "Alpha, Working" });
+    expect(row).toHaveTextContent("Working");
+    // Saved as working, and not alive here: nobody can vouch for it
+    const old = screen.getByRole("row", { name: "Old, Was working" });
+    expect(within(old).queryByTestId("session-controls")).toBeNull();
+
+    const menu = await menuOf(
+      within(row).getByRole("button", { name: "Control Alpha" }),
+    );
+    expect(items(menu)).toEqual(["Open", "Pause", "Stop"]);
+    fireEvent.click(screen.getByTestId("session-pause"));
+    await waitFor(() => expect(row).toHaveTextContent("Pausing"));
+    // The menu's click did not open the row
+    expect(s.shownId()).toBe("beta");
+
+    await menuOf(within(row).getByRole("button", { name: "Control Alpha" }));
+    fireEvent.click(screen.getByTestId("session-open"));
+    await waitFor(() => expect(s.shownId()).toBe("alpha"));
+    expect(await screen.findByTestId("paused-notice")).toBeInTheDocument();
+  });
+});
+
+describe("a session that waits off screen", () => {
+  it("is named above the input, and Open shows it with the call in view", async () => {
+    const s = await setup();
+    await s.setCalls([call("c", "generated")]);
+    const notice = await screen.findByTestId("hidden-session-waiting");
+    expect(notice).toHaveTextContent("“Alpha” is waiting for your approval.");
+    expect(notice).not.toHaveTextContent("echo");
+    expect(screen.queryByTestId("accept-tool-call-button-c")).toBeNull();
+    fireEvent.click(screen.getByTestId("hidden-session-open"));
+    await waitFor(() => expect(s.shownId()).toBe("alpha"));
+    const accept = await screen.findByTestId("accept-tool-call-button-c");
+    await waitFor(() => expect(document.activeElement).toBe(accept));
+    expect(screen.queryByTestId("hidden-session-waiting")).toBeNull();
+  });
+
+  it("is named on other pages, and stays dismissed until something new waits", async () => {
+    const s = await setup();
+    await s.goTo("/history");
+    await s.setCalls([call("d1", "generated")]);
+    await screen.findByTestId("hidden-session-waiting");
+    fireEvent.click(screen.getByTestId("hidden-session-waiting-dismiss"));
+    expect(screen.queryByTestId("hidden-session-waiting")).toBeNull();
+    await s.goTo("/");
+    expect(screen.queryByTestId("hidden-session-waiting")).toBeNull();
+    await s.setCalls([call("d1", "done"), call("d2", "generated")]);
+    await screen.findByTestId("hidden-session-waiting");
+  });
+
+  it("the editor's Show opens it", async () => {
+    const s = await setup();
+    await s.setCalls([call("e", "generated")]);
+    await s.goTo("/history");
+    await act(async () => {
+      s.ideMessenger.mockMessageToWebview("focusWaitingPrompt", {
+        sessionId: "alpha",
+        kind: "approval",
+      });
+    });
+    await waitFor(() => expect(s.shownId()).toBe("alpha"));
+    const accept = await screen.findByTestId("accept-tool-call-button-e");
+    await waitFor(() => expect(document.activeElement).toBe(accept));
+  });
+});
+
+describe("on another page than the chat", () => {
+  it("a parked session's queue is sent; the shown one's waits for the chat", async () => {
+    const s = await setup();
+    const [one, two] = scriptTurns(s.ideMessenger, [
+      { prompt: "for alpha", reply: "reply-one" },
+      { prompt: "for beta", reply: "reply-two" },
+    ]);
+    await s.goTo("/history");
+    const { requestQueuedMessagesSend } =
+      await import("../../../redux/slices/sessionSlice");
+    await s.dispatch(queued("for beta"));
+    await s.dispatch(requestQueuedMessagesSend());
+    await s.inAlpha(queued("for alpha"));
+    await s.inAlpha(requestQueuedMessagesSend());
+    await waitFor(() => expect(one.started()).toBe(true));
+    await act(async () => one.release());
+    await waitFor(() =>
+      expect(s.alpha().history.at(-1)?.message.content).toBe("reply-one"),
+    );
+    // As before there could be more than one session
+    expect(two.started()).toBe(false);
+    await s.goTo("/");
+    await waitFor(() => expect(two.started()).toBe(true));
+    await act(async () => two.release());
+    await waitFor(() =>
+      expect(s.store.getState().session.isStreaming).toBe(false),
+    );
+  });
+
+  it("a parked session's decision timer ends there, and not while it is paused", async () => {
+    const s = await setup();
+    await s.goTo("/history");
+    await s.dispatch(setPolicyExtras({ timer: { cautious: 30 } }));
+    await s.setCalls([call("t", "generated")]);
+    const status = () => s.alpha().history[1].toolCallStates![0].status;
+    await s.inAlpha(pauseSession());
+    await s.inAlpha(
+      setToolCallTimer({
+        toolCallId: "t",
+        timer: { startedAt: Date.now(), seconds: 0.3, proposed: "refuse" },
+      }),
+    );
+    await act(() => new Promise((r) => setTimeout(r, 700)));
+    expect(status()).toBe("generated");
+    // Resume gives it back the time it had left, and then it ends
+    const { clearPause } = await import("../../../redux/sessions/runControl");
+    await s.inAlpha(clearPause());
+    expect(status()).toBe("generated");
+    await waitFor(() => expect(status()).toBe("errored"));
+  });
+});
+
+describe("the dialog of a request that failed off screen", () => {
+  async function failed(message: string) {
+    const s = await setup();
+    await s.inAlpha(pinChatModel({ title: "Model Y" }));
+    await s.dispatch(
+      setDialogMessage(
+        <StreamErrorDialog error={new Error(message)} sessionId="alpha" />,
+      ),
+    );
+    await s.dispatch(setShowDialog(true));
+    return s;
+  }
+
+  it("names that chat and its model, and Change model is for that chat", async () => {
+    const s = await failed(
+      "The connection closed before the response arrived (tried 1 times). (Request timed out.)",
+    );
+    expect(await screen.findByTestId("stream-error-session")).toHaveTextContent(
+      "“Alpha”",
+    );
+    expect(screen.getByTestId("transient-failure")).not.toHaveTextContent(
+      "Model X",
+    );
+    let shownWhenOpened: string | undefined;
+    const opened = () => (shownWhenOpened = s.shownId());
+    window.addEventListener("continuous:openModelSelect", opened);
+    fireEvent.click(screen.getByText("Change model"));
+    await waitFor(() => expect(shownWhenOpened).toBe("alpha"));
+    window.removeEventListener("continuous:openModelSelect", opened);
+    expect(s.store.getState().runtimes.parked["beta"]).toBeDefined();
+  });
+
+  it("New session replaces the chat that failed, not the one on screen", async () => {
+    const s = await failed(
+      "ValidationException: The model returned the following errors: prompt is too long: 250000 tokens > 200000 maximum",
+    );
+    const overflow = await screen.findByTestId("context-overflow");
+    expect(overflow).toHaveTextContent("too long for Model Y");
+    fireEvent.click(within(overflow).getByText("New session"));
+    await waitFor(() => {
+      expect(["alpha", "beta"]).not.toContain(s.shownId());
+    });
+    expect(s.store.getState().session.history).toHaveLength(0);
+    // It goes on with the model of the chat it takes the place of
+    expect(s.store.getState().session.modelTitle).toBe("Model Y");
+    expect(s.store.getState().runtimes.parked["beta"]).toBeDefined();
+  });
+});

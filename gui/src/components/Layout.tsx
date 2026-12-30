@@ -11,6 +11,7 @@ import { IdeMessengerContext } from "../context/IdeMessenger";
 import { LocalStorageProvider } from "../context/LocalStorage";
 import { useCopyKeyFallback } from "../hooks/useCopyKeyFallback";
 import { PaletteCommandListeners } from "../hooks/usePaletteCommandListeners";
+import { RuntimeDrivers } from "../hooks/useRuntimeDrivers";
 import { useWebviewListener } from "../hooks/useWebviewListener";
 import { useAppDispatch, useAppSelector } from "../redux/hooks";
 import { setCodeToEdit } from "../redux/slices/editState";
@@ -27,6 +28,7 @@ import TextDialog from "./dialogs";
 import { InterruptConfirm } from "./InterruptConfirm";
 import { McpElicitationWaiting } from "./McpElicitation/McpElicitationWaiting";
 import { useMainEditor } from "./mainInput/TipTapEditor";
+import { HiddenSessionsNotice } from "./sessions/HiddenSessionsNotice";
 import {
   isNewUserOnboarding,
   OnboardingCard,
@@ -256,6 +258,10 @@ const Layout = () => {
             {!isHome && <InterruptConfirm floating />}
             {/* A server's question waits in the chat: say so on every other page */}
             {!isHome && <McpElicitationWaiting />}
+            {/* The chat page does both of these itself. Here: a chat that is not
+                on screen waits for the person, and such chats go on */}
+            {!isHome && <HiddenSessionsNotice />}
+            {!isHome && <RuntimeDrivers parkedOnly />}
           </div>
           <div style={{ fontSize: fontSize(-4) }} id="tooltip-portal-div" />
         </LayoutTopDiv>

@@ -12,7 +12,7 @@ const EDIT_TOOLS = new Set<string>([
   BuiltInToolNames.CreateNewFile,
 ]);
 
-function actionOf(toolName: string): AttentionAction {
+export function actionOf(toolName: string): AttentionAction {
   if (toolName === BuiltInToolNames.RunTerminalCommand) return "command";
   return EDIT_TOOLS.has(toolName) ? "edit" : "tool";
 }
@@ -22,10 +22,12 @@ export interface WaitingInput {
   /** While a reply streams, a generated call is being checked, not waiting. */
   isStreaming: boolean;
   pending: readonly ToolCallState[];
-  /** MCP servers' forms on screen or queued behind it. */
-  questionIds: readonly string[];
   /** A plan's undecided questions, outside a loop. */
   planCallId?: string;
+  /** Another plan of a session that is not on screen: nobody sees its card. */
+  hiddenPlanCallId?: string;
+  /** The session's title, when it is not the one on screen. */
+  title?: string;
   loop?: LoopState;
 }
 
@@ -52,6 +54,7 @@ export function waitingItems(input: WaitingInput): AttentionEvent[] {
     sessionId,
     id,
     ...(action ? { action } : {}),
+    ...(input.title !== undefined ? { title: input.title } : {}),
   });
 
   const approvals = input.isStreaming
@@ -65,8 +68,10 @@ export function waitingItems(input: WaitingInput): AttentionEvent[] {
   const loopId = loopWait(input.loop);
   return [
     ...approvals,
-    ...input.questionIds.map((id) => waiting("question", id)),
     ...(input.planCallId ? [waiting("question", input.planCallId)] : []),
+    ...(input.hiddenPlanCallId
+      ? [waiting("plan", input.hiddenPlanCallId)]
+      : []),
     ...(loopId ? [waiting("loop-waiting", loopId)] : []),
   ];
 }

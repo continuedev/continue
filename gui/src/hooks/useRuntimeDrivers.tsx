@@ -94,12 +94,21 @@ function RuntimeDriver(props: {
  * A driver is keyed by its session, so it keeps its state when the session
  * goes from shown to parked and back, and is dropped when the session closes.
  *
- * Mount it once, where the shown session's screen is. `onNoModel` is told when
- * a queued message of the shown session found no model to send to.
+ * Mounted once at a time: by the chat page for every live session, and by the
+ * layout for the `parkedOnly` ones on every other page. There the session that
+ * the chat would show waits for the chat page, as it always did. `onNoModel` is
+ * told when a queued message of the shown session found no model to send to.
  */
-export function RuntimeDrivers({ onNoModel }: { onNoModel?: () => void }) {
-  const ids = useAppSelector(selectLiveRuntimeIds, shallowEqual);
+export function RuntimeDrivers({
+  onNoModel,
+  parkedOnly = false,
+}: {
+  onNoModel?: () => void;
+  parkedOnly?: boolean;
+}) {
+  const live = useAppSelector(selectLiveRuntimeIds, shallowEqual);
   const shownId = useAppSelector((state) => state.session.id);
+  const ids = parkedOnly ? live.filter((id) => id !== shownId) : live;
   return (
     <>
       {ids.map((id) => (

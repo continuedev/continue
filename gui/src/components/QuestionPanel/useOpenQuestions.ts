@@ -17,6 +17,8 @@ import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppSelector } from "../../redux/hooks";
 import { selectEffectiveLevels } from "../../redux/selectors/selectAutoApproval";
 import { selectPlanCallToDecide } from "../../redux/selectors/selectPlanDecisions";
+import { selectScopedRoot } from "../../redux/sessions/scope";
+import type { RootState } from "../../redux/store";
 
 export interface OpenQuestions {
   /** Questions the loop's items hold that nobody answered yet */
@@ -39,12 +41,15 @@ export interface OpenQuestions {
  * Everything waiting on the person as a question: the loop items' open
  * questions and the plan's undecided decisions. The plan file is the source of
  * truth for which decisions are answered. Shared by the Questions panel and
- * the loop's Needs you tray, so both read the same set.
+ * the loop's Needs you tray, so both read the same set. Of the session on
+ * screen, or of the live one named.
  */
-export function useOpenQuestions(): OpenQuestions {
-  const loop = useAppSelector((s) => s.session.loop);
-  const taskPlan = useAppSelector((s) => s.session.taskPlan);
-  const planCall = useAppSelector(selectPlanCallToDecide);
+export function useOpenQuestions(sessionId?: string): OpenQuestions {
+  const of = (s: RootState) =>
+    sessionId === undefined ? s : selectScopedRoot(s, sessionId);
+  const loop = useAppSelector((s) => of(s).session.loop);
+  const taskPlan = useAppSelector((s) => of(s).session.taskPlan);
+  const planCall = useAppSelector((s) => selectPlanCallToDecide(of(s)));
   const ideMessenger = useContext(IdeMessengerContext);
   const [fileDecisions, setFileDecisions] = useState<PlanDecision[]>();
 
@@ -56,7 +61,7 @@ export function useOpenQuestions(): OpenQuestions {
       ? planCall.output[0].uri.value
       : undefined;
   const callId = planCall?.toolCallId;
-  const level = useAppSelector((s) => selectEffectiveLevels(s).questions);
+  const level = useAppSelector((s) => selectEffectiveLevels(of(s)).questions);
   const neverAsk = questionsNeverAsk(level);
 
   useEffect(() => {
