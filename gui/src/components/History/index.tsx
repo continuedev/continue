@@ -41,6 +41,7 @@ import {
   groupHistoryByWorkspace,
 } from "../../util/sessionWorkspace";
 import ConfirmationDialog from "../dialogs/ConfirmationDialog";
+import { useStopBeforeArchive } from "../sessions/useStopBeforeArchive";
 import { Button } from "../ui";
 import { HistoryTableRow } from "./HistoryTableRow";
 import { TrashSection } from "./TrashSection";
@@ -322,9 +323,16 @@ export function History() {
     void refreshTrash();
   };
 
+  const stopBeforeArchive = useStopBeforeArchive();
   // Archive and Restore: core may refuse, and then the row stays where it
   // was and the line below the search box says why
-  const archiveOrRestore = async (
+  const archiveOrRestore = (session: BaseSessionMetadata, archive: boolean) => {
+    if (!archive) return void setArchived(session, false);
+    stopBeforeArchive(session.sessionId, session.title, () =>
+      setArchived(session, true),
+    );
+  };
+  const setArchived = async (
     session: BaseSessionMetadata,
     archive: boolean,
   ): Promise<void> => {

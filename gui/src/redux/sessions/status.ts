@@ -121,7 +121,9 @@ export function waitOf(
   if (rt.loop?.status === "waiting") {
     return { kind: "loop", id: rt.loop.waitingSince ?? "" };
   }
-  return rt.compactionHold ? { kind: "hold", id: "" } : undefined;
+  return rt.compactionHold
+    ? { kind: "hold", id: rt.compactionHold.id }
+    : undefined;
 }
 
 /**

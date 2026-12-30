@@ -214,6 +214,7 @@ describe("the prepared notice", () => {
 
 describe("the forced-path hold", () => {
   const held = {
+    id: "h1",
     planId: "cp-0-20-x",
     rereadTokens: 390_000,
     editorState: {
@@ -358,6 +359,7 @@ describe("the estimate behind both notices", () => {
     await act(async () => {
       t.store.dispatch(
         setCompactionHold({
+          id: "h1",
           planId: "cp-0-20-x",
           rereadTokens: 390_000,
           editorState: { type: "doc", content: [] },
@@ -376,6 +378,7 @@ describe("the estimate behind both notices", () => {
     await act(async () => {
       t.store.dispatch(
         setCompactionHold({
+          id: "h1",
           planId: "cp-0-20-x",
           rereadTokens: 390_000,
           editorState: { type: "doc", content: [] },

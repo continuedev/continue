@@ -15,7 +15,10 @@ import Layout from "../../../components/Layout";
 import { MockIdeMessenger } from "../../../context/MockIdeMessenger";
 import { pinChatModel } from "../../../redux/sessions/modelPin";
 import { pauseSession } from "../../../redux/sessions/runControl";
-import { switchSession } from "../../../redux/sessions/runtimesSlice";
+import {
+  closeRuntime,
+  switchSession,
+} from "../../../redux/sessions/runtimesSlice";
 import { selectRuntime, withSession } from "../../../redux/sessions/scope";
 import { slotWaitOver, waitForSlot } from "../../../redux/sessions/slots";
 import { setConfigResult } from "../../../redux/slices/configSlice";
@@ -24,6 +27,7 @@ import {
   newSession,
   setActive,
   setAllSessionMetadata,
+  setCompactionHold,
   setInactive,
   setLoop,
   setToolCallTimer,
@@ -164,6 +168,17 @@ const queued = (text: string) =>
     modifiers: { useCodebase: false, noContext: true },
   });
 
+/** The ids core was asked to archive */
+function noteArchived(ideMessenger: MockIdeMessenger): string[] {
+  const ids: string[] = [];
+  const answer = ideMessenger.responseHandlers["history/archive"]!;
+  ideMessenger.responseHandlers["history/archive"] = async (data) => {
+    ids.push(data.id);
+    return answer(data);
+  };
+  return ids;
+}
+
 afterEach(async () => {
   await act(() => new Promise((r) => setTimeout(r, 120)));
 });
@@ -260,6 +275,38 @@ describe("tabs", () => {
     await s.goTo("/");
     expect(screen.queryByText("Alpha")).toBeNull();
   });
+
+  it("Archive on a chat that works asks, then stops it", async () => {
+    const s = await setup();
+    const archived = noteArchived(s.ideMessenger);
+    await s.inAlpha(setActive());
+    fireEvent.click(await screen.findByLabelText("Archive Alpha"));
+    fireEvent.click(await screen.findByText("Cancel"));
+    expect(archived).toEqual([]);
+    expect(s.alpha().isStreaming).toBe(true);
+    expect(tabOf("Alpha")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Archive Alpha"));
+    fireEvent.click(await screen.findByText("Stop and archive"));
+    await waitFor(() => expect(archived).toEqual(["alpha"]));
+    await waitFor(() => expect(screen.queryByText("Alpha")).toBeNull());
+    expect(s.alpha()?.isStreaming ?? false).toBe(false);
+  });
+
+  it("Archive on the open chat stops it whatever the setting is, after the question", async () => {
+    const s = await setup();
+    const archived = noteArchived(s.ideMessenger);
+    await s.dispatch(setActive());
+    fireEvent.click(await screen.findByLabelText("Archive Beta"));
+    expect(
+      await screen.findByTestId("interrupt-confirm-yes"),
+    ).toHaveTextContent("Stop and switch");
+    expect(archived).toEqual([]);
+    fireEvent.click(screen.getByTestId("interrupt-confirm-yes"));
+    await waitFor(() => expect(archived).toEqual(["beta"]));
+    await waitFor(() => expect(s.shownId()).toBe("alpha"));
+    expect(s.store.getState().runtimes.parked["beta"]).toBeUndefined();
+  });
 });
 
 describe("History rows", () => {
@@ -307,6 +354,30 @@ describe("History rows", () => {
     fireEvent.click(screen.getByTestId("session-open"));
     await waitFor(() => expect(s.shownId()).toBe("alpha"));
     expect(await screen.findByTestId("paused-notice")).toBeInTheDocument();
+  });
+
+  it("Archive on a chat that works off screen asks, then stops it", async () => {
+    const s = await setup();
+    const archived = noteArchived(s.ideMessenger);
+    await s.inAlpha(setActive());
+    await s.goTo("/history");
+    await list(s);
+    await screen.findByRole("row", { name: "Alpha, Working" });
+    const archive = (title: RegExp) =>
+      fireEvent.click(
+        within(screen.getByRole("row", { name: title })).getByTestId(
+          /^history-row-archive-/,
+        ),
+      );
+    // One that is not open here is archived at once
+    archive(/^Old/);
+    await waitFor(() => expect(archived).toEqual(["old"]));
+    archive(/^Alpha/);
+    const confirm = await screen.findByText("Stop and archive");
+    expect(archived).toEqual(["old"]);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(archived).toEqual(["old", "alpha"]));
+    expect(s.alpha().isStreaming).toBe(false);
   });
 });
 
@@ -386,6 +457,29 @@ describe("a session that waits off screen", () => {
     await s.goTo("/");
     expect(screen.queryByTestId("hidden-session-waiting")).toBeNull();
     await s.setCalls([call("d1", "done"), call("d2", "generated")]);
+    await screen.findByTestId("hidden-session-waiting");
+  });
+
+  it("a second held message is named after the first one was dismissed", async () => {
+    const s = await setup();
+    const hold = (id: string) =>
+      s.inAlpha(
+        setCompactionHold({
+          id,
+          planId: "same-plan",
+          rereadTokens: 1,
+          editorState: { type: "doc", content: [] },
+          modifiers: { useCodebase: false, noContext: true },
+        }),
+      );
+    await hold("first");
+    expect(
+      await screen.findByTestId("hidden-session-waiting"),
+    ).toHaveTextContent("holds a message");
+    fireEvent.click(screen.getByTestId("hidden-session-waiting-dismiss"));
+    expect(screen.queryByTestId("hidden-session-waiting")).toBeNull();
+    await s.inAlpha(setCompactionHold(undefined));
+    await hold("second");
     await screen.findByTestId("hidden-session-waiting");
   });
 
@@ -503,5 +597,46 @@ describe("the dialog of a request that failed off screen", () => {
     // It goes on with the model of the chat it takes the place of
     expect(s.store.getState().session.modelTitle).toBe("Model Y");
     expect(s.store.getState().runtimes.parked["beta"]).toBeDefined();
+  });
+
+  describe("when that chat was closed since, as the default does", () => {
+    async function closed(message: string) {
+      const s = await failed(message);
+      const config = copyOf(s.store.getState().config.config);
+      config.ui = { ...config.ui, sessionsOnSwitch: undefined };
+      await s.dispatch(
+        setConfigResult({ config, configLoadInterrupted: false, errors: [] }),
+      );
+      await s.dispatch(closeRuntime("alpha", "test"));
+      // Still on disk, where opening it would find it
+      s.ideMessenger.responses["history/load"] = session("alpha", "Alpha");
+      return s;
+    }
+
+    it("Change model is for the chat on screen", async () => {
+      const s = await closed(
+        "The connection closed before the response arrived (tried 1 times). (Request timed out.)",
+      );
+      const opened = vi.fn();
+      window.addEventListener("continuous:openModelSelect", opened);
+      fireEvent.click(await screen.findByText("Change model"));
+      await waitFor(() => expect(opened).toHaveBeenCalled());
+      window.removeEventListener("continuous:openModelSelect", opened);
+      expect(s.shownId()).toBe("beta");
+    });
+
+    it("New session replaces the chat on screen", async () => {
+      const s = await closed(
+        "ValidationException: The model returned the following errors: prompt is too long: 250000 tokens > 200000 maximum",
+      );
+      const shown: string[] = [];
+      const stop = s.store.subscribe(() => shown.push(s.shownId()));
+      const overflow = await screen.findByTestId("context-overflow");
+      fireEvent.click(within(overflow).getByText("New session"));
+      await waitFor(() => expect(s.shownId()).not.toBe("beta"));
+      stop();
+      expect(shown).not.toContain("alpha");
+      expect(s.store.getState().session.history).toHaveLength(0);
+    });
   });
 });

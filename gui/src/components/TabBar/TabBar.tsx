@@ -32,6 +32,7 @@ import {
   type Tab as TabRecord,
 } from "../../redux/slices/tabsSlice";
 import { AppDispatch, RootState } from "../../redux/store";
+import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
 import {
   archiveSession,
   renameSession,
@@ -43,6 +44,7 @@ import {
   SessionStatusBadge,
   useSessionStatus,
 } from "../sessions/SessionStatusBadge";
+import { useStopBeforeArchive } from "../sessions/useStopBeforeArchive";
 import { TabActionsMenu } from "./TabActionsMenu";
 
 // Haven't set up theme colors for tabs yet
@@ -305,6 +307,7 @@ export const TabBar = React.forwardRef<HTMLDivElement, Props>((props, ref) => {
     : tabs;
   // Why the last Archive did not happen (the tab stays open)
   const [archiveNotice, setArchiveNotice] = useState<string | undefined>();
+  const stopBeforeArchive = useStopBeforeArchive();
 
   // Simple UUID generator for our needs
   const generateId = useCallback(() => {
@@ -432,14 +435,24 @@ export const TabBar = React.forwardRef<HTMLDivElement, Props>((props, ref) => {
   };
 
   // Archive: hide the tab's session from the history list (kept on disk,
-  // Restore in History brings it back), then close the tab
+  // Restore in History brings it back), then close the tab. One that works is
+  // stopped first, whatever the setting for switching is: archived, it would go
+  // on where nobody looks
   const handleTabArchive = async (id: string) => {
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return;
-    const leave = tab.isActive
-      ? await dispatch(decideLeave("switchTab"))
-      : "stop";
-    if (leave === "stay") return;
+    if (tab.isActive) {
+      if (await dispatch(confirmSessionSwitch("switchTab")).unwrap()) {
+        await archiveTab(tab);
+      }
+    } else if (tab.sessionId) {
+      stopBeforeArchive(tab.sessionId, tab.title, () => archiveTab(tab));
+    } else {
+      await archiveTab(tab);
+    }
+  };
+
+  const archiveTab = async (tab: TabRecord) => {
     setArchiveNotice(undefined);
     const sessionId = tab.isActive ? currentSessionId : tab.sessionId;
     if (tab.isActive && hasHistory) {
@@ -457,7 +470,7 @@ export const TabBar = React.forwardRef<HTMLDivElement, Props>((props, ref) => {
         return;
       }
     }
-    await handleTabClose(id, leave);
+    await handleTabClose(tab.id, "stop");
   };
 
   // Rename: double-click the title or choose Rename in the tab's menu. Enter

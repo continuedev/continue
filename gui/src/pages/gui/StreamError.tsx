@@ -161,8 +161,12 @@ const StreamErrorDialog = ({ error, detail, sessionId }: StreamErrorProps) => {
       : undefined,
   );
   const showSession = useShowSession();
-  /** Before an action of the chat page: the chat that failed takes the screen */
-  const showFailed = async () => !isHidden || showSession(sessionId!);
+  /** The chat that failed is still open here, but not on screen */
+  const isParked = () =>
+    isHidden && !!selectRuntime(store.getState(), sessionId!);
+  // Before an action of the chat page: the chat that failed takes the screen.
+  // One that was closed does not: the action is for the chat on screen
+  const showFailed = async () => !isParked() || showSession(sessionId!);
   const { refreshProfiles } = useAuth();
   const { mainEditor } = useMainEditor();
 
@@ -454,7 +458,8 @@ const StreamErrorDialog = ({ error, detail, sessionId }: StreamErrorProps) => {
             className="flex items-center"
             onClick={async () => {
               closeDialog();
-              // In place of the chat that failed, with its mode and model
+              // In place of the chat that failed, if it is still open, with
+              // its mode and model
               if (!(await showFailed())) return;
               await dispatch(
                 switchTo({
@@ -520,7 +525,7 @@ const StreamErrorDialog = ({ error, detail, sessionId }: StreamErrorProps) => {
             className="flex items-center"
             onClick={async () => {
               closeDialog();
-              const wasHidden = isHidden;
+              const wasHidden = isParked();
               if (!(await showFailed())) return;
               // The picker in the input toolbar, after the dialog has gone, and
               // after a chat that was not on screen has rendered and has the focus
