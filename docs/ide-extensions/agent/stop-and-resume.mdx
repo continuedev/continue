@@ -105,18 +105,20 @@ Reloading or closing the window ends the work of every chat in it, and so does a
 - **Open** shows the chat and starts nothing.
 - **Dismiss** removes the list for good. The chats stay in History.
 
-| The chat was                         | What Resume does                                                                                                                                              |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Working, queued or paused            | Asks the model to go on from what it wrote. Tools that ran are not run again. A tool that was cut off has no known result.                                    |
-| Waiting for your approval            | Brings the chat back with the same call waiting for you. Its [countdown](/ide-extensions/agent/permissions-page#decision-timer), if it has one, starts again. |
-| Running a loop                       | There is only **Open**. The loop is stopped or waits for you, and goes on from the chat.                                                                      |
-| Showing a plan                       | There is only **Open**. The plan is still there to look at.                                                                                                   |
-| Holding a message about compaction   | There is only **Open**. The message was not sent and is not kept.                                                                                             |
-| Holding queued messages, and no turn | There is only **Open**. The messages are held in the chat, as they are in any chat you open again.                                                            |
+| The chat was                         | What Resume does                                                                                                                                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Working, queued or paused            | Asks the model to go on from what it wrote. Tools that ran are not run again. A tool that was cut off has no known result. Messages you had queued stay held until you send them from the chat. |
+| Waiting for your approval            | Brings the chat back with the same call waiting for you. Its [countdown](/ide-extensions/agent/permissions-page#decision-timer), if it has one, starts again.                                   |
+| Running a loop                       | There is only **Open**. The loop does not run now, or still waits for you, and goes on from the chat.                                                                                           |
+| Showing a plan                       | There is only **Open**. The plan is still there to look at.                                                                                                                                     |
+| Holding a message about compaction   | There is only **Open**. The message was not sent and is not kept.                                                                                                                               |
+| Holding queued messages, and no turn | There is only **Open**. The messages are held in the chat, as they are in any chat you open again.                                                                                              |
 
 With **Show Session Tabs** on, these chats have their tabs back too.
 
-A chat that is open in another window or terminal agent is not listed, because one chat runs in one place at a time. If it is opened elsewhere while it is in the list, **Resume** says so and does nothing. A chat that was deleted, archived or finished meanwhile is not listed either, nor one that belongs to another folder. What you do not deal with is listed again after the next reload, for 14 days.
+A chat that is open in another window or terminal agent is not listed, because one chat runs in one place at a time. If it is opened elsewhere while it is in the list, it stays there, and **Resume** says so and does nothing. A chat that was deleted, archived or finished meanwhile is not listed either, nor one that belongs to another folder. What you do not deal with is listed again after the next reload, for 14 days.
+
+With **Save chats as an append-only log** off (`ui.sessionLogStorage`), a turn is not saved while it runs. **Resume** then says that the last turn was not saved, and only **Open** is left: the chat holds what came before that turn. A new chat whose first reply had not ended may not be saved at all, and is then not listed.
 
 ## Edit an earlier message
 

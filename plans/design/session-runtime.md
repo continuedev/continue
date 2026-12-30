@@ -47,6 +47,10 @@ Updated 2026-12-30. Pull requests 0 to 9, 11 and most of 12 are on main (release
   - **A call that waited for approval was not cancelled.** It is saved as waiting, and a load leaves it so. Resume therefore brings it back to be approved, and asks the model for nothing. When the page ended before that save, the call is loaded as cancelled and Resume asks the model, which is told so.
   - **The countdown of such a call is dropped when the session is read** (`getSession`). It had run out while the window was closed, and one that lets the call run would have run it as soon as the chat was opened.
   - A loop, a plan, a held message and queued messages without a turn offer Open alone.
+  - **Open elsewhere means held open, not read.** `history/load` no longer marks a session as open: a starting window reads the session id every window shares before it knows the folder, and that alone made the chat look open for two hours. `history/lookup` and the correction of a leftover status also ignore what a process merely read when it has an open set of its own.
+  - **An entry the person dealt with stays dealt with in every window.** Two windows on one workspace can both remember it, so resuming, opening or dismissing it leaves `continuous.backgroundChatDealt.v1:<id>` with the entry's `since`, for as long as a record could name it. Newer work in the same chat has a later `since` and is named again.
+  - **An entry is not removed from another page's record because core does not list the chat:** it can be a first turn that is not saved yet, in a window that runs it.
+  - **With the session log off** a turn is not saved while it runs. Resume finds no turn that was cut off in the file, says so, and leaves Open. Saving the chat once when it is parked was not done: Resume would go on from that old point and could run tools again that ran after it.
   - A reload, a crash and a closed window are not told apart: each is a page that left a record.
   - An entry is dropped 14 days after the chat last changed what it was doing.
 
