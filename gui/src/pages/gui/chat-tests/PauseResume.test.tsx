@@ -434,6 +434,35 @@ describe("Pause and Resume", () => {
     expect(runtime(s).isStreaming).toBe(false);
   });
 
+  it("Resume while a call still waits for approval does not send the queue, which would cancel the call", async () => {
+    const s = setup();
+    s.ideMessenger.chatResponse = READ_FILE_CALL;
+    send(s, "read it");
+    await waitFor(() => expect(toolStatus(s)).toBe("generated"));
+    await waitFor(() => expect(runtime(s).isStreaming).toBe(false));
+    queue(s, "later");
+    await pause(s);
+    await resume(s);
+    expect(isPaused(runtime(s))).toBe(false);
+    expect(toolStatus(s)).toBe("generated");
+    expect(runtime(s).isQueueSendRequested).toBe(false);
+  });
+
+  it("Resume after the person's own message was answered under the pause sends nothing more", async () => {
+    const s = await pausedAfterTools();
+    s.ideMessenger.chatResponse = DONE;
+    send(s, "something else");
+    await waitFor(() => expect(s.streamChat).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(runtime(s).isStreaming).toBe(false));
+    expect(isPaused(runtime(s))).toBe(true);
+
+    await resume(s);
+    await settle();
+    expect(isPaused(runtime(s))).toBe(false);
+    expect(runtime(s).isStreaming).toBe(false);
+    expect(s.streamChat).toHaveBeenCalledTimes(2);
+  });
+
   it("Resume with nothing paused is a no-op", async () => {
     const s = setup();
     s.ideMessenger.chatResponse = DONE;

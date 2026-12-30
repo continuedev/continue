@@ -38,6 +38,7 @@ describe("action types spelled out as strings", () => {
         actions.clearDanglingMessages.type,
         actions.newSession.type,
         actions.requestQueuedMessagesSend.type,
+        actions.submitEditorAndInitAtIndex.type,
       ].sort(),
     );
     expect([...WINDOW_ACTION_TYPES].sort()).toEqual(

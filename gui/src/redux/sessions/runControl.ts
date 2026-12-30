@@ -118,6 +118,7 @@ const setInactiveCase = slice("setInactive");
 const clearDanglingCase = slice("clearDanglingMessages");
 const newSessionCase = slice("newSession");
 const requestQueueSendCase = slice("requestQueuedMessagesSend");
+const submitCase = slice("submitEditorAndInitAtIndex");
 
 /** The slice's action types this module spells out, for the test that checks them */
 export const SPELLED_SESSION_ACTION_TYPES = [
@@ -125,6 +126,7 @@ export const SPELLED_SESSION_ACTION_TYPES = [
   clearDanglingCase.type,
   newSessionCase.type,
   requestQueueSendCase.type,
+  submitCase.type,
 ];
 
 registerRuntimeCase(requestPause, (state, { payload }) => {
@@ -162,6 +164,12 @@ registerRuntimeCase(clearDanglingCase, (state, action) => {
 // A replaced conversation starts without a pause
 registerRuntimeCase(newSessionCase, (state) => {
   dropPause(state);
+});
+
+// The person's own message under the pause carries what was held. Its turn sets
+// how to resume again if it stops at a boundary; if it ends, nothing is left.
+registerRuntimeCase(submitCase, (state) => {
+  if (state.run) delete state.run.resumeAs;
 });
 
 /**
@@ -251,8 +259,14 @@ export const resumeSession = createAsyncThunk<void, void, ThunkApiType>(
           await dispatch(streamNormalInput({ depth: 0 })).unwrap();
         }),
       ).unwrap();
-    } else if (!getState().session.isQueuePaused) {
-      // The turn was complete: what was held back goes now
+    } else if (
+      !getState().session.isQueuePaused &&
+      !findAllCurToolCalls(session.history).some(
+        (tc) => tc.status === "generated",
+      )
+    ) {
+      // The turn was complete: what was held back goes now. A call waiting for
+      // approval is not an end, and a message sent then would cancel it.
       dispatch(requestQueuedMessagesSend());
     }
   },
