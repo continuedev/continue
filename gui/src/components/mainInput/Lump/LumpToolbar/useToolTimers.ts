@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useStore } from "react-redux";
+import { isPaused, timerClock } from "../../../../redux/sessions/runControl";
 
 import { useAppDispatch, useAppSelector } from "../../../../redux/hooks";
 import { selectPendingToolCalls } from "../../../../redux/selectors/selectToolCalls";
@@ -23,7 +24,9 @@ const TICK_MS = 250;
  * is returned so a row can show how much is left.
  *
  * Nothing here runs while no ask is waiting or no window is set, and a
- * countdown the person stopped (Keep waiting) is never touched again.
+ * countdown the person stopped (Keep waiting) is never touched again. While the
+ * session is paused the countdowns stand still, and the time returned is the
+ * time the pause began.
  */
 export function useToolTimers(): number {
   const dispatch = useAppDispatch();
@@ -32,14 +35,18 @@ export function useToolTimers(): number {
     const t = s.ui.policyExtras?.timer;
     return !!t && Object.keys(t).length > 0;
   });
+  const paused = useAppSelector((s) => isPaused(s.session));
   const [now, setNow] = useState(() => Date.now());
 
   const ids = pending.map((p) => p.toolCallId).join(",");
   useEffect(() => {
-    if (configured && ids) void dispatch(pinToShown(startToolTimersThunk()));
-  }, [configured, ids, dispatch]);
+    if (configured && ids && !paused) {
+      void dispatch(pinToShown(startToolTimersThunk()));
+    }
+  }, [configured, ids, paused, dispatch]);
 
-  const running = pending.some((p) => p.askTimer && !p.askTimer.kept);
+  const running =
+    !paused && pending.some((p) => p.askTimer && !p.askTimer.kept);
   useEffect(() => {
     if (!running) return;
     setNow(Date.now());
@@ -48,6 +55,7 @@ export function useToolTimers(): number {
   }, [running]);
 
   useEffect(() => {
+    if (paused) return;
     for (const p of pending) {
       const t = p.askTimer;
       if (!t || t.kept) continue;
@@ -59,9 +67,9 @@ export function useToolTimers(): number {
         );
       }
     }
-  }, [now, pending, dispatch]);
+  }, [now, pending, paused, dispatch]);
 
-  return now;
+  return useAppSelector((s) => timerClock(s.session, now));
 }
 
 /** The asks waiting in a session, read from its own runtime */
@@ -86,6 +94,11 @@ export function useParkedToolTimers(sessionId: string, enabled: boolean) {
     const t = s.ui.policyExtras?.timer;
     return !!t && Object.keys(t).length > 0;
   });
+  // Paused: no window starts or ends until Resume
+  const paused = useAppSelector((s) =>
+    isPaused(selectScopedRoot(s, sessionId).session),
+  );
+  const running = enabled && !paused;
   // Primitives only: a selector that built an array would be a new value on
   // every change of the store
   const ids = useAppSelector((s) =>
@@ -106,15 +119,15 @@ export function useParkedToolTimers(sessionId: string, enabled: boolean) {
   });
 
   useEffect(() => {
-    if (enabled && configured && ids) {
+    if (running && configured && ids) {
       void dispatch(withSession(sessionId, startToolTimersThunk()));
     }
-  }, [enabled, configured, ids, sessionId, dispatch]);
+  }, [running, configured, ids, sessionId, dispatch]);
 
   // A timer that fires a hair early finds nothing due: look again
   const [again, setAgain] = useState(0);
   useEffect(() => {
-    if (!enabled || deadline === undefined) return;
+    if (!running || deadline === undefined) return;
     const timer = setTimeout(
       () => {
         const now = Date.now();
@@ -135,5 +148,5 @@ export function useParkedToolTimers(sessionId: string, enabled: boolean) {
       Math.max(0, deadline - Date.now()),
     );
     return () => clearTimeout(timer);
-  }, [enabled, deadline, again, sessionId, dispatch, store]);
+  }, [running, deadline, again, sessionId, dispatch, store]);
 }

@@ -21,6 +21,8 @@ export interface RunControl {
   pauseRequested?: boolean;
   /** The boundary was reached: nothing runs until Resume */
   pausedAt?: number;
+  /** When the pause was asked for: decision timers stand still from here */
+  heldSince?: number;
   /**
    * What Resume sends on: "after-tools" runs the step that follows the
    * recorded tool results, "request" sends the next model request. Absent: the

@@ -60,6 +60,18 @@ export function mayStartRequest(session: Pick<SessionState, "run">): boolean {
   return !isPaused(session);
 }
 
+/**
+ * The time the session's decision timers go by: `now`, or, while a pause is in
+ * force, the moment it was asked for. Resume moves the timers on by the time
+ * they stood still (`releaseTimers`).
+ */
+export function timerClock(
+  session: Pick<SessionState, "run">,
+  now: number,
+): number {
+  return isPaused(session) ? (session.run?.heldSince ?? now) : now;
+}
+
 /* ------------------------------------------------------------------------ */
 /* Actions and reducer cases                                                  */
 /* ------------------------------------------------------------------------ */
@@ -91,12 +103,38 @@ function dropPause(state: SessionState): void {
   delete state.run.pauseRequested;
   delete state.run.pausedAt;
   delete state.run.resumeAs;
+  delete state.run.heldSince;
+}
+
+/**
+ * The decision timers go on from what was left of them when the pause began.
+ * The wait of an unattended loop is one of them. What a loop waits less for
+ * that is added to its waited time, so its time budget does not change.
+ */
+function releaseTimers(state: SessionState, now: number): void {
+  const heldSince = state.run?.heldSince;
+  if (heldSince === undefined) return;
+  // A timer started under the pause stood still from its own start
+  const stoodStill = (since: number) =>
+    Math.max(0, now - Math.max(heldSince, since));
+  for (const call of findAllCurToolCalls(state.history)) {
+    if (call.status !== "generated" || !call.askTimer) continue;
+    call.askTimer.startedAt += stoodStill(call.askTimer.startedAt);
+  }
+  const { loop } = state;
+  const since = new Date(loop?.waitingSince ?? Number.NaN).getTime();
+  if (loop && Number.isFinite(since)) {
+    const held = stoodStill(since);
+    loop.waitingSince = new Date(since + held).toISOString();
+    if (held > 0) loop.waitedMs = (loop.waitedMs ?? 0) + held;
+  }
 }
 
 function holdNow(state: SessionState, at: number): void {
   const run = { ...state.run };
   delete run.pauseRequested;
   run.pausedAt = run.pausedAt ?? at;
+  run.heldSince = run.heldSince ?? at;
   run.lastActivityAt = at;
   state.run = run;
 }
@@ -131,7 +169,7 @@ export const SPELLED_SESSION_ACTION_TYPES = [
 
 registerRuntimeCase(requestPause, (state, { payload }) => {
   if (isPaused(state)) return;
-  state.run = { ...state.run, pauseRequested: true };
+  state.run = { ...state.run, pauseRequested: true, heldSince: payload.at };
   // Nothing in flight, or only a call waiting for approval: it takes effect
   // at once (section 4.2). The call stays pending; approving it runs it, and
   // the request after it waits for Resume.
@@ -144,6 +182,7 @@ registerRuntimeCase(reachPause, (state, { payload }) => {
 });
 
 registerRuntimeCase(clearPause, (state) => {
+  releaseTimers(state, Date.now());
   dropPause(state);
 });
 

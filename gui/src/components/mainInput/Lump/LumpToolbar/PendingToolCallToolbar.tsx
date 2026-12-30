@@ -7,6 +7,7 @@ import { useAppDispatch, useAppSelector } from "../../../../redux/hooks";
 import { selectPendingToolCalls } from "../../../../redux/selectors/selectToolCalls";
 import { callToolById } from "../../../../redux/thunks/callToolById";
 import { setToolCallTimer } from "../../../../redux/slices/sessionSlice";
+import { isPaused } from "../../../../redux/sessions/runControl";
 import { cancelToolCallThunk } from "../../../../redux/thunks/cancelToolCall";
 import { KeptOpenScope } from "../../../../hooks/useKeptOpenState";
 import { ToolCallArguments } from "../../../../pages/gui/ToolCallDiv/ToolCallArguments";
@@ -49,6 +50,7 @@ export function PendingToolCallToolbar() {
   const pendingToolCalls = useAppSelector(selectPendingToolCalls);
   // The decision timer's countdowns, for the asks that have one
   const now = useToolTimers();
+  const paused = useAppSelector((s) => isPaused(s.session));
   const editor = useMainEditor();
   // "command" only when every waiting call is one: an edit, a fetch or an MCP
   // tool is not a command, and the card above already names each kind.
@@ -188,15 +190,19 @@ export function PendingToolCallToolbar() {
                   }`}
                   data-testid={`ask-timer-${toolCall.toolCallId}`}
                 >
+                  {paused && "Countdown paused until you resume. "}
                   {proposalLine(
                     toolCall.askTimer.proposed,
                     Math.ceil(
-                      Math.max(
-                        0,
-                        toolCall.askTimer.startedAt +
-                          toolCall.askTimer.seconds * 1000 -
-                          now,
-                      ) / 1000,
+                      Math.min(
+                        toolCall.askTimer.seconds,
+                        Math.max(
+                          0,
+                          toolCall.askTimer.startedAt / 1000 +
+                            toolCall.askTimer.seconds -
+                            now / 1000,
+                        ),
+                      ),
                     ),
                     toolCall.askTimer.override,
                   )}

@@ -6,6 +6,7 @@ import { ThunkApiType } from "../store";
 import { findToolCallById } from "../util";
 
 import { callToolById } from "./callToolById";
+import { isPaused } from "../sessions/runControl";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
 
 /**
@@ -21,6 +22,7 @@ import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
  *
  * Does nothing unless the call is still waiting and its timer is still running,
  * so a click that lands just before the window ends, or a second tick, is safe.
+ * In a paused session no window ends.
  */
 export const lapseToolCallThunk = createAsyncThunk<
   void,
@@ -29,6 +31,7 @@ export const lapseToolCallThunk = createAsyncThunk<
 >(
   "chat/lapseToolCall",
   async ({ toolCallId }, { dispatch, getState, extra }) => {
+    if (isPaused(getState().session)) return;
     const toolCall = findToolCallById(getState().session.history, toolCallId);
     const timer = toolCall?.askTimer;
     if (!toolCall || toolCall.status !== "generated" || !timer || timer.kept) {
