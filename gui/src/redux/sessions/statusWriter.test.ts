@@ -11,6 +11,8 @@ import {
 
 type Patch = Partial<SessionRuntime>;
 
+const NO_SESSIONS: never[] = [];
+
 /** A store with a shown session and parked ones, each a runtime we patch */
 function fakeStore(ids: string[]) {
   const runtimes = new Map<string, SessionRuntime>();
@@ -26,7 +28,7 @@ function fakeStore(ids: string[]) {
   const getState = () => {
     const [shown, ...rest] = [...runtimes.values()];
     return {
-      session: shown,
+      session: { ...shown, allSessionMetadata: NO_SESSIONS },
       runtimes: {
         parked: Object.fromEntries(rest.map((r) => [r.id, r])),
         closed: [],

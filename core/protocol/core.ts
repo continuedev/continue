@@ -333,10 +333,17 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
    * entry through the same path as a save; nothing else of the session
    * changes. Answers the list entry, or undefined when no session with that
    * id is listed (not saved yet, deleted, or in the trash): nothing is then
-   * written, and the session is not brought back.
+   * written, and the session is not brought back. With `onlyLeftOver` the
+   * status corrects one left behind by a window that is gone: it is written
+   * only over a status that says the session goes on, and not while another
+   * window or terminal agent has the session open.
    */
   "history/setRunFields": [
-    { id: string; fields: { status?: SessionStatus; statusAt?: number } },
+    {
+      id: string;
+      fields: { status?: SessionStatus; statusAt?: number };
+      onlyLeftOver?: boolean;
+    },
     BaseSessionMetadata | undefined,
   ];
   "history/listTrash": [undefined, TrashedSession[]];

@@ -911,6 +911,35 @@ export class HistoryManager {
   }
 
   /**
+   * Replaces a status left behind by a window that closed or crashed in the
+   * middle of a turn (`history/setRunFields` with `onlyLeftOver`). Changes
+   * nothing when the listed status does not say that the session goes on, or
+   * when another running process has it open and may be running it. Answers
+   * the list entry, or undefined when the session is not listed.
+   */
+  correctLeftOverStatus(
+    sessionId: string,
+    fields: { status?: unknown; statusAt?: unknown },
+  ): BaseSessionMetadata | undefined {
+    const entry = readSessionsList(getSessionsListPath()).find(
+      (s) => s.sessionId === sessionId,
+    );
+    const goesOn: readonly (SessionStatus | undefined)[] = [
+      "working",
+      "needs-you",
+      "queued",
+      "paused",
+    ];
+    if (
+      !goesOn.includes(entry?.status) ||
+      openSessions({ exceptPid: process.pid }).has(sessionId)
+    ) {
+      return entry;
+    }
+    return this.setLiveStatus(sessionId, fields);
+  }
+
+  /**
    * Pins or unpins a session: only the list entry changes. Pinned sessions
    * are shown first. Throws when no session has that id.
    */
