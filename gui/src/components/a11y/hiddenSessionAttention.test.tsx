@@ -1,4 +1,5 @@
 import { act } from "@testing-library/react";
+import type { LoopState } from "core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import {
@@ -11,6 +12,7 @@ import {
   newSession,
   setActive,
   setInactive,
+  setLoop,
   updateHistoryItemAtIndex,
 } from "../../redux/slices/sessionSlice";
 import { setupStore } from "../../redux/store";
@@ -150,6 +152,37 @@ describe("Notify When Waiting For You, over all live sessions", () => {
     await s.dispatch(switchSession({ to: "a" }));
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     expect(s.events()).toEqual([ended]);
+  });
+
+  it("reports a hidden loop's question once, also when the loop later stops for it", async () => {
+    const s = await setup(on);
+    await s.dispatch(switchSession({}));
+    const loop = (over: object) =>
+      s.inA(
+        setLoop({
+          status: "running",
+          autonomy: "auto",
+          items: [],
+          questions: [{ id: "q", question: "SECRET?", kind: "blocking" }],
+          ...over,
+        } as unknown as LoopState),
+      );
+    await loop({});
+    const question = {
+      kind: "question",
+      state: "waiting",
+      sessionId: "a",
+      id: "q",
+      title: "Fix login",
+    };
+    expect(s.events()).toEqual([question]);
+    await loop({ status: "waiting", waitingSince: "1" });
+    expect(s.events()).toEqual([question]);
+    await loop({ status: "stopped", stopReason: "stopped" });
+    expect(s.events()).toEqual([question, { ...question, state: "over" }]);
+    // An Unattended loop decides by itself
+    await loop({ autonomy: "unattended" });
+    expect(s.events()).toHaveLength(2);
   });
 
   it("a session that is closed no longer waits", async () => {
