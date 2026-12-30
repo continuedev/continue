@@ -1,4 +1,5 @@
 import type { Session } from "core";
+import { NEW_SESSION_TITLE } from "core/util/constants";
 import { describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import {
@@ -20,7 +21,9 @@ import {
   noticeOf,
   selectHiddenWaits,
   selectLiveStatus,
+  selectRowTitle,
   selectSessionControls,
+  shownTitle,
 } from "./sessionView";
 import { stopSession } from "./stopSession";
 
@@ -88,6 +91,65 @@ describe("status and controls of a session that is not on screen", () => {
     const { store } = parked();
     expect(selectLiveStatus(store.getState(), "other")).toBeUndefined();
     expect(selectLiveStatus(store.getState(), undefined)).toBeUndefined();
+  });
+});
+
+describe("what a live session is called", () => {
+  const item = (role: string, content: unknown, text?: string): any => ({
+    message: { id: role, role, content },
+    contextItems: [],
+    ...(text !== undefined && {
+      editorState: {
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+      },
+    }),
+  });
+  const named = (title: string, ...history: any[]) =>
+    shownTitle({ title, history });
+
+  it("its own title, once it has one", () => {
+    expect(named("Fix login", item("user", "go"))).toBe("Fix login");
+  });
+
+  it("the start of the person's first message until then, on one line", () => {
+    const long = `Make the\n\nlogin page ${"x".repeat(60)}`;
+    const title = named(
+      NEW_SESSION_TITLE,
+      item("user", long),
+      item("user", "b"),
+    );
+    expect(title).toMatch(/^Make the login page x+…$/);
+    expect([...title]).toHaveLength(40);
+    expect(named("", item("system", "s"), item("user", "go"))).toBe("go");
+  });
+
+  it("what was typed, not what was made of it for the model", () => {
+    const sent = [{ type: "text", text: "You are a reviewer." }];
+    expect(
+      named(NEW_SESSION_TITLE, item("user", sent, "look at the parser")),
+    ).toBe("look at the parser");
+    // Before the message is resolved its content is empty
+    expect(named(NEW_SESSION_TITLE, item("user", "", "go"))).toBe("go");
+  });
+
+  it("New Session with no message, or with no text in it", () => {
+    expect(named(NEW_SESSION_TITLE)).toBe(NEW_SESSION_TITLE);
+    expect(named(NEW_SESSION_TITLE, item("user", " \n\u200b"))).toBe(
+      NEW_SESSION_TITLE,
+    );
+  });
+
+  it("and the saved title is left as it is", () => {
+    const { store, inA, a } = parked([call("c", "generated")]);
+    inA(updateSessionTitle(NEW_SESSION_TITLE));
+    expect(selectHiddenWaits(store.getState())[0].title).toBe("go");
+    expect(a().title).toBe(NEW_SESSION_TITLE);
+    const row = (sessionId: string, title: string) =>
+      selectRowTitle(store.getState(), { sessionId, title });
+    expect(row("a", NEW_SESSION_TITLE)).toBe("go");
+    expect(row("a", "Renamed")).toBe("Renamed");
+    expect(row("elsewhere", NEW_SESSION_TITLE)).toBe(NEW_SESSION_TITLE);
   });
 });
 

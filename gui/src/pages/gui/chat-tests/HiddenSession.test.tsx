@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import type { LoopState, Session } from "core";
 import { copyOf } from "core/util";
+import { NEW_SESSION_TITLE } from "core/util/constants";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { History } from "../../../components/History";
@@ -32,6 +33,7 @@ import {
   setLoop,
   setToolCallTimer,
   updateHistoryItemAtIndex,
+  updateSessionMetadata,
 } from "../../../redux/slices/sessionSlice";
 import {
   setDialogMessage,
@@ -378,6 +380,65 @@ describe("History rows", () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(archived).toEqual(["old", "alpha"]));
     expect(s.alpha().isStreaming).toBe(false);
+  });
+});
+
+describe("chats that have no title yet", () => {
+  it("are told apart by their first messages in tabs, History and the notice", async () => {
+    const s = await setup();
+    const untitled = (id: string, content: string) => {
+      const saved = session(id, NEW_SESSION_TITLE);
+      saved.history[0].message.content = content;
+      return saved;
+    };
+    await s.dispatch(
+      switchSession({ load: untitled("one", "Fix the login page") }),
+    );
+    await s.dispatch(
+      switchSession({ load: untitled("two", "Write the release notes") }),
+    );
+    // A new chat on screen: nothing to call it by
+    await s.dispatch(switchSession({}));
+    const inOne = (action: any) =>
+      s.dispatch(withSession("one", (d) => d(action)));
+    await inOne(
+      updateHistoryItemAtIndex({
+        index: 1,
+        updates: { toolCallStates: [call("c", "generated")] },
+      } as any),
+    );
+    expect(tabOf("Fix the login page")).toBeInTheDocument();
+    expect(tabOf("Write the release notes")).toBeInTheDocument();
+    expect(screen.getAllByText(NEW_SESSION_TITLE)).toHaveLength(1);
+    expect(
+      await screen.findByTestId("hidden-session-waiting"),
+    ).toHaveTextContent("“Fix the login page” is waiting for your approval.");
+
+    await s.goTo("/history");
+    await s.dispatch(
+      setAllSessionMetadata(
+        ["one", "two"].map((sessionId) => ({
+          sessionId,
+          title: NEW_SESSION_TITLE,
+          dateCreated: new Date().toString(),
+          workspaceDirectory: "",
+        })),
+      ),
+    );
+    await screen.findByRole("row", { name: /^Fix the login page/ });
+    await screen.findByRole("row", { name: /^Write the release notes/ });
+    expect(selectRuntime(s.store.getState(), "one")!.title).toBe(
+      NEW_SESSION_TITLE,
+    );
+
+    // The generated title takes its place
+    await s.dispatch(
+      updateSessionMetadata({ sessionId: "one", title: "Login repair" }),
+    );
+    await screen.findByRole("row", { name: /^Login repair/ });
+    await s.goTo("/");
+    expect(await screen.findByText("Login repair")).toBeInTheDocument();
+    expect(screen.queryByText("Fix the login page")).toBeNull();
   });
 });
 

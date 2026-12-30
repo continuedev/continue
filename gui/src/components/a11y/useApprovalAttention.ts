@@ -1,24 +1,19 @@
 import { NOTIFY_ON_APPROVAL_DEFAULT } from "core/util/constants";
 import { shortChatTitle, type AttentionEvent } from "core/util/attention";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { shallowEqual } from "react-redux";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppSelector } from "../../redux/hooks";
 import { selectPendingToolCalls } from "../../redux/selectors/selectToolCalls";
 import { selectRuntime, selectScopedRoot } from "../../redux/sessions/scope";
-import { noticeOf } from "../../redux/sessions/sessionView";
+import { noticeOf, shownTitle } from "../../redux/sessions/sessionView";
+import { usePanelVisible } from "../../util/panelVisibility";
 import {
   approvalNoticeText,
   decideApprovalAttention,
 } from "./approvalAttention";
 import { actionOf } from "./hostAttention";
 import { ATTENTION_KIND_OF } from "./waitingTargets";
-
-function isPanelVisible(): boolean {
-  return typeof document === "undefined"
-    ? true
-    : document.visibilityState !== "hidden";
-}
 
 /** Tells the editor that what `event` said is answered or withdrawn */
 function over({ kind, id, sessionId }: AttentionEvent): AttentionEvent {
@@ -35,9 +30,9 @@ function over({ kind, id, sessionId }: AttentionEvent): AttentionEvent {
  * it: one notice from when the session starts waiting until it no longer does.
  * While the panel is visible the chat itself says so (HiddenSessionsNotice).
  *
- * Visibility is `document.visibilityState` alone: it is `hidden` when the
- * panel is on another tab, and a window blur is not used because a webview
- * reports no reliable blur when the person switches to another application.
+ * Whether the panel is hidden comes from util/panelVisibility. A window blur
+ * is not used, because a webview reports no reliable blur when the person
+ * switches to another application.
  */
 export function useApprovalAttention(sessionId: string) {
   const ideMessenger = useContext(IdeMessengerContext);
@@ -57,21 +52,15 @@ export function useApprovalAttention(sessionId: string) {
     ),
   );
   const title = useAppSelector((s) =>
-    shortChatTitle(selectRuntime(s, sessionId)?.title ?? ""),
+    shortChatTitle(shownTitle(selectScopedRoot(s, sessionId).session)),
   );
   const wait = useAppSelector((s) => {
     const runtime = selectRuntime(s, sessionId);
     return runtime && noticeOf(runtime);
   }, shallowEqual);
-  const [visible, setVisible] = useState(isPanelVisible);
+  const visible = usePanelVisible();
   const notifiedCalls = useRef(new Set<string>());
   const notifiedTurn = useRef<number | null>(null);
-
-  useEffect(() => {
-    const update = () => setVisible(isPanelVisible());
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
 
   useEffect(() => {
     if (!shown) return;

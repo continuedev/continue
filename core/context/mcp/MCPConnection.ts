@@ -1919,8 +1919,10 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
         process.platform === "win32" && ideInfo?.remoteName === "wsl";
       if (process.platform !== "win32" || isWindowsHostWithWslRemote) {
         try {
-          const shellEnvPath = await getEnvPathFromUserShell(
-            ideInfo?.remoteName,
+          const shellEnvPath = await this.at(
+            attempt,
+            "your login shell to give its PATH",
+            getEnvPathFromUserShell(ideInfo?.remoteName),
           );
           if (shellEnvPath && shellEnvPath !== process.env.PATH) {
             env.PATH = shellEnvPath;

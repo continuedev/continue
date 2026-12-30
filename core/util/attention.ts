@@ -37,7 +37,8 @@ export interface AttentionEvent {
   action?: AttentionAction;
   /**
    * The chat's title, already cut short, when it is not the one on screen: the
-   * person has to know which chat is meant. A repeated `waiting` with another
+   * person has to know which chat is meant. Until it has one, the start of the
+   * person's first message. A repeated `waiting` with another
    * title only renames the item.
    */
   title?: string;

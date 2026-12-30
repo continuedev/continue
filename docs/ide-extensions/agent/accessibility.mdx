@@ -33,7 +33,7 @@ When the agent asks to run a command, an **Approval needed** group appears above
 - Reject a command, or stop a running terminal command, with its **Reject** or **Stop** button. `Backspace` combinations delete text and never reject or stop anything; `Escape` in an empty input asks before it stops.
 - With several commands pending, **Accept all** accepts every one. Accepting or rejecting one moves focus to the next pending command's **Accept** button.
 - When the last pending command is accepted or rejected, focus goes to the chat input. If you had already moved focus somewhere else, it stays there.
-- When the chat panel is hidden (another tab is in front) as the first approval of a turn appears, the IDE shows one plain notice, "Continuous is waiting for your approval: run_terminal_command", with the tool name and nothing else; it does not take focus. It is not repeated for the same command or for later ones in that turn. Turn it off with **Notify When Approval Is Needed** in Settings > General (default: on). Switching to another application does not count as hidden.
+- When the first approval of a turn waits while the chat panel is hidden (another view or tab is in front), the IDE shows one plain notice, "Continuous is waiting for your approval: run_terminal_command", with the tool name and nothing else; it does not take focus. It is not repeated for the same command or for later ones in that turn. Turn it off with **Notify When Approval Is Needed** in Settings > General (default: on). Switching to another application does not count as hidden.
 
 The buttons declare their shortcuts with `aria-keyshortcuts`, and each button is described by the command it applies to.
 

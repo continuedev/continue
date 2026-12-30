@@ -3,7 +3,11 @@
  * screen or not: its status, what it waits for, and what can be done to it.
  * All of it is derived from the runtime (`status.ts`).
  */
+import type { BaseSessionMetadata, ChatHistoryItem } from "core";
 import { shortChatTitle } from "core/util/attention";
+import { NEW_SESSION_TITLE } from "core/util/constants";
+import { renderChatMessage } from "core/util/messageContent";
+import { queuedMessagePreview } from "../../components/mainInput/util/queuedMessages";
 import type { RootState } from "../store";
 import { findAllCurToolCalls } from "../util";
 import { isPaused } from "./runControl";
@@ -16,6 +20,51 @@ import {
   type SessionStatus,
   type SessionWait,
 } from "./status";
+
+const isPlaceholder = (title: string) => !title || title === NEW_SESSION_TITLE;
+
+/** By message, because selectors ask again at every token of a reply */
+const firstLines = new WeakMap<ChatHistoryItem, string>();
+
+/** A message as typed, cut short: "" when there is no text in it */
+function firstLineOf(item: ChatHistoryItem): string {
+  let line = firstLines.get(item);
+  if (line === undefined) {
+    // What was typed, not the prompt a slash command made of it
+    const text =
+      (item.editorState && queuedMessagePreview(item.editorState)) ||
+      renderChatMessage(item.message);
+    line = /[^\p{Cc}\p{Cf}\s]/u.test(text) ? shortChatTitle(text) : "";
+    firstLines.set(item, line);
+  }
+  return line;
+}
+
+/**
+ * What a live session is called where several are listed or one is named. Until
+ * it has a title of its own, that is the start of the person's first message.
+ * For showing only: `title` stays the placeholder, which is what makes the save
+ * at the end of the turn generate one.
+ */
+export function shownTitle({
+  title,
+  history,
+}: Pick<SessionRuntime, "title" | "history">): string {
+  if (!isPlaceholder(title)) return title;
+  const first = history.find((item) => item.message.role === "user");
+  return (first && firstLineOf(first)) || title;
+}
+
+/** The same for a row of the session list, whose session may not be live */
+export function selectRowTitle(
+  state: RootState,
+  { sessionId, title }: Pick<BaseSessionMetadata, "sessionId" | "title">,
+): string {
+  const runtime = isPlaceholder(title)
+    ? selectRuntime(state, sessionId)
+    : undefined;
+  return (runtime && shownTitle(runtime)) || title;
+}
 
 /** A pause that was asked for and waits for what is running has its own word */
 export type ShownStatus = SessionStatus | "pausing";
@@ -116,7 +165,7 @@ export function selectHiddenWaits(state: RootState): HiddenWait[] {
           {
             ...wait,
             sessionId: runtime.id,
-            title: shortChatTitle(runtime.title),
+            title: shortChatTitle(shownTitle(runtime)),
           },
         ]
       : [];

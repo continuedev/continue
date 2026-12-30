@@ -7,6 +7,7 @@ import {
 import { useContext, useEffect, useRef, useState } from "react";
 import { Card } from "../../../components/ui";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
+import { isPanelVisible } from "../../../util/panelVisibility";
 
 /** The record is read again this often while the view is mounted, no faster. */
 export const RECORD_REFRESH_MS = 1_000;
@@ -54,8 +55,8 @@ export function ModelUsageRecord({
   useEffect(() => {
     let gone = false;
     const read = async () => {
-      // A hidden webview shows nothing: it does not ask
-      if (typeof document !== "undefined" && document.hidden) return;
+      // A hidden panel shows nothing: it does not ask
+      if (!isPanelVisible()) return;
       try {
         const res = await ideMessenger.request("ioMonitor/record", undefined);
         if (gone || res.status !== "success") return;

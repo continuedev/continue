@@ -14,6 +14,7 @@ import React, {
 import { useDispatch, useSelector } from "react-redux";
 import styled from "styled-components";
 import { defaultBorderRadius } from "..";
+import { shownTitle } from "../../redux/sessions/sessionView";
 import {
   closeIfIdle,
   decideLeave,
@@ -279,8 +280,8 @@ export const TabBar = React.forwardRef<HTMLDivElement, Props>((props, ref) => {
   const { onlyLive = false } = props;
   const dispatch = useDispatch<AppDispatch>();
   const currentSessionId = useSelector((state: RootState) => state.session.id);
-  const currentSessionTitle = useSelector(
-    (state: RootState) => state.session.title,
+  const currentSessionTitle = useSelector((state: RootState) =>
+    shownTitle(state.session),
   );
   const hasHistory = useSelector(
     (state: RootState) => state.session.history.length > 0,
@@ -289,9 +290,9 @@ export const TabBar = React.forwardRef<HTMLDivElement, Props>((props, ref) => {
   // As text, so that only a new title or session renders this
   const hiddenSessions = useSelector((state: RootState) =>
     JSON.stringify(
-      Object.values(state.runtimes.parked).map(({ id, title }) => ({
-        id,
-        title,
+      Object.values(state.runtimes.parked).map((runtime) => ({
+        id: runtime.id,
+        title: shownTitle(runtime),
       })),
     ),
   );
@@ -477,9 +478,13 @@ export const TabBar = React.forwardRef<HTMLDivElement, Props>((props, ref) => {
   // and leaving the box save, Escape does not; an empty title changes nothing.
   const [editingTabId, setEditingTabId] = useState<string | undefined>();
   const renameDone = useRef(false);
+  // The title the box opened with: a generated one can arrive while it is open
+  const renameFrom = useRef<string | undefined>(undefined);
   const startTabRename = (id: string) => {
-    if (!tabs.find((t) => t.id === id)?.sessionId) return; // nothing to name yet
+    const tab = tabs.find((t) => t.id === id);
+    if (!tab?.sessionId) return; // nothing to name yet
     renameDone.current = false;
+    renameFrom.current = tab.title;
     setEditingTabId(id);
   };
   const commitTabRename = async (id: string, value: string) => {
@@ -489,6 +494,7 @@ export const TabBar = React.forwardRef<HTMLDivElement, Props>((props, ref) => {
     const tab = tabs.find((t) => t.id === id);
     const title = normalizeSessionTitle(value);
     if (!tab?.sessionId || title === undefined || title === tab.title) return;
+    if (title === renameFrom.current) return;
     dispatch(updateTab({ id, updates: { title } }));
     try {
       await dispatch(

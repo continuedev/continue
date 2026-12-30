@@ -25,6 +25,9 @@ const ON_SCREEN_QUERIES: string[] = [
 /** How long a page that has not said it listens gets to answer one. */
 const ON_SCREEN_ANSWER_MS = 1_000;
 
+/** The sidebar's view or an editor tab: what holds a page and shows it. */
+type WebviewHolder = Pick<vscode.WebviewView, "webview" | "visible">;
+
 export class VsCodeWebviewProtocol implements IMessenger<
   FromWebviewProtocol,
   ToWebviewProtocol
@@ -79,7 +82,41 @@ export class VsCodeWebviewProtocol implements IMessenger<
     webview.onDidReceiveMessage((msg) => {
       if (msg?.messageType !== "gui/ready") return;
       this.readyWebviews.add(webview);
+      this.sendVisibility(webview);
       this.flushHeld();
+    });
+  }
+
+  /** Each page's view, asked whether the person can see it */
+  private views = new WeakMap<vscode.Webview, WebviewHolder>();
+
+  /**
+   * Tells the page of `view` whether the person can see it, when it starts to
+   * listen and on every change. Each page hears about its own view, also while
+   * another one is the current webview, so this does not go through `request`.
+   */
+  trackVisibility(
+    view: WebviewHolder,
+    onDidChange: vscode.Event<unknown> | undefined,
+  ): void {
+    this.views.set(view.webview, view);
+    this.watchReady(view.webview);
+    onDidChange?.(() => this.sendVisibility(view.webview));
+  }
+
+  /** A page that does not listen yet is told when it says it does. */
+  private sendVisibility(webview: vscode.Webview): void {
+    const view = this.views.get(webview);
+    if (!view || !this.readyWebviews.has(webview)) {
+      return;
+    }
+    const data: ToWebviewProtocol["panelVisibility"][0] = {
+      visible: view.visible,
+    };
+    void webview.postMessage({
+      messageType: "panelVisibility",
+      data,
+      messageId: uuidv4(),
     });
   }
 
