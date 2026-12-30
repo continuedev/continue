@@ -26,6 +26,11 @@ import { shownTitle } from "./sessionView";
 import { deriveStatus, liveFlagsOf, waitOf } from "./status";
 
 export const RECORD_KEY_PREFIX = "continuous.backgroundChats.v1:";
+/**
+ * `<this><id>` holds the `since` of an entry the person dealt with. Another
+ * window of the workspace can still remember the entry, and write it again.
+ */
+const DEALT_KEY_PREFIX = "continuous.backgroundChatDealt.v1:";
 /** A chat whose last change is older than this is no longer offered */
 export const RECORD_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -43,6 +48,8 @@ export const DOINGS = [
   "hold",
   /** Nothing ran, and the person's messages waited to be sent */
   "messages",
+  /** Found at Resume: its last turn is not in its file */
+  "unsaved",
 ] as const;
 export type Doing = (typeof DOINGS)[number];
 
@@ -62,6 +69,8 @@ export interface BackgroundChat {
   since: number;
   /** The person had closed its tab */
   noTab?: true;
+  /** Messages were queued behind what it was doing */
+  heldMessages?: true;
 }
 
 export interface StoppedChat extends BackgroundChat {
@@ -166,19 +175,45 @@ export function writeRecord(
   }
 }
 
-function recordKeys(storage: RecordStorage, ownKey: string): string[] {
+function keysWith(storage: RecordStorage, prefix: string): string[] {
   const keys: string[] = [];
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i);
-    if (key?.startsWith(RECORD_KEY_PREFIX) && key !== ownKey) keys.push(key);
+    if (key?.startsWith(prefix)) keys.push(key);
   }
   return keys;
 }
 
+/** The person resumed, opened or dismissed it, in this window or another */
+export function isDealtWith(
+  chat: BackgroundChat,
+  storage: RecordStorage | undefined = defaultStorage(),
+): boolean {
+  try {
+    const dealt = storage?.getItem(DEALT_KEY_PREFIX + chat.id);
+    return !!dealt && chat.since <= Number(dealt);
+  } catch {
+    return false;
+  }
+}
+
+function noteDealtWith(
+  chat: BackgroundChat,
+  storage: RecordStorage | undefined,
+): void {
+  if (isDealtWith(chat, storage)) return;
+  try {
+    storage?.setItem(DEALT_KEY_PREFIX + chat.id, String(chat.since));
+  } catch {
+    // Storage full or refused: another window may name it once more
+  }
+}
+
 /**
- * The chats earlier pages of this workspace left, with the keys that hold them.
- * Values that cannot be read and chats that are too old go from storage, of any
- * workspace: the window that wrote them may never come back.
+ * The chats earlier pages of this workspace left, with the keys that hold them,
+ * without the ones the person dealt with. Values that cannot be read and chats
+ * that are too old go from storage, of any workspace: the window that wrote them
+ * may never come back.
  */
 export function readRecords(
   workspace: string,
@@ -189,10 +224,18 @@ export function readRecords(
   const found: { key: string; record: BackgroundRecord }[] = [];
   try {
     if (!storage) return [];
-    for (const key of recordKeys(storage, ownKey)) {
+    for (const key of keysWith(storage, DEALT_KEY_PREFIX)) {
+      // No record can name an entry that old any more
+      if (!(now - Number(storage.getItem(key)) < RECORD_MAX_AGE_MS)) {
+        storage.removeItem(key);
+      }
+    }
+    for (const key of keysWith(storage, RECORD_KEY_PREFIX)) {
+      if (key === ownKey) continue;
       const record = parseRecord(storage.getItem(key));
       const chats = (record?.chats ?? []).filter(
-        (chat) => now - chat.since < RECORD_MAX_AGE_MS,
+        (chat) =>
+          now - chat.since < RECORD_MAX_AGE_MS && !isDealtWith(chat, storage),
       );
       if (!record || chats.length === 0) {
         storage.removeItem(key);
@@ -255,6 +298,7 @@ export function startBackgroundRecorder(
   let workspace: string | undefined;
   let written = "";
   let last: [unknown, unknown, unknown] | undefined;
+  let offered: StoppedChat[] = [];
   /** By runtime, which is a new object whenever anything in it changes */
   let facts = new Map<string, { of: SessionRuntime; chat?: BackgroundChat }>();
 
@@ -281,6 +325,8 @@ export function startBackgroundRecorder(
           title: shortChatTitle(shownTitle(runtime)),
           doing,
           since: before?.chat?.doing === doing ? before.chat.since : now(),
+          ...(doing !== "messages" &&
+            runtime.queuedMessages?.length && { heldMessages: true }),
         };
       }
       next.set(id, { of: runtime, chat });
@@ -289,8 +335,13 @@ export function startBackgroundRecorder(
       chats.push(noTab ? { ...chat, noTab } : chat);
     }
     facts = next;
-    for (const chat of runtimes.stopped ?? []) {
-      if (!next.has(chat.id)) chats.push(chat);
+    const stopped = runtimes.stopped ?? [];
+    for (const chat of offered) {
+      if (!stopped.some((c) => c.id === chat.id)) noteDealtWith(chat, storage);
+    }
+    offered = stopped;
+    for (const chat of stopped) {
+      if (!next.has(chat.id) && !isDealtWith(chat, storage)) chats.push(chat);
     }
     const record: BackgroundRecord = {
       v: 1,

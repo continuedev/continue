@@ -90,6 +90,7 @@ function ParallelListeners() {
   const hasDoneInitialConfigLoad = useRef(false);
   // The chats a reload ended off screen, once the one on screen is known
   const findStoppedChats = useStoppedChats();
+  const hasTriedSession = useRef(false);
 
   // Load symbols for chat on any session change
   const sessionId = useAppSelector((state) => state.session.id);
@@ -221,12 +222,18 @@ function ParallelListeners() {
           restoreWorkspaceSession({ preferredId: initialSessionId }),
         );
       }
-      if (hasDoneInitialConfigLoad.current) findStoppedChats();
+    }
+    function findStoppedChatsOnceReady() {
+      if (hasDoneInitialConfigLoad.current && hasTriedSession.current) {
+        findStoppedChats();
+      }
     }
     async function initialLoadConfig() {
       try {
         await loadConfigAndSession();
       } finally {
+        hasTriedSession.current = true;
+        findStoppedChatsOnceReady();
         announceReady();
       }
     }
@@ -239,6 +246,8 @@ function ParallelListeners() {
         void dispatch(refreshSessionMetadata({}));
         // Sessions archived only in this webview's storage move to core once
         void dispatch(migrateArchivedSessions());
+        // The config can have come by itself, after the loads here failed
+        findStoppedChatsOnceReady();
 
         // This triggers sending pending status to the GUI for relevant docs indexes
         clearInterval(interval);

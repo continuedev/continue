@@ -21,7 +21,10 @@ import {
   it,
   vi,
 } from "vitest";
-import { resetAnnouncer } from "../../../components/a11y/announcer";
+import {
+  getAnnouncement,
+  resetAnnouncer,
+} from "../../../components/a11y/announcer";
 import Layout from "../../../components/Layout";
 import { MockIdeMessenger } from "../../../context/MockIdeMessenger";
 import { RECORD_KEY_PREFIX } from "../../../redux/sessions/backgroundRecord";
@@ -82,8 +85,11 @@ afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 const HERE = "file:///Users/user/workspace1";
 /** What the editor says is open */
 let dirs = [HERE];
+/** The setting for how sessions are kept on disk: a log, or one JSON file */
+let sessionLog = true;
 let manager: Manager;
 beforeEach(() => {
+  sessionLog = true;
   localStorage.clear();
   resetSessionDeltaState();
   resetAnnouncer();
@@ -92,7 +98,7 @@ beforeEach(() => {
   fs.rmSync(path.join(root, "sessions"), { recursive: true, force: true });
   dirs = [HERE];
   manager = new HistoryManager();
-  manager.setSessionLog(true);
+  manager.setSessionLog(sessionLog);
 });
 
 const text = (t: string) => ({
@@ -133,6 +139,8 @@ const call = (status: string, extra: object = {}) => ({
 async function page(
   setting: SessionSwitch | undefined = "keep",
   ui: object = {},
+  /** config.yaml does not load until the editor sends it again */
+  configFails = false,
 ) {
   const ide = new MockIdeMessenger();
   const answer = ide.responseHandlers as Record<string, unknown>;
@@ -140,7 +148,11 @@ async function page(
     answer[type] = async (data: unknown) => handler(data);
   };
   on("history/list", () => manager.list({}));
-  on("history/load", ({ id }) => manager.load(id));
+  // As core answers a window: read, and not marked as open
+  on(
+    "history/load",
+    ({ id }) => manager.loadWithStatus(id, { markOpen: false }).session,
+  );
   on("history/save", (data) => manager.save(data));
   on("history/saveDelta", (data) => manager.saveDelta(data));
   on("history/lookup", ({ ids }) => manager.lookup(ids));
@@ -164,6 +176,7 @@ async function page(
     ...config,
     result: {
       ...config.result,
+      ...(configFails && { configLoadInterrupted: true }),
       config: {
         ...config.result.config,
         ui: { ...ui, sessionsOnSwitch: setting },
@@ -185,6 +198,7 @@ async function page(
     act(async () => {
       await store.dispatch(action);
     });
+  if (configFails) await settled();
   await act(async () => addAndSelectMockLlm(store, ide));
   const cfg = store.getState().config.config;
   await dispatch(
@@ -241,15 +255,15 @@ async function end(p: Page) {
   fs.rmSync(leases, { recursive: true, force: true });
   resetSessionDeltaState();
   manager = new HistoryManager();
-  manager.setSessionLog(true);
+  manager.setSessionLog(sessionLog);
 }
 async function reload(p: Page, ...args: Parameters<typeof page>) {
   await end(p);
   return page(...args);
 }
 
-/** Another window of this machine has the chat open */
-function openInAnotherWindow(id: string) {
+/** Another window of this machine has the chat open, or only read it once */
+function openInAnotherWindow(id: string, open = [id]) {
   const file = path.join(leases, "other.json");
   fs.mkdirSync(leases, { recursive: true });
   fs.writeFileSync(
@@ -258,7 +272,7 @@ function openInAnotherWindow(id: string) {
       pid: process.ppid,
       host: os.hostname(),
       sessions: { [id]: Date.now() },
-      open: [id],
+      open,
     }),
   );
   return () => fs.rmSync(file, { force: true });
@@ -466,6 +480,24 @@ describe("what each chat was doing", () => {
     ).toEqual([]);
   });
 
+  it("a turn that was not saved while it ran: Resume says so, starts nothing, and leaves Open", async () => {
+    sessionLog = false;
+    manager.setSessionLog(false);
+    const p = await alphaWorked();
+    expect(await box()).toHaveTextContent("“alpha” was working");
+    fireEvent.click(button("Resume “alpha”"));
+    const said =
+      "“alpha” was cut off when the window reloaded or closed. Its last turn was not saved, so it cannot be resumed.";
+    await waitFor(() =>
+      expect(screen.getByTestId("stopped-chats")).toHaveTextContent(said),
+    );
+    expect(getAnnouncement("polite").text).toContain(said);
+    expect(screen.queryByRole("button", { name: "Resume “alpha”" })).toBeNull();
+    expect(button("Open “alpha”")).toBeInTheDocument();
+    expect(p.streams).not.toHaveBeenCalled();
+    expect(p.runtime("alpha")).toBeUndefined();
+  });
+
   it("a loop: only Open, and it does not take a step", async () => {
     const first = await page();
     await show(first, "alpha", "beta");
@@ -504,13 +536,13 @@ describe("several chats", () => {
     const p = await reload(first);
     const list = await box();
     expect(list).toHaveTextContent(
-      "2 chats in the background were stopped when the window reloaded or closed.",
+      "2 chats in the background had something under way when the window reloaded or closed.",
     );
     expect(
       within(list)
         .getAllByRole("listitem")
         .map((li) => li.querySelector("span")?.textContent),
-    ).toEqual(["“gamma” was working", "“alpha” was working"]);
+    ).toEqual(["“gamma” was working.", "“alpha” was working."]);
     expect(
       within(list)
         .getAllByRole("button")
@@ -530,6 +562,11 @@ describe("several chats", () => {
     await p.user.keyboard("{Enter}");
     await waitFor(() => expect(p.streams).toHaveBeenCalledTimes(1));
     await waitFor(() =>
+      expect(getAnnouncement("polite").text).toBe(
+        "“gamma” goes on in the background.",
+      ),
+    );
+    await waitFor(() =>
       expect(screen.getByTestId("stopped-chats")).toContainElement(
         document.activeElement as HTMLElement,
       ),
@@ -548,6 +585,9 @@ describe("several chats", () => {
     const onScreen = p.shown();
     fireEvent.click(button("Resume all 2 chats"));
     await waitFor(() => expect(p.streams).toHaveBeenCalledTimes(2));
+    expect(getAnnouncement("polite").text).toBe(
+      "2 chats go on in the background.",
+    );
     await waitFor(() => expect(p.status("alpha")).toBe("done"));
     await waitFor(() => expect(p.status("gamma")).toBe("done"));
     expect(p.shown()).toBe(onScreen);
@@ -570,6 +610,19 @@ describe("what became of a chat meanwhile", () => {
     await box();
   });
 
+  it("only read once by a window that has another chat open: offered, and Resume goes on", async () => {
+    const first = await page();
+    await show(first, "alpha", "beta");
+    await work(first, "alpha");
+    await end(first);
+    openInAnotherWindow("alpha", ["its-own-chat"]);
+    const p = await page();
+    await box();
+    expect(manager.lookup(["alpha"])[0].entry.status).toBe("stopped");
+    fireEvent.click(button("Resume “alpha”"));
+    await waitFor(() => expect(p.streams).toHaveBeenCalledTimes(1));
+  });
+
   it("opened in another window after it was listed: Resume refuses and says why", async () => {
     const p = await alphaWorked();
     await box();
@@ -584,7 +637,9 @@ describe("what became of a chat meanwhile", () => {
     );
     expect(p.runtime("alpha")).toBeUndefined();
     expect(p.streams).not.toHaveBeenCalled();
-    expect(records()).toEqual([]);
+    // It stays in the list: that window may let go of it untouched
+    expect(button("Open “alpha”")).toBeInTheDocument();
+    expect(records()).toHaveLength(1);
     // And this window does not keep it open
     const own = fs
       .readdirSync(leases)
@@ -604,7 +659,7 @@ describe("what became of a chat meanwhile", () => {
           statusAt: Date.now() + 1000,
         }),
     ],
-  ])("%s: not offered", async (_name, change) => {
+  ])("%s: not offered", async (name, change) => {
     const first = await page();
     await show(first, "alpha", "beta");
     await work(first, "alpha");
@@ -614,7 +669,8 @@ describe("what became of a chat meanwhile", () => {
     await page();
     await settled();
     noBox();
-    expect(records()).toEqual([]);
+    // One that core does not list may not be saved yet: its record can wait
+    expect(records()).toHaveLength(name === "trashed" ? 1 : 0);
   });
 
   it("archived in another window after it was listed: gone with the next list", async () => {
@@ -638,6 +694,14 @@ describe("what became of a chat meanwhile", () => {
     noBox();
     expect(records()).toHaveLength(1);
   });
+});
+
+it("a config that loads only later still brings the chats up", async () => {
+  const first = await page();
+  await show(first, "alpha", "beta");
+  await work(first, "alpha");
+  await reload(first, "keep", {}, true);
+  await box();
 });
 
 describe("with the setting on Stop", () => {

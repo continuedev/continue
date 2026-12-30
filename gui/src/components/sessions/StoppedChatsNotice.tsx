@@ -16,22 +16,44 @@ import { announce } from "../a11y/announcer";
 import { TARGETS } from "../a11y/waitingTargets";
 import { NoticeAction } from "../mainInput/NoticeBar";
 
-const WHEN = "when the window reloaded or closed";
+const WHEN = " when the window reloaded or closed";
 
-/** What each chat was doing, after its title */
-const WAS: Record<Doing, string> = {
-  working: "was working",
-  queued: "was waiting its turn to ask the model",
-  paused: "was paused",
-  approval: "was waiting for your approval",
-  plan: "had a plan for you to look at",
-  loop: "had a loop under way, which goes on from the chat",
-  hold: "had a message waiting for your choice about compaction, which was not sent",
-  messages: "had queued messages, which are held in the chat",
+/** What each chat was doing, after its title, and what holds of it now */
+const WAS: Record<Doing, [was: string, now?: string]> = {
+  working: ["was working"],
+  queued: ["was waiting its turn to ask the model"],
+  paused: ["was paused"],
+  approval: ["was waiting for your approval"],
+  plan: ["had a plan for you to look at", "The plan is in the chat."],
+  loop: [
+    "had a loop under way",
+    "The loop does not run now. It goes on from the chat.",
+  ],
+  hold: [
+    "had a message waiting for your choice about compaction",
+    "The message was not sent and is not kept.",
+  ],
+  messages: [
+    "had queued messages",
+    "They were not sent and are held in the chat.",
+  ],
+  unsaved: [
+    "was cut off",
+    "Its last turn was not saved, so it cannot be resumed. The chat holds what came before it.",
+  ],
 };
+const HELD_MESSAGES =
+  "Its queued messages stay held until you send them from the chat.";
 
-export function stoppedChatText({ title, doing }: StoppedChat): string {
-  return `“${title}” ${WAS[doing]}`;
+/** `when` follows what the chat was doing; a list says it once, in its heading */
+export function stoppedChatText(
+  { title, doing, heldMessages }: StoppedChat,
+  when = "",
+): string {
+  const [was, now] = WAS[doing];
+  return [`“${title}” ${was}${when}.`, now, heldMessages && HELD_MESSAGES]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** Why a chat was not resumed, for the outcomes that need saying */
@@ -41,8 +63,6 @@ function problemText(title: string, outcome: ResumeOutcome) {
       return `“${title}” is open in another window or terminal, so it was not resumed here.`;
     case "gone":
       return `“${title}” was not resumed: it was deleted, archived or finished in the meantime.`;
-    case "nothing":
-      return `Nothing in “${title}” was cut off, so there was nothing to resume. It is in History.`;
     case "unreadable":
       return `“${title}” was not resumed, because the chat could not be read.`;
     default:
@@ -68,8 +88,8 @@ export function StoppedChatsNotice() {
 
   const one = chats.length === 1 ? chats[0] : undefined;
   const heading = one
-    ? `${stoppedChatText(one)} ${WHEN}.`
-    : `${chats.length} chats in the background were stopped ${WHEN}.`;
+    ? stoppedChatText(one, WHEN)
+    : `${chats.length} chats in the background had something under way${WHEN}.`;
   const ids = chats.map((chat) => chat.id).join(" ");
 
   useEffect(() => {
@@ -90,17 +110,31 @@ export function StoppedChatsNotice() {
       box.current?.querySelector<HTMLElement>("button") ??
       document.querySelector<HTMLElement>(PROMPT_SELECTOR);
     next?.focus();
-  }, [ids, problems]);
+  }, [chats, problems]);
 
   if (chats.length === 0 && problems.length === 0) return null;
 
   const resume = async (which: StoppedChat[]) => {
     hadFocus.current = !!box.current?.contains(document.activeElement);
     setProblems([]);
-    for (const { id, title } of which) {
-      const problem = problemText(title, await dispatch(resumeStoppedChat(id)));
+    const resumed: string[] = [];
+    // The rows change in place, which a screen reader does not notice
+    const changed: string[] = [];
+    for (const chat of which) {
+      const { id, title } = chat;
+      const outcome = await dispatch(resumeStoppedChat(id));
+      const problem = problemText(title, outcome);
       if (problem) setProblems((all) => [...all, problem]);
+      if (outcome === "resumed") resumed.push(title);
+      if (outcome === "unsaved" || outcome === "loop") {
+        changed.push(stoppedChatText({ ...chat, doing: outcome }, WHEN));
+      }
     }
+    const goesOn =
+      resumed.length > 1
+        ? `${resumed.length} chats go on in the background.`
+        : resumed.map((title) => `“${title}” goes on in the background.`)[0];
+    announce([goesOn, ...changed].filter(Boolean).join(" "));
   };
   const resumable = chats.filter((chat) => RESUMABLE.has(chat.doing));
 

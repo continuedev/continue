@@ -28,6 +28,7 @@ import {
 import { findAllCurToolCalls } from "../util";
 import {
   forgetInRecord,
+  isDealtWith,
   readRecords,
   type BackgroundRecorder,
   type StoppedChat,
@@ -76,7 +77,18 @@ const ENDED = new Set<StoppedChat["doing"]>([
   "queued",
   "paused",
   "messages",
+  "unsaved",
 ]);
+
+function hasEnded(
+  { id, doing }: StoppedChat,
+  found: Map<string, SessionLookup>,
+): boolean {
+  if (doing !== "loop") return ENDED.has(doing);
+  // A loop that waited for the person still does; one that ran is stopped
+  const status = found.get(id)?.entry.status;
+  return !!status && status !== "needs-you";
+}
 
 /**
  * History and the tabs then say Stopped. A chat whose first turn was cut off can
@@ -89,7 +101,7 @@ async function writeStopped(
 ): Promise<void> {
   await Promise.all(
     chats
-      .filter((chat) => ENDED.has(chat.doing) && chat.checkedAt)
+      .filter((chat) => hasEnded(chat, found) && chat.checkedAt)
       .map((chat) =>
         ideMessenger
           .request("history/setRunFields", {
@@ -170,11 +182,11 @@ export const adoptStoppedChats =
         ]),
       );
     }
+    // One that core does not list can be a first turn that is not saved yet, in
+    // another window that runs it: its record stays, until it is too old
+    const settled = (id: string) => found.has(id) && !held.has(id);
     for (const { key, chats } of records) {
-      forgetInRecord(
-        key,
-        new Set(chats.map((c) => c.id).filter((id) => !held.has(id))),
-      );
+      forgetInRecord(key, new Set(chats.map((c) => c.id).filter(settled)));
     }
     if (adopted.length > 0) {
       dispatch(giveTabs(adopted));
@@ -200,8 +212,10 @@ const giveTabs =
   };
 
 /**
- * Drops the chats that were deleted, archived, opened or finished somewhere
- * since they were taken over.
+ * Drops the chats that were deleted, archived or finished somewhere since they
+ * were taken over, or dealt with in another window. One that is only open
+ * elsewhere stays: that window may let go of it untouched, and until then Resume
+ * refuses.
  */
 export const checkStoppedChats =
   (): AppThunk<Promise<void>> =>
@@ -217,10 +231,11 @@ export const checkStoppedChats =
     } catch {
       return;
     }
-    const gone = chats.filter((chat) => {
-      const there = found.get(chat.id);
-      return !stillStopped(getState(), chat, there) || there.openElsewhere;
-    });
+    const gone = chats.filter(
+      (chat) =>
+        isDealtWith(chat) ||
+        !stillStopped(getState(), chat, found.get(chat.id)),
+    );
     if (gone.length > 0) dispatch(dropStoppedChats(gone.map((c) => c.id)));
   };
 
@@ -233,14 +248,27 @@ export type ResumeOutcome =
   | "open-elsewhere"
   /** Deleted, archived or finished meanwhile */
   | "gone"
-  /** No turn in it was cut off */
-  | "nothing"
+  /** The turn that was cut off is not in its file. It stays, with Open alone */
+  | "unsaved"
+  /** A loop in it is under way. It stays, with Open alone */
+  | "loop"
   /** Its file could not be read */
   | "unreadable"
   /** A Resume for it is under way, or it is alive here already */
   | "ignored";
 
 const resuming = new Set<string>();
+
+/** Its file says something else than the record did: the list says that */
+const relabel =
+  (id: string, doing: "unsaved" | "loop"): AppThunk<StoppedChat[]> =>
+  (dispatch, getState) => {
+    const all = selectStoppedChats(getState()).map((chat) =>
+      chat.id === id ? { ...chat, doing } : chat,
+    );
+    dispatch(setStoppedChats(all));
+    return all.filter((chat) => chat.id === id);
+  };
 
 /**
  * Resume for one chat, without touching the one on screen: it is read from its
@@ -263,10 +291,7 @@ export const resumeStoppedChat =
         dispatch(dropStoppedChats([id]));
         return "gone";
       }
-      if (found.openElsewhere) {
-        dispatch(dropStoppedChats([id]));
-        return "open-elsewhere";
-      }
+      if (found.openElsewhere) return "open-elsewhere";
       const load = await getSession(ideMessenger, id);
       if (selectRuntime(getState(), id)) return "ignored";
       if (isMissingSession(load)) {
@@ -283,11 +308,16 @@ export const resumeStoppedChat =
       const waits = findAllCurToolCalls(runtime.history).some(
         (call) => call.status === "generated",
       );
-      const goesOn = waits || !!findResumableTurn(runtime.history);
       // A loop would take its next step by itself once it is alive
-      if (!goesOn || (runtime.loop && runtime.loop.status !== "stopped")) {
-        dispatch(dropStoppedChats([id]));
-        return "nothing";
+      if (runtime.loop && runtime.loop.status !== "stopped") {
+        dispatch(relabel(id, "loop"));
+        return "loop";
+      }
+      // With the session log off a turn is not saved while it runs
+      if (!waits && !findResumableTurn(runtime.history)) {
+        const unsaved = dispatch(relabel(id, "unsaved"));
+        await writeStopped(ideMessenger, unsaved, new Map([[id, found]]));
+        return "unsaved";
       }
       dispatch(parkSavedSession({ load, at: Date.now() }));
       if (load.chatModelTitle) {
