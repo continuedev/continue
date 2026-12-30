@@ -48,8 +48,8 @@ function fakeStore(ids: string[]) {
       runtimes.delete(id);
       notify();
     },
-    open(id: string) {
-      runtimes.set(id, make(id));
+    open(id: string, p: Patch = {}) {
+      runtimes.set(id, { ...make(id), ...p });
       notify();
     },
   };
@@ -143,6 +143,24 @@ describe("the status writer", () => {
     );
     store.patch("A", { title: "x" });
     expect(writes).toEqual([]);
+  });
+
+  it("only records a session it sees for the first time later, and does not write it when it closes unchanged", () => {
+    const { store, writes } = setup(["A"]);
+    // Opened from disk: another window may have written "working" for it
+    store.open("B", { history: HISTORY, loop: { status: "waiting" } as never });
+    vi.advanceTimersByTime(5000);
+    expect(writes).toEqual([]);
+    store.close("B");
+    expect(writes).toEqual([]);
+    // Once it changes here, it is this window's to write
+    store.open("B", { history: HISTORY });
+    store.patch("B", { isStreaming: true });
+    store.close("B");
+    expect(writes.map((w) => [w[0], w[1]])).toEqual([
+      ["B", "working"],
+      ["B", "stopped"],
+    ]);
   });
 
   it("writes the last status of a closed runtime once", () => {

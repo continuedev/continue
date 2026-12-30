@@ -13,17 +13,18 @@
  *     and a runtime that closes writes its last status once;
  *   - an empty new session is never written.
  *
- * The first look at the store, when the writer starts, only records what
- * each session already is: it is not a transition.
+ * The first sight of a session, when the writer starts or when it is opened,
+ * only records what it already is: it is not a transition. Its stored status
+ * may be another window's, which knows more than this one's derived from a
+ * file. For the same reason a session that closes without having changed here
+ * is not written.
  *
  * Core stores every status but `new` (core `SessionStatus`), which is never
  * written: a session with no messages has no file.
  *
- * Nothing starts this yet, on purpose. With one session it would not be
- * invisible: each transition writes the session file (a meta line in its
- * log, or the whole `.json`) and its `sessions.json` entry, and a second
- * window showing the same session sees those writes. It starts with the
- * switch of pull request 7, when there is something to show it for.
+ * Started once per window by `useSessionHousekeeping`. Each transition writes
+ * the session file (a meta line in its log, or the whole `.json`) and its
+ * `sessions.json` entry.
  */
 import type { SessionStatus as CoreSessionStatus } from "core";
 import type { IIdeMessenger } from "../../context/IdeMessenger";
@@ -104,10 +105,12 @@ export interface StatusWriter {
 }
 
 interface Entry {
-  /** What core holds, as far as this writer knows (written, or found at start) */
+  /** What core holds, as far as this writer knows (written, or found at first sight) */
   known: DurableStatus | undefined;
   /** The derived status at the last look */
   seen: SessionStatus;
+  /** Its status changed in this window */
+  changed?: boolean;
   pending?: { status: DurableStatus; at: number };
   timer?: ReturnType<typeof setTimeout>;
   lastWriteAt?: number;
@@ -178,7 +181,7 @@ export function startStatusWriter(
     }
   }
 
-  function look(initial: boolean): void {
+  function look(): void {
     const state = store.getState();
     const liveIds = new Set(selectLiveRuntimeIds(state));
     const at = now();
@@ -186,30 +189,30 @@ export function startStatusWriter(
       const rt = selectRuntime(state, id);
       if (!rt) continue;
       const status = deriveStatus(rt, liveFlags(rt));
-      let e = entries.get(id);
+      const e = entries.get(id);
       if (!e) {
-        e = {
-          known: initial ? durableStatus(status) : undefined,
-          seen: status,
-        };
-        entries.set(id, e);
-        if (initial) continue;
-      } else if (e.seen === status) continue;
+        entries.set(id, { known: durableStatus(status), seen: status });
+        continue;
+      }
+      if (e.seen === status) continue;
       e.seen = status;
+      e.changed = true;
       change(id, e, status, at);
     }
     for (const [id, e] of entries) {
       if (liveIds.has(id)) continue;
-      change(id, e, statusAtClose(e.seen), at);
-      write(id, e);
+      if (e.changed) {
+        change(id, e, statusAtClose(e.seen), at);
+        write(id, e);
+      }
       entries.delete(id);
     }
   }
 
-  look(true);
-  const unsubscribe = store.subscribe(() => look(false));
+  look();
+  const unsubscribe = store.subscribe(look);
   return {
-    check: () => look(false),
+    check: look,
     flush: () => {
       for (const [id, e] of entries) write(id, e);
     },

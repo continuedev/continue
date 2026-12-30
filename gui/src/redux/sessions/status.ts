@@ -75,7 +75,7 @@ function planAwaitingBuild(rt: SessionRuntime): ToolCallState | undefined {
   const { history, isStreaming, loop } = rt;
   for (let i = history.length - 1; i >= 0; i--) {
     const call = history[i].toolCallStates?.find(
-      (tc) => tc.toolCall.function.name === "present_plan",
+      (tc) => tc.toolCall.function?.name === "present_plan",
     );
     if (!call) continue;
     if (call.status !== "done") return undefined;
