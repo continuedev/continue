@@ -413,6 +413,32 @@ const baz = foo;`;
       expect(matches).toHaveLength(1);
       expect(matches[0].strategyName).toBe("whitespaceIgnoredMatch");
     });
+
+    it("should not fall back to case-insensitive matching after an exact match", () => {
+      const content = "const foo = 1;\nconst FOO = 2;";
+      const matches = findSearchMatches(content, "foo");
+
+      expect(matches).toEqual([
+        {
+          startIndex: 6,
+          endIndex: 9,
+          strategyName: "exactMatch",
+        },
+      ]);
+    });
+
+    it("should not fall back to whitespace-ignored matching after an exact match", () => {
+      const content = "const x = a + b;\nconst y = a+b;";
+      const matches = findSearchMatches(content, "a + b");
+
+      expect(matches).toEqual([
+        {
+          startIndex: 10,
+          endIndex: 15,
+          strategyName: "exactMatch",
+        },
+      ]);
+    });
   });
 
   describe("complex patterns", () => {

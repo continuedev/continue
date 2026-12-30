@@ -362,21 +362,31 @@ export function findSearchMatches(
     return [{ startIndex: 0, endIndex: 0, strategyName: "emptySearch" }];
   }
 
-  let remainingContent = fileContent;
-  let currentOffset = 0;
-
-  while (remainingContent.length > 0) {
-    const match = findSearchMatch(remainingContent, searchContent);
-
-    if (match === null) {
+  // Lock onto the first strategy that matches the full file so later slices
+  // do not fall back to weaker fuzzy strategies after stronger matches are consumed.
+  let activeStrategy: { strategy: MatchStrategy; name: string } | undefined;
+  let match: BasicMatchResult | null = null;
+  for (const entry of matchingStrategies) {
+    const result = entry.strategy(fileContent, searchContent);
+    if (result !== null) {
+      activeStrategy = entry;
+      match = result;
       break;
     }
+  }
 
+  if (!activeStrategy || match === null) {
+    return [];
+  }
+
+  let currentOffset = 0;
+
+  while (match !== null) {
     // Adjust match positions to account for the current offset
     const adjustedMatch: SearchMatchResult = {
       startIndex: match.startIndex + currentOffset,
       endIndex: match.endIndex + currentOffset,
-      strategyName: match.strategyName,
+      strategyName: activeStrategy.name,
     };
 
     // Prevent infinite loops by ensuring we're making progress
@@ -392,7 +402,11 @@ export function findSearchMatches(
 
     // Update offset and truncate content after the current match
     currentOffset = adjustedMatch.endIndex;
-    remainingContent = fileContent.slice(currentOffset);
+    const remainingContent = fileContent.slice(currentOffset);
+    if (remainingContent.length === 0) {
+      break;
+    }
+    match = activeStrategy.strategy(remainingContent, searchContent);
   }
 
   return matches;
