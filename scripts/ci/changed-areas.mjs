@@ -48,6 +48,12 @@ export function isDocsPath(f) {
 //  - sync/ is a Rust crate that no build, script or workflow of the product compiles or loads, so it feeds only its own tests.
 //    Nothing else feeds it either, so `sync` is on for sync/ alone and is not part of EVERYTHING. The nightly and dispatch runs, and an empty file list, still run it.
 const EVERYTHING = AREAS.filter((a) => a !== "sync");
+// The files that define or switch on the sync job. A change to one runs the job, so a break in it is seen in that pull request.
+const SYNC_JOB_FILES = [
+  ".github/workflows/pr-checks.yaml",
+  ".github/workflows/merge-gate.yml",
+  "scripts/ci/changed-areas.mjs",
+];
 const RULES = [
   { prefix: "packages/", touches: EVERYTHING },
   {
@@ -81,6 +87,7 @@ export function classify(files) {
     const rule = RULES.find((r) => f.startsWith(r.prefix));
     for (const a of rule ? rule.touches : EVERYTHING) out[a] = true;
   }
+  if (list.some((f) => SYNC_JOB_FILES.includes(f))) out.sync = true;
   const any = all || code.length > 0;
   // Prettier checks js/ts/json/css/md anywhere in the tree, so it runs whenever any code file changed.
   out.prettier = any;
