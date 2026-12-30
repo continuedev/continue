@@ -58,6 +58,10 @@ import {
   type ServerState,
 } from "./serve.helpers.js";
 import {
+  createClientErrorHandler,
+  type ClientErrorInfo,
+} from "./serve.httpErrors.js";
+import {
   formatServeMonitorSystem,
   formatServeMonitorUser,
 } from "./serve.monitor.js";
@@ -80,6 +84,7 @@ import {
   attachStartTlsUpgrade,
   createStartTlsGateHandler,
   createStartTlsListenerOptions,
+  createTlsSideServerOptions,
   readStartTlsFlag,
   requireStartTlsPaths,
   STARTTLS_UPGRADE_TOKEN,
@@ -533,7 +538,8 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
     stopStorageSync();
     stopCertificateWatcher();
 
-    // Stop accepting new TLS upgrades and drop every pairing credential.
+    // Stop accepting new TLS upgrades and drop every pairing credential. The
+    // upgraded connections are released further down, once the response is out.
     startTlsHandle?.close();
     pairingRegistry?.revokeAll();
 
@@ -550,7 +556,11 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
 
     const handleExitResponse = () => {
       // Upgraded connections are owned by the parser-side server, so it has to be
-      // closed too or the process would keep them alive.
+      // closed too or the process would keep them alive. They are released here and
+      // not at the top of the route, because the shutdown response above is written
+      // over one of them. Skipping the release would leave the plain listener
+      // holding their sockets until the long TLS idle window expires.
+      startTlsHandle?.releaseConnections();
       tlsSideServer?.close();
       server.close(() => {
         void (async () => {
@@ -592,7 +602,13 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
   // handshake. Upgraded sockets are parsed by this dedicated server: it shares the
   // same express app and never calls listen(). Passing an already encrypted socket
   // to an https.Server would start a second handshake and fail with EPROTO.
-  const tlsSideServer = startTlsEnabled ? http.createServer(app) : null;
+  // Its timeouts are stated explicitly: this server arms the idle timer of the
+  // socket it is handed, which shares the TCP handle that carried the upgrade, so
+  // the stdlib 5s keep-alive would tear an upgraded connection down between two
+  // requests and hand the client an empty response.
+  const tlsSideServer = startTlsEnabled
+    ? http.createServer(createTlsSideServerOptions(), app)
+    : null;
 
   const server: http.Server =
     httpsServer ??
@@ -606,6 +622,29 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
           ),
         )
       : http.createServer(app));
+
+  // Node answers a request it cannot parse by destroying the socket, and logs
+  // nothing: from the client that looks like a connection that went silent. Both
+  // stages get a handler so the error code reaches the log.
+  const reportClientError = ({ stage, code }: ClientErrorInfo): void => {
+    logger.debug(`HTTP client error (${stage}): ${code}`);
+  };
+
+  server.on(
+    "clientError",
+    createClientErrorHandler(
+      startTlsEnabled
+        ? "starttls-plain-stage"
+        : httpsServer
+          ? "tls-stage"
+          : "plain-stage",
+      reportClientError,
+    ),
+  );
+  tlsSideServer?.on(
+    "clientError",
+    createClientErrorHandler("starttls-tls-stage", reportClientError),
+  );
 
   // The upgrade flow is wired after the listener exists so the plain stage has
   // its header budget and timeouts.
@@ -623,6 +662,8 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
         logger.debug(
           `STARTTLS upgrade refused: ${reason}${detail ? ` (${detail})` : ""}`,
         ),
+      onEstablishedError: ({ code }) =>
+        logger.debug(`STARTTLS connection error after handshake: ${code}`),
     });
   }
 
@@ -1089,6 +1130,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
       stopStorageSync();
       stopCertificateWatcher();
       startTlsHandle?.close();
+      startTlsHandle?.releaseConnections();
       pairingRegistry?.revokeAll();
       // Upgraded connections belong to the parser-side server, so it closes too.
       tlsSideServer?.close();
@@ -1127,6 +1169,7 @@ export async function serve(prompt?: string, options: ServeOptions = {}) {
     stopStorageSync();
     stopCertificateWatcher();
     startTlsHandle?.close();
+    startTlsHandle?.releaseConnections();
     pairingRegistry?.revokeAll();
     // Upgraded connections belong to the parser-side server, so it closes too.
     tlsSideServer?.close();
