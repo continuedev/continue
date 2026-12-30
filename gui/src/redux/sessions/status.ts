@@ -146,7 +146,11 @@ function isWorking(
   if (calls.some((c) => c.status === "generating" || c.status === "calling")) {
     return true;
   }
-  if (rt.loop?.status === "running" || rt.loop?.status === "replanning") {
+  // A loop keeps its status while a pause holds it, but takes no step then
+  if (
+    rt.run?.pausedAt === undefined &&
+    (rt.loop?.status === "running" || rt.loop?.status === "replanning")
+  ) {
     return true;
   }
   if (live.subagentsLive || live.loopWorkersLive) return true;

@@ -153,6 +153,20 @@ describe("deriveStatus: one test per row of the table", () => {
     );
   });
 
+  it("4 paused: a loop that is held takes no step, also before a retry", () => {
+    const history = [user(), assistant()];
+    const retryNotice = { local: true } as SessionRuntime["retryNotice"];
+    for (const state of ["running", "replanning"] as const) {
+      const rt = { history, loop: loop(state) };
+      expect(status(runtime({ ...rt, run: { pauseRequested: true } }))).toBe(
+        "working",
+      );
+      expect(status(runtime({ ...rt, run: { pausedAt: 7 } }))).toBe("paused");
+      const run = { pausedAt: 7, resumeAs: "retry" } as const;
+      expect(status(runtime({ ...rt, retryNotice, run }))).toBe("paused");
+    }
+  });
+
   it("5 failed: the last item failed, or an inline error", () => {
     const h = [user(), assistant({ interrupted: "failed" })];
     expect(status(runtime({ history: h }))).toBe("failed");
