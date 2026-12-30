@@ -3451,6 +3451,11 @@ export interface ContinueUIConfig {
    * it to "Thought for Ns" once the next thought or the person's next message replaces it, `collapsed` keeps it folded, `expanded` keeps it open.
    */
   thinkingDisplay?: "live" | "collapsed" | "expanded";
+  /**
+   * What happens to the session you leave when you open another (core/util/sessionSwitch.ts): `keep` lets it run on in the
+   * background, `pause` stops it before its next model request, `stop` (default) stops it, `ask` asks each time.
+   */
+  sessionsOnSwitch?: "keep" | "pause" | "stop" | "ask";
   /** Show the time beside each message and tool call in the chat, with the full date on hover. Default true. */
   showMessageTimes?: boolean;
   /** Show a notice in the IDE window when a tool call waits for approval and the chat panel is hidden. Default true. */
