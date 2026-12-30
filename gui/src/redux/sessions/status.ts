@@ -92,14 +92,34 @@ function planAwaitingBuild(rt: SessionRuntime): ToolCallState | undefined {
   return undefined;
 }
 
-function needsYou(rt: SessionRuntime, calls: ToolCallState[]): boolean {
-  if (calls.some((c) => c.status === "generated")) return true;
-  if ((rt.loop?.questions ?? []).some((q) => !q.answerId && !q.decidedAlone)) {
-    return true;
+/** What a session waits for the person with */
+export interface SessionWait {
+  /** `hold`: a message held until the person decides about compaction */
+  kind: "approval" | "question" | "plan" | "loop" | "hold";
+  /** Tells this wait apart from the next one of its kind */
+  id: string;
+}
+
+/**
+ * The first thing the person is wanted for in a session. The status, the
+ * notices and the row actions all read this, so they cannot disagree.
+ */
+export function waitOf(
+  rt: SessionRuntime,
+  calls: ToolCallState[] = findAllCurToolCalls(rt.history),
+): SessionWait | undefined {
+  const approval = calls.find((c) => c.status === "generated");
+  if (approval) return { kind: "approval", id: approval.toolCallId };
+  const question = (rt.loop?.questions ?? []).find(
+    (q) => !q.answerId && !q.decidedAlone,
+  );
+  if (question) return { kind: "question", id: question.id };
+  const plan = planAwaitingBuild(rt);
+  if (plan) return { kind: "plan", id: plan.toolCallId };
+  if (rt.loop?.status === "waiting") {
+    return { kind: "loop", id: rt.loop.waitingSince ?? "" };
   }
-  if (planAwaitingBuild(rt)) return true;
-  if (rt.loop?.status === "waiting") return true;
-  return !!rt.compactionHold;
+  return rt.compactionHold ? { kind: "hold", id: "" } : undefined;
 }
 
 function isWorking(
@@ -133,7 +153,7 @@ export function deriveStatus(
   live: LiveFlags = NO_LIVE_WORK,
 ): SessionStatus {
   const calls = findAllCurToolCalls(rt.history);
-  if (needsYou(rt, calls)) return "needs-you";
+  if (waitOf(rt, calls)) return "needs-you";
   if (rt.run?.waitingForSlotSince !== undefined) return "queued";
   if (isWorking(rt, calls, live)) return "working";
   if (queueWaiting(rt)) return "queued";

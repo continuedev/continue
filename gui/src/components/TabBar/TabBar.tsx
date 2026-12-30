@@ -4,18 +4,32 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { normalizeSessionTitle } from "core/util/sessionTitle";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useDispatch, useSelector } from "react-redux";
 import styled from "styled-components";
 import { defaultBorderRadius } from "..";
-import { decideLeave, switchTo, type Leave } from "../../redux/sessions/switch";
+import {
+  closeIfIdle,
+  decideLeave,
+  switchTo,
+  type Leave,
+} from "../../redux/sessions/switch";
 import {
   addTab,
   handleSessionChange,
+  noteTabClosed,
   removeTab,
   setActiveTab,
   setTabs,
+  syncLiveTabs,
   updateTab,
+  type Tab as TabRecord,
 } from "../../redux/slices/tabsSlice";
 import { AppDispatch, RootState } from "../../redux/store";
 import {
@@ -25,6 +39,10 @@ import {
 } from "../../redux/thunks/session";
 import { varWithFallback } from "../../styles/theme";
 import { archiveFailureNotice } from "../History/util";
+import {
+  SessionStatusBadge,
+  useSessionStatus,
+} from "../sessions/SessionStatusBadge";
 import { TabActionsMenu } from "./TabActionsMenu";
 
 // Haven't set up theme colors for tabs yet
@@ -100,6 +118,11 @@ const TabTitle = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 13px;
+
+  &:focus-visible {
+    outline: 1px solid ${varWithFallback("border-focus")};
+    outline-offset: -1px;
+  }
 `;
 
 const TabTitleInput = styled.input`
@@ -198,7 +221,60 @@ const TabBarSpace = styled.div`
   background-color: ${tabBackgroundVar};
 `;
 
-export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
+/** A tab's title: a button, so the keyboard can reach and open the chat. */
+function TabLabel({
+  tab,
+  sessionId,
+  onOpen,
+  onRename,
+}: {
+  tab: TabRecord;
+  sessionId?: string;
+  onOpen: () => void;
+  onRename: () => void;
+}) {
+  const stored = useSelector(
+    (state: RootState) =>
+      state.session.allSessionMetadata.find((m) => m.sessionId === sessionId)
+        ?.status,
+  );
+  const view = useSessionStatus(sessionId, stored);
+  return (
+    <>
+      <SessionStatusBadge view={view} compact />
+      <TabTitle
+        role="button"
+        tabIndex={0}
+        aria-current={tab.isActive ? "true" : undefined}
+        aria-label={view?.label ? `${tab.title}, ${view.label}` : tab.title}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || e.repeat) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onOpen();
+          }
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          onRename();
+        }}
+      >
+        {tab.title}
+      </TabTitle>
+    </>
+  );
+}
+
+interface Props {
+  /**
+   * The tabs setting is off and they show because two or more sessions are
+   * alive, so only those have a tab
+   */
+  onlyLive?: boolean;
+}
+
+export const TabBar = React.forwardRef<HTMLDivElement, Props>((props, ref) => {
+  const { onlyLive = false } = props;
   const dispatch = useDispatch<AppDispatch>();
   const currentSessionId = useSelector((state: RootState) => state.session.id);
   const currentSessionTitle = useSelector(
@@ -208,6 +284,25 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
     (state: RootState) => state.session.history.length > 0,
   );
   const tabs = useSelector((state: RootState) => state.tabs.tabs);
+  // As text, so that only a new title or session renders this
+  const hiddenSessions = useSelector((state: RootState) =>
+    JSON.stringify(
+      Object.values(state.runtimes.parked).map(({ id, title }) => ({
+        id,
+        title,
+      })),
+    ),
+  );
+  const hidden = useMemo(
+    () => JSON.parse(hiddenSessions) as { id: string; title: string }[],
+    [hiddenSessions],
+  );
+  const visibleTabs = onlyLive
+    ? tabs.filter(
+        (t) =>
+          t.isActive || hidden.some((session) => session.id === t.sessionId),
+      )
+    : tabs;
   // Why the last Archive did not happen (the tab stays open)
   const [archiveNotice, setArchiveNotice] = useState<string | undefined>();
 
@@ -224,9 +319,21 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
         currentSessionId,
         currentSessionTitle,
         newTabId: generateId(), // Pass the ID generator result
+        auto: onlyLive,
       }),
     );
   }, [currentSessionId, currentSessionTitle]);
+
+  useEffect(() => {
+    if (!hidden.length && !onlyLive) return;
+    dispatch(
+      syncLiveTabs({
+        hidden,
+        live: [currentSessionId, ...hidden.map((session) => session.id)],
+        auto: onlyLive,
+      }),
+    );
+  }, [hidden, currentSessionId, onlyLive]);
 
   /** `leave`: already decided (or nobody clicked: there are no tabs) */
   const handleNewTab = async (leave?: Leave) => {
@@ -244,6 +351,7 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
               title: `Chat ${tabs.length + 1}`,
               isActive: true,
               sessionId: undefined,
+              ...(onlyLive && { auto: true }),
             }),
           );
         },
@@ -284,23 +392,25 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
   const handleTabClose = async (id: string, decided?: Leave) => {
     //if (tabs.length <= 1) return;
 
-    const isClosingActive = tabs.find((t) => t.id === id)?.isActive;
+    const closing = tabs.find((t) => t.id === id);
+    const isClosingActive = closing?.isActive;
     // Closing a tab leaves its session: it goes on or ends as any other switch
     const leave =
       decided ??
       (isClosingActive ? await dispatch(decideLeave("switchTab")) : "stop");
     if (leave === "stay") return;
     const filtered = tabs.filter((t) => t.id !== id);
+    if (closing?.sessionId) dispatch(noteTabClosed(closing.sessionId));
 
     if (isClosingActive) {
-      const lastTab = filtered[filtered.length - 1];
-      if (filtered.length) {
+      const lastTab = visibleTabs.filter((t) => t.id !== id).at(-1);
+      if (lastTab) {
         await handleTabClick(lastTab.id, leave);
         dispatch(
           setTabs(
-            filtered.map((tab, i) => ({
+            filtered.map((tab) => ({
               ...tab,
-              isActive: i === filtered.length - 1,
+              isActive: tab.id === lastTab.id,
             })),
           ),
         );
@@ -318,6 +428,7 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
     } else {
       dispatch(removeTab(id));
     }
+    if (closing?.sessionId) await dispatch(closeIfIdle(closing.sessionId));
   };
 
   // Archive: hide the tab's session from the history list (kept on disk,
@@ -380,10 +491,10 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
     <TabBarContainer
       ref={ref}
       style={{
-        display: tabs.length === 1 && !archiveNotice ? "none" : "flex",
+        display: visibleTabs.length === 1 && !archiveNotice ? "none" : "flex",
       }}
     >
-      {tabs.map((tab) => (
+      {visibleTabs.map((tab) => (
         <Tab
           key={tab.id}
           isActive={tab.isActive}
@@ -418,14 +529,12 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
               }
             />
           ) : (
-            <TabTitle
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                startTabRename(tab.id);
-              }}
-            >
-              {tab.title}
-            </TabTitle>
+            <TabLabel
+              tab={tab}
+              sessionId={tab.isActive ? currentSessionId : tab.sessionId}
+              onOpen={() => void handleTabClick(tab.id)}
+              onRename={() => startTabRename(tab.id)}
+            />
           )}
           {/* The menu's clicks (its items are in a portal, but React events
               still bubble through it) must not also switch tabs */}
@@ -439,6 +548,7 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
               sessionId={tab.sessionId}
               isActive={tab.isActive}
               onRename={() => startTabRename(tab.id)}
+              onOpen={() => void handleTabClick(tab.id)}
             />
           </span>
           <ArchiveButton

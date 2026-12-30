@@ -248,32 +248,57 @@ export function selectIdleToEvict(state: RootState): string[] {
 }
 
 /**
- * Closes the idle sessions beyond the limit, each after it is saved. Opening
- * one again loads it from disk. One that cannot be saved is kept.
+ * Closes a parked session that is idle, after it is saved. `still` is asked
+ * again then: it may have been opened, or given work, meanwhile. One that
+ * cannot be saved is kept.
+ */
+const saveAndClose =
+  (id: string, still: (state: RootState) => boolean): AppThunk<Promise<void>> =>
+  async (dispatch, getState) => {
+    // The save made when it was left may still be writing its title
+    await pendingSavesSettled(id);
+    if (!getState().runtimes.parked[id]) return;
+    try {
+      await dispatch(
+        withSession(id, (d) =>
+          d(
+            saveCurrentSession({
+              openNewSession: false,
+              generateTitle: false,
+            }),
+          ).unwrap(),
+        ),
+      );
+    } catch (error) {
+      console.error(`Session ${id} was not saved, so it stays open`, error);
+      return;
+    }
+    if (still(getState())) dispatch(closeRuntime(id, "The session was idle"));
+  };
+
+/**
+ * Closes the idle sessions beyond the limit. Opening one again loads it from
+ * disk.
  */
 export const evictIdleRuntimes =
   (): AppThunk<Promise<void>> => async (dispatch, getState) => {
     for (const id of selectIdleToEvict(getState())) {
-      // The save made when it was left may still be writing its title
-      await pendingSavesSettled(id);
-      if (!getState().runtimes.parked[id]) continue;
-      try {
-        await dispatch(
-          withSession(id, (d) =>
-            d(
-              saveCurrentSession({
-                openNewSession: false,
-                generateTitle: false,
-              }),
-            ).unwrap(),
-          ),
-        );
-      } catch (error) {
-        console.error(`Session ${id} was not saved, so it stays open`, error);
-        continue;
-      }
-      // Opened, or given work, while it was being saved
-      if (!selectIdleToEvict(getState()).includes(id)) continue;
-      dispatch(closeRuntime(id, "The session was idle"));
+      await dispatch(
+        saveAndClose(id, (s) => selectIdleToEvict(s).includes(id)),
+      );
     }
+  };
+
+/**
+ * The person closed the tab of a session that is not on screen: it is closed
+ * when nothing goes on in it. One that works, waits or is paused goes on.
+ */
+export const closeIfIdle =
+  (id: string): AppThunk<Promise<void>> =>
+  async (dispatch, getState) => {
+    const idle = (state: RootState) => {
+      const runtime = state.runtimes.parked[id];
+      return !!runtime && isIdleRuntime(runtime);
+    };
+    if (idle(getState())) await dispatch(saveAndClose(id, idle));
   };

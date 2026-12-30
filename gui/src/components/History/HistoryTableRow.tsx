@@ -25,6 +25,11 @@ import {
 import { isShareSessionSupported } from "../../util";
 import HeaderButtonWithToolTip from "../gui/HeaderButtonWithToolTip";
 import { ToolTip } from "../gui/Tooltip";
+import { SessionControlMenu } from "../sessions/SessionControlItems";
+import {
+  SessionStatusBadge,
+  useSessionStatus,
+} from "../sessions/SessionStatusBadge";
 
 const shareSessionSupported = isShareSessionSupported();
 
@@ -57,6 +62,10 @@ export function HistoryTableRow({
   );
   const currentSessionId = useAppSelector((state) => state.session.id);
   const pinned = sessionMetadata.pinned !== undefined;
+  const status = useSessionStatus(
+    sessionMetadata.sessionId,
+    sessionMetadata.status,
+  );
 
   useEffect(() => {
     setSessionTitleEditValue(sessionMetadata.title);
@@ -129,7 +138,11 @@ export function HistoryTableRow({
     <tr
       data-testid={`history-row-${index}`}
       tabIndex={editing ? -1 : 0}
-      aria-label={sessionMetadata.title}
+      aria-label={
+        status?.label
+          ? `${sessionMetadata.title}, ${status.label}`
+          : sessionMetadata.title
+      }
       className="group relative mb-2 box-border flex w-full cursor-pointer overflow-hidden rounded-lg p-3 hover:bg-input focus-visible:bg-input focus-visible:outline focus-visible:outline-1 focus-visible:outline-border"
       onClick={openSession}
       onKeyDown={(e) => {
@@ -165,6 +178,18 @@ export function HistoryTableRow({
             <span className="line-clamp-1 text-sm font-semibold break-all">
               {sessionMetadata.title}
             </span>
+            <SessionStatusBadge view={status} />
+            {status?.live && (
+              // The menu's clicks (its items are in a portal, but React events
+              // still bubble through it) must not also open the row
+              <span className="flex" onClick={(e) => e.stopPropagation()}>
+                <SessionControlMenu
+                  sessionId={sessionMetadata.sessionId}
+                  title={sessionMetadata.title}
+                  onOpen={() => void openSession()}
+                />
+              </span>
+            )}
 
             {sessionMetadata.messageCount !== undefined && (
               <ToolTip
