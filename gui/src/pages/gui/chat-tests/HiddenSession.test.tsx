@@ -17,6 +17,7 @@ import { pinChatModel } from "../../../redux/sessions/modelPin";
 import { pauseSession } from "../../../redux/sessions/runControl";
 import { switchSession } from "../../../redux/sessions/runtimesSlice";
 import { selectRuntime, withSession } from "../../../redux/sessions/scope";
+import { slotWaitOver, waitForSlot } from "../../../redux/sessions/slots";
 import { setConfigResult } from "../../../redux/slices/configSlice";
 import {
   enqueueMessage,
@@ -180,6 +181,26 @@ describe("tabs", () => {
     await s.setCalls([call("c", "generated")]);
     expect(statusIn(tabOf("Alpha"))).toBe("Needs you");
     expect(statusIn(tabOf("Beta"))).toBe("Done");
+  });
+
+  it("say how many chats are before one that waits for its next request", async () => {
+    const s = await setup();
+    await s.dispatch(switchSession({ load: session("gamma", "Gamma") }));
+    await s.inAlpha(setActive());
+    await s.inAlpha(waitForSlot({ since: 1 }));
+    await s.dispatch(
+      withSession("beta", (d) => d(waitForSlot({ since: 2 })) as never),
+    );
+    expect(statusIn(tabOf("Alpha"))).toBe("Queued, next");
+    expect(statusIn(tabOf("Beta"))).toBe("Queued, 1 ahead");
+    const menu = await menuOf(
+      screen.getByRole("button", { name: "Actions for Beta" }),
+    );
+    expect(items(menu).slice(0, 3)).toEqual(["Open", "Pause", "Stop"]);
+
+    await s.inAlpha(slotWaitOver());
+    expect(statusIn(tabOf("Alpha"))).toBe("Working");
+    expect(statusIn(tabOf("Beta"))).toBe("Queued, next");
   });
 
   it("do not show for one session", async () => {

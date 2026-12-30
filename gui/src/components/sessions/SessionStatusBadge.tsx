@@ -12,6 +12,7 @@ import type { ComponentType, SVGProps } from "react";
 import { useAppSelector } from "../../redux/hooks";
 import {
   selectLiveStatus,
+  selectQueuedAhead,
   type ShownStatus,
 } from "../../redux/sessions/sessionView";
 
@@ -68,6 +69,8 @@ export interface SessionStatusView {
   live: boolean;
   /** Undefined for a chat with nothing in it, which has no badge */
   label: string | undefined;
+  /** What the tooltip adds to the label */
+  detail?: string;
 }
 
 /**
@@ -79,10 +82,19 @@ export function useSessionStatus(
   stored?: StoredStatus,
 ): SessionStatusView | undefined {
   const liveStatus = useAppSelector((s) => selectLiveStatus(s, sessionId));
+  const ahead = useAppSelector((s) => selectQueuedAhead(s, sessionId));
   const status = liveStatus ?? stored;
   if (!status) return undefined;
   const live = liveStatus !== undefined;
   const look = status === "new" ? undefined : LOOKS[status];
+  if (status === "queued" && ahead !== undefined) {
+    return {
+      status,
+      live,
+      label: ahead > 0 ? `Queued, ${ahead} ahead` : "Queued, next",
+      detail: "It sends its next request when another one ends, or when opened",
+    };
+  }
   return {
     status,
     live,
@@ -114,7 +126,7 @@ export function SessionStatusBadge({
     "data-testid": "session-status",
     "data-status": view.status,
     title: view.live
-      ? view.label
+      ? [view.label, view.detail].filter(Boolean).join(". ")
       : `${view.label} when it was last saved. It is not open in this window.`,
   };
   return compact ? (
