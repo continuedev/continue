@@ -85,6 +85,13 @@ export type TrashSessionResult =
       at: number;
     };
 
+/** One session of `HistoryManager.lookup`. */
+export interface SessionLookup {
+  entry: BaseSessionMetadata;
+  /** Another running process has it open and may be running it. */
+  openElsewhere: boolean;
+}
+
 const TRASH_PURGE_EVERY_MS = 10 * 60 * 1000;
 
 function safeParseArray<T>(
@@ -969,6 +976,19 @@ export class HistoryManager {
       return entry;
     }
     return this.setLiveStatus(sessionId, fields);
+  }
+
+  /**
+   * The list entries of the sessions named, each with whether another running
+   * process has it open. One that is not listed is left out.
+   */
+  lookup(sessionIds: string[]): SessionLookup[] {
+    const wanted = new Set(sessionIds.filter(isSafeSessionId));
+    if (wanted.size === 0) return [];
+    const open = openSessions({ exceptPid: process.pid });
+    return readSessionsList(getSessionsListPath())
+      .filter((s) => wanted.has(s.sessionId))
+      .map((entry) => ({ entry, openElsewhere: open.has(entry.sessionId) }));
   }
 
   /**

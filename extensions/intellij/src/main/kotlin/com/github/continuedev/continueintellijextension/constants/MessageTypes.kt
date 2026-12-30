@@ -95,6 +95,7 @@ class MessageTypes {
             "history/pin",
             "history/rename",
             "history/setRunFields",
+            "history/lookup",
             "environment/session",
             "environment/turnContext",
             "commands/list",

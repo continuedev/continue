@@ -826,6 +826,7 @@ export class Core {
           )
         : historyManager.setLiveStatus(msg.data.id, msg.data.fields ?? {}),
     );
+    on("history/lookup", (msg) => historyManager.lookup(msg.data.ids));
     on("history/listTrash", () => historyManager.listTrash());
     on("history/deleteFromTrash", (msg) => {
       historyManager.deleteFromTrash(msg.data.id);

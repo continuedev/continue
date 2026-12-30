@@ -435,6 +435,40 @@ describe.each([
     expect(m.correctLeftOverStatus("not-listed", stopped)).toBe(undefined);
   });
 
+  it("looks sessions up by id, and says which another window has open", async () => {
+    const m = manager();
+    const here = session([user("q"), assistant("a")]);
+    const there = session([user("q"), assistant("a")]);
+    m.save(here);
+    m.save(there);
+    m.setLiveStatus(here.sessionId, { status: "working", statusAt: 1 });
+    m.openSession(here.sessionId);
+    await m.flush();
+    const other = path.join(leaseDir(), "other.json");
+    fs.mkdirSync(leaseDir(), { recursive: true });
+    fs.writeFileSync(
+      other,
+      JSON.stringify({
+        pid: process.ppid,
+        host: os.hostname(),
+        sessions: { [there.sessionId]: Date.now() },
+        open: [there.sessionId],
+      }),
+    );
+    const found = m.lookup([here.sessionId, there.sessionId, "gone", "../x"]);
+    fs.rmSync(other);
+    await m.closeSession(here.sessionId);
+    expect(
+      Object.fromEntries(
+        found.map((f) => [f.entry.sessionId, f.openElsewhere]),
+      ),
+    ).toEqual({ [here.sessionId]: false, [there.sessionId]: true });
+    expect(
+      found.find((f) => f.entry.sessionId === here.sessionId)?.entry.status,
+    ).toBe("working");
+    expect(m.lookup([])).toEqual([]);
+  });
+
   it("takes only the status and its time, and refuses a status core does not know, naming the ones it does", async () => {
     const m = manager();
     const s = session([user("q"), assistant("a")]);

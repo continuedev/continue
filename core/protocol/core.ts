@@ -58,7 +58,7 @@ import type {
   SaveProviderInstanceResult,
 } from "../config/providers/types";
 import type { IoSnapshot } from "../llm/ioRecord.js";
-import type { TrashSessionResult } from "../util/history.js";
+import type { SessionLookup, TrashSessionResult } from "../util/history.js";
 import type { SessionSearchResult } from "../util/sessionSearch.js";
 import type { TrashedSession } from "../util/sessionTrash.js";
 import type {
@@ -347,6 +347,12 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     },
     BaseSessionMetadata | undefined,
   ];
+  /**
+   * The list entries of the sessions named, each with whether another window
+   * or terminal agent has it open. A session that is not listed (never saved,
+   * deleted, in the trash) is left out of the answer.
+   */
+  "history/lookup": [{ ids: string[] }, SessionLookup[]];
   "history/listTrash": [undefined, TrashedSession[]];
   /** "Delete permanently" in the trash. */
   "history/deleteFromTrash": [{ id: string }, void];
