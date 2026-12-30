@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -28,22 +28,36 @@ impl<'a> Tag<'a> {
     }
 }
 
+/// One directory name for a workspace path. `PathBuf::push` replaces the whole path when it is given a root or a drive, and steps out of the directory when it is given `..`, so the name must hold neither.
 fn remove_seps_from_path(dir: &Path) -> String {
-    let mut path = String::new();
+    let mut name = String::new();
     for component in dir.components() {
-        path.push_str(component.as_os_str().to_str().unwrap());
+        match component {
+            // `C:` becomes `C`. With the colon kept, the tag directory for `C:\work` was `C:\work...` itself, at the root of the drive.
+            Component::Prefix(prefix) => name.extend(
+                prefix
+                    .as_os_str()
+                    .to_str()
+                    .unwrap()
+                    .chars()
+                    .filter(char::is_ascii_alphanumeric),
+            ),
+            Component::RootDir | Component::CurDir => {}
+            Component::ParentDir => name.push_str(".."),
+            Component::Normal(part) => name.push_str(part.to_str().unwrap()),
+        }
     }
 
-    // Remove leading slash
-    if path.starts_with('/') || path.starts_with('\\') {
-        path.remove(0);
+    // Only dots would name the tags directory itself or its parent
+    if name.chars().all(|c| c == '.') {
+        name.insert(0, '_');
     }
-    path
+    name
 }
 
 fn path_for_tag(tag: &Tag) -> PathBuf {
-    let mut path = dirs::home_dir().unwrap();
-    path.push(".continue/index/tags");
+    let mut path = crate::paths::continue_dir();
+    path.push("index/tags");
     path.push(remove_seps_from_path(tag.dir));
     path.push(tag.branch);
     path.push(tag.provider_id);
@@ -207,8 +221,8 @@ impl<'a> IndexCache<'a> {
     }
 
     fn provider_dir(provider_id: &str) -> PathBuf {
-        let mut path = dirs::home_dir().unwrap();
-        path.push(".continue/index/providers");
+        let mut path = crate::paths::continue_dir();
+        path.push("index/providers");
         path.push(provider_id);
         return path;
     }
@@ -423,13 +437,19 @@ pub fn sync(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{sync::merkle::ObjectHash, utils::TempDirBuilder};
+    use crate::{paths::TestHome, sync::merkle::ObjectHash, utils::TempDirBuilder};
     use std::fs::remove_file;
+
+    /// The repository this crate is checked out in
+    fn repo_root() -> &'static Path {
+        Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
+    }
 
     #[test]
     fn test_disk_set() {
-        let path = "testfile";
-        let mut disk_set = DiskSet::new(path);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("testfile");
+        let mut disk_set = DiskSet::new(path.to_str().unwrap());
 
         let item1: ObjectHash = [1; ITEM_SIZE];
         let item2: ObjectHash = [20; ITEM_SIZE];
@@ -466,60 +486,116 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 2);
+    }
 
-        // Clean up
-        remove_file(path).unwrap();
+    #[test]
+    fn test_tag_directory_stays_under_the_index() {
+        let home = TestHome::new();
+        let tags = home.continue_dir().join("index").join("tags");
+
+        let mut dirs = vec!["/home/user/project", "project", "./project", "../", "..", "."];
+        if cfg!(windows) {
+            dirs.extend([r"C:\Users\user\project", r"\\server\share\project"]);
+        }
+
+        for dir in dirs {
+            let tag = Tag {
+                dir: Path::new(dir),
+                branch: "main",
+                provider_id: "default",
+            };
+            let path = path_for_tag(&tag);
+            let rest = path
+                .strip_prefix(&tags)
+                .unwrap_or_else(|_| panic!("{dir} gave {}", path.display()));
+            let parts: Vec<Component> = rest.components().collect();
+            assert_eq!(parts.len(), 3, "{dir} gave {}", path.display());
+            assert!(
+                parts.iter().all(|part| matches!(part, Component::Normal(_))),
+                "{dir} gave {}",
+                path.display()
+            );
+        }
+
+        assert_eq!(
+            remove_seps_from_path(Path::new("/home/user/project")),
+            "homeuserproject"
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            remove_seps_from_path(Path::new(r"C:\Users\user\project")),
+            "CUsersuserproject"
+        );
     }
 
     #[test]
     fn test_sync() {
+        let _home = TestHome::new();
         let ti = std::time::Instant::now();
         let tag = Tag {
-            dir: Path::new("../"),
+            dir: repo_root(),
             branch: "nate/pyO3",
             provider_id: "default",
         };
-        let results = sync(&tag);
+        let results = sync(&tag).expect("Sync failed.");
         println!("Sync took {:?}", ti.elapsed());
         // Vast majority (90+%) of this time is spent in compute_tree_for_dir
+        assert!(!results.0.is_empty());
     }
 
     #[test]
     fn test_on_vscode_extension() {
+        let _home = TestHome::new();
         let results = sync(&Tag {
-            dir: Path::new("../extensions/vscode"),
-            branch: "nate/pyO3",
-            provider_id: "default",
-        });
-    }
-
-    #[test]
-    fn test_double_sync() {
-        let ti = std::time::Instant::now();
-        let results = sync(&Tag {
-            dir: Path::new("../"),
+            dir: &repo_root().join("extensions").join("vscode"),
             branch: "nate/pyO3",
             provider_id: "default",
         })
         .expect("Sync failed.");
-        println!("First sync took {:?}", ti.elapsed());
         assert!(!results.0.is_empty());
-        assert!(!results.1.is_empty());
+    }
 
-        let ti = std::time::Instant::now();
-        let results = sync(&Tag {
-            dir: Path::new("../"),
+    #[test]
+    fn test_double_sync() {
+        let _home = TestHome::new();
+        let temp_dir = TempDirBuilder::new()
+            .add("dir1/file1.txt", "File 1")
+            .add("dir1/file2.txt", "File 2")
+            .add("dir2/file3.txt", "File 3")
+            .add("dir2/subdir/continue.py", "[continue for i in range(10)]")
+            .add("__init__.py", "a = 5")
+            .create();
+        let tag = Tag {
+            dir: temp_dir.path(),
             branch: "nate/pyO3",
             provider_id: "default",
-        })
-        .expect("Sync failed");
+        };
+
+        // The first sync of a tag has nothing to delete, so index the tree and then change a file
+        let results = sync(&tag).expect("Sync failed.");
+        assert_eq!(results.0.len(), 5);
+        assert_eq!(results.1.len(), 0);
+        let mut file = File::create(temp_dir.path().join("dir1/file1.txt")).unwrap();
+        file.write_all(b"File 1 changed").unwrap();
+
+        let ti = std::time::Instant::now();
+        let results = sync(&tag).expect("Sync failed.");
+        println!("First sync took {:?}", ti.elapsed());
+        assert_eq!(results.0.len(), 1);
+        assert_eq!(results.1.len(), 1);
+
+        let ti = std::time::Instant::now();
+        let results = sync(&tag).expect("Sync failed");
         println!("Second sync took {:?}", ti.elapsed());
         assert_eq!(results.0.len(), 0);
         assert_eq!(results.1.len(), 0);
+        assert_eq!(results.2.len(), 0);
+        assert_eq!(results.3.len(), 0);
     }
 
     #[test]
     fn test_sync_v3() {
+        let _home = TestHome::new();
         // Create temp directory
         let temp_dir = TempDirBuilder::new()
             .add("dir1/file1.txt", "File 1")

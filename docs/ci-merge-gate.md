@@ -13,7 +13,7 @@ never report; and a push to `main` only runs the short "Main Branch Build".
 - `changes` (seconds): reads the live draft state from the API, lists the changed files with
   `git diff --no-renames --name-only` (a rename counts under both names) and runs
   `scripts/ci/changed-areas.mjs`, which prints one `true/false` per area: `code`, `prettier`, `core`,
-  `gui`, `binary`, `vscode`, `packages`, `e2e`, `jetbrains`, `cli`.
+  `gui`, `binary`, `vscode`, `packages`, `e2e`, `jetbrains`, `cli`, `sync`.
 - `pr-checks` and `cli-pr-checks`: `pr-checks.yaml` and `cli-pr-checks.yml` called as reusable workflows
   (`uses:`, `secrets: inherit`). They keep their nightly `schedule` and `workflow_dispatch` triggers and
   lose `pull_request` and `paths-ignore`. Each area is an input (`run_core`, ...), so a job whose area did
@@ -45,7 +45,8 @@ Before this change the gate failed on purpose for drafts and stayed red after "r
 
 Area rules (`scripts/ci/changed-areas.mjs`, tested by `changed-areas.test.mjs`, which runs in Supply
 Chain). The rule is "when in doubt run more": a path the script does not know, and an empty file list,
-turn every area on.
+turn every area on. `sync` is the exception: in the table "all" means every area but `sync`, which only
+`sync/**` turns on (and an empty file list, and the nightly and dispatch runs).
 
 | Changed path                                                     | Areas it turns on                                             |
 | ---------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -57,6 +58,7 @@ turn every area on.
 | `extensions/vscode/**`                                           | vscode, e2e                                                   |
 | `extensions/cli/**`                                              | cli                                                           |
 | `extensions/intellij/**`                                         | jetbrains                                                     |
+| `sync/**`                                                        | sync (`cargo test --locked` on Linux and Windows)             |
 | `bench/screenshots/**`                                           | gui (its job runs the production render check)                |
 | `bench/src/**`, `bench/tier0/**`                                 | cli (its test job runs the token-count guards)                |
 | other `bench/**`                                                 | none besides prettier (nothing in the PR checks builds it)    |
