@@ -9,18 +9,19 @@ Continuous can tell you in VS Code or a JetBrains IDE that it is waiting for you
 
 You are **away** when the chat panel is not visible, or the editor window is not focused. While you are not away, there is no notification.
 
-| What happened | When the notification appears |
-| --- | --- |
-| A tool call waits for your approval | After it has waited 30 seconds while you were away |
-| An MCP server or a plan asks you a question | After it has waited 30 seconds while you were away |
-| A Supervised or Auto [loop](/ide-extensions/agent/loop-mode) stops to wait for you | After it has waited 30 seconds while you were away |
-| A turn that took 30 seconds or more ends | At once, if you are away |
-| A loop stops by itself (finished, or out of budget) | At once, if you are away |
+| What happened                                                                      | When the notification appears                                                   |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| A tool call waits for your approval                                                | After it has waited 30 seconds while you were away                              |
+| An MCP server or a plan asks you a question                                        | After it has waited 30 seconds while you were away                              |
+| A Supervised or Auto loop in a chat that is not on screen asks you a question      | After it has waited 30 seconds while you were away, also while the loop goes on |
+| A Supervised or Auto [loop](/ide-extensions/agent/loop-mode) stops to wait for you | After it has waited 30 seconds while you were away                              |
+| A turn that took 30 seconds or more ends                                           | At once, if you are away                                                        |
+| A loop stops by itself (finished, or out of budget)                                | At once, if you are away                                                        |
 
 - Coming back to the chat starts the 30 seconds again.
 - Each waiting item notifies once. If you answer before the 30 seconds are over, nothing appears.
 - A subagent's own steps never notify. A question that reaches you from a subagent's work does.
-- A loop you stopped yourself, and an Unattended loop's wait, do not notify.
+- A loop you stopped yourself, and an Unattended loop's wait and questions, do not notify.
 
 **Show** brings up the chat and puts the keyboard on what is waiting.
 

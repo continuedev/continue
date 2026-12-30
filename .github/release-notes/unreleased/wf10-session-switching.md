@@ -14,8 +14,9 @@
 
 - An approval that has just taken the keyboard ignores `Enter` and `Space` for 0.3 seconds and while the key is held, so the key that opened a chat cannot accept a command in it.
 - **Open in new window** asks once before it stops chats that work in the background.
+- **Archive** on a chat that works in the background asks, and stops it.
 
 ## Fixes
 
-- When a request fails in a chat that is not on screen, the error dialog names that chat and its model, and **Change model** and **New session** act on it.
+- When a request fails in a chat that is not on screen, the error dialog names that chat and its model, and **Change model** and **New session** act on it while it is open in the window.
 - Going to Settings and back while a loop takes a step no longer lets it start a second step at the same time.

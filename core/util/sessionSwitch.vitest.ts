@@ -33,4 +33,9 @@ describe("ui.sessionsOnSwitch", () => {
     const keep = SESSION_SWITCH_OPTIONS.find((o) => o.value === "keep")!;
     expect(keep.description).toContain("edit the same files");
   });
+
+  it("does not promise at Stop that every way of leaving asks", () => {
+    const stop = SESSION_SWITCH_OPTIONS.find((o) => o.value === "stop")!;
+    expect(stop.description).toContain("Most ways to leave");
+  });
 });

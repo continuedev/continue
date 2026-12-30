@@ -3,7 +3,8 @@
  * (`ui.sessionsOnSwitch`, plans/design/session-runtime.md section 4.1):
  * - `keep`: it goes on in the background;
  * - `pause`: what runs now finishes, and nothing new is sent until Resume;
- * - `stop` (default): its work is stopped, after a question;
+ * - `stop` (default): its work is stopped, after a question on most paths
+ *   (`stopsUnasked` in the GUI's `sessions/switch.ts` names the others);
  * - `ask`: a question each time, with the three choices above.
  */
 export type SessionSwitch = "keep" | "pause" | "stop" | "ask";
@@ -32,7 +33,7 @@ export const SESSION_SWITCH_OPTIONS: readonly {
     value: "stop",
     label: "Stop",
     description:
-      "The chat you leave is stopped, after a question if it is working, and Resume carries on from there.",
+      "The chat you leave is stopped, and Resume carries on from there. Most ways to leave a chat that is working ask first.",
   },
   {
     value: "ask",

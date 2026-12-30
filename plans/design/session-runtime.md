@@ -37,9 +37,12 @@ Pull requests 0 to 6, 8 and 11 are on main (#1389). 7, 9 and most of 12 are on t
   - A pause asked for while a request waits holds the session before that request, and gives up its place.
   - Subagents, Loop workers, compaction and titles do not count against the 3. Each editor window has its own 3.
 
+- **Archiving** a session that works, waits or is paused stops it, after a question, whatever the setting is: its tab goes and its History row is folded away, so nobody would see it go on (`components/sessions/useStopBeforeArchive.tsx`).
+- **The background compaction summary** runs under the scope of the session it is made for. Leaving that session aborts it and clears `preparedCompaction`, so the next idle there makes it again.
+
 **Not built**
 
-- **10, reload recovery.** There is no `runtimes.index` and no `restore.ts`. A reload ends background work, and the stored status of such a session is not rewritten, so History shows "Was working".
+- **10, reload recovery.** There is no `runtimes.index` and no `restore.ts`. A reload ends background work. History shows "Was working" for such a session until it is opened, which corrects the stored status (section 5).
 - **The rest of 12:** the Sessions group in the agents panel, live sessions listed first in History, and `keep` as the default. The flip is `SESSION_SWITCH_DEFAULT` in `core/util/sessionSwitch.ts`, with the docs table, the release note and the tests of the default.
 - **Question 7, one writer per checkout.** Two sessions can edit the same files. The setting says so.
 - **The scope middleware** of section 3.3. Entry points are scoped one by one, because scoping every thunk would change what late actions do under `stop`.
@@ -430,6 +433,7 @@ The boundaries where it is honoured:
 1. In `streamResponseAfterToolCall.ts`, just before the next request at `:175` (after steering at `:119-136` and compaction at `:145-174`).
 2. In `streamNormalInput.ts`, before the auto-run branch at `:1061-1095`, but after `:1030-1060`. Approved calls that the reply asked for still run, because they are part of the step in flight. Only the follow-up request waits.
 3. The queue driver and the Loop driver do not start a turn.
+4. Before a request that was refused because the server was overloaded is sent again (`streamThunkWrapper.tsx`). The wait before the retry runs to its end, then the turn is held with `run.resumeAs: "retry"`. The turn is still under way inside the wrapper, so Resume only lifts the pause and the wrapper sends the request itself. During the wait the session reads as `working`, and once held as `paused`.
 
 At the boundary the runtime sets `run.pausedAt`, dispatches `setInactive`, and saves a checkpoint. A paused runtime has `isStreaming: false`, so `chatIsBusy` (`prepareCompaction.ts`) and `selectRunningWork` (`interruptConfirm.ts:30-41`) report it idle.
 
@@ -444,6 +448,8 @@ Pause asked for while nothing runs takes effect at once (`pausedAt` set). It is 
 ### 4.3 `ask`
 
 `confirmInterrupt` (`interruptConfirm.ts:73-85`) gains the choices Keep running, Pause, Stop and Stay. The keyboard rules stay as they are (`interruptConfirm.ts:8-17`): Enter confirms, Esc stays, and there is no "don't ask again". The setting itself is the remembered choice.
+
+The question belongs to the chat it was asked in. `InterruptConfirmRequest` carries that chat's `sessionId`, and the question closes as "stay" when another chat takes the screen, so an answer never stops a chat that it did not name. The question of the Stop button carries it too.
 
 ### 4.4 Cap and queued
 
@@ -487,7 +493,7 @@ export type SessionStatus =
 | ----- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | `needs-you` | Any current tool call is `generated` (`selectFirstPendingToolCall` logic, `selectToolCalls.ts:30-36`). Or an open question (`components/QuestionPanel/useOpenQuestions.ts` logic, run on the runtime). Or a presented plan awaiting Build (the `PlanCard` decision state). Or `loop.status === "waiting"`. Or `compactionHold` is set. |
 | 2     | `queued`    | `run.waitingForSlotSince` is set                                                                                                                                                                                                                                                                                                       |
-| 3     | `working`   | `isStreaming`. Or any current call is `generating` or `calling`. Or `loop.status` is `running` or `replanning`. Or live subagent runs or Loop workers exist for this session. Or `pauseRequested` with the boundary not yet reached (shown as "pausing").                                                                              |
+| 3     | `working`   | `isStreaming`. Or any current call is `generating` or `calling`. Or `loop.status` is `running` or `replanning` and `run.pausedAt` is not set. Or live subagent runs or Loop workers exist for this session. Or `pauseRequested` with the boundary not yet reached (shown as "pausing").                                                |
 | 4     | `paused`    | `run.pausedAt` is set                                                                                                                                                                                                                                                                                                                  |
 | 5     | `failed`    | The last item has `interrupted: "failed"` (`TurnInterruption`, `core/index.d.ts:1896`), or `inlineErrorMessage` is set                                                                                                                                                                                                                 |
 | 6     | `stopped`   | The last item has `interrupted` of `"stopped"` or `"reloaded"`                                                                                                                                                                                                                                                                         |
@@ -496,10 +502,14 @@ export type SessionStatus =
 
 `needs-you` comes before `working` because a session with one call running and one waiting still needs the person.
 
+A Loop keeps its status while a pause holds it, but takes no step then. Such a session reads as `paused`, not `working`.
+
 **Where it is stored.**
 
 - **Live:** derived on read. `selectSessionStatus(state, id)` is memoized on the runtime object.
 - **Durable:** core session metadata `status`, added by MS0b. The webview writes it on transitions only, through one subscriber that diffs `deriveStatus` per live runtime and posts the change, debounced at 1 s. The message name belongs to MS0b; a `history/setStatus` request is assumed here **(inferred; not yet in `core/protocol`)**. `runtimes.index` mirrors it for the reload case.
+  - As built, the message is `history/setRunFields`. It writes the `sessions.json` entry, which every list reads, and a meta line in the session's log. With the log off (`ui.sessionLogStorage: false`) only the entry is written, because the `.json` would have to be read and rewritten whole at each change. The next save carries the status into the file, and a load takes the entry's status when it is newer.
+- **Leftover status.** A window that closes in the middle of a turn leaves `working`, `needs-you`, `queued` or `paused` behind. When a window opens such a session and finds that it ended, the writer sends the derived status with `onlyLeftOver`, once when it is found and again when the session closes. Core writes it only over a status that says the session goes on, and not while another process has the session open.
 
 **Where it is shown.**
 

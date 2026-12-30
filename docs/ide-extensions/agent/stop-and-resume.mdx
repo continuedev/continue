@@ -47,10 +47,12 @@ With nothing running nothing is asked: the question only comes up while work run
 | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Keep running   | Goes on in the background: the reply finishes, tools run, queued messages are sent and a loop takes its next step.       |
 | Pause          | Finishes the reply or tool that is running, then waits. Open the chat and select **Resume** above the input to carry on. |
-| Stop (default) | Is stopped after the question above.                                                                                     |
+| Stop (default) | Is stopped, after the question above on most paths.                                                                      |
 | Ask each time  | Asks **Keep running**, **Pause**, **Stop** or **Stay**. `Enter` keeps it running and `Esc` stays.                        |
 
 With **Keep running**, two chats working at once can edit the same files.
+
+With **Stop**, a few buttons stop the chat without the question, as they always did: **New session** in the error dialog and in the notices about the context, the prompt cache, the tools and the model, **Quickstart** in Help, and forking a chat.
 
 Opening a chat that is still running or paused shows it as it is now. A tool call that waits for your approval keeps waiting in its own chat. Up to 5 chats with nothing running also stay in memory; older ones are saved and closed, and open from disk as usual.
 
@@ -87,11 +89,11 @@ A chat that waits to send an overloaded request again finishes that wait when yo
 
 While a chat is paused, the countdown of a [decision timer](/ide-extensions/agent/permissions-page#decision-timer) stands still, and so does the wait of an Unattended loop for your answers. Both go on from the time that was left when you resume.
 
-If a request fails in a chat that is not on screen, the error dialog names the chat and its model. **Change model** and **New session** open that chat first, so they act on it and not on the one you were reading.
+If a request fails in a chat that is not on screen, the error dialog names the chat and its model. While that chat is still open in this window, **Change model** and **New session** show it first, so they act on it and not on the one you were reading. Once it is closed, as it is with **Stop**, they act on the chat on screen.
 
 ### What always stops a chat
 
-Two things always stop the chat, whatever you choose: leaving a chat that is in Edit mode, and **Open in new window**, which opens nothing if you decide to stay. Background chats live in the chat panel, so reloading the window ends their work. **Open in new window** ends it too, because the new window takes over from the panel: when chats in the background are working, waiting for you or paused, one question says how many will stop. **Stop and open** stops and saves them with the chat on screen, and **Keep working** opens nothing.
+Three things always stop the chat, whatever you choose: leaving a chat that is in Edit mode, archiving a chat that is working, and **Open in new window**, which opens nothing if you decide to stay. **Archive**, on a tab or on the History row of a chat that is not on screen, asks before it stops one that is working, waiting for you or paused, because an archived chat is out of sight. Background chats live in the chat panel, so reloading the window ends their work. **Open in new window** ends it too, because the new window takes over from the panel: when chats in the background are working, waiting for you or paused, one question says how many will stop. **Stop and open** stops and saves them with the chat on screen, and **Keep working** opens nothing.
 
 The setting is `ui.sessionsOnSwitch` (`keep`, `pause`, `stop` or `ask`).
 
