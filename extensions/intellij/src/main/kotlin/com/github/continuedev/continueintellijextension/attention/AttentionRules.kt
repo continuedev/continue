@@ -10,6 +10,10 @@ data class AttentionEvent(
     val sessionId: String?,
     val id: String? = null,
     val action: String? = null,
+    /** The title of a chat that is not the one on screen, already cut short. */
+    val title: String? = null,
+    /** Notify now: the panel knows it is hidden. */
+    val atOnce: Boolean? = null,
 )
 
 /**
@@ -19,10 +23,11 @@ data class AttentionEvent(
  * tool window is hidden, or neither its frame nor the project's is focused.
  *
  * A waiting item notifies once, after 30 s of being away; coming back starts
- * the 30 s again. An ended turn or loop notifies at once, or never.
+ * the 30 s again. An ended turn or loop notifies at once, or never. An item the
+ * panel marks `atOnce` does not wait.
  */
 class AttentionRules {
-    private class Item(val event: AttentionEvent, var awaySince: Long?, var notified: Boolean = false) {
+    private class Item(var event: AttentionEvent, var awaySince: Long?, var notified: Boolean = false) {
         /** Takes the raised notification down again. */
         var withdraw: (() -> Unit)? = null
     }
@@ -43,7 +48,17 @@ class AttentionRules {
                 items.clear()
             }
             "over" -> items.remove(key)?.withdraw?.invoke()
-            "waiting" -> items.getOrPut(key) { Item(event, if (away) now else null) }
+            "waiting" -> {
+                val held = items[key]
+                if (held != null) {
+                    // Its chat went on or off the screen: the text says which chat
+                    held.event = event
+                } else {
+                    val atOnce = event.atOnce == true
+                    items[key] = Item(event, if (away) now else null, notified = atOnce)
+                    if (atOnce) return event
+                }
+            }
             "done" -> {
                 val last = lastDone[key]
                 if (away && (last == null || now - last >= REPEAT_WINDOW_MS)) {
@@ -93,18 +108,24 @@ class AttentionRules {
         fun isAway(toolWindowVisible: Boolean, toolWindowFrameActive: Boolean, projectFrameActive: Boolean): Boolean =
             !toolWindowVisible || !(toolWindowFrameActive || projectFrameActive)
 
-        /** Fixed strings only: nothing from the event reaches the text. */
-        fun text(event: AttentionEvent): String? = when (event.kind) {
-            "approval" -> "Continuous is waiting for your approval of " + when (event.action) {
-                "command" -> "a terminal command."
-                "edit" -> "a file edit."
-                else -> "an action."
+        /** Fixed strings, and the title of a chat that is not on screen. */
+        fun text(event: AttentionEvent): String? {
+            val title = event.title?.takeIf { it.isNotEmpty() }
+            val who = if (title != null) "The chat “$title”" else "Continuous"
+            val loop = if (title != null) "The loop in the chat “$title”" else "The Continuous loop"
+            return when (event.kind) {
+                "approval" -> "$who is waiting for your approval of " + when (event.action) {
+                    "command" -> "a terminal command."
+                    "edit" -> "a file edit."
+                    else -> "an action."
+                }
+                "question" -> "$who is waiting for your answer to a question."
+                "plan" -> "$who has a plan for you to look at."
+                "loop-waiting" -> "$loop is waiting for you."
+                "turn-ended" -> "$who has finished its turn."
+                "loop-stopped" -> "$loop has stopped."
+                else -> null
             }
-            "question" -> "Continuous is waiting for your answer to a question."
-            "loop-waiting" -> "The Continuous loop is waiting for you."
-            "turn-ended" -> "Continuous has finished its turn."
-            "loop-stopped" -> "The Continuous loop has stopped."
-            else -> null
         }
     }
 }

@@ -8,6 +8,7 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.openapi.wm.WindowManager
 import com.intellij.util.concurrency.AppExecutorUtil
@@ -67,7 +68,8 @@ class AttentionNotifier(private val project: Project) : Disposable {
     private fun show(event: AttentionEvent) {
         val text = AttentionRules.text(event) ?: return
         val notification = NotificationGroupManager.getInstance().getNotificationGroup("Continue")
-            .createNotification(text, NotificationType.INFORMATION)
+            // A balloon renders HTML, and a chat's title can hold any text
+            .createNotification(StringUtil.escapeXmlEntities(text), NotificationType.INFORMATION)
             .addAction(NotificationAction.createSimpleExpiring("Show") {
                 toolWindow()?.activate {
                     project.getBrowser()?.sendToWebview(
