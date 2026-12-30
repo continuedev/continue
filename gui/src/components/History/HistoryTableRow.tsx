@@ -9,12 +9,13 @@ import {
 import { BaseSessionMetadata } from "core";
 import { normalizeSessionTitle } from "core/util/sessionTitle";
 import { getUriPathBasename } from "core/util/uri";
-import React, { useContext, useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Input } from "..";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { exitEdit } from "../../redux/thunks/edit";
+import { selectRowTitle } from "../../redux/sessions/sessionView";
 import { switchTo } from "../../redux/sessions/switch";
 import {
   archiveSession,
@@ -34,7 +35,7 @@ import {
 const shareSessionSupported = isShareSessionSupported();
 
 export function HistoryTableRow({
-  sessionMetadata,
+  sessionMetadata: savedMetadata,
   index,
   archived = false,
   onDelete,
@@ -56,6 +57,12 @@ export function HistoryTableRow({
   const navigate = useNavigate();
   const ideMessenger = useContext(IdeMessengerContext);
 
+  const title = useAppSelector((s) => selectRowTitle(s, savedMetadata));
+  // The page's own notices name the row as it is shown
+  const sessionMetadata = useMemo(
+    () => ({ ...savedMetadata, title }),
+    [savedMetadata, title],
+  );
   const [editing, setEditing] = useState(false);
   const [sessionTitleEditValue, setSessionTitleEditValue] = useState(
     sessionMetadata.title,

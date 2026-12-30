@@ -20,6 +20,7 @@ import {
   selectPendingToolCalls,
 } from "../../redux/selectors/selectToolCalls";
 import { selectRuntime, selectScopedRoot } from "../../redux/sessions/scope";
+import { shownTitle } from "../../redux/sessions/sessionView";
 import { waitOf } from "../../redux/sessions/status";
 import type { RootState } from "../../redux/store";
 import { mcpElicitationQueue } from "../../util/mcpElicitationQueue";
@@ -131,7 +132,7 @@ export function useSessionHostAttention(sessionId: string) {
   const root = (s: RootState) => selectScopedRoot(s, sessionId);
   const shown = useAppSelector((s) => s.session.id === sessionId);
   const chatTitle = useAppSelector((s) =>
-    shortChatTitle(root(s).session.title),
+    shortChatTitle(shownTitle(root(s).session)),
   );
   const title = shown ? undefined : chatTitle;
   const isStreaming = useAppSelector((s) => root(s).session.isStreaming);

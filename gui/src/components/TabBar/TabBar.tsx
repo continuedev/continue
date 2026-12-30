@@ -14,6 +14,7 @@ import React, {
 import { useDispatch, useSelector } from "react-redux";
 import styled from "styled-components";
 import { defaultBorderRadius } from "..";
+import { shownTitle } from "../../redux/sessions/sessionView";
 import {
   closeIfIdle,
   decideLeave,
@@ -279,8 +280,8 @@ export const TabBar = React.forwardRef<HTMLDivElement, Props>((props, ref) => {
   const { onlyLive = false } = props;
   const dispatch = useDispatch<AppDispatch>();
   const currentSessionId = useSelector((state: RootState) => state.session.id);
-  const currentSessionTitle = useSelector(
-    (state: RootState) => state.session.title,
+  const currentSessionTitle = useSelector((state: RootState) =>
+    shownTitle(state.session),
   );
   const hasHistory = useSelector(
     (state: RootState) => state.session.history.length > 0,
@@ -289,9 +290,9 @@ export const TabBar = React.forwardRef<HTMLDivElement, Props>((props, ref) => {
   // As text, so that only a new title or session renders this
   const hiddenSessions = useSelector((state: RootState) =>
     JSON.stringify(
-      Object.values(state.runtimes.parked).map(({ id, title }) => ({
-        id,
-        title,
+      Object.values(state.runtimes.parked).map((runtime) => ({
+        id: runtime.id,
+        title: shownTitle(runtime),
       })),
     ),
   );

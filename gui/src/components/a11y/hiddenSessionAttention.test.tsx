@@ -1,5 +1,6 @@
 import { act } from "@testing-library/react";
 import type { LoopState } from "core";
+import { NEW_SESSION_TITLE } from "core/util/constants";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import {
@@ -14,6 +15,7 @@ import {
   setInactive,
   setLoop,
   updateHistoryItemAtIndex,
+  updateSessionTitle,
 } from "../../redux/slices/sessionSlice";
 import { setupStore } from "../../redux/store";
 import { mcpElicitationQueue } from "../../util/mcpElicitationQueue";
@@ -133,6 +135,14 @@ describe("Notify When Waiting For You, over all live sessions", () => {
     await s.setCalls([call("c", "generated")]);
     expect(s.events()).toMatchObject([{ id: "c", title: "Fix login" }]);
     expect(JSON.stringify(s.events())).not.toMatch(/SECRET|run_terminal/);
+  });
+
+  it("names a chat that has no title yet by its first message", async () => {
+    const s = await setup(on);
+    await s.inA(updateSessionTitle(NEW_SESSION_TITLE));
+    await s.dispatch(switchSession({}));
+    await s.setCalls([call("c", "generated")]);
+    expect(s.events()).toMatchObject([{ id: "c", title: "hi" }]);
   });
 
   it("reports the end of a hidden session's long turn once", async () => {
@@ -265,6 +275,15 @@ describe("Notify When Approval Is Needed, for a hidden session", () => {
       expect(s.toasts()).toEqual([]);
     },
   );
+
+  it("names a chat that has no title yet by its first message", async () => {
+    const s = await setup({});
+    await s.inA(updateSessionTitle(NEW_SESSION_TITLE));
+    await s.dispatch(switchSession({}));
+    await hostSaysPanelVisible(false);
+    await s.setCalls([call("c", "generated")]);
+    expect(s.events()).toMatchObject([{ id: "c", title: "hi" }]);
+  });
 
   it("does not repeat what was said while the session was on screen", async () => {
     visibility = "hidden";

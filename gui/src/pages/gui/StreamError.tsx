@@ -12,6 +12,7 @@ import {
   selectScopedRoot,
   withSession,
 } from "../../redux/sessions/scope";
+import { shownTitle } from "../../redux/sessions/sessionView";
 import { latestToolCallEvidence } from "../../redux/thunks/toolCallEvidence";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useStore } from "react-redux";
@@ -150,16 +151,16 @@ const StreamErrorDialog = ({ error, detail, sessionId }: StreamErrorProps) => {
   const isHidden = useAppSelector(
     (s) => !!sessionId && s.session.id !== sessionId,
   );
-  const hiddenTitle = useAppSelector((s) =>
-    isHidden
-      ? shortChatTitle(
-          selectRuntime(s, sessionId!)?.title ||
-            s.session.allSessionMetadata.find((m) => m.sessionId === sessionId)
-              ?.title ||
-            "",
-        )
-      : undefined,
-  );
+  const hiddenTitle = useAppSelector((s) => {
+    if (!isHidden) return undefined;
+    const runtime = selectRuntime(s, sessionId!);
+    return shortChatTitle(
+      (runtime && shownTitle(runtime)) ||
+        s.session.allSessionMetadata.find((m) => m.sessionId === sessionId)
+          ?.title ||
+        "",
+    );
+  });
   const showSession = useShowSession();
   /** The chat that failed is still open here, but not on screen */
   const isParked = () =>

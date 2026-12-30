@@ -6,7 +6,7 @@ import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppSelector } from "../../redux/hooks";
 import { selectPendingToolCalls } from "../../redux/selectors/selectToolCalls";
 import { selectRuntime, selectScopedRoot } from "../../redux/sessions/scope";
-import { noticeOf } from "../../redux/sessions/sessionView";
+import { noticeOf, shownTitle } from "../../redux/sessions/sessionView";
 import { usePanelVisible } from "../../util/panelVisibility";
 import {
   approvalNoticeText,
@@ -52,7 +52,7 @@ export function useApprovalAttention(sessionId: string) {
     ),
   );
   const title = useAppSelector((s) =>
-    shortChatTitle(selectRuntime(s, sessionId)?.title ?? ""),
+    shortChatTitle(shownTitle(selectScopedRoot(s, sessionId).session)),
   );
   const wait = useAppSelector((s) => {
     const runtime = selectRuntime(s, sessionId);

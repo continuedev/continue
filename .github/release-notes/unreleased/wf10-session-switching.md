@@ -18,5 +18,6 @@
 ## Fixes
 
 - In VS Code, **Notify When Approval Is Needed** now also shows its notification while the chat panel is hidden behind another view or editor tab.
+- A chat that has no title yet is shown by the start of its first message in tabs, History and notifications, so several new chats can be told apart.
 - When a request fails in a chat that is not on screen, the error dialog names that chat and its model, and **Change model** and **New session** act on it while it is open in the window.
 - Going to Settings and back while a loop takes a step no longer lets it start a second step at the same time.
