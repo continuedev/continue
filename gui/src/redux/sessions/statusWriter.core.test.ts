@@ -1,7 +1,12 @@
 import type { Session } from "core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
-import { newSession, setActive, setInactive } from "../slices/sessionSlice";
+import {
+  newSession,
+  setActive,
+  setAllSessionMetadata,
+  setInactive,
+} from "../slices/sessionSlice";
 import { setupStore } from "../store";
 import { switchSession } from "./runtimesSlice";
 import { withSession } from "./scope";
@@ -110,6 +115,76 @@ describe("the status writer with the core sink", () => {
     inA(setInactive());
     await flush();
     expect(calls).toHaveLength(2);
+    writer.dispose();
+  });
+
+  it("hands core a status left over from a window that is gone, once, and again at the close", async () => {
+    const { store, calls, ideMessenger } = setup();
+    const writer = startStatusWriter(store, coreStatusSink(ideMessenger));
+    const list = (status: "working" | "done") =>
+      store.dispatch(
+        setAllSessionMetadata([
+          {
+            sessionId: "A",
+            title: "A",
+            dateCreated: "1",
+            workspaceDirectory: "",
+            status,
+          },
+        ]),
+      );
+    // The list arrives after the session does
+    list("working");
+    await flush();
+    const correction = {
+      id: "A",
+      fields: { status: "done", statusAt: 10_000 },
+      onlyLeftOver: true,
+    };
+    expect(calls).toEqual([correction]);
+    list("working");
+    await flush();
+    expect(calls).toHaveLength(1);
+    // Still so when it is left: another window had it, and may be gone by now
+    store.dispatch(newSession());
+    await flush();
+    expect(calls).toEqual([correction, correction]);
+    // Opened again with the list at hand
+    store.dispatch(newSession(loaded("A")));
+    await flush();
+    expect(calls).toHaveLength(3);
+    // Corrected: nothing more
+    list("done");
+    store.dispatch(newSession());
+    await flush();
+    expect(calls).toHaveLength(3);
+    writer.dispose();
+  });
+
+  it("does not correct a status that is right, or one this window writes itself", async () => {
+    const { store, calls, inA, ideMessenger } = setup();
+    const writer = startStatusWriter(store, coreStatusSink(ideMessenger));
+    inA(setActive());
+    await flush();
+    store.dispatch(
+      setAllSessionMetadata([
+        {
+          sessionId: "A",
+          title: "A",
+          dateCreated: "1",
+          workspaceDirectory: "",
+          status: "working",
+        },
+      ]),
+    );
+    inA(setInactive());
+    await flush();
+    store.dispatch(newSession());
+    await flush();
+    expect(calls.map((c) => c.fields)).toEqual([
+      { status: "working", statusAt: 10_000 },
+      { status: "done", statusAt: 10_000 },
+    ]);
     writer.dispose();
   });
 

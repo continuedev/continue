@@ -13,17 +13,23 @@
  *     and a runtime that closes writes its last status once;
  *   - an empty new session is never written.
  *
- * The first look at the store, when the writer starts, only records what
- * each session already is: it is not a transition.
+ * The first sight of a session, when the writer starts or when it is opened,
+ * only records what it already is: it is not a transition. Its stored status
+ * may be another window's, which knows more than this one's derived from a
+ * file. For the same reason a session that closes without having changed here
+ * is not written as a change. But a stored status that says it goes on
+ * (working, needs-you, queued, paused) while its file says it ended may be left
+ * over from a window that is gone: it is handed to `correctStatus`, once when
+ * it is found and again at the close, and core corrects it unless another
+ * window or terminal agent has the session open.
  *
  * Core stores every status but `new` (core `SessionStatus`), which is never
  * written: a session with no messages has no file.
  *
- * Nothing starts this yet, on purpose. With one session it would not be
- * invisible: each transition writes the session file (a meta line in its
- * log, or the whole `.json`) and its `sessions.json` entry, and a second
- * window showing the same session sees those writes. It starts with the
- * switch of pull request 7, when there is something to show it for.
+ * Started once per window by `useSessionHousekeeping`. Each transition writes
+ * the `sessions.json` entry and a meta line in the session's log. With the log
+ * off only the entry is written: the whole `.json` is not rewritten for it, and
+ * gets the status with its next save.
  */
 import type { SessionStatus as CoreSessionStatus } from "core";
 import type { IIdeMessenger } from "../../context/IdeMessenger";
@@ -56,6 +62,12 @@ export interface StatusSink {
     status: DurableStatus,
     at: number,
   ): void | Promise<void>;
+  /** Corrects a stored status left over from a window that is gone */
+  correctStatus?(
+    sessionId: string,
+    status: DurableStatus,
+    at: number,
+  ): void | Promise<void>;
 }
 
 /**
@@ -77,6 +89,14 @@ export function coreStatusSink(ideMessenger: IIdeMessenger): StatusSink {
       if (!reply.content) {
         throw new Error(`Session ${sessionId} is not saved yet`);
       }
+    },
+    async correctStatus(sessionId, status, at) {
+      const reply = await ideMessenger.request("history/setRunFields", {
+        id: sessionId,
+        fields: { status, statusAt: at },
+        onlyLeftOver: true,
+      });
+      if (reply.status !== "success") throw new Error(reply.error);
     },
   };
 }
@@ -104,10 +124,14 @@ export interface StatusWriter {
 }
 
 interface Entry {
-  /** What core holds, as far as this writer knows (written, or found at start) */
+  /** What core holds, as far as this writer knows (written, or found at first sight) */
   known: DurableStatus | undefined;
   /** The derived status at the last look */
   seen: SessionStatus;
+  /** Its status changed in this window */
+  changed?: boolean;
+  /** A status left over from another window was handed to `correctStatus` */
+  corrected?: boolean;
   pending?: { status: DurableStatus; at: number };
   timer?: ReturnType<typeof setTimeout>;
   lastWriteAt?: number;
@@ -117,6 +141,14 @@ const TURN_END = new Set<SessionStatus>([
   "done",
   "failed",
   "stopped",
+  "paused",
+]);
+
+/** A stored status that says the session goes on */
+const GOES_ON = new Set<SessionStatus | undefined>([
+  "working",
+  "needs-you",
+  "queued",
   "paused",
 ]);
 
@@ -178,38 +210,62 @@ export function startStatusWriter(
     }
   }
 
-  function look(initial: boolean): void {
+  function correct(id: string, e: Entry, stored: RootState, at: number): void {
+    const status = durableStatus(e.seen);
+    if (e.changed || !status || GOES_ON.has(status)) return;
+    const listed = stored.session.allSessionMetadata.find(
+      (m) => m.sessionId === id,
+    );
+    if (!GOES_ON.has(listed?.status)) return;
+    e.corrected = true;
+    // Not corrected: it is tried again when the session closes or is opened
+    void Promise.resolve(sink.correctStatus?.(id, status, at)).catch(() => {});
+  }
+
+  let lastList: unknown;
+
+  function look(): void {
     const state = store.getState();
+    // The list arrives after the first session does
+    const listChanged = state.session.allSessionMetadata !== lastList;
+    lastList = state.session.allSessionMetadata;
     const liveIds = new Set(selectLiveRuntimeIds(state));
     const at = now();
     for (const id of liveIds) {
       const rt = selectRuntime(state, id);
       if (!rt) continue;
       const status = deriveStatus(rt, liveFlags(rt));
-      let e = entries.get(id);
+      const e = entries.get(id);
       if (!e) {
-        e = {
-          known: initial ? durableStatus(status) : undefined,
-          seen: status,
-        };
-        entries.set(id, e);
-        if (initial) continue;
-      } else if (e.seen === status) continue;
+        const first = { known: durableStatus(status), seen: status };
+        entries.set(id, first);
+        correct(id, first, state, at);
+        continue;
+      }
+      if (e.seen === status) {
+        if (listChanged && !e.corrected) correct(id, e, state, at);
+        continue;
+      }
       e.seen = status;
+      e.changed = true;
       change(id, e, status, at);
     }
     for (const [id, e] of entries) {
       if (liveIds.has(id)) continue;
-      change(id, e, statusAtClose(e.seen), at);
-      write(id, e);
+      if (e.changed) {
+        change(id, e, statusAtClose(e.seen), at);
+        write(id, e);
+      } else {
+        correct(id, e, state, at);
+      }
       entries.delete(id);
     }
   }
 
-  look(true);
-  const unsubscribe = store.subscribe(() => look(false));
+  look();
+  const unsubscribe = store.subscribe(look);
   return {
-    check: () => look(false),
+    check: look,
     flush: () => {
       for (const [id, e] of entries) write(id, e);
     },

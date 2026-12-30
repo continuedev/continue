@@ -380,6 +380,8 @@ export interface PreparedCompaction {
  * until the person chooses Compact now or Continue anyway.
  */
 export interface CompactionHoldState {
+  /** Tells this hold apart from an earlier one in the same chat */
+  id: string;
   planId: string;
   /** Tokens after the head the forced drop would read again */
   rereadTokens: number;

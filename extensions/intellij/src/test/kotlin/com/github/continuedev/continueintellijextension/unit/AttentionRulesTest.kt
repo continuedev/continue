@@ -76,6 +76,30 @@ class AttentionRulesTest : TestCase() {
         assertTrue(AttentionRules.isAway(false, toolWindowFrameActive = true, projectFrameActive = true))
     }
 
+    fun `test an item of a hidden panel notifies at once, once, and can be withdrawn`() {
+        val rules = AttentionRules()
+        val event = AttentionEvent("plan", "waiting", "s", "p", title = "Fix login", atOnce = true)
+        assertEquals(event, rules.notify(event, 0, true))
+        var withdrawn = false
+        rules.raised(event) { withdrawn = true }
+        assertNull(rules.notify(event, 1, true))
+        assertTrue(rules.tick(60_000, true).isEmpty())
+        assertFalse(rules.hasPending)
+        rules.notify(event.copy(state = "over", title = null, atOnce = null), 61_000, true)
+        assertTrue(withdrawn)
+    }
+
+    fun `test an item whose chat left the screen is named in the notification`() {
+        val rules = AttentionRules()
+        rules.notify(approval("waiting"), 0, true)
+        rules.notify(approval("waiting").copy(title = "Fix login"), 10_000, true)
+        val due = rules.tick(30_000, true)
+        assertEquals(
+            listOf("The chat “Fix login” is waiting for your approval of a terminal command."),
+            due.map { AttentionRules.text(it) },
+        )
+    }
+
     fun `test the text never carries anything from the event`() {
         assertEquals(
             "Continuous is waiting for your approval of an action.",

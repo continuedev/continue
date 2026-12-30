@@ -8,19 +8,23 @@ import { useId } from "react";
 import { useForkCostLine } from "../../hooks/useForkCostLine";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { forkSessionThunk } from "../../redux/thunks/forkSession";
-
-const ITEM_CLASS =
-  "flex w-full cursor-pointer flex-col items-start gap-0.5 border-none bg-transparent px-2 py-1 text-left text-xs text-foreground data-[focus]:bg-list-active data-[focus]:text-list-active-foreground data-[disabled]:cursor-default data-[disabled]:opacity-50";
+import {
+  MENU_CLASS,
+  MENU_ITEM_CLASS as ITEM_CLASS,
+  SessionControlItems,
+} from "../sessions/SessionControlItems";
 
 /** The menu's items, mounted only while it is open. */
 function TabActionsItems({
   sessionId,
   isActive,
   onRename,
+  onOpen,
 }: {
   sessionId?: string;
   isActive: boolean;
   onRename?: () => void;
+  onOpen?: () => void;
 }) {
   const dispatch = useAppDispatch();
   const isStreaming = useAppSelector((s) => s.session.isStreaming);
@@ -34,8 +38,14 @@ function TabActionsItems({
     <MenuItems
       anchor="bottom start"
       data-testid="tab-actions-menu"
-      className="z-[200000] flex w-max max-w-80 min-w-40 flex-col rounded border border-solid border-border bg-vsc-input-background py-1 shadow-md outline-none"
+      className={MENU_CLASS}
     >
+      {sessionId && (
+        <SessionControlItems
+          sessionId={sessionId}
+          onOpen={isActive ? undefined : onOpen}
+        />
+      )}
       <MenuItem disabled={!canFork}>
         <button
           type="button"
@@ -87,7 +97,8 @@ function TabActionsItems({
 }
 
 /**
- * The "..." menu on a session tab: Fork session, which copies the tab's
+ * The "..." menu on a session tab: Open, and for a live session Pause, Resume
+ * and Stop (each when it would do something); Fork session, which copies the tab's
  * session into a new one and opens it in a new tab. For the open session the
  * item says what the fork's first message re-reads and costs.
  */
@@ -96,11 +107,13 @@ export function TabActionsMenu({
   sessionId,
   isActive,
   onRename,
+  onOpen,
 }: {
   title: string;
   sessionId?: string;
   isActive: boolean;
   onRename?: () => void;
+  onOpen?: () => void;
 }) {
   return (
     <Menu>
@@ -119,6 +132,7 @@ export function TabActionsMenu({
               sessionId={sessionId}
               isActive={isActive}
               onRename={onRename}
+              onOpen={onOpen}
             />
           )}
         </>

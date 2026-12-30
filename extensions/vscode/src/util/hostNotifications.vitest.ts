@@ -183,4 +183,37 @@ describe("host notifications (UX62)", () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(reveal).toHaveBeenCalledWith(approval("waiting"));
   });
+
+  it("names a chat that left the screen, and keeps the clock of its item", async () => {
+    setPresence({ visible: false });
+    notifyPerson(approval("waiting"));
+    await vi.advanceTimersByTimeAsync(20_000);
+    notifyPerson({ ...approval("waiting"), title: "Fix login" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(shown().map((c) => c[0])).toEqual([
+      "The chat “Fix login” is waiting for your approval of a terminal command.",
+    ]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(shown()).toHaveLength(1);
+  });
+
+  it("notifies at once, and once, when the hidden panel asks for it", async () => {
+    vs.showInformationMessage.mockResolvedValue("Show");
+    setPresence({ visible: false });
+    const event: AttentionEvent = {
+      kind: "plan",
+      state: "waiting",
+      sessionId: "s2",
+      id: "p",
+      title: "Fix login",
+      atOnce: true,
+    };
+    notifyPerson(event);
+    notifyPerson(event);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(shown().map((c) => c[0])).toEqual([
+      "The chat “Fix login” has a plan for you to look at.",
+    ]);
+    expect(reveal).toHaveBeenCalledWith(event);
+  });
 });

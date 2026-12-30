@@ -75,7 +75,7 @@ function planAwaitingBuild(rt: SessionRuntime): ToolCallState | undefined {
   const { history, isStreaming, loop } = rt;
   for (let i = history.length - 1; i >= 0; i--) {
     const call = history[i].toolCallStates?.find(
-      (tc) => tc.toolCall.function.name === "present_plan",
+      (tc) => tc.toolCall.function?.name === "present_plan",
     );
     if (!call) continue;
     if (call.status !== "done") return undefined;
@@ -92,14 +92,48 @@ function planAwaitingBuild(rt: SessionRuntime): ToolCallState | undefined {
   return undefined;
 }
 
-function needsYou(rt: SessionRuntime, calls: ToolCallState[]): boolean {
-  if (calls.some((c) => c.status === "generated")) return true;
-  if ((rt.loop?.questions ?? []).some((q) => !q.answerId && !q.decidedAlone)) {
-    return true;
+/** What a session waits for the person with */
+export interface SessionWait {
+  /** `hold`: a message held until the person decides about compaction */
+  kind: "approval" | "question" | "plan" | "loop" | "hold";
+  /** Tells this wait apart from the next one of its kind */
+  id: string;
+}
+
+/**
+ * The first thing the person is wanted for in a session. The status, the
+ * notices and the row actions all read this, so they cannot disagree.
+ */
+export function waitOf(
+  rt: SessionRuntime,
+  calls: ToolCallState[] = findAllCurToolCalls(rt.history),
+): SessionWait | undefined {
+  const approval = calls.find((c) => c.status === "generated");
+  if (approval) return { kind: "approval", id: approval.toolCallId };
+  // A stopped loop keeps its questions for a resume, but waits for nobody
+  const question =
+    rt.loop && rt.loop.status !== "stopped"
+      ? (rt.loop.questions ?? []).find((q) => !q.answerId && !q.decidedAlone)
+      : undefined;
+  if (question) return { kind: "question", id: question.id };
+  const plan = planAwaitingBuild(rt);
+  if (plan) return { kind: "plan", id: plan.toolCallId };
+  if (rt.loop?.status === "waiting") {
+    return { kind: "loop", id: rt.loop.waitingSince ?? "" };
   }
-  if (planAwaitingBuild(rt)) return true;
-  if (rt.loop?.status === "waiting") return true;
-  return !!rt.compactionHold;
+  return rt.compactionHold
+    ? { kind: "hold", id: rt.compactionHold.id }
+    : undefined;
+}
+
+/**
+ * The turn waits, by itself, to send an overloaded request again. Not when a
+ * pause holds it after that wait: it then waits for Resume.
+ */
+export function countsDownToRetry(
+  rt: Pick<SessionRuntime, "retryNotice" | "run">,
+): boolean {
+  return !!rt.retryNotice?.local && rt.run?.resumeAs !== "retry";
 }
 
 function isWorking(
@@ -110,11 +144,15 @@ function isWorking(
   if (rt.isStreaming) return true;
   // A turn under way with nothing streaming: the request is being prepared,
   // or waits to be sent again (selectTurnBusy, thunks/turnWaits.ts)
-  if (rt.preparing || rt.retryNotice?.local) return true;
+  if (rt.preparing || countsDownToRetry(rt)) return true;
   if (calls.some((c) => c.status === "generating" || c.status === "calling")) {
     return true;
   }
-  if (rt.loop?.status === "running" || rt.loop?.status === "replanning") {
+  // A loop keeps its status while a pause holds it, but takes no step then
+  if (
+    rt.run?.pausedAt === undefined &&
+    (rt.loop?.status === "running" || rt.loop?.status === "replanning")
+  ) {
     return true;
   }
   if (live.subagentsLive || live.loopWorkersLive) return true;
@@ -133,7 +171,7 @@ export function deriveStatus(
   live: LiveFlags = NO_LIVE_WORK,
 ): SessionStatus {
   const calls = findAllCurToolCalls(rt.history);
-  if (needsYou(rt, calls)) return "needs-you";
+  if (waitOf(rt, calls)) return "needs-you";
   if (rt.run?.waitingForSlotSince !== undefined) return "queued";
   if (isWorking(rt, calls, live)) return "working";
   if (queueWaiting(rt)) return "queued";

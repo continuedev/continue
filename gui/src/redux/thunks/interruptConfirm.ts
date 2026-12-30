@@ -1,7 +1,7 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { selectCurrentToolCalls } from "../selectors/selectToolCalls";
 import { setInterruptConfirm, type InterruptAction } from "../slices/uiSlice";
-import type { RootState, ThunkApiType } from "../store";
+import type { AppThunkDispatch, RootState, ThunkApiType } from "../store";
 import { stopResponseThunk } from "./paletteCommands";
 import { selectTurnBusy } from "./turnWaits";
 
@@ -61,6 +61,9 @@ export function isInterruptStillNeeded(
     : !!selectRunningWork(state);
 }
 
+/** The answers of the question a switch asks when the setting is "ask" */
+export type LeaveAnswer = "keep" | "pause" | "stop";
+
 /** The open question's answer, by its id; settled once. */
 const waiting = new Map<number, (confirmed: boolean) => void>();
 let lastId = 0;
@@ -69,6 +72,8 @@ let lastId = 0;
  * right after the question resolves; only one question is open at a time.
  */
 let lastLeaveRunning = false;
+/** The last answer to "ask" (`ui.sessionsOnSwitch`), read the same way */
+let lastLeave: LeaveAnswer | undefined;
 
 /**
  * Asks before `action` stops running work, and resolves to the answer; true
@@ -84,24 +89,40 @@ export const confirmInterrupt = createAsyncThunk<
   const state = getState();
   if (!isInterruptStillNeeded(state, action)) return true;
   if (state.ui.interruptConfirm) return false;
+  return openQuestion(dispatch, action, state.session.id);
+});
+
+/** Opens the question about chat `sessionId`. None may be open already */
+export function openQuestion(
+  dispatch: AppThunkDispatch,
+  action: InterruptAction,
+  sessionId: string,
+  options?: { chooseLeave: true },
+): Promise<boolean> {
   const id = ++lastId;
   const answer = new Promise<boolean>((resolve) => waiting.set(id, resolve));
-  dispatch(setInterruptConfirm({ id, action }));
+  dispatch(setInterruptConfirm({ id, action, sessionId, ...options }));
   return answer;
-});
+}
 
 /** The person answered question `id` (or it closed: false). */
 export const answerInterruptConfirm = createAsyncThunk<
   void,
-  { id: number; confirmed: boolean; leaveRunning?: boolean },
+  {
+    id: number;
+    confirmed: boolean;
+    leaveRunning?: boolean;
+    leave?: LeaveAnswer;
+  },
   ThunkApiType
 >(
   "interrupt/answer",
-  async ({ id, confirmed, leaveRunning }, { dispatch, getState }) => {
+  async ({ id, confirmed, leaveRunning, leave }, { dispatch, getState }) => {
     if (getState().ui.interruptConfirm?.id === id) {
       dispatch(setInterruptConfirm(undefined));
     }
     lastLeaveRunning = confirmed && leaveRunning === true;
+    lastLeave = confirmed ? leave : undefined;
     const resolve = waiting.get(id);
     waiting.delete(id);
     resolve?.(confirmed);
@@ -149,4 +170,31 @@ export const confirmSessionSwitch = createAsyncThunk<
   if (!confirmed) return false;
   await dispatch(stopResponseThunk());
   return true;
+});
+
+/**
+ * The question of a switch when the setting is "ask": keep the work running,
+ * pause it, stop it, or stay. Nothing is asked when nothing runs: an idle
+ * session is kept. Stop stops as `confirmSessionSwitch` does.
+ */
+export const askHowToLeave = createAsyncThunk<
+  LeaveAnswer | "stay",
+  Exclude<InterruptAction, "stop" | "stopRunning" | "newWindow">,
+  ThunkApiType
+>("interrupt/askHowToLeave", async (action, { dispatch, getState }) => {
+  if (!selectRunningWork(getState())) return "keep";
+  if (getState().ui.interruptConfirm) return "stay";
+  lastLeave = undefined;
+  const confirmed = await openQuestion(
+    dispatch,
+    action,
+    getState().session.id,
+    { chooseLeave: true },
+  );
+  // Set by the answer, which TypeScript cannot see
+  const leave = (lastLeave as LeaveAnswer | undefined) ?? "stay";
+  lastLeave = undefined;
+  if (!confirmed) return "stay";
+  if (leave === "stop") await dispatch(stopResponseThunk());
+  return leave;
 });

@@ -11,6 +11,12 @@ import {
 } from "core/util/constants";
 import { DEFAULT_AUTOCOMPLETE_OPTS } from "core/util/parameters";
 import {
+  SESSION_SWITCH_DEFAULT,
+  SESSION_SWITCH_OPTIONS,
+  isSessionSwitch,
+  resolveSessionSwitch,
+} from "core/util/sessionSwitch";
+import {
   THINKING_DISPLAY_DEFAULT,
   THINKING_DISPLAY_OPTIONS,
   isThinkingDisplay,
@@ -76,6 +82,7 @@ export function UserSettingsSection() {
     config.ui?.sessionLogStorage ?? SESSION_LOG_STORAGE_DEFAULT;
   const codeWrap = config.ui?.codeWrap ?? false;
   const showChatScrollbar = config.ui?.showChatScrollbar ?? false;
+  const sessionsOnSwitch = resolveSessionSwitch(config.ui);
   const thinkingDisplay = resolveThinkingDisplay(config.ui);
   const showMessageTimes =
     config.ui?.showMessageTimes ?? SHOW_MESSAGE_TIMES_DEFAULT;
@@ -138,9 +145,41 @@ export function UserSettingsSection() {
                 <UserSetting
                   type="toggle"
                   title="Show Session Tabs"
-                  description="Displays tabs above the chat as an alternative way to organize and access your sessions."
+                  description="Displays tabs above the chat as an alternative way to organize and access your sessions. Default: off. Tabs also show by themselves while two or more chats are open, for example one that runs in the background."
                   value={showSessionTabs}
                   onChange={(value) => handleUpdate({ showSessionTabs: value })}
+                />
+                <UserSetting
+                  type="select"
+                  title="When You Switch Chats"
+                  wide
+                  description={
+                    <>
+                      What happens to the chat you leave when you open another
+                      one or start a new one. A chat in Edit mode is always
+                      stopped.
+                      {SESSION_SWITCH_OPTIONS.map((option) => (
+                        <span key={option.value} className="block">
+                          {option.label}
+                          {option.value === SESSION_SWITCH_DEFAULT &&
+                            " (the default)"}
+                          : {option.description}
+                        </span>
+                      ))}
+                    </>
+                  }
+                  value={sessionsOnSwitch}
+                  onChange={(value) => {
+                    if (!isSessionSwitch(value)) return;
+                    handleUpdate({ sessionsOnSwitch: value });
+                  }}
+                  options={SESSION_SWITCH_OPTIONS.map((option) => ({
+                    value: option.value,
+                    label:
+                      option.value === SESSION_SWITCH_DEFAULT
+                        ? `${option.label} (default)`
+                        : option.label,
+                  }))}
                 />
                 <UserSetting
                   type="toggle"
@@ -192,7 +231,7 @@ export function UserSettingsSection() {
                 <UserSetting
                   type="toggle"
                   title="Notify When Approval Is Needed"
-                  description="Shows a notice in the IDE, naming only the tool, when the assistant waits for your approval while the chat panel is hidden. Default: on. Off: no notice."
+                  description="Shows a notice in the IDE, naming only the tool, when the assistant waits for your approval while the chat panel is hidden. When a chat that is not on screen waits for you, the notice names that chat instead. Default: on. Off: no notice."
                   value={notifyOnApproval}
                   onChange={(value) =>
                     handleUpdate({ notifyOnApproval: value })

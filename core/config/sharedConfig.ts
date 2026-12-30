@@ -40,6 +40,7 @@ export const sharedConfigSchema = z
     dedupFileReads: z.boolean(),
     keepThinkingExpanded: z.boolean(),
     thinkingDisplay: z.enum(["live", "collapsed", "expanded"]),
+    sessionsOnSwitch: z.enum(["keep", "pause", "stop", "ask"]),
     showMessageTimes: z.boolean(),
     notifyOnApproval: z.boolean(),
     notifyWhenWaiting: z.boolean(),
@@ -191,6 +192,9 @@ export function modifyAnyConfigWithSharedConfig<
   }
   if (sharedConfig.thinkingDisplay !== undefined) {
     configCopy.ui.thinkingDisplay = sharedConfig.thinkingDisplay;
+  }
+  if (sharedConfig.sessionsOnSwitch !== undefined) {
+    configCopy.ui.sessionsOnSwitch = sharedConfig.sessionsOnSwitch;
   }
   if (sharedConfig.showMessageTimes !== undefined) {
     configCopy.ui.showMessageTimes = sharedConfig.showMessageTimes;

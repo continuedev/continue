@@ -14,6 +14,7 @@ import {
 } from "../../redux/selectors/selectModeEntry";
 import { selectSelectedChatModel } from "../../redux/slices/configSlice";
 import { chooseLoopMode, leaveLoopMode } from "../../redux/thunks/loop";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
 import { getFontSize, getMetaKeyLabel } from "../../util";
 import {
   getModeModelTitle,
@@ -88,9 +89,9 @@ export function ModeSelect() {
   const pick = useCallback(
     (entry: ModeEntry) => {
       if (entry === "loop") {
-        void dispatch(chooseLoopMode());
+        void dispatch(pinToShown(chooseLoopMode()));
       } else {
-        void dispatch(leaveLoopMode(entry));
+        void dispatch(pinToShown(leaveLoopMode(entry)));
       }
     },
     [dispatch],

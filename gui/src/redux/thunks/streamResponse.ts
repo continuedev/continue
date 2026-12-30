@@ -1,6 +1,7 @@
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
 import { JSONContent } from "@tiptap/core";
 import { InputModifiers } from "core";
+import { v4 as uuidv4 } from "uuid";
 
 import { noteAgentCut } from "../../util/chatDebugLog";
 import { compactionHoldFor, draftTokens } from "../../util/compactionHold";
@@ -56,6 +57,7 @@ export const streamResponseThunk = createAsyncThunk<
       if (hold) {
         dispatch(
           setCompactionHold({
+            id: uuidv4(),
             planId: hold.plan.id,
             rereadTokens: hold.rereadTokens,
             prepared: hold.prepared,

@@ -12,7 +12,7 @@ const EDIT_TOOLS = new Set<string>([
   BuiltInToolNames.CreateNewFile,
 ]);
 
-function actionOf(toolName: string): AttentionAction {
+export function actionOf(toolName: string): AttentionAction {
   if (toolName === BuiltInToolNames.RunTerminalCommand) return "command";
   return EDIT_TOOLS.has(toolName) ? "edit" : "tool";
 }
@@ -22,21 +22,37 @@ export interface WaitingInput {
   /** While a reply streams, a generated call is being checked, not waiting. */
   isStreaming: boolean;
   pending: readonly ToolCallState[];
-  /** MCP servers' forms on screen or queued behind it. */
-  questionIds: readonly string[];
   /** A plan's undecided questions, outside a loop. */
   planCallId?: string;
+  /** Another plan of a session that is not on screen: nobody sees its card. */
+  hiddenPlanCallId?: string;
+  /** The session's title, when it is not the one on screen. */
+  title?: string;
   loop?: LoopState;
+}
+
+/** An Unattended loop decides by itself, so its waits do not notify. */
+function isAttended(loop: LoopState | undefined): boolean {
+  const autonomy = loop?.autonomy ?? "auto";
+  return autonomy === "supervised" || autonomy === "auto";
 }
 
 /** A Supervised or Auto loop that stopped to wait for the person (UJ26). */
 function loopWait(loop: LoopState | undefined): string | undefined {
-  const autonomy = loop?.autonomy ?? "auto";
-  if (autonomy !== "supervised" && autonomy !== "auto") return undefined;
+  if (!isAttended(loop)) return undefined;
   if (loop?.status !== "waiting" && loop?.status !== "awaiting_plan") {
     return undefined;
   }
   return `${loop.status}:${loop.waitingSince ?? ""}`;
+}
+
+/**
+ * The first question a loop has open, also while it goes on with other items.
+ * One at a time: the chat shows them all when it is opened.
+ */
+function loopQuestion(loop: LoopState | undefined): string | undefined {
+  if (!loop || loop.status === "stopped" || !isAttended(loop)) return undefined;
+  return loop.questions?.find((q) => !q.answerId && !q.decidedAlone)?.id;
 }
 
 /** Everything waiting on the person right now, one event per item. */
@@ -52,6 +68,7 @@ export function waitingItems(input: WaitingInput): AttentionEvent[] {
     sessionId,
     id,
     ...(action ? { action } : {}),
+    ...(input.title !== undefined ? { title: input.title } : {}),
   });
 
   const approvals = input.isStreaming
@@ -62,11 +79,18 @@ export function waitingItems(input: WaitingInput): AttentionEvent[] {
         .map((c) =>
           waiting("approval", c.toolCallId, actionOf(c.toolCall.function.name)),
         );
-  const loopId = loopWait(input.loop);
+  // Of a chat that is not on screen nobody sees the question. It stands for the
+  // loop's wait too, so a loop that stops for it later does not notify again
+  const questionId =
+    input.title !== undefined ? loopQuestion(input.loop) : undefined;
+  const loopId = questionId ? undefined : loopWait(input.loop);
   return [
     ...approvals,
-    ...input.questionIds.map((id) => waiting("question", id)),
     ...(input.planCallId ? [waiting("question", input.planCallId)] : []),
+    ...(input.hiddenPlanCallId
+      ? [waiting("plan", input.hiddenPlanCallId)]
+      : []),
+    ...(questionId ? [waiting("question", questionId)] : []),
     ...(loopId ? [waiting("loop-waiting", loopId)] : []),
   ];
 }

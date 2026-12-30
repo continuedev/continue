@@ -185,6 +185,8 @@ The agent is told who decided. If the window ran out it hears that no one answer
 
 A countdown adds to the wait before the next request to the model, and a prompt cache entry lasts five minutes by default. That is why no window is longer than 30 seconds, and why an allowed call is held for at most 10. The asks waiting together share one clock, so a turn adds at most the longest window. The audit trail records a choice you made as yours and a window that ran out as the system's.
 
+While a chat is [paused](/ide-extensions/agent/stop-and-resume#keep-the-chat-you-leave-running), its countdowns stand still. They go on from the time that was left when you resume it.
+
 The terminal agent shows the same countdown on an ask, with `w` to keep waiting. It does not hold allowed calls, and it holds nothing in `cn serve`, the editor link or a headless run, where no one sees a screen.
 
 ## Files outside the workspace

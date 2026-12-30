@@ -494,6 +494,29 @@ describe("Semaphore", () => {
     r3();
     expect(sem.running).toBe(0);
   });
+
+  it("take does not wait, and a waiter gets a slot only once there is one", async () => {
+    const sem = new Semaphore(1);
+    const first = await sem.acquire();
+    expect(sem.free).toBe(false);
+    const taken = sem.take();
+    expect(sem.running).toBe(2);
+    let waited = false;
+    const waiting = sem.acquire().then((r) => {
+      waited = true;
+      return r;
+    });
+
+    first();
+    await Promise.resolve();
+    expect(waited).toBe(false);
+    taken();
+    taken();
+    const last = await waiting;
+    expect(sem.running).toBe(1);
+    last();
+    expect(sem.free).toBe(true);
+  });
 });
 
 describe("PrefixGate", () => {

@@ -66,6 +66,7 @@ import {
   useToolCallPartialOutputRouting,
   useWebStoreClose,
 } from "./useRuntimeRouting";
+import { useSessionHousekeeping } from "./useSessionHousekeeping";
 import { useWebviewListener } from "./useWebviewListener";
 
 /** The host stops holding its messages by then, whatever the first load does */
@@ -268,6 +269,8 @@ function ParallelListeners() {
   // A session closed in this window (not one that is only parked) keeps no
   // fetched pages in the web content store
   useWebStoreClose();
+  // Each live session's status in core, and the closing of idle ones
+  useSessionHousekeeping();
 
   // ON LOAD
   useEffect(() => {

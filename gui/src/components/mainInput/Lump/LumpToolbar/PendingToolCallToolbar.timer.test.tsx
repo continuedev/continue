@@ -6,6 +6,10 @@ import {
   EMPTY_CONFIG,
   updateConfig,
 } from "../../../../redux/slices/configSlice";
+import {
+  clearPause,
+  requestPause,
+} from "../../../../redux/sessions/runControl";
 import { newSession } from "../../../../redux/slices/sessionSlice";
 import {
   setPolicyExtras,
@@ -120,6 +124,33 @@ describe("PendingToolCallToolbar: the decision timer", () => {
       outcome: "default-applied",
       final: "refuse",
     });
+  });
+
+  it("stands still while the chat is paused, and goes on from what was left", async () => {
+    const { store } = await setup([call("a")], { cautious: 10 });
+    const tick = (ms: number) =>
+      act(async () => {
+        vi.advanceTimersByTime(ms);
+      });
+    await tick(4_000);
+    await act(async () => {
+      store.dispatch(requestPause({ at: Date.now() }));
+    });
+    await tick(60_000);
+    expect(status(store, "a")).toBe("generated");
+    expect(screen.getByTestId("ask-timer-a").textContent).toBe(
+      "Countdown paused until you resume. Refused in 6 s unless you answer",
+    );
+    await act(async () => {
+      store.dispatch(clearPause());
+    });
+    await tick(5_000);
+    expect(status(store, "a")).toBe("generated");
+    expect(screen.getByTestId("ask-timer-a").textContent).toBe(
+      "Refused in 1 s unless you answer",
+    );
+    await tick(1_500);
+    expect(status(store, "a")).toBe("errored");
   });
 
   it("does not refuse a call before its window ends", async () => {

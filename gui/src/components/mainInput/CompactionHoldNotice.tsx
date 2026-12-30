@@ -1,5 +1,5 @@
 import { formatTokens } from "core/llm/utils/sessionUsage";
-import { pinToShown } from "../../redux/thunks/sendSessionInput";
+import { withSession } from "../../redux/sessions/scope";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import {
   continueAfterCompactionHold,
@@ -23,6 +23,9 @@ const BUTTON =
 export function CompactionHoldNotice() {
   const dispatch = useAppDispatch();
   const hold = useAppSelector((s) => s.session.compactionHold);
+  // The message waits in this session, wherever the person is by the time the
+  // compaction ends
+  const sessionId = useAppSelector((s) => s.session.id);
   const historyLength = useAppSelector((s) => s.session.history.length);
   // Always mounted, so the estimate is worked out only while a message waits
   const estimate = useCompactionEstimate({ enabled: !!hold });
@@ -31,7 +34,8 @@ export function CompactionHoldNotice() {
 
   const send = () =>
     void dispatch(
-      pinToShown(
+      withSession(
+        sessionId,
         streamResponseThunk({
           editorState: hold.editorState,
           modifiers: hold.modifiers,
@@ -73,8 +77,13 @@ export function CompactionHoldNotice() {
             dispatch(setCompactionHold(undefined));
             const ok = await compact(historyLength - 1);
             // Failed: the message waits again, and the toast says why
-            if (!ok) dispatch(setCompactionHold(hold));
-            else send();
+            if (!ok) {
+              dispatch(
+                withSession(sessionId, (d) => {
+                  d(setCompactionHold(hold));
+                }),
+              );
+            } else send();
           }}
         >
           {hold.prepared

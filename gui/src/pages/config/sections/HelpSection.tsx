@@ -12,7 +12,7 @@ import { Card } from "../../../components/ui";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { setOnboardingCard } from "../../../redux/slices/uiSlice";
-import { saveCurrentSession } from "../../../redux/thunks/session";
+import { switchTo } from "../../../redux/sessions/switch";
 import { isJetBrains } from "../../../util";
 import { ROUTES } from "../../../util/navigation";
 import { ConfigHeader } from "../components/ConfigHeader";
@@ -216,12 +216,10 @@ export function HelpSection() {
                 onClick={async () => {
                   navigate("/");
                   // Used to clear the chat panel before showing onboarding card
-                  await dispatch(
-                    saveCurrentSession({
-                      openNewSession: true,
-                      generateTitle: true,
-                    }),
+                  const outcome = await dispatch(
+                    switchTo({ action: "newSession", stopsUnasked: true }),
                   );
+                  if (outcome === "stayed") return;
                   dispatch(
                     setOnboardingCard({
                       show: true,

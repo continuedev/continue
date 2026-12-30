@@ -46,6 +46,7 @@ import type {
 } from "../store";
 import { buildChatRequest } from "../util/buildChatRequest";
 import { describeChatRequest } from "../util/describeChatRequest";
+import { withSession } from "../sessions/scope";
 
 /**
  * Planned compaction in the IDE (plans/research/cache-friendly-context-trimming.md
@@ -624,7 +625,8 @@ export function chatIsBusy(state: RootState): boolean {
  * Watches the session: keeps the plan current while the chat is not busy, and
  * runs prepareCompaction after `idleMs` of quiet. Streaming, a running tool,
  * typing, or a change to the plan aborts a running summary; the next quiet
- * period tries again. A summary that failed is not retried until something
+ * period tries again. The summary belongs to the chat it was started in:
+ * leaving that chat aborts it, and coming back makes it again. A summary that failed is not retried until something
  * happens, so a server that is down is not asked every ten seconds.
  */
 export function startCompactionPreparer(
@@ -632,7 +634,7 @@ export function startCompactionPreparer(
   idleMs = PREPARE_IDLE_MS,
 ): CompactionPreparer {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let running: AbortController | undefined;
+  let running: { sessionId: string; aborter: AbortController } | undefined;
   let seen: { history: unknown; busy: boolean; model: unknown; id: string } = {
     history: undefined,
     busy: false,
@@ -651,20 +653,31 @@ export function startCompactionPreparer(
   /** Aborts the running summary and forgets it, so the next idle can retry. */
   const cancel = () => {
     if (!running) return;
-    running.abort();
+    const { sessionId, aborter } = running;
     running = undefined;
-    if (store.getState().session.preparedCompaction?.status === "running") {
-      store.dispatch(setPreparedCompaction(undefined));
-    }
+    aborter.abort();
+    // The chat may have left the screen since
+    store.dispatch(
+      withSession(sessionId, (dispatch, getState) => {
+        if (getState().session.preparedCompaction?.status === "running") {
+          dispatch(setPreparedCompaction(undefined));
+        }
+      }),
+    );
   };
 
   const fire = async () => {
     timer = undefined;
     if (running || chatIsBusy(store.getState())) return;
-    const mine = new AbortController();
+    const sessionId = store.getState().session.id;
+    const mine = { sessionId, aborter: new AbortController() };
     running = mine;
     try {
-      await store.dispatch(prepareCompaction({ signal: mine.signal }));
+      await store.dispatch(
+        withSession(sessionId, (dispatch) =>
+          dispatch(prepareCompaction({ signal: mine.aborter.signal })),
+        ),
+      );
     } finally {
       if (running === mine) running = undefined;
     }
@@ -707,6 +720,7 @@ export function startCompactionPreparer(
       return;
     }
     seen = now;
+    if (running && running.sessionId !== now.id) cancel();
     if (now.busy) {
       cancel();
       clearTimer();

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { LoopQuestion, LoopState, TaskPlan } from "core";
 import {
   createLoop,
@@ -16,6 +16,7 @@ import {
   setPlanFile,
   setTaskPlan,
 } from "../../redux/slices/sessionSlice";
+import { switchSession } from "../../redux/sessions/runtimesSlice";
 import { setupStore } from "../../redux/store";
 import { startLoopFromPaletteThunk } from "../../redux/thunks/paletteCommands";
 import { renderWithProviders } from "../../util/test/render";
@@ -316,5 +317,95 @@ describe("the waiting row", () => {
     await act(async () => vi.advanceTimersByTime(120_000));
     expect(screen.getByTestId("loop-wait-clock").textContent).toBe("2m");
     expect(renders.icon).toBe(before);
+  });
+});
+
+describe("a chat left while its tray's button still works", () => {
+  /** The loop of "A" on screen, in a chat with messages, so leaving keeps it */
+  async function inChat(loop: LoopState) {
+    const view = await setup(loop);
+    const { store } = view;
+    await act(async () => {
+      store.dispatch(
+        newSession({
+          sessionId: "A",
+          title: "A",
+          workspaceDirectory: "",
+          mode: "plan",
+          history: [
+            { message: { role: "user", content: "go" }, contextItems: [] },
+          ],
+        }),
+      );
+      store.dispatch(setTaskPlan(NEW_PLAN));
+      store.dispatch(setPlanFile(PLAN_URI));
+      store.dispatch(setLoop(loop));
+    });
+    const leave = () => store.dispatch(switchSession({ to: "B" }));
+    const left = () => store.getState().runtimes.parked["A"];
+    const shown = () => store.getState().session;
+    const untouched = () => {
+      expect(shown().id).toBe("B");
+      expect(shown().loop).toBeUndefined();
+      expect(shown().taskPlan).toBeUndefined();
+      expect(shown().planFile).toBeUndefined();
+      expect(shown().mode).toBe("plan");
+    };
+    return { ...view, leave, left, untouched };
+  }
+
+  it("Accept plan starts the round in its own chat", async () => {
+    const s = await inChat(awaitingLoop());
+    let answer = () => {};
+    const file = new Promise<string>((_, fail) => {
+      // The to-dos are then the ones the chat has
+      answer = () => fail(new Error("not readable"));
+    });
+    s.ideMessenger.ide.readFile = () => file;
+    await act(async () =>
+      fireEvent.click(screen.getByTestId("needs-you-accept-plan")),
+    );
+    await act(async () => {
+      s.leave();
+      answer();
+    });
+    await waitFor(() => expect(s.left()?.loop?.status).toBe("running"));
+    s.untouched();
+    expect(s.left()?.mode).toBe("agent");
+  });
+
+  it("Reject goes back to the plan of its own chat", async () => {
+    const s = await inChat(awaitingLoop());
+    let written = () => {};
+    s.ideMessenger.ide.writeFile = () => new Promise((r) => (written = r));
+    await act(async () =>
+      fireEvent.click(screen.getByTestId("needs-you-reject-plan")),
+    );
+    await act(async () => {
+      s.leave();
+      written();
+    });
+    s.untouched();
+    expect(s.left()?.loop?.status).toBe("running");
+    expect(s.left()?.taskPlan?.items.map((i) => i.id)).toEqual(["1", "2"]);
+  });
+
+  it("Use recommended answers every question of its own chat", async () => {
+    const options = ["SQLite (recommended)", "Postgres"];
+    const loop = waitingLoop(question({ options }));
+    loop.questions = [
+      ...loop.questions,
+      question({ id: "q2", question: "Which cache?", options }),
+    ];
+    const s = await inChat(loop);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("needs-you-use-recommended"));
+      s.leave();
+    });
+    s.untouched();
+    expect(s.left()?.loop?.answers.map((a) => a.questionId)).toEqual([
+      "q1",
+      "q2",
+    ]);
   });
 });

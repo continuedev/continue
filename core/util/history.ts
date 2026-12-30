@@ -870,7 +870,10 @@ export class HistoryManager {
    * The status a window derives for a session it runs
    * (`history/setRunFields`): only `status` and `statusAt` are taken, and
    * they are written by `setRunFields`, the path a save takes (the log's
-   * queue, or the file under its lock). Answers undefined, writing nothing,
+   * queue). A session kept as one `.json` file gets it in the list only: the
+   * file would have to be read and written whole at each change of status. Its
+   * next save carries the status, and `loadWithStatus` takes a newer one from
+   * the list. Answers undefined, writing nothing,
    * when no session with that id is listed: a session never saved, deleted
    * or in the trash is not brought back by its status. Throws for a status
    * core does not know.
@@ -907,7 +910,65 @@ export class HistoryManager {
         (s) => s.sessionId === sessionId,
       );
     }
-    return this.setRunFields(sessionId, clean);
+    if (this.savesToLog(sessionId)) return this.setRunFields(sessionId, clean);
+    let result: BaseSessionMetadata | undefined;
+    updateSessionsList((list) => {
+      const entry = list.find((s) => s.sessionId === sessionId);
+      if (!entry) return list;
+      const listed = runFieldsOf(entry);
+      setListRunFields(entry, { ...listed, ...clean });
+      this.runFields.set(sessionId, {
+        ...listed,
+        ...this.runFields.get(sessionId),
+        ...clean,
+      });
+      result = { ...entry };
+      return list;
+    });
+    return result;
+  }
+
+  /** Takes the listed status of a `.json` session when the file's is older. */
+  private takeListedStatus(session: Session): void {
+    const listed = readSessionsList(getSessionsListPath()).find(
+      (s) => s.sessionId === session.sessionId,
+    );
+    if (
+      listed?.status !== undefined &&
+      (listed.statusAt ?? 0) > (session.statusAt ?? 0)
+    ) {
+      session.status = listed.status;
+      session.statusAt = listed.statusAt;
+    }
+  }
+
+  /**
+   * Replaces a status left behind by a window that closed or crashed in the
+   * middle of a turn (`history/setRunFields` with `onlyLeftOver`). Changes
+   * nothing when the listed status does not say that the session goes on, or
+   * when another running process has it open and may be running it. Answers
+   * the list entry, or undefined when the session is not listed.
+   */
+  correctLeftOverStatus(
+    sessionId: string,
+    fields: { status?: unknown; statusAt?: unknown },
+  ): BaseSessionMetadata | undefined {
+    const entry = readSessionsList(getSessionsListPath()).find(
+      (s) => s.sessionId === sessionId,
+    );
+    const goesOn: readonly (SessionStatus | undefined)[] = [
+      "working",
+      "needs-you",
+      "queued",
+      "paused",
+    ];
+    if (
+      !goesOn.includes(entry?.status) ||
+      openSessions({ exceptPid: process.pid }).has(sessionId)
+    ) {
+      return entry;
+    }
+    return this.setLiveStatus(sessionId, fields);
   }
 
   /**
@@ -1104,6 +1165,7 @@ export class HistoryManager {
     // not kept in memory either: a file saved before it was dropped is slimmed
     // as it is loaded
     read.session.history = slimHistory(read.session.history);
+    if (!useLogFile) this.takeListedStatus(read.session);
     // A cleanup run in another process leaves an open session alone
     if (options.markOpen !== false) markSessionOpen(sessionId);
     this.runFields.set(sessionId, runFieldsOf(read.session));

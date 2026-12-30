@@ -7,6 +7,8 @@
  * fork or a copy does not take over the parent, status or workspace.
  */
 import * as fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +22,7 @@ import {
   getSessionLogFilePath,
   getSessionsListPath,
 } from "./paths.js";
+import { leaseDir } from "./sessionLeases.js";
 import { slimHistory } from "./slimHistory.js";
 
 function user(text: string): ChatHistoryItem {
@@ -391,6 +394,47 @@ describe.each([
     expect(m.listTrash().map((t) => t.sessionId)).toContain(trashed.sessionId);
   });
 
+  it("corrects a status left behind by a window that is gone, and not one of a window that has the session open", async () => {
+    const m = manager();
+    const s = session([user("q"), assistant("a")]);
+    m.save(s);
+    m.setLiveStatus(s.sessionId, { status: "working", statusAt: 1 });
+    await m.flush();
+
+    // Another live process on this machine has it open
+    const dir = leaseDir();
+    const other = path.join(dir, "other.json");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      other,
+      JSON.stringify({
+        pid: process.ppid,
+        host: os.hostname(),
+        sessions: { [s.sessionId]: Date.now() },
+        open: [s.sessionId],
+      }),
+    );
+    const stopped = { status: "stopped", statusAt: 2 };
+    m.correctLeftOverStatus(s.sessionId, stopped);
+    await m.flush();
+    expect(runOf(listed(s.sessionId))).toEqual({
+      status: "working",
+      statusAt: 1,
+    });
+
+    fs.rmSync(other);
+    m.correctLeftOverStatus(s.sessionId, stopped);
+    await m.flush();
+    expect(runOf(listed(s.sessionId))).toEqual(stopped);
+    expect(runOf(new HistoryManager().load(s.sessionId))).toEqual(stopped);
+
+    // One that already says how the session ended is left alone
+    m.correctLeftOverStatus(s.sessionId, { status: "done", statusAt: 3 });
+    await m.flush();
+    expect(runOf(listed(s.sessionId))).toEqual(stopped);
+    expect(m.correctLeftOverStatus("not-listed", stopped)).toBe(undefined);
+  });
+
   it("takes only the status and its time, and refuses a status core does not know, naming the ones it does", async () => {
     const m = manager();
     const s = session([user("q"), assistant("a")]);
@@ -410,6 +454,38 @@ describe.each([
     expect(() => m.setLiveStatus(s.sessionId, { status: "new" })).toThrow(
       /not a session status\. Use one of: working, needs-you, queued/,
     );
+  });
+});
+
+describe("a live status with json storage does not cost a rewrite of the session", () => {
+  it("goes to the list only, and into the file with the next save", async () => {
+    const m = new HistoryManager();
+    m.setSessionLog(false);
+    const s = session([user("q"), assistant("a")], {
+      parent: RUN.parent,
+      status: "done",
+      statusAt: 1,
+    });
+    m.save(s);
+    const file = getSessionFilePath(s.sessionId);
+    const before = fs.readFileSync(file, "utf8");
+    const load = vi.spyOn(m, "loadWithStatus");
+    const save = vi.spyOn(m, "save");
+
+    m.setLiveStatus(s.sessionId, { status: "working", statusAt: 2 });
+    m.setLiveStatus(s.sessionId, { status: "needs-you", statusAt: 3 });
+    expect(load).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+    const expected = { parent: RUN.parent, status: "needs-you", statusAt: 3 };
+    expect(runOf(listed(s.sessionId))).toEqual(expected);
+    // A window that opens it now reads the newer status
+    expect(runOf(new HistoryManager().load(s.sessionId))).toEqual(expected);
+
+    const { parent, status, statusAt, ...clientView } = s;
+    m.save({ ...clientView, history: [...s.history, user("more")] });
+    expect(runOf(JSON.parse(fs.readFileSync(file, "utf8")))).toEqual(expected);
+    expect(runOf(listed(s.sessionId))).toEqual(expected);
   });
 });
 

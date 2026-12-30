@@ -5,7 +5,7 @@ import { useNow } from "../../hooks/useNow";
 import { selectSelectedChatModel } from "../../redux/slices/configSlice";
 import { dismissColdCacheNotice } from "../../redux/slices/sessionSlice";
 import { setPromptCacheSetting } from "../../redux/slices/uiSlice";
-import { saveCurrentSession } from "../../redux/thunks/session";
+import { switchTo } from "../../redux/sessions/switch";
 import { coldResume } from "../../util/cacheSafeguards";
 import { formatIdle, formatTokens, formatUsd } from "../../util/cacheNotices";
 import { modelSupportsOneHourCache } from "../../util/promptCache";
@@ -61,7 +61,11 @@ export function ColdCacheNotice() {
         title="Saves this session and starts an empty one"
         onClick={() =>
           void dispatch(
-            saveCurrentSession({ openNewSession: true, generateTitle: false }),
+            switchTo({
+              action: "newSession",
+              stopsUnasked: true,
+              generateTitle: false,
+            }),
           )
         }
       >

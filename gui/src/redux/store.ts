@@ -32,6 +32,7 @@ import { profilesReducer } from "./slices/profilesSlice";
 import sessionReducer from "./slices/sessionSlice";
 import tabsReducer from "./slices/tabsSlice";
 import { withRuntimes } from "./sessions/middleware";
+import { slotsMiddleware } from "./sessions/slots";
 import runtimesReducer from "./sessions/runtimesSlice";
 import uiReducer from "./slices/uiSlice";
 
@@ -187,6 +188,7 @@ export function setupStore(options: { ideMessenger?: IIdeMessenger }) {
         chatDebugMiddleware,
         keptOpenStateMiddleware,
         sessionOpenMiddleware(ideMessenger),
+        slotsMiddleware(ideMessenger),
       ),
     // This can be uncommented to get detailed Redux logs
     // .concat(logger),

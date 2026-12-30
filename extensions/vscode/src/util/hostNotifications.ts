@@ -15,6 +15,7 @@ import * as vscode from "vscode";
  *
  * Away is: the chat not visible, or the window not focused. A waiting item
  * notifies after 30 s of being away, once; coming back starts the 30 s again.
+ * An item the panel marks `atOnce` does not wait: the panel knows it is hidden.
  */
 export interface HostNotificationHost {
   isChatVisible: () => boolean;
@@ -51,10 +52,16 @@ class HostNotifications {
       return;
     }
     if (event.state === "waiting") {
-      if (this.items.has(key)) return;
-      const item: Item = { event, notified: false };
+      const held = this.items.get(key);
+      if (held) {
+        // Its chat went on or off the screen: the text says which chat
+        held.event = event;
+        return;
+      }
+      const item: Item = { event, notified: event.atOnce === true };
       this.items.set(key, item);
-      if (this.isAway()) this.arm(item);
+      if (item.notified) this.show(event);
+      else if (this.isAway()) this.arm(item);
       return;
     }
     if (!this.isAway()) return;

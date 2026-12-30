@@ -821,8 +821,13 @@ const getCommandsMap: (
         return;
       }
 
-      // Clear the sidebar to prevent overwriting changes made in fullscreen
-      vscode.commands.executeCommand("continuous.newSession");
+      // Clear the sidebar to prevent overwriting changes made in fullscreen.
+      // The chat may stay when it is working: then nothing opens
+      const left = await sidebar.webviewProtocol.request(
+        "leaveForNewWindow",
+        undefined,
+      );
+      if (left === false) return;
 
       // Full screen not open - open it
       // Create the full screen panel

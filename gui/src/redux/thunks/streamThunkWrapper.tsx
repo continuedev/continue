@@ -26,12 +26,13 @@ import {
   startRetryWait,
 } from "../slices/sessionSlice";
 import { setDialogMessage, setShowDialog } from "../slices/uiSlice";
+import { isPaused, reachPause } from "../sessions/runControl";
 import { ThunkApiType } from "../store";
 import { cancelStream } from "./cancelStream";
 import { recoverFromCapacityOverflow } from "./capacityRecovery";
 import { saveCurrentSession } from "./session";
 import { streamNormalInput } from "./streamNormalInput";
-import { waitToRetry } from "./turnWaits";
+import { waitForResume, waitToRetry } from "./turnWaits";
 
 export const streamThunkWrapper = createAsyncThunk<
   void,
@@ -130,7 +131,15 @@ export const streamThunkWrapper = createAsyncThunk<
           }),
         );
         const { id, streamAborter } = getState().session;
-        const next = await waitToRetry(id, streamAborter.signal, delayMs);
+        const { signal } = streamAborter;
+        let next = await waitToRetry(id, signal, delayMs);
+        // A pause holds the request here and not at the boundary the others stop
+        // at: `runStream` also adds the person's message. That stays in the
+        // transcript meanwhile, as during the wait
+        while (next === "send" && isPaused(getState().session)) {
+          dispatch(reachPause({ at: Date.now(), resumeAs: "retry" }));
+          next = await waitForResume(id, signal);
+        }
         // Stop (or a new session) already ended the turn
         if (next === "stopped") {
           const after = getState().session;

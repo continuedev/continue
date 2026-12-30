@@ -23,6 +23,7 @@ import { MessageTime } from "../../components/StepContainer/MessageTime";
 import ContinueInputBox from "../../components/mainInput/ContinueInputBox";
 import { CacheMissNotice } from "../../components/mainInput/CacheMissNotice";
 import { CompactionHoldNotice } from "../../components/mainInput/CompactionHoldNotice";
+import { PausedNotice } from "../../components/mainInput/PausedNotice";
 import { CompactionPreparedNotice } from "../../components/mainInput/CompactionPreparedNotice";
 import { CachingOffNotice } from "../../components/mainInput/CachingOffNotice";
 import { ToolDialectNotice } from "../../components/mainInput/ToolDialectNotice";
@@ -54,6 +55,7 @@ import { PendingToolChangesNotice } from "../../components/mainInput/PendingTool
 import { QueuedMessages } from "../../components/mainInput/QueuedMessages";
 import { useMainEditor } from "../../components/mainInput/TipTapEditor";
 import { useOnboardingCard } from "../../components/OnboardingCard";
+import { HiddenSessionsNotice } from "../../components/sessions/HiddenSessionsNotice";
 import StepContainer from "../../components/StepContainer";
 import { TabBar } from "../../components/TabBar/TabBar";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
@@ -141,6 +143,10 @@ export function Chat() {
   const onboardingCard = useOnboardingCard();
   const showSessionTabs = useAppSelector(
     (store) => store.config.config.ui?.showSessionTabs,
+  );
+  // Tabs come by themselves while another session is alive beside this one
+  const hasHiddenSession = useAppSelector(
+    (state) => Object.keys(state.runtimes.parked).length > 0,
   );
   const isStreaming = useAppSelector((state) => state.session.isStreaming);
   // A send found no model: said above the input until one is selected
@@ -499,7 +505,9 @@ export function Chat() {
     <QuestionPanelContext.Provider value={true}>
       {/* What goes on in each session without anyone looking: its queue, its Loop, its decision timers */}
       <RuntimeDrivers onNoModel={onQueuedSendNoModel} />
-      {!!showSessionTabs && !isInEdit && <TabBar ref={tabsRef} />}
+      {(!!showSessionTabs || hasHiddenSession) && !isInEdit && (
+        <TabBar ref={tabsRef} onlyLive={!showSessionTabs} />
+      )}
       {widget}
 
       <StepsDiv
@@ -557,6 +565,8 @@ export function Chat() {
           data-testid="input-stack-notices"
           className={givesWay("shrink-[9999]")}
         >
+          <HiddenSessionsNotice />
+          <PausedNotice />
           <CompactionHoldNotice />
           <CompactionPreparedNotice />
           <IdgafNotice />

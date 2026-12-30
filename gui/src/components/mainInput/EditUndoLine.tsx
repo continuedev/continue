@@ -1,8 +1,8 @@
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { setEditUndo } from "../../redux/slices/sessionSlice";
 import { undoEdit } from "../../redux/thunks/editCopy";
-import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
-import { loadSession } from "../../redux/thunks/session";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
+import { switchTo } from "../../redux/sessions/switch";
 import { NoticeAction, NoticeBar } from "./NoticeBar";
 
 /** The undo line's sentence for `replaced` messages kept in `title`. */
@@ -28,14 +28,8 @@ export function EditUndoLine() {
   const undo = useAppSelector((s) => s.session.editUndo);
   if (!undo) return null;
 
-  const view = async () => {
-    if (!(await dispatch(confirmSessionSwitch("openSession")).unwrap())) {
-      return;
-    }
-    await dispatch(
-      loadSession({ sessionId: undo.copySessionId, saveCurrentSession: true }),
-    );
-  };
+  const view = () =>
+    dispatch(switchTo({ to: undo.copySessionId, action: "openSession" }));
 
   return (
     <NoticeBar
@@ -46,7 +40,7 @@ export function EditUndoLine() {
       <NoticeAction
         testId="edit-undo"
         title="Brings the conversation from before the edit back; the edited version is kept in History instead"
-        onClick={() => void dispatch(undoEdit())}
+        onClick={() => void dispatch(pinToShown(undoEdit()))}
       >
         Undo
       </NoticeAction>

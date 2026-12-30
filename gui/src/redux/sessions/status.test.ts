@@ -65,8 +65,12 @@ describe("deriveStatus: one test per row of the table", () => {
 
   it("1 needs-you: an open loop question", () => {
     const q = { id: "q" };
-    expect(status(runtime({ loop: loop("stopped", { questions: [q] }) }))).toBe(
+    expect(status(runtime({ loop: loop("running", { questions: [q] }) }))).toBe(
       "needs-you",
+    );
+    // A stopped loop keeps its questions for a resume, and waits for nobody
+    expect(status(runtime({ loop: loop("stopped", { questions: [q] }) }))).toBe(
+      "new",
     );
     // answered, or decided alone: not open
     const closed = [
@@ -147,6 +151,20 @@ describe("deriveStatus: one test per row of the table", () => {
     expect(status(runtime({ run, history: [user(), assistant()] }))).toBe(
       "paused",
     );
+  });
+
+  it("4 paused: a loop that is held takes no step, also before a retry", () => {
+    const history = [user(), assistant()];
+    const retryNotice = { local: true } as SessionRuntime["retryNotice"];
+    for (const state of ["running", "replanning"] as const) {
+      const rt = { history, loop: loop(state) };
+      expect(status(runtime({ ...rt, run: { pauseRequested: true } }))).toBe(
+        "working",
+      );
+      expect(status(runtime({ ...rt, run: { pausedAt: 7 } }))).toBe("paused");
+      const run = { pausedAt: 7, resumeAs: "retry" } as const;
+      expect(status(runtime({ ...rt, retryNotice, run }))).toBe("paused");
+    }
   });
 
   it("5 failed: the last item failed, or an inline error", () => {
