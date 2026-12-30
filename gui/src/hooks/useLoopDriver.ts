@@ -15,6 +15,19 @@ import { mayStartRequest } from "../redux/sessions/runControl";
 import { advanceLoop, syncLoopPolicy } from "../redux/thunks/loop";
 
 /**
+ * The step each session's loop is taking, by store. A step outlives the page
+ * that started it: the driver of the next page must not take a second one
+ * beside it.
+ */
+const steps = new WeakMap<object, Map<string, Promise<unknown>>>();
+
+function stepsOf(store: object): Map<string, Promise<unknown>> {
+  let of = steps.get(store);
+  if (!of) steps.set(store, (of = new Map()));
+  return of;
+}
+
+/**
  * Runs Loop mode for one session: whenever its loop is active and nothing is
  * going on (no stream, no tool call being generated, run or waiting, no
  * message of the person's about to be sent), take the next step. One step at
@@ -71,14 +84,32 @@ export function useLoopDriver(sessionId: string) {
   const busy = useRef(false);
   const [tick, setTick] = useState(0);
 
+  const takeStep = () => {
+    const under = stepsOf(store);
+    const step = dispatch(withSession(sessionId, advanceLoop())).finally(() => {
+      if (under.get(sessionId) === step) under.delete(sessionId);
+    });
+    under.set(sessionId, step);
+    return step;
+  };
+
   const active = loopStatus === "running" || loopStatus === "replanning";
   const ready = active && !isBusy && !toolBusy && !personQueued && !paused;
 
   useEffect(() => {
     if (!ready || busy.current) return;
+    const underWay = stepsOf(store).get(sessionId);
+    if (underWay) {
+      // Started by a driver that is gone: look again once it has ended
+      let here = true;
+      void underWay.finally(() => here && setTick((t) => t + 1));
+      return () => {
+        here = false;
+      };
+    }
     busy.current = true;
     const before = loopOf(store.getState());
-    void dispatch(withSession(sessionId, advanceLoop())).finally(() => {
+    void takeStep().finally(() => {
       busy.current = false;
       // Check again only if the step changed something, so a step that has
       // nothing to do cannot spin
@@ -95,9 +126,9 @@ export function useLoopDriver(sessionId: string) {
     const due = new Date(waitingSince).getTime() + wait - Date.now();
     const timer = setTimeout(
       () => {
-        if (busy.current) return;
+        if (busy.current || stepsOf(store).has(sessionId)) return;
         busy.current = true;
-        void dispatch(withSession(sessionId, advanceLoop())).finally(() => {
+        void takeStep().finally(() => {
           busy.current = false;
           setTick((t) => t + 1);
         });
