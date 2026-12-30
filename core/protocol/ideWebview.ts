@@ -106,6 +106,11 @@ export type ToWebviewFromIdeProtocol = ToWebviewFromIdeOrCoreProtocol & {
 
   focusContinueSessionId: [{ sessionId: string | undefined }, void];
   newSession: [undefined, void];
+  /**
+   * "Open in new window": the chat on screen is left for the other panel.
+   * False when the person chose to stay with its running work.
+   */
+  leaveForNewWindow: [undefined, boolean];
   setTheme: [{ theme: any }, void];
   setColors: [{ [key: string]: string }, void];
   "jetbrains/editorInsetRefresh": [undefined, void];

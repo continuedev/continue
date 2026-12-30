@@ -9,7 +9,8 @@ import {
 } from "../redux/slices/sessionSlice";
 import type { RootState } from "../redux/store";
 import { usablePreparedCompaction } from "../redux/thunks/prepareCompaction";
-import { loadSession, saveCurrentSession } from "../redux/thunks/session";
+import { withSession } from "../redux/sessions/scope";
+import { reloadSession, saveCurrentSession } from "../redux/thunks/session";
 import { compactionPrefix } from "./compactionPrefix";
 
 export const useCompactConversation = () => {
@@ -75,12 +76,7 @@ export const useCompactConversation = () => {
 
       // Reload the current session to refresh the conversation state. Awaited,
       // so a message sent next (the forced-path hold) goes on the summary
-      await dispatch(
-        loadSession({
-          sessionId: currentSessionId,
-          saveCurrentSession: false,
-        }),
-      );
+      await dispatch(reloadSession({ sessionId: currentSessionId }));
       return true;
     } catch (error) {
       console.error("Error compacting conversation:", error);
@@ -90,8 +86,12 @@ export const useCompactConversation = () => {
       ]);
       return false;
     } finally {
-      // Clear loading state
-      dispatch(setCompactionLoading({ index, loading: false }));
+      // Clear loading state, in the session it was set in
+      dispatch(
+        withSession(currentSessionId, (d) => {
+          d(setCompactionLoading({ index, loading: false }));
+        }),
+      );
     }
   };
 };

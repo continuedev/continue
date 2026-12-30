@@ -24,11 +24,9 @@ import { useAuth } from "../../context/Auth";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { selectSelectedChatModel } from "../../redux/slices/configSlice";
-import {
-  newSession,
-  setMainEditorContentTrigger,
-} from "../../redux/slices/sessionSlice";
+import { setMainEditorContentTrigger } from "../../redux/slices/sessionSlice";
 import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
+import { switchTo } from "../../redux/sessions/switch";
 import type { RootState } from "../../redux/store";
 import {
   inputHasText,
@@ -428,7 +426,14 @@ const StreamErrorDialog = ({ error, detail, sessionId }: StreamErrorProps) => {
             className="flex items-center"
             onClick={() => {
               closeDialog();
-              dispatch(newSession());
+              void dispatch(
+                switchTo({
+                  action: "newSession",
+                  stopsUnasked: true,
+                  save: false,
+                  freshTab: true,
+                }),
+              );
             }}
           >
             <span>New session</span>

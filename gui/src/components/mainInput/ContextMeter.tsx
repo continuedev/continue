@@ -20,6 +20,7 @@ import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { selectCacheSetting } from "../../redux/selectors/selectCacheSetting";
 import { selectSelectedChatModel } from "../../redux/slices/configSlice";
 import { undoContextRemovals } from "../../redux/slices/sessionSlice";
+import { switchTo } from "../../redux/sessions/switch";
 import { saveCurrentSession } from "../../redux/thunks/session";
 import {
   contextMeterTokens,
@@ -484,8 +485,9 @@ function ContextPanel({
           onClick={() => {
             close();
             void dispatch(
-              saveCurrentSession({
-                openNewSession: true,
+              switchTo({
+                action: "newSession",
+                stopsUnasked: true,
                 generateTitle: false,
               }),
             );

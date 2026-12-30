@@ -1,6 +1,8 @@
 import { OnboardingModes } from "core/protocol/core";
 import { ChatAnnouncer } from "./a11y/ChatAnnouncer";
+import { resolveSessionSwitch } from "core/util/sessionSwitch";
 import { useContext, useEffect } from "react";
+import { useStore } from "react-redux";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { CustomScrollbarDiv } from ".";
@@ -16,7 +18,8 @@ import { setShowDialog } from "../redux/slices/uiSlice";
 import { enterEdit, exitEdit } from "../redux/thunks/edit";
 import { loadPolicySettings } from "../redux/thunks/policySettings";
 import { confirmSessionSwitch } from "../redux/thunks/interruptConfirm";
-import { saveCurrentSession } from "../redux/thunks/session";
+import { switchTo, type Leave } from "../redux/sessions/switch";
+import type { RootState } from "../redux/store";
 import { fontSize } from "../util";
 import { ROUTES } from "../util/navigation";
 import { FatalErrorIndicator } from "./config/FatalErrorNotice";
@@ -48,6 +51,7 @@ const Layout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const dispatch = useAppDispatch();
+  const store = useStore<RootState>();
   // The shared settings file replaces what the webview remembered (IDGAF is
   // saved there like any other level)
   useEffect(() => {
@@ -66,24 +70,53 @@ const Layout = () => {
     location.pathname === ROUTES.HOME ||
     location.pathname === ROUTES.HOME_INDEX;
 
+  /** Leaves the chat on screen for a new one; false when the person stays */
+  const startNewSession = async (leave?: Leave): Promise<boolean> => {
+    if (!isInEdit) {
+      const outcome = await dispatch(
+        switchTo({
+          action: "newSession",
+          leave,
+          beforeSwitch: () => void navigate(ROUTES.HOME),
+        }),
+      );
+      return outcome === "switched";
+    }
+    // Leaving Edit mode replaces the conversation in place
+    if (
+      !leave &&
+      !(await dispatch(confirmSessionSwitch("newSession")).unwrap())
+    ) {
+      return false;
+    }
+    void navigate(ROUTES.HOME);
+    await dispatch(exitEdit({}));
+    return true;
+  };
+
   useWebviewListener(
     "newSession",
     async () => {
-      // Running work is stopped only when the person says so (NI1)
+      await startNewSession();
+    },
+    [isInEdit],
+  );
+
+  // "Open in new window" loads this chat from disk in the other panel, so it
+  // cannot stay alive here, whatever the setting for a switch says: its work is
+  // stopped, or the person stays and nothing opens
+  useWebviewListener(
+    "leaveForNewWindow",
+    async () => {
+      const setting = resolveSessionSwitch(store.getState().config.config.ui);
+      if (setting === "stop") {
+        void startNewSession();
+        return true;
+      }
       if (!(await dispatch(confirmSessionSwitch("newSession")).unwrap())) {
-        return;
+        return false;
       }
-      navigate(ROUTES.HOME);
-      if (isInEdit) {
-        await dispatch(exitEdit({}));
-      } else {
-        await dispatch(
-          saveCurrentSession({
-            openNewSession: true,
-            generateTitle: true,
-          }),
-        );
-      }
+      return startNewSession("stop");
     },
     [isInEdit],
   );
@@ -100,24 +133,15 @@ const Layout = () => {
   useWebviewListener(
     "focusContinueInputWithNewSession",
     async () => {
+      if (!isInEdit) {
+        await startNewSession();
+        return;
+      }
       if (!(await dispatch(confirmSessionSwitch("newSession")).unwrap())) {
         return;
       }
       navigate(ROUTES.HOME);
-      if (isInEdit) {
-        await dispatch(
-          exitEdit({
-            openNewSession: true,
-          }),
-        );
-      } else {
-        await dispatch(
-          saveCurrentSession({
-            openNewSession: true,
-            generateTitle: true,
-          }),
-        );
-      }
+      await dispatch(exitEdit({ openNewSession: true }));
     },
     [isHome, isInEdit],
     isHome,

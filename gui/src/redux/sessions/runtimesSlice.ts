@@ -8,8 +8,8 @@
  * `store.ts` blacklists the key, because a parked runtime holds an
  * `AbortController` and whole histories.
  *
- * Until the switch paths of pull request 7 exist, no user path parks a
- * session: `newSession` still replaces the shown conversation in place.
+ * `switch.ts` decides whether the session that is left is parked. With the
+ * default setting it is not: `newSession` replaces it in place.
  */
 import { createAction, createSlice, PayloadAction } from "@reduxjs/toolkit";
 import type { Session } from "core";
@@ -51,6 +51,8 @@ export interface SwitchSessionPayload {
   to: string;
   /** The saved session to show when `to` is not parked */
   load?: Session;
+  /** When, for the order in which idle sessions are closed */
+  at: number;
 }
 
 /**
@@ -65,8 +67,17 @@ export const switchSession = createAction(
     payload: {
       to: p.to ?? p.load?.sessionId ?? uuidv4(),
       ...(p.load && { load: p.load }),
+      at: Date.now(),
     } satisfies SwitchSessionPayload,
   }),
+);
+
+/**
+ * A parked session's file was changed by core (compaction): the runtime takes
+ * the conversation from it and stays parked. Handled by `withRuntimes`.
+ */
+export const reloadParkedSession = createAction<{ load: Session }>(
+  "runtimes/reloadParkedSession",
 );
 
 /** A parked runtime was closed (see `closeRuntime`): drop it and remember it */
@@ -135,6 +146,8 @@ export function isWorthParking(runtime: SessionRuntime): boolean {
   return (
     runtime.history.length > 0 ||
     runtime.isStreaming ||
+    // The first message is on its way and not in the history yet
+    !!runtime.preparing ||
     (runtime.queuedMessages?.length ?? 0) > 0
   );
 }
@@ -162,6 +175,24 @@ export const closeRuntime =
     abortLoopWorkers(reason, sessionId);
     forgetSessionDelta(sessionId);
     dispatch(runtimeClosed({ sessionId }));
+    return true;
+  };
+
+/**
+ * Shows a session that is parked, as it is, without reading it from disk.
+ * The one on screen is parked in its place, or closed when `park` is false
+ * (its work must have been stopped and its save started before). Returns
+ * false, changing nothing, when `sessionId` is not parked.
+ */
+export const showParked =
+  (sessionId: string, { park }: { park: boolean }): AppThunk<boolean> =>
+  (dispatch, getState) => {
+    const state = getState();
+    if (!state.runtimes.parked[sessionId]) return false;
+    dispatch(switchSession({ to: sessionId }));
+    if (!park) {
+      dispatch(closeRuntime(state.session.id, "The session changed"));
+    }
     return true;
   };
 

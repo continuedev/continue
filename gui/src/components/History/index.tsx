@@ -12,6 +12,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useStore } from "react-redux";
 import Shortcut from "../gui/Shortcut";
 
 import { ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
@@ -19,6 +20,8 @@ import { XMarkIcon } from "@heroicons/react/24/solid";
 import { useNavigate } from "react-router-dom";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
+import { closeRuntime } from "../../redux/sessions/runtimesSlice";
+import type { RootState } from "../../redux/store";
 import {
   newSession,
   setAllSessionMetadata,
@@ -62,6 +65,7 @@ const MESSAGE_SEARCH_DEBOUNCE_MS = 250;
 
 export function History() {
   const dispatch = useAppDispatch();
+  const store = useStore<RootState>();
   const navigate = useNavigate();
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const ideMessenger = useContext(IdeMessengerContext);
@@ -419,6 +423,10 @@ export function History() {
               void dispatch(refreshSessionMetadata({}));
               void refreshTrash();
               return;
+            }
+            // Sessions still alive in this window would save themselves again
+            for (const id of Object.keys(store.getState().runtimes.parked)) {
+              dispatch(closeRuntime(id, "All sessions were deleted"));
             }
             // The sessions' unsent drafts go with them
             clearDraftsExcept([]);

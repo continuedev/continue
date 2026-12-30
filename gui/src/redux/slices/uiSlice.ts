@@ -134,6 +134,8 @@ export type InterruptAction =
 export interface InterruptConfirmRequest {
   id: number;
   action: InterruptAction;
+  /** Ask what to do with the running work: keep, pause, stop or stay */
+  chooseLeave?: true;
 }
 
 export const DEFAULT_TOOL_SETTING: ToolPolicy = "allowedWithPermission";

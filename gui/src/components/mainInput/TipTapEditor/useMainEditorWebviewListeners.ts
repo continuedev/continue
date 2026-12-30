@@ -9,8 +9,8 @@ import { useAppSelector } from "../../../redux/hooks";
 import { clearCodeToEdit } from "../../../redux/slices/editState";
 import { setNewestToolbarPreviewForInput } from "../../../redux/slices/sessionSlice";
 import { AppDispatch } from "../../../redux/store";
-import { confirmSessionSwitch } from "../../../redux/thunks/interruptConfirm";
-import { loadSession, saveCurrentSession } from "../../../redux/thunks/session";
+import { switchTo } from "../../../redux/sessions/switch";
+import { saveCurrentSession } from "../../../redux/thunks/session";
 import { CodeBlock, PromptBlock } from "./extensions";
 import {
   describeAddToChat,
@@ -107,15 +107,8 @@ export function useMainEditorWebviewListeners({
     "focusContinueInputWithNewSession",
     async () => {
       // Ctrl+L: running work is stopped only when the person says so (NI1)
-      if (!(await dispatch(confirmSessionSwitch("newSession")).unwrap())) {
-        return;
-      }
-      await dispatch(
-        saveCurrentSession({
-          openNewSession: true,
-          generateTitle: true,
-        }),
-      );
+      const outcome = await dispatch(switchTo({ action: "newSession" }));
+      if (outcome === "stayed") return;
 
       setTimeout(() => {
         if (!editor || editor.isDestroyed) return;
@@ -196,16 +189,7 @@ export function useMainEditorWebviewListeners({
     "focusContinueSessionId",
     async (data) => {
       if (!data.sessionId) return;
-      if (!(await dispatch(confirmSessionSwitch("openSession")).unwrap())) {
-        return;
-      }
-
-      await dispatch(
-        loadSession({
-          sessionId: data.sessionId,
-          saveCurrentSession: true,
-        }),
-      );
+      await dispatch(switchTo({ to: data.sessionId, action: "openSession" }));
     },
     [],
   );

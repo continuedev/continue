@@ -8,6 +8,7 @@ import {
   answerInterruptConfirm,
   isInterruptStillNeeded,
   selectRunningWork,
+  type LeaveAnswer,
   type RunningWork,
 } from "../redux/thunks/interruptConfirm";
 
@@ -60,6 +61,19 @@ const COPY: Record<InterruptAction, Copy> = {
   },
 };
 
+/** The titles when the setting is to ask what happens to the chat (`chooseLeave`) */
+const LEAVE_TITLE: Partial<Record<InterruptAction, string>> = {
+  newSession: "Start a new chat. What about this one?",
+  openSession: "Open the other chat. What about this one?",
+  switchTab: "Switch tabs. What about this chat?",
+};
+
+const LEAVE_COPY = {
+  confirm: "Keep running",
+  keep: "Stay",
+  hint: "Enter to keep it running · Esc to stay",
+};
+
 /** What is running, as the first sentence of a session switch's question. */
 export function describeRunningWork(work: RunningWork | undefined): string {
   if (!work) return "The agent is working in this chat.";
@@ -83,10 +97,17 @@ export function runningToolDetail(running: number | undefined): string {
   return `${what}. Stopping ends it too. Or stop the reply and let it finish: its result is kept and goes with your next message.`;
 }
 
-function detailFor(action: InterruptAction, work: RunningWork | undefined) {
+function detailFor(
+  action: InterruptAction,
+  work: RunningWork | undefined,
+  chooseLeave?: boolean,
+) {
   if (action === "stopRunning") return runningToolDetail(work?.running);
   if (action === "stop") {
     return "What it wrote so far is kept, and so is your unsent message. Resume carries on from there.";
+  }
+  if (chooseLeave) {
+    return `${describeRunningWork(work)} Keep running lets it go on in the background. Pause lets the reply or action that is running finish, then waits for Resume. Stop ends it now, and Resume carries on when you open it again. Your unsent message is kept.`;
   }
   return `${describeRunningWork(work)} Stopping keeps this chat in History with what it did so far, and Resume carries on when you open it again. Your unsent message is kept.`;
 }
@@ -95,7 +116,9 @@ function detailFor(action: InterruptAction, work: RunningWork | undefined) {
  * The question asked before a key or a session switch stops running work
  * (thunks/interruptConfirm). Enter (or the first button) stops, Esc (or the
  * second) keeps going. Focus moves into it, so Enter cannot send the input,
- * and goes back where it was when it closes. It closes as "keep going" when
+ * and goes back where it was when it closes. With `chooseLeave` (the setting is
+ * to ask at each switch) the first button, and Enter, keep the work running,
+ * Pause and Stop are between, and Esc stays. It closes as "keep going" when
  * the work ends meanwhile or the page that shows it goes away.
  *
  * Rendered by the chat above its input, and by the layout on other pages
@@ -121,8 +144,15 @@ function InterruptConfirmPrompt({
   floating?: boolean;
 }) {
   const dispatch = useAppDispatch();
-  const { id, action } = request;
-  const copy = COPY[action];
+  const { id, action, chooseLeave } = request;
+  const copy = {
+    ...COPY[action],
+    hint: `Enter to ${COPY[action].verb} · Esc to keep going`,
+    ...(chooseLeave && {
+      ...LEAVE_COPY,
+      title: LEAVE_TITLE[action] ?? COPY[action].title,
+    }),
+  };
   const work = useAppSelector(selectRunningWork);
   const stillNeeded = useAppSelector((s) => isInterruptStillNeeded(s, action));
   const ref = useRef<HTMLDivElement>(null);
@@ -132,16 +162,17 @@ function InterruptConfirmPrompt({
   const detailId = useId();
 
   const answer = useCallback(
-    (confirmed: boolean, leaveRunning?: boolean) => {
+    (confirmed: boolean, leaveRunning?: boolean, leave?: LeaveAnswer) => {
       void dispatch(
         answerInterruptConfirm({
           id,
           confirmed,
           ...(leaveRunning && { leaveRunning }),
+          ...(confirmed && chooseLeave && { leave: leave ?? "keep" }),
         }),
       );
     },
-    [dispatch, id],
+    [dispatch, id, chooseLeave],
   );
 
   // Focus comes in, and goes back to where it was (the input, mostly). A
@@ -214,7 +245,7 @@ function InterruptConfirmPrompt({
         {copy.title}
       </div>
       <div id={detailId} className="mt-0.5 text-description">
-        {detailFor(action, work)}
+        {detailFor(action, work, chooseLeave)}
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
         <button
@@ -226,6 +257,18 @@ function InterruptConfirmPrompt({
         >
           {copy.confirm}
         </button>
+        {chooseLeave &&
+          (["pause", "stop"] as const).map((leave) => (
+            <button
+              key={leave}
+              type="button"
+              data-testid={`interrupt-confirm-${leave}`}
+              onClick={() => answer(true, false, leave)}
+              className="min-h-6 cursor-pointer rounded border border-solid border-border bg-transparent px-2 text-xs text-foreground hover:brightness-125"
+            >
+              {leave === "pause" ? "Pause" : "Stop"}
+            </button>
+          ))}
         {action === "stopRunning" && (
           <button
             type="button"
@@ -247,7 +290,7 @@ function InterruptConfirmPrompt({
           {copy.keep}
         </button>
         <span className="text-description" aria-hidden="true">
-          Enter to {copy.verb} · Esc to keep going
+          {copy.hint}
         </span>
       </div>
     </div>

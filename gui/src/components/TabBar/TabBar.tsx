@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import styled from "styled-components";
 import { defaultBorderRadius } from "..";
-import { newSession } from "../../redux/slices/sessionSlice";
+import { decideLeave, switchTo, type Leave } from "../../redux/sessions/switch";
 import {
   addTab,
   handleSessionChange,
@@ -18,10 +18,8 @@ import {
   updateTab,
 } from "../../redux/slices/tabsSlice";
 import { AppDispatch, RootState } from "../../redux/store";
-import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
 import {
   archiveSession,
-  loadSession,
   renameSession,
   saveCurrentSession,
 } from "../../redux/thunks/session";
@@ -230,80 +228,74 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
     );
   }, [currentSessionId, currentSessionTitle]);
 
-  /** `asked`: the switch was already confirmed (or nobody clicked: no tabs) */
-  const handleNewTab = async (asked = false) => {
+  /** `leave`: already decided (or nobody clicked: there are no tabs) */
+  const handleNewTab = async (leave?: Leave) => {
     // Running work is stopped only when the person says so (NI1)
-    if (
-      !asked &&
-      !(await dispatch(confirmSessionSwitch("newSession")).unwrap())
-    ) {
-      return;
-    }
-    // Save current session before creating new one
-    if (hasHistory) {
-      await dispatch(
-        saveCurrentSession({ openNewSession: false, generateTitle: true }),
-      );
-    }
-
-    dispatch(newSession());
-
-    dispatch(
-      addTab({
-        id: generateId(),
-        title: `Chat ${tabs.length + 1}`,
-        isActive: true,
-        sessionId: undefined,
+    await dispatch(
+      switchTo({
+        action: "newSession",
+        leave,
+        freshTab: true,
+        // With the new session, not after it: the tab takes its id
+        onShown: () => {
+          dispatch(
+            addTab({
+              id: generateId(),
+              title: `Chat ${tabs.length + 1}`,
+              isActive: true,
+              sessionId: undefined,
+            }),
+          );
+        },
       }),
     );
   };
 
   useEffect(() => {
     if (!tabs.length) {
-      void handleNewTab(true);
+      void handleNewTab("stop");
     }
   }, [tabs.map((t) => t.id).join(",")]);
 
-  const handleTabClick = async (id: string, asked = false) => {
+  const handleTabClick = async (id: string, leave?: Leave) => {
     const targetTab = tabs.find((tab) => tab.id === id);
     if (!targetTab || targetTab.isActive) return;
-    if (
-      !asked &&
-      !(await dispatch(confirmSessionSwitch("switchTab")).unwrap())
-    ) {
-      return;
-    }
-
     if (targetTab.sessionId) {
       // Switch to existing session
-      await dispatch(
-        loadSession({
-          sessionId: targetTab.sessionId,
-          saveCurrentSession: hasHistory,
+      const outcome = await dispatch(
+        switchTo({
+          to: targetTab.sessionId,
+          action: "switchTab",
+          leave,
+          save: hasHistory,
         }),
       );
+      if (outcome === "stayed") return;
+    } else if (
+      !leave &&
+      (await dispatch(decideLeave("switchTab"))) === "stay"
+    ) {
+      return;
     }
 
     dispatch(setActiveTab(id));
   };
 
-  const handleTabClose = async (id: string, asked = false) => {
+  const handleTabClose = async (id: string, decided?: Leave) => {
     //if (tabs.length <= 1) return;
 
     const isClosingActive = tabs.find((t) => t.id === id)?.isActive;
-    if (
-      isClosingActive &&
-      !asked &&
-      !(await dispatch(confirmSessionSwitch("switchTab")).unwrap())
-    ) {
-      return;
-    }
+    // Closing a tab leaves its session: it goes on or ends as any other switch
+    const leave =
+      decided ??
+      (isClosingActive ? await dispatch(decideLeave("switchTab")) : "stop");
+    if (leave === "stay") return;
     const filtered = tabs.filter((t) => t.id !== id);
 
     if (isClosingActive) {
       const lastTab = filtered[filtered.length - 1];
       if (filtered.length) {
-        await handleTabClick(lastTab.id, true);
+        await handleTabClick(lastTab.id, leave);
         dispatch(
           setTabs(
             filtered.map((tab, i) => ({
@@ -313,8 +305,15 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
           ),
         );
       } else {
-        dispatch(setTabs([]));
-        dispatch(newSession());
+        await dispatch(
+          switchTo({
+            action: "newSession",
+            leave,
+            save: false,
+            freshTab: true,
+            onShown: () => dispatch(setTabs([])),
+          }),
+        );
       }
     } else {
       dispatch(removeTab(id));
@@ -326,12 +325,10 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
   const handleTabArchive = async (id: string) => {
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return;
-    if (
-      tab.isActive &&
-      !(await dispatch(confirmSessionSwitch("switchTab")).unwrap())
-    ) {
-      return;
-    }
+    const leave = tab.isActive
+      ? await dispatch(decideLeave("switchTab"))
+      : "stop";
+    if (leave === "stay") return;
     setArchiveNotice(undefined);
     const sessionId = tab.isActive ? currentSessionId : tab.sessionId;
     if (tab.isActive && hasHistory) {
@@ -349,7 +346,7 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
         return;
       }
     }
-    await handleTabClose(id, true);
+    await handleTabClose(id, leave);
   };
 
   // Rename: double-click the title or choose Rename in the tab's menu. Enter

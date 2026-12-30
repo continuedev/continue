@@ -23,6 +23,7 @@ import { MessageTime } from "../../components/StepContainer/MessageTime";
 import ContinueInputBox from "../../components/mainInput/ContinueInputBox";
 import { CacheMissNotice } from "../../components/mainInput/CacheMissNotice";
 import { CompactionHoldNotice } from "../../components/mainInput/CompactionHoldNotice";
+import { PausedNotice } from "../../components/mainInput/PausedNotice";
 import { CompactionPreparedNotice } from "../../components/mainInput/CompactionPreparedNotice";
 import { CachingOffNotice } from "../../components/mainInput/CachingOffNotice";
 import { ToolDialectNotice } from "../../components/mainInput/ToolDialectNotice";
@@ -557,6 +558,7 @@ export function Chat() {
           data-testid="input-stack-notices"
           className={givesWay("shrink-[9999]")}
         >
+          <PausedNotice />
           <CompactionHoldNotice />
           <CompactionPreparedNotice />
           <IdgafNotice />
