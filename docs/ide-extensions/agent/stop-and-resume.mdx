@@ -54,6 +54,33 @@ With **Keep running**, two chats working at once can edit the same files.
 
 Opening a chat that is still running or paused shows it as it is now. A tool call that waits for your approval keeps waiting in its own chat. Up to 5 chats with nothing running also stay in memory; older ones are saved and closed, and open from disk as usual.
 
+Background chats go on while Settings, History or another page is open. The chat that was on screen sends its queued messages and takes its next loop step when you return to it.
+
+### See and control the other chats
+
+While two or more chats are open, they have tabs above the chat, also with **Show Session Tabs** off. Closing the tab of a chat that is working does not stop it: it goes on, and History lists it. Each tab, and each row in History, shows where its chat stands:
+
+| Status | What it means |
+| --- | --- |
+| Working | A reply, a tool, a subagent or a loop is running. |
+| Needs you | An approval, a question, a plan or a loop waits for you. |
+| Queued | Your queued messages are about to be sent. |
+| Pausing | What is running finishes, then the chat is paused. |
+| Paused | Nothing more is sent until you resume it. |
+| Failed, Stopped, Done | How the last reply ended. |
+
+A tab shows an icon, with the word in its tooltip. In History, a chat that is not open in this window shows the status it was last saved with, such as **Was working**: another window may be running it, or the window that did was closed.
+
+The **...** menu of a tab, and of the row of an open chat, has **Open**, **Pause**, **Resume** and **Stop**, each when it applies. They act on that chat and leave the one on screen alone. Stop also cancels a call that waits for your approval, and holds queued messages.
+
+When a chat that is not on screen needs you, a line above the input (or at the bottom of another page) says which one, for example **"Fix login" is waiting for your approval.** **Open** shows that chat with the call in view, where you accept or reject it. **Dismiss** hides the line until something else waits. With the chat panel hidden, your editor shows [a notification](/ide-extensions/agent/waiting-notifications) instead.
+
+While a chat is paused, the countdown of a [decision timer](/ide-extensions/agent/permissions-page#decision-timer) stands still, and so does the wait of an Unattended loop for your answers. Both go on from the time that was left when you resume.
+
+If a request fails in a chat that is not on screen, the error dialog names the chat and its model. **Change model** and **New session** open that chat first, so they act on it and not on the one you were reading.
+
+### What always stops a chat
+
 Two things always stop the chat, whatever you choose: leaving a chat that is in Edit mode, and **Open in new window**, which opens nothing if you decide to stay. Background chats live in the chat panel, so reloading the window ends their work.
 
 The setting is `ui.sessionsOnSwitch` (`keep`, `pause`, `stop` or `ask`).

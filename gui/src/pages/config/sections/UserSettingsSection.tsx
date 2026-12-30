@@ -145,7 +145,7 @@ export function UserSettingsSection() {
                 <UserSetting
                   type="toggle"
                   title="Show Session Tabs"
-                  description="Displays tabs above the chat as an alternative way to organize and access your sessions."
+                  description="Displays tabs above the chat as an alternative way to organize and access your sessions. Default: off. Tabs also show by themselves while two or more chats are open, for example one that runs in the background."
                   value={showSessionTabs}
                   onChange={(value) => handleUpdate({ showSessionTabs: value })}
                 />
@@ -231,7 +231,7 @@ export function UserSettingsSection() {
                 <UserSetting
                   type="toggle"
                   title="Notify When Approval Is Needed"
-                  description="Shows a notice in the IDE, naming only the tool, when the assistant waits for your approval while the chat panel is hidden. Default: on. Off: no notice."
+                  description="Shows a notice in the IDE, naming only the tool, when the assistant waits for your approval while the chat panel is hidden. When a chat that is not on screen waits for you, the notice names that chat instead. Default: on. Off: no notice."
                   value={notifyOnApproval}
                   onChange={(value) =>
                     handleUpdate({ notifyOnApproval: value })
