@@ -1,9 +1,11 @@
 import { MessageModes, ModelUse } from "core";
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { getModeModelTitle } from "../../util/modeModels";
+import { selectSelectedChatModel } from "../slices/configSlice";
 import { selectSelectedProfile } from "../slices/profilesSlice";
 import { ThunkApiType } from "../store";
-import { updateSelectedModelByRole } from "./updateSelectedModelByRole";
+import { chooseChatModel } from "./chooseChatModel";
+import type { UpdateSelectedModelArgs } from "./updateSelectedModelByRole";
 
 /**
  * Switch the selected chat model to the one configured for `mode` (a mode, or
@@ -17,9 +19,7 @@ export const applyModeModel = createAsyncThunk<
   void,
   {
     mode: MessageModes | ModelUse;
-    selectedProfile?: Parameters<
-      typeof updateSelectedModelByRole
-    >[0]["selectedProfile"];
+    selectedProfile?: UpdateSelectedModelArgs["selectedProfile"];
     /** A model to select instead of the mode's own */
     title?: string;
   },
@@ -32,13 +32,12 @@ export const applyModeModel = createAsyncThunk<
       own ??
       getModeModelTitle(state.config.config, mode, state.ui.modeModelOverrides);
     if (!title) return;
-    if (state.config.config.selectedModelByRole.chat?.title === title) return;
+    if (selectSelectedChatModel(state)?.title === title) return;
     if (!state.config.config.modelsByRole.chat.some((m) => m.title === title)) {
       return;
     }
     await dispatch(
-      updateSelectedModelByRole({
-        role: "chat",
+      chooseChatModel({
         modelTitle: title,
         selectedProfile: selectedProfile ?? selectSelectedProfile(state),
       }),

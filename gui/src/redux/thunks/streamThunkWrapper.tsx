@@ -152,6 +152,7 @@ export const streamThunkWrapper = createAsyncThunk<
           setDialogMessage(
             <StreamErrorDialog
               error={e}
+              sessionId={getState().session.id}
               {...(capacity?.kind === "show" && { detail: capacity.detail })}
             />,
           ),

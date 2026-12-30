@@ -13,6 +13,7 @@ import {
   submitEditorAndInitAtIndex,
   updateHistoryItemAtIndex,
 } from "../../redux/slices/sessionSlice";
+import { clearPause, requestPause } from "../../redux/sessions/runControl";
 import { setupStore } from "../../redux/store";
 import { mcpElicitationQueue } from "../../util/mcpElicitationQueue";
 import { renderWithProviders } from "../../util/test/render";
@@ -338,6 +339,43 @@ describe("what the chat tells the editor about waiting (UX62, UJ26)", () => {
     expect(events()).toEqual([
       { kind: "turn-ended", state: "done", sessionId: "s" },
     ]);
+  });
+
+  it("does not call a paused turn ended, and reports it when it ends after Resume", async () => {
+    const { store, dispatch, events } = await setup();
+    vi.useFakeTimers();
+    await dispatch(setActive());
+    await act(() => vi.advanceTimersByTimeAsync(40_000));
+    await dispatch(requestPause({ at: Date.now() }));
+    // The boundary: the reply ended and the pause is reached
+    await dispatch(setInactive());
+    expect(store.getState().session.run?.pausedAt).toBeDefined();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(events()).toEqual([]);
+    await dispatch(clearPause());
+    await dispatch(setActive());
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    await dispatch(setInactive());
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(events()).toEqual([
+      { kind: "turn-ended", state: "done", sessionId: "s" },
+    ]);
+  });
+
+  it("does not count the time a turn was paused", async () => {
+    const { dispatch, events } = await setup();
+    vi.useFakeTimers();
+    await dispatch(setActive());
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    await dispatch(requestPause({ at: Date.now() }));
+    await dispatch(setInactive());
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await dispatch(clearPause());
+    await dispatch(setActive());
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    await dispatch(setInactive());
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(events()).toEqual([]);
   });
 
   it("takes the place of the immediate approval notice", async () => {

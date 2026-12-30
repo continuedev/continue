@@ -42,13 +42,11 @@ import { sessionReasoningAfterConfig } from "../util/sessionReasoning";
 import { expectsStartupResume } from "../pages/gui/resumingSession";
 import { noteChangedPendingCalls } from "../redux/thunks/noteChangedPendingCalls";
 import { cancelStream } from "../redux/thunks/cancelStream";
-import { handleApplyStateUpdate } from "../redux/thunks/handleApplyStateUpdate";
 import { refreshLargeChangeLines } from "../redux/thunks/policySettings";
 import {
   migrateArchivedSessions,
   refreshSessionMetadata,
   restoreWorkspaceSession,
-  saveCurrentSession,
 } from "../redux/thunks/session";
 import { updateFileSymbolsFromHistory } from "../redux/thunks/updateFileSymbols";
 import {
@@ -61,10 +59,14 @@ import { mcpElicitationQueue } from "../util/mcpElicitationQueue";
 import { migrateLocalStorage } from "../util/migrateLocalStorage";
 import { currentWorkspaceDirs } from "../util/sessionWorkspace";
 import { refreshCommands } from "../util/commandsStore";
+import {
+  useApplyStateRouting,
+  useLiveSessionIds,
+  useRuntimeQueueSave,
+  useToolCallPartialOutputRouting,
+  useWebStoreClose,
+} from "./useRuntimeRouting";
 import { useWebviewListener } from "./useWebviewListener";
-
-/** Coalesces quick queue edits into one save */
-const QUEUE_SAVE_DELAY_MS = 250;
 
 /** The host stops holding its messages by then, whatever the first load does */
 const READY_DEADLINE_MS = 10_000;
@@ -82,6 +84,7 @@ function ParallelListeners() {
     (store) => store.ui.reasoningSettings,
   );
   const modelUse = useAppSelector(selectModelUse);
+  const liveSessionIds = useLiveSessionIds();
   const hasDoneInitialConfigLoad = useRef(false);
 
   // Load symbols for chat on any session change
@@ -110,27 +113,6 @@ function ParallelListeners() {
       dispatch(setLoadingSessionId(sessionId));
     }
   }, []);
-
-  // Save queued messages with the session as soon as they change, not at the
-  // end of the turn, so a reload or crash mid-turn does not lose them
-  const queuedMessages = useAppSelector(
-    (state) => state.session.queuedMessages,
-  );
-  const lastQueuedMessages = useRef(queuedMessages);
-  // Read at save time: a dependency would let streaming cancel the save
-  const historyLength = useRef(history.length);
-  historyLength.current = history.length;
-  useEffect(() => {
-    if (lastQueuedMessages.current === queuedMessages) return;
-    lastQueuedMessages.current = queuedMessages;
-    const timer = setTimeout(() => {
-      if (historyLength.current === 0) return;
-      void dispatch(
-        saveCurrentSession({ openNewSession: false, generateTitle: false }),
-      );
-    }, QUEUE_SAVE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [queuedMessages, dispatch]);
 
   const handleConfigUpdate = useCallback(
     async (isInitial: boolean, result: FromCoreProtocol["configUpdate"][0]) => {
@@ -283,16 +265,9 @@ function ParallelListeners() {
     }
   }, [sessionId]);
 
-  // A session no longer open here (a new one, or another one loaded) keeps
-  // no fetched pages in the web content store
-  const openSessionId = useRef(sessionId);
-  useEffect(() => {
-    const previous = openSessionId.current;
-    openSessionId.current = sessionId;
-    if (previous && previous !== sessionId) {
-      ideMessenger.post("web/closeSession", { sessionId: previous });
-    }
-  }, [sessionId]);
+  // A session closed in this window (not one that is only parked) keeps no
+  // fetched pages in the web content store
+  useWebStoreClose();
 
   // ON LOAD
   useEffect(() => {
@@ -439,13 +414,11 @@ function ParallelListeners() {
     dispatch(updateIndexingStatus(data));
   });
 
-  useWebviewListener(
-    "updateApplyState",
-    async (state) => {
-      void dispatch(handleApplyStateUpdate(state));
-    },
-    [],
-  );
+  // Handled in the session that owns the tool call, shown or parked
+  useApplyStateRouting();
+  // A running tool's output so far, likewise: here, so it arrives while the
+  // chat is not mounted
+  useToolCallPartialOutputRouting();
 
   useEffect(() => {
     if (!isInEdit) {
@@ -457,7 +430,19 @@ function ParallelListeners() {
     migrateLocalStorage(dispatch);
   }, []);
 
-  return <></>;
+  // One saver per live session: a parked session's queue is saved too
+  return (
+    <>
+      {liveSessionIds.map((id) => (
+        <RuntimeQueueSave key={id} sessionId={id} />
+      ))}
+    </>
+  );
+}
+
+function RuntimeQueueSave({ sessionId }: { sessionId: string }) {
+  useRuntimeQueueSave(sessionId);
+  return null;
 }
 
 export default ParallelListeners;

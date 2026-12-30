@@ -18,6 +18,7 @@ import {
   askToStopResponse,
   selectCanStop,
 } from "../redux/thunks/interruptConfirm";
+import { pinToShown } from "../redux/thunks/sendSessionInput";
 import { isJetBrains } from "../util";
 import {
   beginCopy,
@@ -36,6 +37,10 @@ import { useWebviewListener } from "./useWebviewListener";
  * what its button runs and answers whether it applied, so the extension can
  * say "nothing to stop" instead of doing nothing. The page commands
  * (Permissions, the audit inbox, Stats) go through `navigateTo`.
+ *
+ * Each command acts on the session on screen when it arrives, and keeps to
+ * it (`pinToShown`): a Stop whose question is still open, or a resumed turn,
+ * does not move to another session if the person switches meanwhile.
  */
 export function usePaletteCommandListeners() {
   const dispatch = useAppDispatch();
@@ -98,7 +103,7 @@ export function usePaletteCommandListeners() {
     "stopResponse",
     async () => {
       if (!selectCanStop(store.getState())) return false;
-      void dispatch(askToStopResponse());
+      void dispatch(pinToShown(askToStopResponse()));
       return true;
     },
     [dispatch, store],
@@ -107,7 +112,9 @@ export function usePaletteCommandListeners() {
   useWebviewListener(
     "resumeResponse",
     async () => {
-      const resumed = await dispatch(resumeResponseThunk()).unwrap();
+      const resumed = await dispatch(
+        pinToShown(resumeResponseThunk()),
+      ).unwrap();
       if (resumed) void navigate(ROUTES.HOME);
       return resumed;
     },
@@ -118,14 +125,14 @@ export function usePaletteCommandListeners() {
     "startLoop",
     async () => {
       void navigate(ROUTES.HOME);
-      return dispatch(startLoopFromPaletteThunk()).unwrap();
+      return dispatch(pinToShown(startLoopFromPaletteThunk())).unwrap();
     },
     [dispatch, navigate],
   );
 
   useWebviewListener(
     "stopLoop",
-    async () => dispatch(stopLoopFromPaletteThunk()).unwrap(),
+    async () => dispatch(pinToShown(stopLoopFromPaletteThunk())).unwrap(),
     [dispatch],
   );
 

@@ -120,6 +120,7 @@ import {
   SessionDelta,
   SessionSaveResult,
   SessionEnvironment,
+  SessionStatus,
   SiteIndexingConfig,
   SlashCommandDescWithSource,
   StreamDiffLinesPayload,
@@ -326,6 +327,18 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "history/pin": [{ id: string; pinned: boolean }, BaseSessionMetadata];
   /** Rename in core: the title is normalized and the session file updated. */
   "history/rename": [{ id: string; title: string }, BaseSessionMetadata];
+  /**
+   * A live session's status, as the window that runs it derives it
+   * (multi-session MS1). Stored in the session file and its sessions.json
+   * entry through the same path as a save; nothing else of the session
+   * changes. Answers the list entry, or undefined when no session with that
+   * id is listed (not saved yet, deleted, or in the trash): nothing is then
+   * written, and the session is not brought back.
+   */
+  "history/setRunFields": [
+    { id: string; fields: { status?: SessionStatus; statusAt?: number } },
+    BaseSessionMetadata | undefined,
+  ];
   "history/listTrash": [undefined, TrashedSession[]];
   /** "Delete permanently" in the trash. */
   "history/deleteFromTrash": [{ id: string }, void];

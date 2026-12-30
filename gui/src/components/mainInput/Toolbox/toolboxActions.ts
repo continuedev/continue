@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/react";
+import { pinToShown } from "../../../redux/thunks/sendSessionInput";
 import type { ChatHistoryItem, LoopState, TaskPlan } from "core";
 import { renderChatMessage } from "core/util/messageContent";
 import type { ToolboxFacts } from "core/util/toolboxCards";
@@ -39,10 +40,12 @@ export function sendToolboxText(
   text: string,
 ): Promise<unknown> {
   return dispatch(
-    streamResponseThunk({
-      editorState: paragraphDoc(text),
-      modifiers: { noContext: true, useCodebase: false },
-    }),
+    pinToShown(
+      streamResponseThunk({
+        editorState: paragraphDoc(text),
+        modifiers: { noContext: true, useCodebase: false },
+      }),
+    ),
   );
 }
 

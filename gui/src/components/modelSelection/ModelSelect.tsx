@@ -21,11 +21,13 @@ import {
 } from "../../hooks/useRetirementNotices";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { selectCacheSetting } from "../../redux/selectors/selectCacheSetting";
+import { selectSelectedChatModel } from "../../redux/slices/configSlice";
 import {
   setDialogMessage,
   setModeModelOverride,
   setShowDialog,
 } from "../../redux/slices/uiSlice";
+import { chooseChatModel } from "../../redux/thunks/chooseChatModel";
 import { isLocalModel } from "../../redux/thunks/prepareCompaction";
 import { updateSelectedModelByRole } from "../../redux/thunks/updateSelectedModelByRole";
 import { getMetaKeyLabel, isMetaEquivalentKeyPressed } from "../../util";
@@ -225,6 +227,8 @@ function ModelSelect() {
   const retirements = useRetirementNotices(options);
   const { selectedProfile } = useAuth();
   const mode = useAppSelector((state) => state.session.mode);
+  // The model this session will use: its own pin, else the window's selection
+  const chatModel = useAppSelector(selectSelectedChatModel);
   const tinyFont = useFontSize(-4);
   // The keyboard shortcut is bound once per change of its dependencies, so it
   // reaches the current `chooseModel` (which reads the cache state) via a ref.
@@ -237,7 +241,7 @@ function ModelSelect() {
     selectedModel = config.selectedModelByRole.edit;
   }
   if (!selectedModel) {
-    selectedModel = config.selectedModelByRole.chat;
+    selectedModel = chatModel;
   }
   if (!allModels || allModels.length === 0) {
     allModels = config.modelsByRole.chat;
@@ -331,13 +335,18 @@ function ModelSelect() {
     if (!isInEdit) {
       void dispatch(setModeModelOverride({ mode, title }));
     }
-    void dispatch(
-      updateSelectedModelByRole({
-        selectedProfile,
-        role: isInEdit ? "edit" : "chat",
-        modelTitle: title,
-      }),
-    );
+    if (isInEdit) {
+      void dispatch(
+        updateSelectedModelByRole({
+          selectedProfile,
+          role: "edit",
+          modelTitle: title,
+        }),
+      );
+      return;
+    }
+    // This session's pick (see sessions/modelPin.ts)
+    void dispatch(chooseChatModel({ selectedProfile, modelTitle: title }));
   }
 
   /**
@@ -345,13 +354,13 @@ function ModelSelect() {
    * conversation is big enough that re-reading it at full price is real money.
    */
   function chooseModel(title: string) {
-    if (title === config.selectedModelByRole.chat?.title && !isInEdit) return;
+    if (title === chatModel?.title && !isInEdit) return;
     if (isInEdit && title === config.selectedModelByRole.edit?.title) return;
     const pool = isInEdit ? config.modelsByRole.edit : config.modelsByRole.chat;
     const target = (pool.length > 0 ? pool : config.modelsByRole.chat).find(
       (m) => m.title === title,
     );
-    const current = config.selectedModelByRole.chat;
+    const current = chatModel;
     // Variants of one model (Name#plan, Name#act) are the same model on the
     // same server: switching does not throw a cache away
     const loss =
@@ -405,7 +414,7 @@ function ModelSelect() {
     // plain add-provider flow.
     const title =
       (isInEdit ? config.selectedModelByRole.edit : undefined)?.title ??
-      config.selectedModelByRole.chat?.title;
+      chatModel?.title;
     void ideMessenger
       .request("config/getProviderSetup", undefined)
       .then((res) => {

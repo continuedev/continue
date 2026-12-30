@@ -64,7 +64,11 @@ export const WINDOW_ACTION_TYPES: ReadonlySet<string> = new Set(
     "addSessionMetadata",
     "updateSessionMetadata",
     "deleteSessionMetadata",
-  ].map((name) => `${sessionSlice.name}/${name}`),
+    // Spelled out, not read from `sessionSlice.name`: this line runs when the
+    // module loads, and the module can load while `sessionSlice` is still being
+    // loaded (a toolbar's hook reaches here through the thunks that `sessionSlice`
+    // imports)
+  ].map((name) => `session/${name}`),
 );
 
 /** Whether a scope stamps this action with its session id */

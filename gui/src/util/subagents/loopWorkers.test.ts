@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cancelStream } from "../../redux/thunks/cancelStream";
+import { pauseLoopThunk, stopLoopThunk } from "../../redux/thunks/loop";
 import { getEmptyRootState } from "../test/mockStore";
 import {
   abortLoopWorkers,
@@ -106,6 +107,31 @@ describe("loop workers by session", () => {
     );
     expect(reasonOf(a.controller)).toBe(WORKERS_STOPPED_WITH_LOOP);
     expect(b.controller.signal.aborted).toBe(false);
+  });
+
+  it("the loop's Stop, and leaving Loop, in a session end that session's wave only", async () => {
+    for (const thunk of [stopLoopThunk, pauseLoopThunk]) {
+      const a = worker("A", "1");
+      const b = worker("B", "1");
+      const base = getEmptyRootState();
+      const state = {
+        ...base,
+        session: {
+          ...base.session,
+          id: "A",
+          loop: { status: "running", parallel: [{ itemId: "1" }] },
+        },
+      };
+      await thunk()(
+        vi.fn((action: unknown) => action) as never,
+        (() => state) as never,
+        {} as never,
+      );
+      expect(a.controller.signal.aborted).toBe(true);
+      expect(b.controller.signal.aborted).toBe(false);
+      a.unregister();
+      b.unregister();
+    }
   });
 
   it("lists live workers of one session or of all", () => {

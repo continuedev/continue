@@ -10,7 +10,10 @@ import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useWarmCacheNote } from "../../../hooks/useWarmCacheNote";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { selectModelUse } from "../../../redux/selectors/selectModelUse";
-import { updateConfig } from "../../../redux/slices/configSlice";
+import {
+  selectSelectedChatModel,
+  updateConfig,
+} from "../../../redux/slices/configSlice";
 import { setHasReasoningEnabled } from "../../../redux/slices/sessionSlice";
 import { setReasoningSetting } from "../../../redux/slices/uiSlice";
 import { modelSettingLabel } from "../../../util/modeNotSet";
@@ -37,7 +40,7 @@ import { useToolbarWidthTier } from "./widthTier";
 export function ThinkingEffort() {
   const dispatch = useAppDispatch();
   const ideMessenger = useContext(IdeMessengerContext);
-  const model = useAppSelector((s) => s.config.config.selectedModelByRole.chat);
+  const model = useAppSelector(selectSelectedChatModel);
   const config = useAppSelector((s) => s.config.config);
   const modelUse = useAppSelector(selectModelUse);
   const hasReasoningEnabled = useAppSelector(

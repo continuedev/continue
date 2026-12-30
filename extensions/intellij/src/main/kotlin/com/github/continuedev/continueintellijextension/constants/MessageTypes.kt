@@ -94,6 +94,7 @@ class MessageTypes {
             "history/closeOthers",
             "history/pin",
             "history/rename",
+            "history/setRunFields",
             "environment/session",
             "environment/turnContext",
             "commands/list",

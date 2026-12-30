@@ -5,8 +5,10 @@ import {
   Cog6ToothIcon,
   KeyIcon,
 } from "@heroicons/react/24/outline";
+import { selectScopedRoot, withSession } from "../../redux/sessions/scope";
 import { latestToolCallEvidence } from "../../redux/thunks/toolCallEvidence";
 import { useContext, useEffect, useMemo, useState } from "react";
+import { useStore } from "react-redux";
 import { useNavigate } from "react-router-dom";
 
 import { parseContextOverflow } from "core/llm/contextOverflow";
@@ -22,8 +24,12 @@ import { useAuth } from "../../context/Auth";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { selectSelectedChatModel } from "../../redux/slices/configSlice";
-import { newSession } from "../../redux/slices/sessionSlice";
+import {
+  newSession,
+  setMainEditorContentTrigger,
+} from "../../redux/slices/sessionSlice";
 import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
+import type { RootState } from "../../redux/store";
 import {
   inputHasText,
   retryFailedRequest,
@@ -60,6 +66,8 @@ interface StreamErrorProps {
   error: unknown;
   /** What was already tried, in a sentence (capacityRecovery.ts). */
   detail?: string;
+  /** The session whose request failed. Absent: the one on screen. */
+  sessionId?: string;
 }
 
 /**
@@ -124,8 +132,9 @@ function RetryCountdown({
   );
 }
 
-const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
+const StreamErrorDialog = ({ error, detail, sessionId }: StreamErrorProps) => {
   const dispatch = useAppDispatch();
+  const store = useStore<RootState>();
   const ideMessenger = useContext(IdeMessengerContext);
   const selectedModel = useAppSelector(selectSelectedChatModel);
   const { refreshProfiles } = useAuth();
@@ -157,8 +166,6 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
       evidence ? `${parsedError}\n\n${evidence}` : parsedError,
     );
   };
-
-  const history = useAppSelector((store) => store.session.history);
 
   const checkKeysButton = apiKeyUrl ? (
     <GhostButton
@@ -209,12 +216,30 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
   };
 
   // Sends what failed again without rewriting the conversation
-  // (retryFailedRequest): a failed new message is back in the input
+  // (retryFailedRequest): a failed new message is back in the input. The
+  // session that failed may not be the one on screen. The input on screen is
+  // not its input then: its message waits in its own state until it is shown.
   const resubmit = () => {
-    const input = mainEditor?.getJSON();
-    const plan = retryPlanFor(history, inputHasText(input));
-    void dispatch(retryFailedRequest({ input }));
-    if (plan.kind === "send-input") mainEditor?.commands.clearContent(false);
+    const state = store.getState();
+    const failedId = sessionId ?? state.session.id;
+    const isShown = failedId === state.session.id;
+    const failed = selectScopedRoot(state, failedId).session;
+    const input = isShown
+      ? mainEditor?.getJSON()
+      : failed.mainEditorContentTrigger;
+    const plan = retryPlanFor(failed.history, inputHasText(input));
+    void dispatch(withSession(failedId, retryFailedRequest({ input })));
+    if (plan.kind === "send-input") {
+      if (isShown) {
+        mainEditor?.commands.clearContent(false);
+      } else if (!failed.isStreaming) {
+        dispatch(
+          withSession(failedId, (d) =>
+            d(setMainEditorContentTrigger(undefined)),
+          ),
+        );
+      }
+    }
     closeDialog();
   };
 

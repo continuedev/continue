@@ -1,4 +1,5 @@
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
+import { pinToShown } from "../../../../redux/thunks/sendSessionInput";
 import { useContext, useState } from "react";
 import { IdeMessengerContext } from "../../../../context/IdeMessenger";
 import { useAppDispatch } from "../../../../redux/hooks";
@@ -70,7 +71,7 @@ export function AlwaysAllowButton({
         });
       }
       setState({ kind: "idle" });
-      void dispatch(callToolById({ toolCallId }));
+      void dispatch(pinToShown(callToolById({ toolCallId })));
     } catch {
       setState({ kind: "message", text: COULD_NOT_SAVE });
     }

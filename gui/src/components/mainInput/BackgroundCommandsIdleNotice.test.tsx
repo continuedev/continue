@@ -15,7 +15,8 @@ import { refreshCommands, setCommandsForTests } from "../../util/commandsStore";
 import { renderWithProviders } from "../../util/test/render";
 import { BackgroundCommandsIdleNotice } from "./BackgroundCommandsIdleNotice";
 
-const tell = vi.hoisted(() => vi.fn(() => ({ type: "test/tellAgent" })));
+// A thunk, as the real one is: the line runs it under the shown session
+const tell = vi.hoisted(() => vi.fn(() => () => undefined));
 vi.mock("../../redux/thunks/tellAgentOfCommands", () => ({
   tellAgentOfCommands: tell,
 }));

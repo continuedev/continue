@@ -1,4 +1,5 @@
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
+import { pinToShown } from "../../../redux/thunks/sendSessionInput";
 import { ClipboardDocumentListIcon } from "@heroicons/react/24/outline";
 import { ToolCallState } from "core";
 import {
@@ -382,7 +383,9 @@ export function PlanCard({ toolCallState, historyIndex }: PlanCardProps) {
           <Button
             data-testid="plan-card-build"
             title="Switch to Agent mode and implement the plan, reading the file again first"
-            onClick={() => void dispatch(buildPlan({ planFile: fileUri }))}
+            onClick={() =>
+              void dispatch(pinToShown(buildPlan({ planFile: fileUri })))
+            }
           >
             Build
           </Button>

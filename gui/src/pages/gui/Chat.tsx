@@ -45,15 +45,14 @@ import {
   QuestionPanelContext,
 } from "../../components/QuestionPanel";
 import { TaskListPanel } from "../../components/mainInput/TaskListPanel";
-import { useLoopDriver } from "../../hooks/useLoopDriver";
+import {
+  countMainTextEntry,
+  RuntimeDrivers,
+} from "../../hooks/useRuntimeDrivers";
 import { LargeMessageNotice } from "../../components/mainInput/LargeMessageNotice";
 import { PendingToolChangesNotice } from "../../components/mainInput/PendingToolChangesNotice";
 import { QueuedMessages } from "../../components/mainInput/QueuedMessages";
 import { useMainEditor } from "../../components/mainInput/TipTapEditor";
-import {
-  mergeQueuedMessages,
-  queuedMessagesToSend,
-} from "../../components/mainInput/util/queuedMessages";
 import { useOnboardingCard } from "../../components/OnboardingCard";
 import StepContainer from "../../components/StepContainer";
 import { TabBar } from "../../components/TabBar/TabBar";
@@ -62,31 +61,21 @@ import { useApplyModeModel } from "../../hooks/useApplyModeModel";
 import { usePlannedCompaction } from "../../redux/thunks/prepareCompaction";
 import { useWebviewListener } from "../../hooks/useWebviewListener";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
+import { selectCurrentToolCalls } from "../../redux/selectors/selectToolCalls";
 import {
-  selectCurrentToolCalls,
-  selectDoneApplyStates,
-  selectPendingToolCalls,
-} from "../../redux/selectors/selectToolCalls";
-import {
-  cancelToolCall,
   ChatHistoryItemWithMessageId,
-  clearQueuedMessagesSendRequest,
-  enqueueMessage,
-  newSession,
   QueuedMessage,
   moveQueuedMessage,
   removeQueuedMessage,
-  setEditUndo,
-  setLoadingSessionId,
   steerQueuedMessages,
-  takeQueuedMessages,
-  updateToolCallOutput,
 } from "../../redux/slices/sessionSlice";
-import { streamEditThunk } from "../../redux/thunks/edit";
 import { loadLastSession } from "../../redux/thunks/session";
-import { streamResponseThunk } from "../../redux/thunks/streamResponse";
+import {
+  pinToShown,
+  sendQueuedSessionMessages,
+  sendSessionInput,
+} from "../../redux/thunks/sendSessionInput";
 import { selectTurnBusy } from "../../redux/thunks/turnWaits";
-import { keepReplacedTurns } from "../../redux/thunks/editCopy";
 import ResumeResponse from "../../components/StepContainer/ResumeResponse";
 import { ToolCallDiv } from "./ToolCallDiv";
 import { McpAppTurn } from "./ToolCallDiv/McpAppTurn";
@@ -95,16 +84,13 @@ import { BoundaryReportNotice } from "./BoundaryReportNotice";
 import { isMcpAppTurn } from "./ToolCallDiv/mcpAppTurnContent";
 
 import { useStore } from "react-redux";
-import FeedbackDialog from "../../components/dialogs/FeedbackDialog";
 
 import { FatalErrorIndicator } from "../../components/config/FatalErrorNotice";
 import InlineErrorMessage from "../../components/mainInput/InlineErrorMessage";
 import { resolveEditorContent } from "../../components/mainInput/TipTapEditor/utils/resolveEditorContent";
-import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
 import { RootState } from "../../redux/store";
 import { interruptStream } from "../../redux/thunks/cancelStream";
 import { isLatestThought } from "../../util/latestThought";
-import { getLocalStorage, setLocalStorage } from "../../util/localStorage";
 import {
   currentWorkspaceDirs,
   lastSessionCandidates,
@@ -145,8 +131,6 @@ const StepsDiv = styled.div`
 export const MAIN_EDITOR_INPUT_ID = "main-editor-input";
 
 export function Chat() {
-  // Loop mode: take the next step whenever nothing is running
-  useLoopDriver();
   const hasLoop = useAppSelector((state) => !!state.session.loop);
   useApplyModeModel();
   // Planned compaction: the summary is prepared while the person is idle
@@ -239,144 +223,44 @@ export function Chat() {
       index?: number,
       editorToClearOnSend?: Editor,
     ) => {
-      const stateSnapshot = reduxStore.getState();
-      const latestPendingToolCalls = selectPendingToolCalls(stateSnapshot);
-      const latestPendingApplyStates = selectDoneApplyStates(stateSnapshot);
-      const isCurrentlyInEdit = stateSnapshot.session.isInEdit;
-      const codeToEditSnapshot = stateSnapshot.editModeState.codeToEdit;
-      const selectedModelByRole =
-        stateSnapshot.config.config.selectedModelByRole;
-      const currentMode = stateSnapshot.session.mode;
-
-      // Typed while the agent works: queue it for when the turn ends, and
-      // leave the running turn alone. An approved tool that is running is
-      // work too, though nothing streams then: sending would start a second
-      // request alongside the turn that is waiting for the tool's result.
-      const isToolRunning = selectCurrentToolCalls(stateSnapshot).some(
-        (tc) => tc.status === "calling",
+      // The session on screen now: the turn goes on in it, whatever the
+      // person does next (redux/thunks/sendSessionInput.ts)
+      const outcome = dispatch(
+        sendSessionInput(reduxStore.getState().session.id, {
+          editorState,
+          modifiers,
+          index,
+        }),
       );
-      if (selectTurnBusy(stateSnapshot) || isToolRunning) {
-        if (index === undefined && !isCurrentlyInEdit) {
-          dispatch(enqueueMessage({ editorState, modifiers }));
-          editorToClearOnSend?.commands.clearContent(false);
-        }
-        return;
-      }
-
-      // Sent while a saved session is still loading: the person has moved
-      // on, so the load is dropped and cannot replace what they sent. With
-      // an empty chat the current id may be the session being loaded, so
-      // the message goes to a fresh session rather than over it. (Typing
-      // already dropped it, useDropSessionLoadOnTyping; this is the backstop.)
-      if (stateSnapshot.session.loadingSessionId && !isCurrentlyInEdit) {
-        if (stateSnapshot.session.history.length === 0) {
-          dispatch(newSession());
-        } else {
-          dispatch(setLoadingSessionId(undefined));
-        }
-      }
-
-      // Cancel all pending tool calls
-      latestPendingToolCalls.forEach((toolCallState) => {
-        dispatch(
-          cancelToolCall({
-            toolCallId: toolCallState.toolCallId,
-          }),
-        );
-      });
-
-      // Reject all pending apply states
-      latestPendingApplyStates.forEach((applyState) => {
-        if (applyState.status !== "closed") {
-          ideMessenger.post("rejectDiff", applyState);
-        }
-      });
-      const model = isCurrentlyInEdit
-        ? (selectedModelByRole.edit ?? selectedModelByRole.chat)
-        : selectedModelByRole.chat;
-
-      if (!model) {
+      // A message that waits is cleared too: the queue holds it now
+      if (outcome === "queued") {
+        editorToClearOnSend?.commands.clearContent(false);
+      } else if (outcome === "no-model") {
         // The editor is left as it is, so the message is not lost
         setSentWithNoModel(true);
-        return;
+      } else if (outcome === "sent") {
+        editorToClearOnSend?.commands.clearContent(false);
       }
-
-      if (isCurrentlyInEdit && codeToEditSnapshot.length === 0) {
-        return;
-      }
-
-      if (isCurrentlyInEdit) {
-        void dispatch(
-          streamEditThunk({
-            editorState,
-            codeToEdit: codeToEditSnapshot,
-          }),
-        );
-      } else {
-        // An earlier message edited: what it replaces is kept (NI7). Any
-        // other message ends the last edit's undo line.
-        const before = stateSnapshot.session.history;
-        if (index !== undefined && index < before.length) {
-          void dispatch(keepReplacedTurns({ index, before }));
-        } else if (stateSnapshot.session.editUndo) {
-          dispatch(setEditUndo(undefined));
-        }
-        void dispatch(
-          streamResponseThunk({
-            editorState,
-            modifiers,
-            index,
-            // A new message from the input may wait before a forced re-read
-            holdBeforeForcedReread: index === undefined,
-          }),
-        );
-
-        if (editorToClearOnSend) {
-          editorToClearOnSend.commands.clearContent(false);
-        }
-      }
-
-      // Increment localstorage counter for popup
-      const currentCount = getLocalStorage("mainTextEntryCounter");
-      if (currentCount) {
-        setLocalStorage("mainTextEntryCounter", currentCount + 1);
-        if (currentCount === 300) {
-          dispatch(setDialogMessage(<FeedbackDialog />));
-          dispatch(setShowDialog(true));
-        }
-      } else {
-        setLocalStorage("mainTextEntryCounter", 1);
+      if (outcome === "sent" || outcome === "edit-sent") {
+        countMainTextEntry(dispatch);
       }
     },
-    [dispatch, ideMessenger, reduxStore],
+    [dispatch, reduxStore],
   );
 
   // Messages queued while the agent worked (see QueuedMessages)
   const { mainEditor } = useMainEditor();
-  const isQueueSendRequested = useAppSelector(
-    (state) => state.session.isQueueSendRequested,
-  );
-
   const sendQueuedMessages = useCallback(
     async (ids?: string[]) => {
-      // Loop answers are steered into the item's run (or kept for its next
-      // one by the loop), never sent as a turn of their own. Without ids one
-      // message goes and the rest wait for the end of its turn.
-      const all = reduxStore.getState().session.queuedMessages;
-      const chosen = queuedMessagesToSend(all, ids);
-      const merged = mergeQueuedMessages(chosen);
-      if (!merged) return;
-
-      if (chosen.length === all.length) {
-        dispatch(takeQueuedMessages());
-      } else {
-        chosen.forEach((m) => dispatch(removeQueuedMessage(m.id)));
-        // This request is answered; the end of the turn it starts asks again
-        dispatch(clearQueuedMessagesSendRequest());
+      const outcome = dispatch(
+        sendQueuedSessionMessages(reduxStore.getState().session.id, ids),
+      );
+      if (outcome === "no-model") setSentWithNoModel(true);
+      else if (outcome === "sent" || outcome === "edit-sent") {
+        countMainTextEntry(dispatch);
       }
-      sendInput(merged.editorState, merged.modifiers);
     },
-    [dispatch, reduxStore, sendInput],
+    [dispatch, reduxStore],
   );
 
   // "Send now" while the agent works steers: the messages go in after the
@@ -416,17 +300,15 @@ export function Chat() {
         sendNowOrSteer(ids);
         return;
       }
-      await dispatch(interruptStream());
+      await dispatch(pinToShown(interruptStream()));
       await sendQueuedMessages(ids);
     },
     [dispatch, reduxStore, sendNowOrSteer, sendQueuedMessages],
   );
 
-  useEffect(() => {
-    if (isQueueSendRequested && !isStreaming) {
-      void sendQueuedMessages();
-    }
-  }, [isQueueSendRequested, isStreaming, sendQueuedMessages]);
+  // The queue is sent at the turn end by a driver (hooks/useRuntimeDrivers.tsx),
+  // which runs for the session whether or not it is on screen
+  const onQueuedSendNoModel = useCallback(() => setSentWithNoModel(true), []);
 
   const editQueuedMessage = useCallback(
     (message: QueuedMessage) => {
@@ -453,21 +335,6 @@ export function Chat() {
       mainTextInputRef.current?.focus?.();
     },
     [mainTextInputRef],
-  );
-
-  // Handle partial tool call output for streaming updates
-  useWebviewListener(
-    "toolCallPartialOutput",
-    async (data) => {
-      // Update tool call output in Redux store
-      dispatch(
-        updateToolCallOutput({
-          toolCallId: data.toolCallId,
-          contextItems: data.contextItems,
-        }),
-      );
-    },
-    [dispatch],
   );
 
   const isLastUserInput = useCallback(
@@ -630,6 +497,8 @@ export function Chat() {
 
   return (
     <QuestionPanelContext.Provider value={true}>
+      {/* What goes on in each session without anyone looking: its queue, its Loop, its decision timers */}
+      <RuntimeDrivers onNoModel={onQueuedSendNoModel} />
       {!!showSessionTabs && !isInEdit && <TabBar ref={tabsRef} />}
       {widget}
 

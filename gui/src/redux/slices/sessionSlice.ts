@@ -767,7 +767,13 @@ export const INITIAL_SESSION_STATE: SessionState = {
 
 export const sessionSlice = createSlice({
   name: "session",
-  initialState: INITIAL_SESSION_STATE,
+  // Each store gets its own stream aborter: the one in INITIAL_SESSION_STATE
+  // is a single object, and a Stop in one store (or the webview's load, which
+  // cancels) would leave every store made after it with an aborted first stream
+  initialState: (): SessionState => ({
+    ...INITIAL_SESSION_STATE,
+    streamAborter: new AbortController(),
+  }),
   reducers: {
     addPromptCompletionPair: (
       state,
