@@ -674,7 +674,6 @@ extensions/cli/src/tools/allBuiltIns.ts
 extensions/cli/src/tools/applyToolOverrides.test.ts
 extensions/cli/src/tools/applyToolOverrides.ts
 extensions/cli/src/tools/askQuestion.ts
-extensions/cli/src/tools/builtInToolNames.ts
 extensions/cli/src/tools/checkBackgroundJob.ts
 extensions/cli/src/tools/edit.test.ts
 extensions/cli/src/tools/edit.ts
@@ -2240,7 +2239,7 @@ extensions/cli/spec/
 extensions/cli/src/services/ (2)
 extensions/cli/src/stream/
 extensions/cli/src/telemetry/ (4)
-extensions/cli/src/tools/ (3)
+extensions/cli/src/tools/ (4)
 extensions/cli/src/ui/ (5)
 extensions/cli/src/util/
 extensions/cli/src/utils/ (3)

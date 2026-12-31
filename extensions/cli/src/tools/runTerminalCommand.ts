@@ -14,7 +14,6 @@ import { runTerminalCommandImpl } from "core/tools/implementations/runTerminalCo
 
 import { createCoreBackedTool } from "../coreBridge/coreTool.js";
 import { t } from "../i18n.js";
-import { services } from "../services/index.js";
 
 import { Tool } from "./types.js";
 
@@ -41,14 +40,19 @@ export const runTerminalCommandTool: Tool = createCoreBackedTool({
   preview: (args) => previewCommand(args.command),
   onPartialOutput: ({ toolCallId, contextItems }) => {
     if (!toolCallId) return;
-    try {
-      services.chatHistory.addToolResult(
-        toolCallId,
-        formatPartialOutput(contextItems),
-        "calling",
-      );
-    } catch {
-      // Ignore errors during streaming updates.
-    }
+    // services/index は ToolPermissionService を介して allBuiltIns を参照するため、
+    // 静的 import は循環参照になる。実行時遅延 import で鎖を断つ。
+    void (async () => {
+      try {
+        const { services } = await import("../services/index.js");
+        services.chatHistory.addToolResult(
+          toolCallId,
+          formatPartialOutput(contextItems),
+          "calling",
+        );
+      } catch {
+        // Ignore errors during streaming updates.
+      }
+    })();
   },
 });

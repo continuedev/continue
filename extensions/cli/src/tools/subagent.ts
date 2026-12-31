@@ -3,7 +3,6 @@ import { getSpawnSubagentTool } from "core/tools/definitions/spawnSubagent.js";
 
 import { getCliIde } from "../coreBridge/cliIde.js";
 import { t } from "../i18n.js";
-import { services } from "../services/index.js";
 import { serviceContainer } from "../services/ServiceContainer.js";
 import { ModelServiceState, SERVICE_NAMES } from "../services/types.js";
 import { executeSubAgent } from "../subagent/executor.js";
@@ -101,6 +100,9 @@ export const subagentTool = async (): Promise<Tool> => {
         );
       }
 
+      // services/index は ToolPermissionService を介して allBuiltIns を参照するため、
+      // 静的 import は循環参照になる。実行時遅延 importで鎖を断つ。
+      const { services } = await import("../services/index.js");
       const chatHistoryService = services.chatHistory;
       const parentSessionId = chatHistoryService.getSessionId();
       if (!parentSessionId) {

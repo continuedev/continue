@@ -11,7 +11,7 @@ import {
   ToolPermissionPolicy,
   ToolPermissions,
 } from "../permissions/types.js";
-import { BUILT_IN_TOOL_NAMES } from "../tools/builtInToolNames.js";
+import { getBuiltInToolNames } from "../tools/allBuiltIns.js";
 import { logger } from "../util/logger.js";
 
 import { BaseService, ServiceWithDependencies } from "./BaseService.js";
@@ -150,7 +150,7 @@ export class ToolPermissionService
       }));
       policies.push(...allowed);
       const specificBuiltInSet = new Set(specificBuiltIns);
-      const notMentioned = BUILT_IN_TOOL_NAMES.filter(
+      const notMentioned = getBuiltInToolNames().filter(
         (name) => !specificBuiltInSet.has(name),
       );
       const disallowed: ToolPermissionPolicy[] = notMentioned.map((tool) => ({

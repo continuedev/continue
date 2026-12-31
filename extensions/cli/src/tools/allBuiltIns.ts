@@ -30,6 +30,8 @@ import { writeChecklistTool } from "./writeChecklist.js";
 import { writeFileTool } from "./writeFile.js";
 
 // putting in here for circular import issue
+// 単一の源泉: 組み込みツール名の列表（BUILT_IN_TOOL_NAMES）はこの配列から導出する。
+// 名前の手書き列表を持つと新規ツール追加時に同期漏れが起こるため、追加はここだけ。
 export const ALL_BUILT_IN_TOOLS = [
   askQuestionTool,
   editTool,
@@ -61,3 +63,17 @@ export const ALL_BUILT_IN_TOOLS = [
   ...gitReadCliTools,
   ...gitWriteCliTools,
 ];
+
+/**
+ * 組み込みツール名の列表を返す（単一の源泉は ALL_BUILT_IN_TOOLS）。
+ *
+ * - 必ず実行時に呼ぶこと。モジュール評価時に参照すると、循環参照
+ *   （allBuiltIns → runTerminalCommand/subagent → services/index →
+ *   ToolPermissionService → ここ）により未初期化のバインドンを参照して
+ *   TDZ エラーになる。
+ * - 新規ツール追加時は ALL_BUILT_IN_TOOLS へ登録するだけで、この列表へも
+ *   自動的に反映される（手書き列表の同期漏れを防ぐ）。
+ */
+export function getBuiltInToolNames(): string[] {
+  return ALL_BUILT_IN_TOOLS.map((tool) => tool.name);
+}

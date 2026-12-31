@@ -4,7 +4,7 @@
  * core のツール定義と実装を、CLI の `Tool` 形式へ橋渡しするファクトリ。
  *
  * - 名前は CLI 側で PascalCase に揃える（core の snake_case 名は policy 設定や
- *   `BUILT_IN_TOOL_NAMES` と衝突するため、CLI 公開名にはしない）
+ *   組み込みツール名の列表と衝突するため、CLI 公開名にはしない）
  * - 出力は `ContextItem[]` を平坦化して文字列化し、CLI の出力上限を適用する
  * - 承認判定は CLI 側の `permissions/defaultPolicies.ts`（ツール名基準）に委ねる
  */
