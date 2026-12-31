@@ -5,7 +5,7 @@ import type { LLMOptions } from "../../index.js";
 class SuperToken extends OpenAI {
   static providerName = "supertoken";
   static defaultOptions: Partial<LLMOptions> = {
-    apiBase: "https://std.ai.id/v1/",
+    apiBase: "https://api.supertoken.id/v1/",
     model: "st/GLM-5.3-Flash",
     useLegacyCompletionsEndpoint: false,
   };
