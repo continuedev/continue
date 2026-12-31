@@ -1970,8 +1970,6 @@ extensions/cli/src/commands/serve.auth.test.ts
 extensions/cli/src/commands/serve.auth.ts
 extensions/cli/src/commands/serve.httpErrors.test.ts
 extensions/cli/src/commands/serve.httpErrors.ts
-extensions/cli/src/commands/serve.monitor.test.ts
-extensions/cli/src/commands/serve.monitor.ts
 extensions/cli/src/commands/serve.pairing.test.ts
 extensions/cli/src/commands/serve.pairing.ts
 extensions/cli/src/commands/serve.starttls.keepalive.test.ts

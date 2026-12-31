@@ -435,13 +435,6 @@ program
     ),
   )
   .option(
-    "--monitor",
-    t(
-      "Print user, assistant, tool, and system progress to this console",
-      "このサーバーのコンソールにユーザー入力・assistant応答・ツール進行を表示する",
-    ),
-  )
-  .option(
     "--id <storageId>",
     t(
       "Upload session snapshots to Continue-managed storage using the provided identifier",
