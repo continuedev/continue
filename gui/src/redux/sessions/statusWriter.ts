@@ -23,6 +23,10 @@
  * it is found and again at the close, and core corrects it unless another
  * window or terminal agent has the session open.
  *
+ * A status of the session on screen also removes the mark of a chat off screen
+ * (`backgroundRecord.ts`) an earlier window may have left on it: it is not one any
+ * more, and must not be taken for one after a crash.
+ *
  * Core stores every status but `new` (core `SessionStatus`), which is never
  * written: a session with no messages has no file.
  *
@@ -61,6 +65,7 @@ export interface StatusSink {
     sessionId: string,
     status: DurableStatus,
     at: number,
+    onScreen: boolean,
   ): void | Promise<void>;
   /** Corrects a stored status left over from a window that is gone */
   correctStatus?(
@@ -75,20 +80,22 @@ export interface StatusSink {
  * changed. Core writes it through the path a save takes, and answers
  * `undefined` for a session it does not list (not saved yet, deleted, in the
  * trash) without writing anything, so a late status cannot bring a session
- * back. Such an answer, or an error, rejects: the writer then keeps the
- * status as unwritten, and the next change tries again.
+ * back. It keeps that status for the session's first save, so it counts as
+ * written. An error rejects: the writer then keeps the status as unwritten, and
+ * the next change tries again.
  */
 export function coreStatusSink(ideMessenger: IIdeMessenger): StatusSink {
   return {
-    async writeStatus(sessionId, status, at) {
+    async writeStatus(sessionId, status, at, onScreen) {
       const reply = await ideMessenger.request("history/setRunFields", {
         id: sessionId,
-        fields: { status, statusAt: at },
+        fields: {
+          status,
+          statusAt: at,
+          ...(onScreen && { background: null }),
+        },
       });
       if (reply.status !== "success") throw new Error(reply.error);
-      if (!reply.content) {
-        throw new Error(`Session ${sessionId} is not saved yet`);
-      }
     },
     async correctStatus(sessionId, status, at) {
       const reply = await ideMessenger.request("history/setRunFields", {
@@ -185,8 +192,11 @@ export function startStatusWriter(
       // Unwritten: the next change looks different from what core holds
       if (e.known === p.status) e.known = before;
     };
+    const onScreen = store.getState().session.id === id;
     try {
-      void Promise.resolve(sink.writeStatus(id, p.status, p.at)).catch(failed);
+      void Promise.resolve(
+        sink.writeStatus(id, p.status, p.at, onScreen),
+      ).catch(failed);
     } catch {
       failed();
     }

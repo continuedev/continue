@@ -558,6 +558,33 @@ describe("a session that waits off screen", () => {
     const accept = await screen.findByTestId("accept-tool-call-button-e");
     await waitFor(() => expect(document.activeElement).toBe(accept));
   });
+
+  it("keeps the keyboard on the approval when the input asks for it late", async () => {
+    const s = await setup();
+    await s.setCalls([call("e", "generated")]);
+    await s.goTo("/history");
+    // The editor takes the keyboard in the next frame, which is late on a slow computer
+    const frame = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation(
+        (run) => setTimeout(() => run(0), 250) as unknown as number,
+      );
+    try {
+      await act(async () => {
+        s.ideMessenger.mockMessageToWebview("focusWaitingPrompt", {
+          sessionId: "alpha",
+          kind: "approval",
+        });
+      });
+      const accept = await screen.findByTestId("accept-tool-call-button-e");
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 700));
+      });
+      expect(document.activeElement).toBe(accept);
+    } finally {
+      frame.mockRestore();
+    }
+  });
 });
 
 describe("on another page than the chat", () => {

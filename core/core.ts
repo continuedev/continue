@@ -824,8 +824,13 @@ export class Core {
             msg.data.id,
             msg.data.fields ?? {},
           )
-        : historyManager.setLiveStatus(msg.data.id, msg.data.fields ?? {}),
+        : historyManager.setLiveStatus(
+            msg.data.id,
+            msg.data.fields ?? {},
+            msg.data.backgroundUpTo,
+          ),
     );
+    on("history/lookup", (msg) => historyManager.lookup(msg.data));
     on("history/listTrash", () => historyManager.listTrash());
     on("history/deleteFromTrash", (msg) => {
       historyManager.deleteFromTrash(msg.data.id);
@@ -2007,7 +2012,11 @@ export class Core {
     });
 
     on("history/load", (msg) => {
-      const result = historyManager.loadWithStatus(msg.data.id);
+      // Not marked as open: a window also reads sessions it does not show, and
+      // names the ones it does with history/open
+      const result = historyManager.loadWithStatus(msg.data.id, {
+        markOpen: false,
+      });
       if (result.damaged) {
         // The file was moved aside, not replaced: say where it is, once.
         const notice = damagedSessionNotice(result.damaged);

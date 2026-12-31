@@ -11,7 +11,7 @@ import {
 import { useStore } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
-import { PROMPT_SELECTOR, useShowSession } from "../../hooks/useShowSession";
+import { focusInChat, useShowSession } from "../../hooks/useShowSession";
 import { useWebviewListener } from "../../hooks/useWebviewListener";
 import { useAppSelector } from "../../redux/hooks";
 import { selectPlanCallToDecide } from "../../redux/selectors/selectPlanDecisions";
@@ -31,7 +31,6 @@ import {
   loopStoppedByItself,
   waitingItems,
 } from "./hostAttention";
-import { focusWaiting } from "./focusWaiting";
 import { TARGETS } from "./waitingTargets";
 
 /** A turn is over only when nothing has gone on for this long. */
@@ -106,16 +105,12 @@ export function useHostAttention() {
         return;
       }
       navigate(ROUTES.HOME);
-      // After the chat has rendered; a closed session's prompt is not shown
-      setTimeout(() => {
-        const selector = TARGETS[kind];
-        const target =
-          selector && (wanted === state.session.id || isForm)
-            ? document.querySelector<HTMLElement>(selector)
-            : null;
-        if (target) focusWaiting(target);
-        else document.querySelector<HTMLElement>(PROMPT_SELECTOR)?.focus();
-      }, 50);
+      // A closed session's prompt is not shown: the input gets the keyboard
+      const isHere = wanted === state.session.id || isForm;
+      focusInChat(
+        isHere ? TARGETS[kind] : undefined,
+        () => store.getState().session.id === state.session.id,
+      );
     },
     [store, navigate, showSession],
   );

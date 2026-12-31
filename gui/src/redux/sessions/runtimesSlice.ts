@@ -19,10 +19,13 @@ import { abortLoopWorkers } from "../../util/subagents/loopWorkers";
 import {
   INITIAL_SESSION_STATE,
   abortStream,
+  deleteSessionMetadata,
   newSession,
   sessionSlice,
+  updateSessionMetadata,
   type SessionState,
 } from "../slices/sessionSlice";
+import type { StoppedChat } from "./backgroundRecord";
 import type { AppThunk } from "./thunkType";
 import {
   extractRuntime,
@@ -42,6 +45,12 @@ export interface RuntimesState {
    * these is dropped; it is never applied to the session on screen.
    */
   closed: string[];
+  /**
+   * The chats that went on off screen when an earlier page of this window
+   * ended, until each is resumed, opened or dismissed (`restore.ts`). They are
+   * not alive.
+   */
+  stopped?: StoppedChat[];
 }
 
 export const INITIAL_RUNTIMES_STATE: RuntimesState = { parked: {}, closed: [] };
@@ -80,6 +89,14 @@ export const reloadParkedSession = createAction<{ load: Session }>(
   "runtimes/reloadParkedSession",
 );
 
+/**
+ * Puts a saved session that is not alive in this window behind the one on
+ * screen, which stays as it is. Handled by `withRuntimes`.
+ */
+export const parkSavedSession = createAction<{ load: Session; at: number }>(
+  "runtimes/parkSavedSession",
+);
+
 /** A parked runtime was closed (see `closeRuntime`): drop it and remember it */
 export const runtimeClosed = createAction<{ sessionId: string }>(
   "runtimes/runtimeClosed",
@@ -88,7 +105,15 @@ export const runtimeClosed = createAction<{ sessionId: string }>(
 export const runtimesSlice = createSlice({
   name: "runtimes",
   initialState: INITIAL_RUNTIMES_STATE,
-  reducers: {},
+  reducers: {
+    setStoppedChats: (state, { payload }: PayloadAction<StoppedChat[]>) => {
+      state.stopped = payload;
+    },
+    /** Resumed, opened, dismissed, or gone: not offered any more */
+    dropStoppedChats: (state, { payload }: PayloadAction<string[]>) => {
+      dropStopped(state, payload);
+    },
+  },
   extraReducers: (builder) => {
     builder.addCase(
       runtimeClosed,
@@ -97,8 +122,21 @@ export const runtimesSlice = createSlice({
         state.closed = rememberClosed(state.closed, payload.sessionId);
       },
     );
+    builder.addCase(deleteSessionMetadata, (state, { payload }) => {
+      dropStopped(state, [payload]);
+    });
+    builder.addCase(updateSessionMetadata, (state, { payload }) => {
+      if (payload.archived) dropStopped(state, [payload.sessionId]);
+    });
   },
 });
+
+export const { setStoppedChats, dropStoppedChats } = runtimesSlice.actions;
+
+function dropStopped(state: RuntimesState, ids: string[]): void {
+  if (!state.stopped?.some((chat) => ids.includes(chat.id))) return;
+  state.stopped = state.stopped.filter((chat) => !ids.includes(chat.id));
+}
 
 export function rememberClosed(closed: string[], id: string): string[] {
   return [...closed.filter((c) => c !== id), id].slice(-MAX_CLOSED_SESSIONS);

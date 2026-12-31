@@ -1,6 +1,6 @@
 # MS1: a runtime per session in the webview
 
-Status: pull requests 0 to 9 and 11 are built, 12 in part, 10 is not (section 0.2, 2026-12-29). Written 2026-12-20 for phase MS1 (rows MS1a, MS1b, MS1c) of `plans/multi-session.md`.
+Status: pull requests 0 to 11 are built, 12 in part (section 0.2, 2026-12-30). Written 2026-12-20 for phase MS1 (rows MS1a, MS1b, MS1c) of `plans/multi-session.md`.
 
 **Which code was read.** The main checkout at `D:\code\continuous` is on `203c9dc897` (2.70.0). `origin/main` is `c97a1cf2e7` (2.72.0), and 2.72.0 adds `streamActivity`, `retryNotice`, `approvalAttention` and `compactionStatus`, which the brief names. Every `file:line` below is from `origin/main` (2.72.0), read from a `git archive` copy outside the repository. Files 2.72.0 did not change (`store.ts`, `session.ts`, `sessionDelta.ts`, `cancelStream.ts`, `callToolById.ts`, `streamThunkWrapper.tsx`, `streamResponseAfterToolCall.ts`, `interruptConfirm.ts`, `ParallelListeners.tsx`, `registry.ts`, `loopWorkers.ts`) have the same line numbers on both. Statements marked **(inferred)** were reasoned out, not read in the code.
 
@@ -22,7 +22,7 @@ Pull requests 0, 1 and 2 are built on branches. Building them showed two stateme
 
 ## 0.2 What is built and what is not (2026-12-29)
 
-Pull requests 0 to 6, 8 and 11 are on main (#1389). 7, 9 and most of 12 are on the branch `wf10/session-switching`. The sections below are the design as written; where the code differs, the code is right, as listed here.
+Updated 2026-12-30. Pull requests 0 to 9, 11 and most of 12 are on main (released in 2.82.0). 10 is on the branch `wf12/reload-restore`. The sections below are the design as written; where the code differs, the code is right, as listed here.
 
 **Built, and different from the design**
 
@@ -40,9 +40,27 @@ Pull requests 0 to 6, 8 and 11 are on main (#1389). 7, 9 and most of 12 are on t
 - **Archiving** a session that works, waits or is paused stops it, after a question, whatever the setting is: its tab goes and its History row is folded away, so nobody would see it go on (`components/sessions/useStopBeforeArchive.tsx`).
 - **The background compaction summary** runs under the scope of the session it is made for. Leaving that session aborts it and clears `preparedCompaction`, so the next idle there makes it again.
 
+- **Reload recovery (10)** is `redux/sessions/backgroundRecord.ts` (what is remembered), `redux/sessions/restore.ts` (what is made of it), `hooks/useStoppedChats.ts` and `components/sessions/StoppedChatsNotice.tsx`:
+  - **What is remembered is a mark in core's session list, and nothing in the webview.** There is no `runtimes.index` in the persisted store. The entry of a chat in `sessions.json` has `background` (`SessionBackground`: workspace, title, what it was doing, since when) while the chat has something under way off screen. The recorder sends it with `history/setRunFields` when a fact in it changes, and core writes the list before it answers. With `stop` nothing is parked, so no mark is written.
+  - **Why not localStorage.** The first build kept a record per page there. In a trial VS Code was killed, once right after the last change and once 40 seconds after it, and both times the record was not on disk: Chromium holds those writes back. Nothing is left there now, so there are no two sources to weigh.
+  - **The mark is in the list entry only,** not in the session's file or log: it is about a window, not the conversation. An older build changes entries in place, so it keeps the field and does not read it. When `sessions.json` is damaged and rebuilt from the files, the marks are lost.
+  - **Who removes a mark:** the window that set it, when the chat has nothing under way any more, is shown or is closed; any window, when the person resumes, opens or dismisses the chat; an archive and the trash; and the first status a chat on screen writes, so that a chat that was opened from History and works on screen is not taken for a background chat after a crash.
+  - **A mark is not believed alone.** The new request `history/lookup` gives the list entries with a mark of this workspace, or the ones named, and whether another process has each one open. One that is archived, or has a newer status that says it ended, is dropped. The window that takes a chat over writes `stopped` and `checkedAt` in the mark in one write, so that its own `stopped` is not read as an end.
+  - **A chat that another process has open** at the start is not shown. It is asked about again after 2, 5, 15 and 60 seconds and with each new session list, because the extension host of the page that ended can still be going away. Resume opens the lease first and asks then, so two windows that resume one chat at once cannot both go on.
+  - **A call that waited for approval was not cancelled.** It is saved as waiting, and a load leaves it so. Resume therefore brings it back to be approved, and asks the model for nothing. When the page ended before that save, the call is loaded as cancelled and Resume asks the model, which is told so.
+  - **The countdown of such a call is dropped when the session is read** (`getSession`). It had run out while the window was closed, and one that lets the call run would have run it as soon as the chat was opened.
+  - A loop, a plan, a held message and queued messages without a turn offer Open alone.
+  - **Open elsewhere means held open, not read.** `history/load` no longer marks a session as open: a starting window reads the session id every window shares before it knows the folder, and that alone made the chat look open for two hours. `history/lookup` and the correction of a leftover status also ignore what a process merely read when it has an open set of its own.
+  - **A chat the person dealt with stays dealt with in every window,** because there is one mark. Another window drops the chat with its next session list. A removal says how new the mark is that it knows (`backgroundUpTo`), so dismissing an old list does not take the mark of newer work in the same chat.
+  - **A chat that is not saved yet** has no list entry. Core keeps its status and its mark in memory and writes them with its first save.
+  - **A killed process does not count as having a chat open.** Its lease file stays, and core asks the system whether the process id is alive. Another program can have that id by then, so for this question a lease from before the last boot, or one with an open set and no heartbeat for 30 minutes, counts as gone. A cleanup, a delete and the trash do not go by that. A computer that slept can make a live window's lease look as old until its next heartbeat, at most 10 minutes later.
+  - **With the session log off** a turn is not saved while it runs. Resume finds no turn that was cut off in the file, says so, and leaves Open. Saving the chat once when it is parked was not done: Resume would go on from that old point and could run tools again that ran after it.
+  - A reload, a crash, a kill and a closed window are not told apart: each is a page that left marks. A kill loses at most the change under way.
+  - A mark is no longer offered 14 days after the chat last changed what it was doing.
+
 **Not built**
 
-- **10, reload recovery.** There is no `runtimes.index` and no `restore.ts`. A reload ends background work. History shows "Was working" for such a session until it is opened, which corrects the stored status (section 5).
+- **From 10:** a message held for the choice about compaction is lost with the page, on screen or not. It is only in memory.
 - **The rest of 12:** the Sessions group in the agents panel, live sessions listed first in History, and `keep` as the default. The flip is `SESSION_SWITCH_DEFAULT` in `core/util/sessionSwitch.ts`, with the docs table, the release note and the tests of the default.
 - **Question 7, one writer per checkout.** Two sessions can edit the same files. The setting says so.
 - **The scope middleware** of section 3.3. Entry points are scoped one by one, because scoping every thunk would change what late actions do under `stop`.
@@ -461,6 +479,8 @@ The cap is `MAX_RUNNING_SESSIONS = 3`, the constant until O35/O37 give capacity.
 
 ### 4.5 Webview reload
 
+Built, with the differences in section 0.2: the index is a mark in core's session list, and Resume leaves the chat on screen.
+
 A reload ends every runtime, because the webview is the host (D1). What comes back:
 
 - **Persisted:**
@@ -508,7 +528,7 @@ A Loop keeps its status while a pause holds it, but takes no step then. Such a s
 
 - **Live:** derived on read. `selectSessionStatus(state, id)` is memoized on the runtime object.
 - **Durable:** core session metadata `status`, added by MS0b. The webview writes it on transitions only, through one subscriber that diffs `deriveStatus` per live runtime and posts the change, debounced at 1 s. The message name belongs to MS0b; a `history/setStatus` request is assumed here **(inferred; not yet in `core/protocol`)**. `runtimes.index` mirrors it for the reload case.
-  - As built, the message is `history/setRunFields`. It writes the `sessions.json` entry, which every list reads, and a meta line in the session's log. With the log off (`ui.sessionLogStorage: false`) only the entry is written, because the `.json` would have to be read and rewritten whole at each change. The next save carries the status into the file, and a load takes the entry's status when it is newer.
+  - As built, the message is `history/setRunFields`. It writes the `sessions.json` entry, which every list reads, and a meta line in the session's log. With the log off (`ui.sessionLogStorage: false`) only the entry is written, because the `.json` would have to be read and rewritten whole at each change. The next save carries the status into the file, and a load takes the entry's status when it is newer. A status that comes before the session's first save is kept in core and written with that save.
 - **Leftover status.** A window that closes in the middle of a turn leaves `working`, `needs-you`, `queued` or `paused` behind. When a window opens such a session and finds that it ended, the writer sends the derived status with `onlyLeftOver`, once when it is found and again when the session closes. Core writes it only over a status that says the session goes on, and not while another process has the session open.
 
 **Where it is shown.**

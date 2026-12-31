@@ -1359,6 +1359,28 @@ export interface TurnCheckpoint {
   files: FileCheckpoint[];
 }
 
+/**
+ * What a session did while it ran off screen in a window, for the window that
+ * starts after that one ended (plans/design/session-runtime.md, section 4.5).
+ * Kept in the session's entry in sessions.json only. An older build does not know
+ * it and leaves it as it is.
+ */
+export interface SessionBackground {
+  /** The window's workspace, as the IDE names it */
+  workspace: string;
+  title: string;
+  /** What was under way, or what it waited for, in the words of the IDE */
+  doing: string;
+  /** When it began doing that, epoch ms */
+  since: number;
+  /** When a later window found it, epoch ms: a newer status is not of its making */
+  checkedAt?: number;
+  /** The person had closed its tab */
+  noTab?: true;
+  /** Messages were queued behind what it was doing */
+  heldMessages?: true;
+}
+
 export interface BaseSessionMetadata {
   sessionId: string;
   title: string;
@@ -1390,6 +1412,8 @@ export interface BaseSessionMetadata {
   parent?: SessionParent;
   agent?: string;
   workspace?: SessionWorkspace;
+  /** Present while the session has something under way off screen in a window. */
+  background?: SessionBackground;
 }
 
 /** `json`: one `<id>.json` rewritten whole; `log`: an append-only `<id>.jsonl` with blobs. */

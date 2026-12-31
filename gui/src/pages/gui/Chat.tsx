@@ -56,6 +56,7 @@ import { QueuedMessages } from "../../components/mainInput/QueuedMessages";
 import { useMainEditor } from "../../components/mainInput/TipTapEditor";
 import { useOnboardingCard } from "../../components/OnboardingCard";
 import { HiddenSessionsNotice } from "../../components/sessions/HiddenSessionsNotice";
+import { StoppedChatsNotice } from "../../components/sessions/StoppedChatsNotice";
 import StepContainer from "../../components/StepContainer";
 import { TabBar } from "../../components/TabBar/TabBar";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
@@ -566,6 +567,7 @@ export function Chat() {
           className={givesWay("shrink-[9999]")}
         >
           <HiddenSessionsNotice />
+          <StoppedChatsNotice />
           <PausedNotice />
           <CompactionHoldNotice />
           <CompactionPreparedNotice />

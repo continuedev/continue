@@ -13,7 +13,12 @@ import path from "node:path";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ChatHistoryItem, Session, SessionRunFields } from "../index.js";
+import type {
+  ChatHistoryItem,
+  Session,
+  SessionBackground,
+  SessionRunFields,
+} from "../index.js";
 
 import { forkSession } from "./forkSession.js";
 import { HistoryManager } from "./history.js";
@@ -435,6 +440,77 @@ describe.each([
     expect(m.correctLeftOverStatus("not-listed", stopped)).toBe(undefined);
   });
 
+  it("looks sessions up by id, and says which another window has open", async () => {
+    const m = manager();
+    const here = session([user("q"), assistant("a")]);
+    const there = session([user("q"), assistant("a")]);
+    m.save(here);
+    m.save(there);
+    m.setLiveStatus(here.sessionId, { status: "working", statusAt: 1 });
+    m.openSession(here.sessionId);
+    await m.flush();
+    const other = path.join(leaseDir(), "other.json");
+    fs.mkdirSync(leaseDir(), { recursive: true });
+    fs.writeFileSync(
+      other,
+      JSON.stringify({
+        pid: process.ppid,
+        host: os.hostname(),
+        sessions: { [there.sessionId]: Date.now() },
+        open: [there.sessionId],
+      }),
+    );
+    const found = m.lookup({
+      ids: [here.sessionId, there.sessionId, "gone", "../x"],
+    });
+    fs.rmSync(other);
+    await m.closeSession(here.sessionId);
+    expect(
+      Object.fromEntries(
+        found.map((f) => [f.entry.sessionId, f.openElsewhere]),
+      ),
+    ).toEqual({ [here.sessionId]: false, [there.sessionId]: true });
+    expect(
+      found.find((f) => f.entry.sessionId === here.sessionId)?.entry.status,
+    ).toBe("working");
+    expect(m.lookup({ ids: [] })).toEqual([]);
+  });
+
+  it("a session another window only read is not open there, once that window holds one of its own", async () => {
+    const m = manager();
+    const s = session([user("q"), assistant("a")]);
+    m.save(s);
+    m.setLiveStatus(s.sessionId, { status: "working", statusAt: 1 });
+    await m.flush();
+    const other = path.join(leaseDir(), "other.json");
+    fs.mkdirSync(leaseDir(), { recursive: true });
+    const lease = (open: string[] | undefined) =>
+      fs.writeFileSync(
+        other,
+        JSON.stringify({
+          pid: process.ppid,
+          host: os.hostname(),
+          sessions: { [s.sessionId]: Date.now() },
+          open,
+        }),
+      );
+    const openElsewhere = () =>
+      m.lookup({ ids: [s.sessionId] })[0].openElsewhere;
+    // The terminal agent and older builds hold nothing: a recent use counts
+    lease(undefined);
+    expect(openElsewhere()).toBe(true);
+    lease([]);
+    expect(openElsewhere()).toBe(true);
+    lease(["another"]);
+    expect(openElsewhere()).toBe(false);
+    // Nor does it keep the status of a turn that is gone
+    const stopped = { status: "stopped", statusAt: 2 } as const;
+    m.correctLeftOverStatus(s.sessionId, stopped);
+    await m.flush();
+    fs.rmSync(other);
+    expect(runOf(listed(s.sessionId))).toEqual(stopped);
+  });
+
   it("takes only the status and its time, and refuses a status core does not know, naming the ones it does", async () => {
     const m = manager();
     const s = session([user("q"), assistant("a")]);
@@ -456,6 +532,129 @@ describe.each([
     );
   });
 });
+
+const MARK: SessionBackground = {
+  workspace: "/ws",
+  title: "Fix login",
+  doing: "working",
+  since: 100,
+};
+
+describe.each([
+  ["json", false],
+  ["log", true],
+] as const)(
+  "the mark of a chat off screen, with %s storage",
+  (_name, useLog) => {
+    function manager(): HistoryManager {
+      const m = new HistoryManager();
+      m.setSessionLog(useLog);
+      return m;
+    }
+    const saved = async () => {
+      const m = manager();
+      const s = session([user("q"), assistant("a")]);
+      m.save(s);
+      await m.flush();
+      return { m, s, id: s.sessionId };
+    };
+
+    it("is in the list as soon as it is set, survives saves, and is found by its workspace", async () => {
+      const { m, s, id } = await saved();
+      m.setLiveStatus(id, { status: "working", statusAt: 90 });
+      m.setLiveStatus(id, { background: { ...MARK, more: "dropped" } });
+      expect(listed(id).background).toEqual(MARK);
+      m.save({ ...s, title: "Renamed", history: [...s.history, user("more")] });
+      m.setLiveStatus(id, { status: "needs-you", statusAt: 110 });
+      await m.flush();
+      expect(listed(id)).toMatchObject({
+        title: "Renamed",
+        status: "needs-you",
+        background: MARK,
+      });
+      const other = new HistoryManager();
+      expect(
+        other.lookup({ background: "/ws" }).map((f) => f.entry.sessionId),
+      ).toContain(id);
+      expect(other.lookup({ background: "/elsewhere" })).toEqual([]);
+      // It is not part of the conversation
+      expect(other.load(id)).not.toHaveProperty("background");
+      m.setLiveStatus(id, { background: null });
+      expect(listed(id)).not.toHaveProperty("background");
+    });
+
+    it("is not written again when nothing in it changed, and a damaged one is not taken", async () => {
+      const { m, id } = await saved();
+      m.setLiveStatus(id, { background: MARK });
+      const before = fs.statSync(getSessionsListPath()).ino;
+      m.setLiveStatus(id, { background: { ...MARK } });
+      m.setLiveStatus(id, { background: { doing: "working" } });
+      m.setLiveStatus(id, { background: "x" });
+      expect(fs.statSync(getSessionsListPath()).ino).toBe(before);
+      expect(listed(id).background).toEqual(MARK);
+    });
+
+    it("is not removed by who only knows of earlier work", async () => {
+      const { m, id } = await saved();
+      m.setLiveStatus(id, { background: MARK });
+      m.setLiveStatus(id, { background: null }, MARK.since - 1);
+      expect(listed(id).background).toEqual(MARK);
+      m.setLiveStatus(id, { background: null }, MARK.since);
+      expect(listed(id)).not.toHaveProperty("background");
+    });
+
+    it("goes with an archive, and with the trash", async () => {
+      const { m, id } = await saved();
+      m.setLiveStatus(id, { background: MARK });
+      m.setArchived(id, true);
+      expect(listed(id)).not.toHaveProperty("background");
+      m.setArchived(id, false);
+      m.setLiveStatus(id, { background: MARK });
+      await m.trash(id);
+      m.restore(id);
+      expect(listed(id)).not.toHaveProperty("background");
+    });
+
+    it("said before the first save, with a status, is on disk with that save", async () => {
+      const m = manager();
+      const s = session([user("q")]);
+      const id = s.sessionId;
+      m.setLiveStatus(id, { status: "queued", statusAt: 80 });
+      m.setLiveStatus(id, { background: MARK });
+      expect(
+        m.setLiveStatus(id, { status: "working", statusAt: 90 }),
+      ).toBeUndefined();
+      m.save(s);
+      // Before any other message, and before the log's queue is written
+      expect(listed(id)).toMatchObject({
+        status: "working",
+        statusAt: 90,
+        background: MARK,
+      });
+      await m.flush();
+      expect(runOf(new HistoryManager().load(id))).toEqual({
+        status: "working",
+        statusAt: 90,
+      });
+      // Said once: a later save does not bring it back
+      m.setLiveStatus(id, { status: "done", statusAt: 95, background: null });
+      m.save({ ...s, history: [...s.history, assistant("a")] });
+      await m.flush();
+      expect(runOf(listed(id))).toEqual({ status: "done", statusAt: 95 });
+      expect(listed(id)).not.toHaveProperty("background");
+    });
+
+    it("removed before the first save leaves nothing", async () => {
+      const m = manager();
+      const s = session([user("q")]);
+      m.setLiveStatus(s.sessionId, { background: MARK });
+      m.setLiveStatus(s.sessionId, { background: null }, MARK.since);
+      m.save(s);
+      await m.flush();
+      expect(listed(s.sessionId)).not.toHaveProperty("background");
+    });
+  },
+);
 
 describe("a live status with json storage does not cost a rewrite of the session", () => {
   it("goes to the list only, and into the file with the next save", async () => {

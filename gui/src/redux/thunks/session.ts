@@ -1,5 +1,5 @@
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
-import { BaseSessionMetadata, ChatMessage, Session } from "core";
+import { BaseSessionMetadata, ChatMessage, Session, ToolCallState } from "core";
 import { NEW_SESSION_TITLE } from "core/util/constants";
 import type { TrashSessionResult } from "core/util/history";
 import { renderChatMessage } from "core/util/messageContent";
@@ -51,7 +51,34 @@ export async function getSession(
   if (result.status === "error") {
     throw new Error(result.error);
   }
-  return result.content;
+  return withoutCountdowns(result.content);
+}
+
+/**
+ * A tool call that waited when the session was saved waits still, but its
+ * countdown went on while nobody could look at it, and may be one that runs the
+ * call at its end. It goes, so that a new one starts where the call is shown. One
+ * the person stopped stays stopped.
+ */
+function withoutCountdowns(session: Session): Session {
+  const counts = (call: ToolCallState) =>
+    call.status === "generated" && !!call.askTimer && !call.askTimer.kept;
+  if (!session.history.some((item) => item.toolCallStates?.some(counts))) {
+    return session;
+  }
+  return {
+    ...session,
+    history: session.history.map((item) =>
+      item.toolCallStates?.some(counts)
+        ? {
+            ...item,
+            toolCallStates: item.toolCallStates.map((call) =>
+              counts(call) ? { ...call, askTimer: undefined } : call,
+            ),
+          }
+        : item,
+    ),
+  };
 }
 
 export const refreshSessionMetadata = createAsyncThunk<
@@ -516,7 +543,9 @@ export const selectChatModelForProfile = createAsyncThunk<
 );
 
 /** This window's workspace folders, from the IDE (the webview's copy as a fallback). */
-async function workspaceDirsOf(ideMessenger: IIdeMessenger): Promise<string[]> {
+export async function workspaceDirsOf(
+  ideMessenger: IIdeMessenger,
+): Promise<string[]> {
   try {
     const dirs = await ideMessenger.ide.getWorkspaceDirs();
     if (Array.isArray(dirs)) return dirs.filter(Boolean);

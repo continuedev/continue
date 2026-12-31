@@ -33,6 +33,7 @@ import {
 } from "./runtime";
 import {
   isWorthParking,
+  parkSavedSession,
   reloadParkedSession,
   rememberClosed,
   runtimeFromSession,
@@ -155,6 +156,46 @@ function applyReload(state: RootState, load: Session): RootState {
   );
 }
 
+/** `parkSavedSession`: a saved session goes behind the one on screen */
+function applyParkSaved(
+  state: RootState,
+  { load, at }: ReturnType<typeof parkSavedSession>["payload"],
+): RootState {
+  const id = load.sessionId;
+  if (id === state.session.id || state.runtimes.parked[id]) return state;
+  const runtime = inheritChoices(
+    runtimeFromSession(windowFieldsOf(state.session), load, id),
+    state.session,
+    load,
+  );
+  const next = withParked(
+    state,
+    id,
+    frozen({ ...runtime, run: { lastActivityAt: at } }),
+  );
+  return {
+    ...next,
+    runtimes: frozen({
+      ...next.runtimes,
+      closed: next.runtimes.closed.filter((c) => c !== id),
+    }),
+  };
+}
+
+/** A stopped chat that is alive again, by whatever way, is not offered */
+function dropAlive(state: RootState): RootState {
+  const stopped = state.runtimes?.stopped;
+  if (!stopped?.length) return state;
+  const left = stopped.filter(
+    ({ id }) => id !== state.session.id && !state.runtimes.parked[id],
+  );
+  if (left.length === stopped.length) return state;
+  return {
+    ...state,
+    runtimes: frozen({ ...state.runtimes, stopped: frozen(left) }),
+  };
+}
+
 /** A title set in the session list, for the parked session it names */
 function retitleParked(state: RootState, action: UnknownAction): RootState {
   if (!updateSessionMetadata.match(action)) return state;
@@ -206,16 +247,23 @@ export function applySwitch(
       shown.id,
     );
   }
-  const runtimes: RuntimesState = frozen({ parked: frozen(parked), closed });
+  const runtimes: RuntimesState = frozen({
+    ...state.runtimes,
+    parked: frozen(parked),
+    closed,
+  });
   return { ...state, session: frozen(session), runtimes };
 }
 
 export function withRuntimes(
   combined: Reducer<RootState, UnknownAction>,
 ): Reducer<RootState, UnknownAction> {
-  return (state, action) => {
+  const route: Reducer<RootState, UnknownAction> = (state, action) => {
     if (state && switchSession.match(action)) {
       return applySwitch(state, action.payload);
+    }
+    if (state && parkSavedSession.match(action)) {
+      return applyParkSaved(state, action.payload);
     }
     if (state && reloadParkedSession.match(action)) {
       return applyReload(state, action.payload.load);
@@ -230,4 +278,5 @@ export function withRuntimes(
     }
     return retitleParked(combined(state, action), action);
   };
+  return (state, action) => dropAlive(route(state, action));
 }

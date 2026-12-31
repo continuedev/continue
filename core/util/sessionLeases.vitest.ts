@@ -20,6 +20,7 @@ import {
   isLeaseHeartbeatRunning,
   LEASE_HEARTBEAT_MS,
   LEASE_REFRESH_MS,
+  LEASE_SILENT_MS,
   leaseDir,
   markSessionOpen,
   OPEN_WITHIN_MS,
@@ -260,6 +261,48 @@ describe("the open set (openSession / closeSession)", () => {
   });
 });
 
+describe("a killed process whose id another program has now", () => {
+  const now = Date.now();
+  /** The record a kill left, under the id of a process that runs */
+  const leave = (touched: number, open?: string[]) => {
+    fs.mkdirSync(leaseDir(root), { recursive: true });
+    fs.writeFileSync(
+      path.join(leaseDir(root), "gone.json"),
+      JSON.stringify({
+        pid: process.ppid,
+        host: os.hostname(),
+        sessions: { a: touched },
+        open,
+      }),
+    );
+  };
+  const runs = (trustOpenSet: boolean) =>
+    openSessions({ root, now, trustOpenSet }).has("a");
+  beforeEach(() => {
+    vi.spyOn(os, "uptime").mockReturnValue(10 * 60 * 60);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("does not run its sessions once its heartbeats are missing", () => {
+    leave(now - LEASE_SILENT_MS + 1000, ["a"]);
+    expect(runs(true)).toBe(true);
+    leave(now - LEASE_SILENT_MS - 1000, ["a"]);
+    expect(runs(true)).toBe(false);
+    // A cleanup or a delete stays careful: the computer may have slept
+    expect(runs(false)).toBe(true);
+  });
+
+  it("does not run them when the record is from before the last boot", () => {
+    leave(now - 5 * 60 * 1000, ["a"]);
+    expect(runs(true)).toBe(true);
+    vi.spyOn(os, "uptime").mockReturnValue(2 * 60);
+    expect(runs(true)).toBe(false);
+    leave(now - 5 * 60 * 1000);
+    expect(runs(true)).toBe(false);
+    expect(runs(false)).toBe(true);
+  });
+});
+
 describe("HistoryManager and the open set", () => {
   it("archiving a session takes it out of this process's record", () => {
     const m = new HistoryManager();
@@ -268,6 +311,25 @@ describe("HistoryManager and the open set", () => {
     expect(openSessions().has(s.sessionId)).toBe(true);
     m.setArchived(s.sessionId, true);
     expect(openSessions().has(s.sessionId)).toBe(false);
+  });
+
+  it("a window that reads a session does not have it open for that", () => {
+    const m = new HistoryManager();
+    const s = session([user("q"), assistant("a")]);
+    m.save(s);
+    closeSession(s.sessionId);
+    m.loadWithStatus(s.sessionId, { markOpen: false });
+    expect(openSessions().has(s.sessionId)).toBe(false);
+    // The request a window sends asks for exactly that: it reads sessions it
+    // may not show, and says which one it shows with history/open
+    const core = fs.readFileSync(
+      path.join(import.meta.dirname, "..", "core.ts"),
+      "utf8",
+    );
+    const at = core.indexOf('on("history/load"');
+    expect(core.slice(at, at + 400)).toMatch(
+      /loadWithStatus\(msg\.data\.id, \{\s*markOpen: false,?\s*\}\)/,
+    );
   });
 
   it("closeSession writes what is queued, then closes", async () => {
