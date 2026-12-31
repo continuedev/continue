@@ -424,9 +424,6 @@ const commandHandlers: Record<string, CommandHandler> = {
   mcp: () => {
     return { openMcpSelector: true };
   },
-  resume: () => {
-    return { openSessionSelector: true };
-  },
   fork: handleFork,
   title: handleTitle,
   rename: handleTitle,

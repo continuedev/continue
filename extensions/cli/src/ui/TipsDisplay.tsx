@@ -23,8 +23,8 @@ const CONTINUE_CLI_TIPS = [
     '"\\" を入力して Enter を押すと、複数行入力ができます',
   ),
   t(
-    "Use `cn ls` or `/resume` to resume a previous conversation",
-    "`cn ls` または `/resume` で過去の会話を再開できます",
+    "Use `cn ls` or `/sessions` to resume a previous conversation",
+    "`cn ls` または `/sessions` で過去の会話を再開できます",
   ),
   t(
     'Run `cn` with the `-p` flag for headless mode. For example: `cn -p "Generate a commit message for the current changes. Output _only_ the commit message and nothing else."`',

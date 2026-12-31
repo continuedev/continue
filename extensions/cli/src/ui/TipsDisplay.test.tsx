@@ -136,7 +136,7 @@ describe("CONTINUE_CLI_TIPS", () => {
       "arrow keys",
       "multi-line",
       "history",
-      "/resume",
+      "/sessions",
       "headless",
       "flag",
       "keyboard shortcuts",

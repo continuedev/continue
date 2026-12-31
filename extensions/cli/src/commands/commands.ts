@@ -71,14 +71,6 @@ export const SYSTEM_SLASH_COMMANDS: SystemCommand[] = [
     category: "system",
   },
   {
-    name: "resume",
-    description: t(
-      "Resume a previous chat session",
-      "過去のチャットセッションを再開する",
-    ),
-    category: "system",
-  },
-  {
     name: "fork",
     description: t(
       "Start a forked chat session from the current history",
