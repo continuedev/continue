@@ -9,7 +9,8 @@ on:
 jobs:
   build-and-upload-vsix:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    # Allow time for post-job cache saves after uploading the VSIX.
+    timeout-minutes: 15
     strategy:
       matrix:
         include:
