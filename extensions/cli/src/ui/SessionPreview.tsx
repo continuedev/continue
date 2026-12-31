@@ -11,6 +11,8 @@ import { defaultBoxStyles } from "./styles.js";
 interface SessionPreviewProps {
   chatHistory: ChatHistoryItem[];
   sessionTitle: string;
+  /** 表示するメッセージ数の上限。未指定時はターミナル高さから算出する。 */
+  maxMessages?: number;
 }
 
 function formatMessageContent(content: any): string {
@@ -29,6 +31,7 @@ function formatMessageContent(content: any): string {
 export function SessionPreview({
   chatHistory,
   sessionTitle,
+  maxMessages: maxMessagesProp,
 }: SessionPreviewProps) {
   const { rows: terminalHeight } = useTerminalSize();
 
@@ -56,20 +59,18 @@ export function SessionPreview({
       }));
   }, [chatHistory]);
 
-  // Calculate how many messages we can display based on terminal height
+  // Budget the preview to the same height as SessionSelector (see there):
+  // terminal rows minus surrounding chrome. Each message is exactly 3
+  // lines (label + single-line content + margin), so the panel can
+  // never grow taller than the list next to it.
   const maxMessages = useMemo(() => {
-    // Account for:
-    // - Box border (top + bottom): 2 lines
-    // - Box padding (top + bottom): 2 lines
-    // - Title line: 1 line
-    // - Empty line after title: 1 line
-    // - "... and X more messages" line: 1 line
-    // - Each message: ~4 lines (role + content + marginBottom)
-    const OVERHEAD = 7;
-    const LINES_PER_MESSAGE = 4;
-    const availableHeight = Math.max(1, terminalHeight - OVERHEAD);
-    return Math.max(1, Math.floor(availableHeight / LINES_PER_MESSAGE));
-  }, [terminalHeight]);
+    if (maxMessagesProp !== undefined) {
+      return Math.max(1, maxMessagesProp);
+    }
+    const budget = Math.max(12, terminalHeight - 8);
+    // border 2 + padding 2 + title 1 + blank 1 + "more" line 1 = 7
+    return Math.max(1, Math.floor((budget - 7) / 3));
+  }, [maxMessagesProp, terminalHeight]);
 
   if (previewMessages.length === 0) {
     return (
@@ -84,7 +85,7 @@ export function SessionPreview({
 
   return (
     <Box {...defaultBoxStyles("blue")} flexDirection="column" width="100%">
-      <Text color="blue" bold>
+      <Text color="blue" bold wrap="truncate-end">
         {sessionTitle}
       </Text>
       <Text> </Text>
@@ -94,11 +95,14 @@ export function SessionPreview({
           msg.role === "user"
             ? t("You", "あなた")
             : t("Assistant", "アシスタント");
-        // Truncate long messages for preview
+        // Preview is height-budgeted, so keep every message to one line:
+        // first line only, truncated. (Multi-line content used to wrap
+        // into many rows and push the selector's header off-screen.)
+        const firstLine = msg.content.split("\n")[0] ?? "";
         const truncatedContent =
-          msg.content.length > 150
-            ? msg.content.substring(0, 150) + "..."
-            : msg.content;
+          firstLine.length > 120
+            ? firstLine.substring(0, 120) + "..."
+            : firstLine;
 
         return (
           <Box key={index} flexDirection="column" marginBottom={1}>

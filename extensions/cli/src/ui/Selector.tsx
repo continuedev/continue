@@ -1,8 +1,9 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Box, Text, useInput } from "ink";
-import React, { ReactNode } from "react";
+import React, { ReactNode, useMemo } from "react";
 
 import { t } from "../i18n.js";
+import { useTerminalSize } from "./hooks/useTerminalSize.js";
 
 import { defaultBoxStyles } from "./styles.js";
 
@@ -43,6 +44,8 @@ export function Selector<T extends SelectorOption>({
   onNavigate,
   renderOption,
 }: SelectorProps<T>) {
+  const { rows: terminalHeight } = useTerminalSize();
+
   // Handle input for loading and error states
   useInput((input, key) => {
     if (loading || error) {
@@ -105,6 +108,32 @@ export function Selector<T extends SelectorOption>({
     );
   }
 
+  const { displayOptions, scrollOffset } = useMemo(() => {
+    // Same dynamic-area budget as SessionSelector: rows minus the chrome
+    // around the selector in TUIChat. Overhead: border 2 + padding 2 +
+    // title 1 + options marginTop 1 + footer margin 1 + footer 1 +
+    // up/down indicators 2 = 10; each option takes 1 line.
+    const budget = Math.max(12, terminalHeight - 6);
+    const maxDisplayable = Math.max(1, Math.min(12, budget - 10));
+
+    if (options.length <= maxDisplayable) {
+      return { displayOptions: options, scrollOffset: 0 };
+    }
+
+    let offset = 0;
+    if (selectedIndex >= maxDisplayable) {
+      offset = Math.min(
+        selectedIndex - maxDisplayable + 1,
+        options.length - maxDisplayable,
+      );
+    }
+
+    return {
+      displayOptions: options.slice(offset, offset + maxDisplayable),
+      scrollOffset: offset,
+    };
+  }, [options, terminalHeight, selectedIndex]);
+
   const defaultRenderOption = (
     option: T,
     isSelected: boolean,
@@ -133,8 +162,18 @@ export function Selector<T extends SelectorOption>({
         {title}
       </Text>
       <Box flexDirection="column" marginTop={1}>
-        {options.map((option, index) => {
-          const isSelected = index === selectedIndex;
+        {scrollOffset > 0 && (
+          <Text color="gray" italic>
+            ⬆{" "}
+            {t(
+              `${scrollOffset} more above...`,
+              `${scrollOffset}件上にあります…`,
+            )}
+          </Text>
+        )}
+        {displayOptions.map((option, index) => {
+          const globalIndex = index + scrollOffset;
+          const isSelected = globalIndex === selectedIndex;
           const isCurrent = currentId === option.id;
           const render = renderOption ?? defaultRenderOption;
 
@@ -142,6 +181,15 @@ export function Selector<T extends SelectorOption>({
             <Box key={option.id}>{render(option, isSelected, isCurrent)}</Box>
           );
         })}
+        {scrollOffset + displayOptions.length < options.length && (
+          <Text color="gray" italic>
+            ⬇{" "}
+            {t(
+              `${options.length - scrollOffset - displayOptions.length} more below...`,
+              `${options.length - scrollOffset - displayOptions.length}件下にあります…`,
+            )}
+          </Text>
+        )}
       </Box>
       <Box marginTop={1}>
         <Text color="gray" dimColor>

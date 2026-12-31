@@ -16,6 +16,13 @@ interface SessionSelectorProps {
   sessions: ExtendedSessionMetadata[];
   onSelect: (sessionId: string) => void;
   onExit: () => void;
+  /**
+   * 画面下部に同時に描画される chrome（BottomStatusBar 等）の行数。
+   * TUI 内から呼び出す場合はその分だけ高さ予算を減らすことで、
+   * セレクター全体の下端が画面から押し出されないようにする。
+   * 単体テスト（フルスクリーン前提）では 0 のまま使う。
+   */
+  reservedRows?: number;
 }
 
 function formatTimestamp(date: Date): string {
@@ -52,6 +59,7 @@ export function SessionSelector({
   sessions,
   onSelect,
   onExit,
+  reservedRows = 0,
 }: SessionSelectorProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [previewSession, setPreviewSession] = useState<Session | null>(null);
@@ -78,9 +86,9 @@ export function SessionSelector({
     // - Empty line after instructions: 1 line
     // - Potential scroll indicators: up to 2 lines (1 above, 1 below)
     // Total overhead: ~9 lines
-    const MAGIC_NUMBER = 9;
+    const MAGIC_NUMBER = 9 + reservedRows;
     const availableHeight = Math.max(1, terminalHeight - MAGIC_NUMBER);
-    const maxDisplayableSessions = Math.floor(availableHeight / 3);
+    const maxDisplayableSessions = Math.max(1, Math.floor(availableHeight / 3));
 
     // If we can display all sessions, no need to scroll
     if (sessions.length <= maxDisplayableSessions) {
@@ -219,6 +227,7 @@ export function SessionSelector({
             <SessionPreview
               chatHistory={previewSession.history}
               sessionTitle={previewSession.title}
+              maxMessages={displaySessions.length}
             />
           ) : (
             <Box

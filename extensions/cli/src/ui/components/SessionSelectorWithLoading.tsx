@@ -58,6 +58,9 @@ export const SessionSelectorWithLoading: React.FC<
       sessions={sessions}
       onSelect={(sessionId) => void onSelect(sessionId)}
       onExit={onExit}
+      // TUIChat の下部には BottomStatusBar 等が同時に描画されるため、
+      // その分だけ高さ予算を差し引いて全体の押し出し（下端の欠け）を防ぐ
+      reservedRows={2}
     />
   );
 };
