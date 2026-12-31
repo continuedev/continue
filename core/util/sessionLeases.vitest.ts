@@ -20,6 +20,7 @@ import {
   isLeaseHeartbeatRunning,
   LEASE_HEARTBEAT_MS,
   LEASE_REFRESH_MS,
+  LEASE_SILENT_MS,
   leaseDir,
   markSessionOpen,
   OPEN_WITHIN_MS,
@@ -257,6 +258,48 @@ describe("the open set (openSession / closeSession)", () => {
     expect(
       openSessions({ root, now: t0 + 2_000, alive: () => true }).has("old"),
     ).toBe(true);
+  });
+});
+
+describe("a killed process whose id another program has now", () => {
+  const now = Date.now();
+  /** The record a kill left, under the id of a process that runs */
+  const leave = (touched: number, open?: string[]) => {
+    fs.mkdirSync(leaseDir(root), { recursive: true });
+    fs.writeFileSync(
+      path.join(leaseDir(root), "gone.json"),
+      JSON.stringify({
+        pid: process.ppid,
+        host: os.hostname(),
+        sessions: { a: touched },
+        open,
+      }),
+    );
+  };
+  const runs = (trustOpenSet: boolean) =>
+    openSessions({ root, now, trustOpenSet }).has("a");
+  beforeEach(() => {
+    vi.spyOn(os, "uptime").mockReturnValue(10 * 60 * 60);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("does not run its sessions once its heartbeats are missing", () => {
+    leave(now - LEASE_SILENT_MS + 1000, ["a"]);
+    expect(runs(true)).toBe(true);
+    leave(now - LEASE_SILENT_MS - 1000, ["a"]);
+    expect(runs(true)).toBe(false);
+    // A cleanup or a delete stays careful: the computer may have slept
+    expect(runs(false)).toBe(true);
+  });
+
+  it("does not run them when the record is from before the last boot", () => {
+    leave(now - 5 * 60 * 1000, ["a"]);
+    expect(runs(true)).toBe(true);
+    vi.spyOn(os, "uptime").mockReturnValue(2 * 60);
+    expect(runs(true)).toBe(false);
+    leave(now - 5 * 60 * 1000);
+    expect(runs(true)).toBe(false);
+    expect(runs(false)).toBe(true);
   });
 });
 
