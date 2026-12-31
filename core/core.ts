@@ -824,9 +824,13 @@ export class Core {
             msg.data.id,
             msg.data.fields ?? {},
           )
-        : historyManager.setLiveStatus(msg.data.id, msg.data.fields ?? {}),
+        : historyManager.setLiveStatus(
+            msg.data.id,
+            msg.data.fields ?? {},
+            msg.data.backgroundUpTo,
+          ),
     );
-    on("history/lookup", (msg) => historyManager.lookup(msg.data.ids));
+    on("history/lookup", (msg) => historyManager.lookup(msg.data));
     on("history/listTrash", () => historyManager.listTrash());
     on("history/deleteFromTrash", (msg) => {
       historyManager.deleteFromTrash(msg.data.id);

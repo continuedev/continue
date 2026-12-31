@@ -120,6 +120,7 @@ import {
   SessionDelta,
   SessionSaveResult,
   SessionEnvironment,
+  SessionBackground,
   SessionStatus,
   SiteIndexingConfig,
   SlashCommandDescWithSource,
@@ -334,7 +335,10 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
    * changes. A session kept as one `.json` gets it in its list entry only, and
    * in the file with its next save. Answers the list entry, or undefined when no session with that
    * id is listed (not saved yet, deleted, or in the trash): nothing is then
-   * written, and the session is not brought back. With `onlyLeftOver` the
+   * written, and the session is not brought back. Core keeps what it was given
+   * and writes it with the session's first save. `background` sets the mark of a
+   * session that has something under way off screen, and `null` removes it: with
+   * `backgroundUpTo`, only a mark whose `since` is not later. With `onlyLeftOver` the
    * status corrects one left behind by a window that is gone: it is written
    * only over a status that says the session goes on, and not while another
    * window or terminal agent has the session open.
@@ -342,17 +346,26 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "history/setRunFields": [
     {
       id: string;
-      fields: { status?: SessionStatus; statusAt?: number };
+      fields: {
+        status?: SessionStatus;
+        statusAt?: number;
+        background?: SessionBackground | null;
+      };
       onlyLeftOver?: boolean;
+      backgroundUpTo?: number;
     },
     BaseSessionMetadata | undefined,
   ];
   /**
-   * The list entries of the sessions named, each with whether another window
-   * or terminal agent has it open. A session that is not listed (never saved,
+   * The list entries of the sessions named, or of those with a `background` mark
+   * of the workspace named, each with whether another window or terminal agent has
+   * it open. A session that is not listed (never saved,
    * deleted, in the trash) is left out of the answer.
    */
-  "history/lookup": [{ ids: string[] }, SessionLookup[]];
+  "history/lookup": [
+    { ids: string[] } | { background: string },
+    SessionLookup[],
+  ];
   "history/listTrash": [undefined, TrashedSession[]];
   /** "Delete permanently" in the trash. */
   "history/deleteFromTrash": [{ id: string }, void];
