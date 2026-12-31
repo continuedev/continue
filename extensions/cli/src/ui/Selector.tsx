@@ -80,6 +80,32 @@ export function Selector<T extends SelectorOption>({
     }
   });
 
+  const { displayOptions, scrollOffset } = useMemo(() => {
+    // Same dynamic-area budget as SessionSelector: rows minus the chrome
+    // around the selector in TUIChat. Overhead: border 2 + padding 2 +
+    // title 1 + options marginTop 1 + footer margin 1 + footer 1 +
+    // up/down indicators 2 = 10; each option takes 1 line.
+    const budget = Math.max(12, terminalHeight - 6);
+    const maxDisplayable = Math.max(1, Math.min(12, budget - 10));
+
+    if (options.length <= maxDisplayable) {
+      return { displayOptions: options, scrollOffset: 0 };
+    }
+
+    let offset = 0;
+    if (selectedIndex >= maxDisplayable) {
+      offset = Math.min(
+        selectedIndex - maxDisplayable + 1,
+        options.length - maxDisplayable,
+      );
+    }
+
+    return {
+      displayOptions: options.slice(offset, offset + maxDisplayable),
+      scrollOffset: offset,
+    };
+  }, [options, terminalHeight, selectedIndex]);
+
   if (loading) {
     return (
       <Box {...defaultBoxStyles("blue")}>
@@ -107,32 +133,6 @@ export function Selector<T extends SelectorOption>({
       </Box>
     );
   }
-
-  const { displayOptions, scrollOffset } = useMemo(() => {
-    // Same dynamic-area budget as SessionSelector: rows minus the chrome
-    // around the selector in TUIChat. Overhead: border 2 + padding 2 +
-    // title 1 + options marginTop 1 + footer margin 1 + footer 1 +
-    // up/down indicators 2 = 10; each option takes 1 line.
-    const budget = Math.max(12, terminalHeight - 6);
-    const maxDisplayable = Math.max(1, Math.min(12, budget - 10));
-
-    if (options.length <= maxDisplayable) {
-      return { displayOptions: options, scrollOffset: 0 };
-    }
-
-    let offset = 0;
-    if (selectedIndex >= maxDisplayable) {
-      offset = Math.min(
-        selectedIndex - maxDisplayable + 1,
-        options.length - maxDisplayable,
-      );
-    }
-
-    return {
-      displayOptions: options.slice(offset, offset + maxDisplayable),
-      scrollOffset: offset,
-    };
-  }, [options, terminalHeight, selectedIndex]);
 
   const defaultRenderOption = (
     option: T,

@@ -2024,6 +2024,7 @@ extensions/cli/src/tools/removeFile.ts
 extensions/cli/src/tools/requestRule.test.ts
 extensions/cli/src/tools/requestRule.ts
 extensions/cli/src/ui/components/MemoizedMessage.thinking.test.tsx
+extensions/cli/src/ui/Selector.test.tsx
 extensions/cli/src/ui/sessionSelection.test.ts
 extensions/cli/src/ui/sessionSelection.ts
 extensions/cli/src/ui/TUIChat.scroll.test.tsx
