@@ -6,9 +6,7 @@ import React, { useMemo } from "react";
 import { getDisplayableAsciiArt } from "../asciiArt.js";
 import { t } from "../i18n.js";
 import { MCPService } from "../services/MCPService.js";
-import { isModelCapable } from "../utils/modelCapability.js";
 
-import { ModelCapabilityWarning } from "./ModelCapabilityWarning.js";
 import { TipsDisplay, shouldShowTip } from "./TipsDisplay.js";
 
 interface IntroMessageProps {
@@ -38,16 +36,11 @@ const IntroMessage: React.FC<IntroMessageProps> = ({
   const showTip = useMemo(() => shouldShowTip(), []);
 
   // Memoize expensive operations to avoid running on every resize
-  const { allRules, modelCapable } = useMemo(() => {
+  const { allRules } = useMemo(() => {
     const allRules = extractRuleNames(config?.rules);
 
-    // Check if model is capable - now checking both name and model properties
-    const modelCapable = model
-      ? isModelCapable(model.provider, model.name, model.model)
-      : true; // Default to true if model not loaded yet
-
-    return { allRules, modelCapable };
-  }, [config?.rules, model?.provider, model?.name, model?.model]);
+    return { allRules };
+  }, [config?.rules]);
 
   // Render helper components
   const renderMcpPrompts = () =>
@@ -132,16 +125,6 @@ const IntroMessage: React.FC<IntroMessageProps> = ({
       )}
 
       <Text> </Text>
-
-      {/* Model capability warning */}
-      {model && !modelCapable && (
-        <>
-          <ModelCapabilityWarning
-            modelName={model.name.split("/").pop() || model.name}
-          />
-          <Text> </Text>
-        </>
-      )}
 
       {renderMcpPrompts()}
       {renderRules()}

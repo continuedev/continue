@@ -2,18 +2,13 @@
 /* eslint-disable-next-line @typescript-eslint/ban-ts-comment -- fork: upstream module resolution requires ignoring this import error */
 // @ts-ignore
 import { ChatCompletionTool } from "openai/resources.mjs";
-import { isModelCapable } from "src/utils/modelCapability.js";
 
 import {
   SERVICE_NAMES,
   serviceContainer,
   services,
 } from "../services/index.js";
-import type {
-  MCPServiceState,
-  MCPTool,
-  ModelServiceState,
-} from "../services/types.js";
+import type { MCPServiceState, MCPTool } from "../services/types.js";
 import { logger } from "../util/logger.js";
 
 import { ALL_BUILT_IN_TOOLS } from "./allBuiltIns.js";
@@ -21,7 +16,6 @@ import { askQuestionTool } from "./askQuestion.js";
 import { checkBackgroundJobTool } from "./checkBackgroundJob.js";
 import { countLinesCliTool } from "./countLines.js";
 import { createDirCliTool } from "./createDir.js";
-import { editTool } from "./edit.js";
 import { exitTool } from "./exit.js";
 import { fetchTool } from "./fetch.js";
 import {
@@ -39,8 +33,8 @@ import { readGrepFileCliTool } from "./readGrepFile.js";
 import { readRangeTool } from "./readRange.js";
 import { readTailCliTool } from "./readTail.js";
 import { removeFileCliTool } from "./removeFile.js";
-import { requestRuleTool } from "./requestRule.js";
 import { reportFailureTool } from "./reportFailure.js";
+import { requestRuleTool } from "./requestRule.js";
 import { runTerminalCommandTool } from "./runTerminalCommand.js";
 import { checkIfRipgrepIsInstalled, searchCodeTool } from "./searchCode.js";
 import { skillsTool } from "./skills.js";
@@ -95,7 +89,7 @@ const BASE_BUILTIN_TOOLS: Tool[] = [
 // ripgrep を使うツールはまとめて capability ゲートの下に置く
 const BUILTIN_SEARCH_TOOLS: Tool[] = [searchCodeTool, globCliTool];
 
-// Get all builtin tools including dynamic ones, with capability-based filtering
+// Get all builtin tools including dynamic ones
 export async function getAllAvailableTools(
   isHeadless: boolean,
 ): Promise<Tool[]> {
@@ -118,31 +112,9 @@ export async function getAllAvailableTools(
     tools.push(reportFailureTool);
   }
 
-  // If model is capable, exclude editTool in favor of multiEditTool
-  const modelState = await serviceContainer.get<ModelServiceState>(
-    SERVICE_NAMES.MODEL,
-  );
-  if (!modelState.model) {
-    throw new Error("Model service is not initialized");
-  }
-
-  const { provider, name, model } = modelState.model;
-
-  const isCapable = isModelCapable(provider, name, model);
-  if (isCapable) {
-    tools.push(multiEditTool);
-  } else {
-    tools.push(editTool);
-    logger.debug(
-      "Excluded Edit tool for capable model - MultiEdit will be used instead",
-    );
-  }
-
-  logger.debug("Capability-based tool filtering", {
-    provider,
-    name,
-    isCapable,
-  });
+  // 編集ツールは multiEditTool のみを使用する
+  // (モデル能力に応じた editTool へのフォールバックは行わない)
+  tools.push(multiEditTool);
 
   if (isHeadless) {
     tools.push(exitTool);

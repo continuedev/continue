@@ -751,6 +751,7 @@ extensions/cli/src/ui/hooks/useTerminalSize.ts
 extensions/cli/src/ui/hooks/useUserInput.ts
 extensions/cli/src/ui/ImagePaste.test.ts
 extensions/cli/src/ui/index.ts
+extensions/cli/src/ui/IntroMessage.test.tsx
 extensions/cli/src/ui/IntroMessage.tsx
 extensions/cli/src/ui/JobsSelector.tsx
 extensions/cli/src/ui/LoadingAnimation.tsx
@@ -758,7 +759,6 @@ extensions/cli/src/ui/LoadingText.tsx
 extensions/cli/src/ui/MarkdownRenderer.test.tsx
 extensions/cli/src/ui/MarkdownRenderer.tsx
 extensions/cli/src/ui/MCPSelector.tsx
-extensions/cli/src/ui/ModelCapabilityWarning.tsx
 extensions/cli/src/ui/ModelSelector.tsx
 extensions/cli/src/ui/Selector.tsx
 extensions/cli/src/ui/SessionPreview.tsx
@@ -2238,8 +2238,9 @@ extensions/cli/src/services/ (2)
 extensions/cli/src/stream/
 extensions/cli/src/telemetry/ (4)
 extensions/cli/src/tools/ (3)
-extensions/cli/src/ui/ (3)
+extensions/cli/src/ui/ (5)
 extensions/cli/src/util/
+extensions/cli/src/utils/ (3)
 extensions/intellij/ (11)
 extensions/intellij/.run/ (11)
 extensions/intellij/gradle/wrapper/ (2)

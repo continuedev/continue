@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { Text } from "ink";
 import { render } from "ink-testing-library";
 import React from "react";
@@ -14,10 +15,6 @@ vi.mock("./TipsDisplay.js", () => ({
 // Mock other dependencies
 vi.mock("../asciiArt.js", () => ({
   getDisplayableAsciiArt: () => "MOCK ASCII ART",
-}));
-
-vi.mock("../utils/modelCapability.js", () => ({
-  isModelCapable: () => true,
 }));
 
 describe("IntroMessage", () => {
