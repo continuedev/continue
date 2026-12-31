@@ -278,26 +278,29 @@ describe("CodebaseIndexer", () => {
     });
 
     test("should create git repo for testing", async () => {
-      execSync(
-        `cd ${TEST_DIR_PATH} && git init && git checkout -B main && git add -A && git commit -m "First commit"`,
-      );
+      // `cd <path> && git ...` は cmd.exe でドライブ跨ぎの移動ができず、
+      // cwd が core のまま git が実行され、core/.git を誤作成する。
+      // cwd オプションで明示的に移動するため、execSync の cwd を使う。
+      execSync("git init -b main", { cwd: TEST_DIR_PATH });
+      execSync("git add -A", { cwd: TEST_DIR_PATH });
+      execSync('git commit -m "First commit"', { cwd: TEST_DIR_PATH });
     });
 
     test.skip("should only re-index the changed files when changing branches", async () => {
-      execSync(`cd ${TEST_DIR_PATH} && git checkout -b test2`);
+      execSync("git checkout -b test2", { cwd: TEST_DIR_PATH });
       // Rewriting the file
       addToTestDir([["test.ts", "// This is different"]]);
 
       // Should re-compute test.ts, but just re-tag the .py file
       await expectPlan(1, 1, 0, 0);
 
-      execSync(
-        `cd ${TEST_DIR_PATH} && git add -A && git commit -m "Change .ts file"`,
-      );
+      execSync('git add -A && git commit -m "Change .ts file"', {
+        cwd: TEST_DIR_PATH,
+      });
     });
 
     test.skip("shouldn't re-index anything when changing back to original branch", async () => {
-      execSync(`cd ${TEST_DIR_PATH} && git checkout main`);
+      execSync("git checkout main", { cwd: TEST_DIR_PATH });
       await expectPlan(0, 0, 0, 0);
     });
   });
