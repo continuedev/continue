@@ -6,12 +6,10 @@ import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { enqueueMessage, newSession, setActive } from "../slices/sessionSlice";
 import { setupStore } from "../store";
 import {
-  RECORD_KEY_PREFIX,
   RECORD_MAX_AGE_MS,
-  parseRecord,
-  readRecords,
+  coreMarkSink,
+  markOf,
   startBackgroundRecorder,
-  writeRecord,
   type StoppedChat,
 } from "./backgroundRecord";
 import {
@@ -42,7 +40,6 @@ let elsewhere: Set<string>;
 let files: Record<string, Session>;
 
 beforeEach(() => {
-  localStorage.clear();
   listed = {};
   elsewhere = new Set();
   files = {};
@@ -52,9 +49,13 @@ beforeEach(() => {
 function page() {
   const ide = new MockIdeMessenger();
   ide.responses["getWorkspaceDirs"] = [WS];
-  ide.responseHandlers["history/lookup"] = async ({ ids }) =>
-    ids
-      .filter((id) => listed[id])
+  ide.responseHandlers["history/lookup"] = async (which) =>
+    Object.keys(listed)
+      .filter((id) =>
+        "ids" in which
+          ? which.ids.includes(id)
+          : listed[id].background?.workspace === which.background,
+      )
       .map((id) => ({
         entry: {
           sessionId: id,
@@ -69,19 +70,26 @@ function page() {
     id,
     fields,
     onlyLeftOver,
+    backgroundUpTo = Infinity,
   }) => {
     // As core: a status that says the chat ended is not written over
     const ended = ["done", "failed", "stopped"];
     if (onlyLeftOver && ended.includes(listed[id]?.status ?? "")) {
       return undefined as never;
     }
-    listed[id] = { ...listed[id], ...fields };
+    const { background, ...status } = fields;
+    const mark = listed[id]?.background;
+    listed[id] = { ...listed[id], ...status };
+    if (background) listed[id].background = background;
+    else if (background === null && mark && mark.since <= backgroundUpTo) {
+      delete listed[id].background;
+    }
     return undefined as never;
   };
   ide.responseHandlers["history/load"] = async ({ id }) => files[id];
   const store = setupStore({ ideMessenger: ide });
   store.dispatch(newSession(loaded("shown")));
-  const recorder = startBackgroundRecorder(store);
+  const recorder = startBackgroundRecorder(store, coreMarkSink(ide));
   recorder.setWorkspace(WS);
   return {
     ide,
@@ -107,13 +115,13 @@ const left = (id: string, extra: Partial<StoppedChat> = {}): StoppedChat => ({
   ...extra,
 });
 /** What a page that is gone left */
-const leave = (...chats: StoppedChat[]) =>
-  writeRecord(`${RECORD_KEY_PREFIX}gone`, { v: 1, workspace: WS, chats });
-const inRecord = (key: string) =>
-  parseRecord(localStorage.getItem(key))?.chats.map((c) => c.id) ?? [];
+const leave = (chat: StoppedChat) => {
+  listed[chat.id] = { ...listed[chat.id], background: markOf(chat, WS) };
+};
+const marked = () => Object.keys(listed).filter((id) => listed[id].background);
 
 describe("two windows on one workspace", () => {
-  it("a chat dismissed in one is not brought back by the record of the other", async () => {
+  it("a chat dismissed in one is not brought back by the other", async () => {
     listed.alpha = { status: "working", statusAt: 1 };
     leave(left("alpha"));
     const a = page();
@@ -125,8 +133,7 @@ describe("two windows on one workspace", () => {
     b.store.dispatch(dropStoppedChats(["alpha"]));
 
     a.work("beta");
-    expect(inRecord(a.recorder.key)).toEqual(["beta"]);
-    listed.beta = { status: "working", statusAt: 1 };
+    expect(marked()).toEqual(["beta"]);
     const next = page();
     await next.adopt();
     expect(next.named()).toEqual(["beta"]);
@@ -149,28 +156,79 @@ describe("two windows on one workspace", () => {
     expect(next.named()).toEqual(["alpha"]);
   });
 
-  it("what is kept of a dismissed chat goes when its record would be too old", async () => {
+  it("a dismissal in one does not take the mark of work the other has resumed", async () => {
     listed.alpha = { status: "working", statusAt: 1 };
     leave(left("alpha"));
     const a = page();
     await a.adopt();
-    a.store.dispatch(dropStoppedChats(["alpha"]));
-    expect(localStorage.length).toBeGreaterThan(0);
-    readRecords(WS, "own", Date.now() + RECORD_MAX_AGE_MS);
-    expect(
-      Object.keys(localStorage).filter((k) => k.includes("alpha")),
-    ).toEqual([]);
-  });
-
-  it("a chat that core does not list yet stays in the record of the window that runs it", async () => {
-    const a = page();
-    a.work("alpha");
-    expect(inRecord(a.recorder.key)).toEqual(["alpha"]);
     const b = page();
     await b.adopt();
-    expect(b.named()).toEqual([]);
-    expect(inRecord(a.recorder.key)).toEqual(["alpha"]);
+    a.work("alpha");
+    b.store.dispatch(dropStoppedChats(["alpha"]));
+    expect(marked()).toEqual(["alpha"]);
   });
+
+  it("a chat that works on in the other is no longer in this one's list", async () => {
+    listed.alpha = { status: "working", statusAt: 1 };
+    leave(left("alpha"));
+    const a = page();
+    await a.adopt();
+    const b = page();
+    await b.adopt();
+    b.work("alpha");
+    elsewhere.add("alpha");
+    await a.store.dispatch(checkStoppedChats());
+    expect(a.named()).toEqual([]);
+    expect(marked()).toEqual(["alpha"]);
+  });
+});
+
+describe("a mark that is not offered", () => {
+  it.each<[string, Partial<StoppedChat>]>([
+    ["too old", { since: Date.now() - RECORD_MAX_AGE_MS }],
+    ["in words this version does not know", { doing: "flying" as never }],
+  ])("%s: goes", async (_name, extra) => {
+    listed.alpha = { status: "working", statusAt: 1 };
+    leave(left("alpha", extra));
+    const a = page();
+    await a.adopt();
+    expect(a.named()).toEqual([]);
+    expect(marked()).toEqual([]);
+  });
+
+  it("this page's own stays", async () => {
+    const a = page();
+    a.work("alpha");
+    await a.adopt();
+    expect(a.named()).toEqual([]);
+    expect(marked()).toEqual(["alpha"]);
+  });
+
+  it("one of another window that runs the chat stays, whatever it says", async () => {
+    listed.alpha = { status: "done", statusAt: Date.now() + 1000 };
+    leave(left("alpha"));
+    elsewhere.add("alpha");
+    const a = page();
+    await a.adopt();
+    expect(a.named()).toEqual([]);
+    expect(marked()).toEqual(["alpha"]);
+  });
+});
+
+it("a chat found by two windows at once stays listed in both, whichever wrote Stopped", async () => {
+  listed.alpha = { status: "working", statusAt: 1 };
+  leave(left("alpha"));
+  const a = page();
+  await a.adopt();
+  // The other window looked later, and its Stopped is the one that was written
+  const later = Date.now() + 1000;
+  listed.alpha = {
+    status: "stopped",
+    statusAt: later,
+    background: { ...listed.alpha.background!, checkedAt: later },
+  };
+  await a.store.dispatch(checkStoppedChats());
+  expect(a.named()).toEqual(["alpha"]);
 });
 
 describe("a listed chat that is open elsewhere for a while", () => {
@@ -238,11 +296,13 @@ describe("Resume for a chat whose file does not hold what the record says", () =
       { id: "alpha", doing: "loop" },
     ]);
     expect(a.store.getState().runtimes.parked.alpha).toBeUndefined();
+    // And after the next reload it says the same
+    expect(listed.alpha.background?.doing).toBe("loop");
   });
 });
 
 it("a chat with queued messages beside its turn says so", () => {
-  const { store, recorder, work } = page();
+  const { store, work } = page();
   work("alpha");
   store.dispatch(
     withSession("alpha", (d) =>
@@ -254,7 +314,8 @@ it("a chat with queued messages beside its turn says so", () => {
       ),
     ) as never,
   );
-  expect(parseRecord(localStorage.getItem(recorder.key))?.chats).toMatchObject([
-    { id: "alpha", doing: "working", heldMessages: true },
-  ]);
+  expect(listed.alpha.background).toMatchObject({
+    doing: "working",
+    heldMessages: true,
+  });
 });

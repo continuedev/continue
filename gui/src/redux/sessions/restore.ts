@@ -4,11 +4,11 @@
  * about, and Resume for one of them. Nothing here starts work by itself.
  *
  * A reload, a crash and a closed window look the same from here: a page that is
- * gone left a record (`backgroundRecord.ts`), and they are treated alike. A
- * record is not believed alone. Core says what became of each chat meanwhile,
- * and whether another window or terminal agent has it open.
+ * gone left marks on its chats (`backgroundRecord.ts`), and they are treated
+ * alike. A mark is not believed alone. Core says with it what became of the chat
+ * meanwhile, and whether another window or terminal agent has it open.
  */
-import type { ChatHistoryItem } from "core";
+import type { ChatHistoryItem, SessionBackground } from "core";
 import { copyOf } from "core/util";
 import type { SessionLookup } from "core/util/history";
 import { shortChatTitle } from "core/util/attention";
@@ -28,9 +28,9 @@ import {
 } from "../thunks/session";
 import { findAllCurToolCalls } from "../util";
 import {
-  forgetInRecord,
-  isDealtWith,
-  readRecords,
+  chatOf,
+  coreMarkSink,
+  markOf,
   type BackgroundRecorder,
   type StoppedChat,
 } from "./backgroundRecord";
@@ -50,14 +50,14 @@ export const selectStoppedChats = (state: RootState): StoppedChat[] =>
 
 async function lookUp(
   ideMessenger: IIdeMessenger,
-  ids: string[],
+  which: { ids: string[] } | { background: string },
 ): Promise<Map<string, SessionLookup>> {
-  const reply = await ideMessenger.request("history/lookup", { ids });
+  const reply = await ideMessenger.request("history/lookup", which);
   if (reply.status !== "success") throw new Error(reply.error);
   return new Map(reply.content.map((found) => [found.entry.sessionId, found]));
 }
 
-/** Whether the chat is still as the record says, by what core holds of it */
+/** Whether the chat is still as its mark says, by what core holds of it */
 function stillStopped(
   state: RootState,
   chat: StoppedChat,
@@ -66,10 +66,16 @@ function stillStopped(
   if (!found || found.entry.archived) return false;
   if (state.ui.archivedSessions?.[chat.id] !== undefined) return false;
   if (selectRuntime(state, chat.id)) return false;
-  const { status, statusAt = 0 } = found.entry;
+  const { status, statusAt = 0, background } = found.entry;
   const ended =
     status === "done" || status === "failed" || status === "stopped";
-  return !(ended && statusAt > (chat.checkedAt ?? chat.since));
+  // The window that took it over, this one or another, wrote Stopped itself
+  const known = Math.max(
+    chat.since,
+    chat.checkedAt ?? 0,
+    background?.checkedAt ?? 0,
+  );
+  return !(ended && statusAt > known);
 }
 
 /** What opening the chat would show: these ended, and the others still wait */
@@ -82,32 +88,36 @@ const ENDED = new Set<StoppedChat["doing"]>([
 ]);
 
 function hasEnded(
-  { id, doing }: StoppedChat,
-  found: Map<string, SessionLookup>,
+  { doing }: StoppedChat,
+  { entry: { status } }: SessionLookup,
 ): boolean {
   if (doing !== "loop") return ENDED.has(doing);
   // A loop that waited for the person still does; one that ran is stopped
-  const status = found.get(id)?.entry.status;
   return !!status && status !== "needs-you";
 }
 
 /**
- * History and the tabs then say Stopped. A chat whose first turn was cut off can
- * have no status yet: it was not saved when the turn began.
+ * History and the tabs then say Stopped. The mark says in the same write when this
+ * window looked, so that the status is not taken for one the chat ended with.
  */
 async function writeStopped(
   ideMessenger: IIdeMessenger,
   chats: StoppedChat[],
   found: Map<string, SessionLookup>,
+  workspace: string,
 ): Promise<void> {
   await Promise.all(
     chats
-      .filter((chat) => hasEnded(chat, found) && chat.checkedAt)
+      .filter((chat) => hasEnded(chat, found.get(chat.id)!))
       .map((chat) =>
         ideMessenger
           .request("history/setRunFields", {
             id: chat.id,
-            fields: { status: "stopped", statusAt: chat.checkedAt },
+            fields: {
+              status: "stopped",
+              statusAt: chat.checkedAt,
+              background: markOf(chat, workspace),
+            },
             ...(found.get(chat.id)?.entry.status && { onlyLeftOver: true }),
           })
           .catch(() => {
@@ -139,29 +149,24 @@ export const adoptStoppedChats =
   async (dispatch, getState, { ideMessenger }) => {
     const workspace = workspaceKey(await workspaceDirsOf(ideMessenger));
     recorder.setWorkspace(workspace);
-    const records = readRecords(workspace, recorder.key, now()).map(
-      ({ key, record }) => ({
-        key,
-        chats: record.chats.filter((chat) => !only || only.has(chat.id)),
-      }),
-    );
-    // The newest word on a chat that two pages left
-    const left = new Map<string, StoppedChat>();
-    for (const chat of records.flatMap((r) => r.chats)) {
-      const known = left.get(chat.id);
-      if (!known || known.since < chat.since) left.set(chat.id, chat);
-    }
-    if (left.size === 0) return { heldElsewhere: [] };
-
-    const found = await lookUp(ideMessenger, [...left.keys()]);
+    const found = await lookUp(ideMessenger, { background: workspace });
     const state = getState();
-    const held = new Set<string>();
+    const marks = coreMarkSink(ideMessenger);
+    const held: string[] = [];
     const adopted: StoppedChat[] = [];
-    for (const chat of left.values()) {
-      const there = found.get(chat.id);
-      if (!stillStopped(state, chat, there)) continue;
+    for (const [id, there] of found) {
+      if (only && !only.has(id)) continue;
+      // The mark is this page's own
+      if (state.runtimes.parked[id]) continue;
+      const chat = chatOf(there.entry, now());
+      const offer = !!chat && stillStopped(state, chat, there);
       if (there.openElsewhere) {
-        held.add(chat.id);
+        // Its mark can be that window's own
+        if (offer) held.push(id);
+        continue;
+      }
+      if (!offer) {
+        marks.remove(id, there.entry.background!.since);
         continue;
       }
       const { title } = there.entry;
@@ -175,26 +180,17 @@ export const adoptStoppedChats =
 
     if (adopted.length > 0) {
       const ids = new Set(adopted.map((chat) => chat.id));
-      // This page's record holds them from here, before the old one lets go
       dispatch(
         setStoppedChats([
           ...selectStoppedChats(state).filter((chat) => !ids.has(chat.id)),
           ...adopted.sort((a, b) => b.since - a.since),
         ]),
       );
-    }
-    // One that core does not list can be a first turn that is not saved yet, in
-    // another window that runs it: its record stays, until it is too old
-    const settled = (id: string) => found.has(id) && !held.has(id);
-    for (const { key, chats } of records) {
-      forgetInRecord(key, new Set(chats.map((c) => c.id).filter(settled)));
-    }
-    if (adopted.length > 0) {
       dispatch(giveTabs(adopted));
-      await writeStopped(ideMessenger, adopted, found);
+      await writeStopped(ideMessenger, adopted, found, workspace);
       void dispatch(refreshSessionMetadata({}));
     }
-    return { heldElsewhere: [...held] };
+    return { heldElsewhere: held };
   };
 
 /** With the tabs setting on, each has its tab, as it had before */
@@ -214,7 +210,8 @@ const giveTabs =
 
 /**
  * Drops the chats that were deleted, archived or finished somewhere since they
- * were taken over, or dealt with in another window. One that is only open
+ * were taken over, or dealt with in another window: their mark is gone then, or is
+ * of newer work there. One that is only open
  * elsewhere stays: that window may let go of it untouched, and until then Resume
  * refuses.
  */
@@ -225,18 +222,19 @@ export const checkStoppedChats =
     if (chats.length === 0) return;
     let found: Map<string, SessionLookup>;
     try {
-      found = await lookUp(
-        ideMessenger,
-        chats.map((chat) => chat.id),
-      );
+      found = await lookUp(ideMessenger, { ids: chats.map((chat) => chat.id) });
     } catch {
       return;
     }
-    const gone = chats.filter(
-      (chat) =>
-        isDealtWith(chat) ||
-        !stillStopped(getState(), chat, found.get(chat.id)),
-    );
+    const gone = chats.filter((chat) => {
+      const there = found.get(chat.id);
+      const mark = there?.entry.background;
+      return (
+        !mark ||
+        mark.since > chat.since ||
+        !stillStopped(getState(), chat, there)
+      );
+    });
     if (gone.length > 0) dispatch(dropStoppedChats(gone.map((c) => c.id)));
   };
 
@@ -269,15 +267,24 @@ function holdsCutOffTurn(history: ChatHistoryItem[]): boolean {
   return end !== "stopped" && end !== "failed" && !!findResumableTurn(history);
 }
 
-/** Its file says something else than the record did: the list says that */
+/** Its file says something else than the mark did: the list and the mark say that */
 const relabel =
-  (id: string, doing: "unsaved" | "loop"): AppThunk<StoppedChat[]> =>
-  (dispatch, getState) => {
-    const all = selectStoppedChats(getState()).map((chat) =>
-      chat.id === id ? { ...chat, doing } : chat,
+  (
+    chat: StoppedChat,
+    doing: "unsaved" | "loop",
+    mark: SessionBackground | undefined,
+  ): AppThunk<StoppedChat> =>
+  (dispatch, getState, { ideMessenger }) => {
+    const relabelled = { ...chat, doing };
+    dispatch(
+      setStoppedChats(
+        selectStoppedChats(getState()).map((c) =>
+          c.id === chat.id ? relabelled : c,
+        ),
+      ),
     );
-    dispatch(setStoppedChats(all));
-    return all.filter((chat) => chat.id === id);
+    if (mark) coreMarkSink(ideMessenger).set(chat.id, { ...mark, doing });
+    return relabelled;
   };
 
 /**
@@ -295,7 +302,7 @@ export const resumeStoppedChat =
       // Opened before it is asked about, so that of two windows that resume the
       // same chat at once at least one sees the other
       await ideMessenger.request("history/open", { id });
-      const found = (await lookUp(ideMessenger, [id])).get(id);
+      const found = (await lookUp(ideMessenger, { ids: [id] })).get(id);
       if (selectRuntime(getState(), id)) return "ignored";
       if (!stillStopped(getState(), chat, found)) {
         dispatch(dropStoppedChats([id]));
@@ -320,13 +327,17 @@ export const resumeStoppedChat =
       );
       // A loop would take its next step by itself once it is alive
       if (runtime.loop && runtime.loop.status !== "stopped") {
-        dispatch(relabel(id, "loop"));
+        dispatch(relabel(chat, "loop", found.entry.background));
         return "loop";
       }
       // With the session log off a turn is not saved while it runs
       if (!waits && !holdsCutOffTurn(runtime.history)) {
-        const unsaved = dispatch(relabel(id, "unsaved"));
-        await writeStopped(ideMessenger, unsaved, new Map([[id, found]]));
+        const mark = found.entry.background;
+        const unsaved = dispatch(relabel(chat, "unsaved", mark));
+        if (mark) {
+          const there = new Map([[id, found]]);
+          await writeStopped(ideMessenger, [unsaved], there, mark.workspace);
+        }
         return "unsaved";
       }
       dispatch(parkSavedSession({ load, at: Date.now() }));

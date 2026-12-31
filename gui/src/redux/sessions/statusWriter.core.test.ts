@@ -56,22 +56,31 @@ const flush = async () => {
 describe("coreStatusSink", () => {
   it("asks core for history/setRunFields with the status and its time", async () => {
     const { ideMessenger, calls } = setup();
-    await coreStatusSink(ideMessenger).writeStatus("A", "queued", 42);
+    await coreStatusSink(ideMessenger).writeStatus("A", "queued", 42, false);
     expect(calls).toEqual([
       { id: "A", fields: { status: "queued", statusAt: 42 } },
     ]);
   });
 
-  it("rejects when core does not list the session, or answers an error, so the status stays unwritten", async () => {
+  it("removes the mark of a background chat with the status of the one on screen", async () => {
+    const { ideMessenger, calls } = setup();
+    await coreStatusSink(ideMessenger).writeStatus("A", "working", 42, true);
+    expect(calls).toEqual([
+      {
+        id: "A",
+        fields: { status: "working", statusAt: 42, background: null },
+      },
+    ]);
+  });
+
+  it("takes a status core keeps for the first save as written, and rejects on an error", async () => {
     const { ideMessenger } = setup();
     const sink = coreStatusSink(ideMessenger);
-    await expect(sink.writeStatus("not-saved", "working", 1)).rejects.toThrow(
-      "not saved yet",
-    );
+    await sink.writeStatus("not-saved", "working", 1, false);
     ideMessenger.responseHandlers["history/setRunFields"] = (async () => {
       throw new Error("its file cannot be changed safely");
     }) as never;
-    await expect(sink.writeStatus("A", "working", 1)).rejects.toThrow(
+    await expect(sink.writeStatus("A", "working", 1, false)).rejects.toThrow(
       "cannot be changed safely",
     );
   });
@@ -94,7 +103,7 @@ describe("the status writer with the core sink", () => {
     inA(setActive());
     await flush();
     expect(calls.map((c) => c.fields)).toEqual([
-      { status: "working", statusAt: 10_000 },
+      { status: "working", statusAt: 10_000, background: null },
     ]);
     // The end of a turn is written at once
     vi.setSystemTime(10_100);
@@ -182,32 +191,32 @@ describe("the status writer with the core sink", () => {
     store.dispatch(newSession());
     await flush();
     expect(calls.map((c) => c.fields)).toEqual([
-      { status: "working", statusAt: 10_000 },
-      { status: "done", statusAt: 10_000 },
+      { status: "working", statusAt: 10_000, background: null },
+      { status: "done", statusAt: 10_000, background: null },
     ]);
     writer.dispose();
   });
 
-  it("writes again at the next change when core did not list the session the first time", async () => {
+  it("writes the end of a turn whose start core keeps for the first save", async () => {
     const { store, calls, listed, inA, ideMessenger } = setup();
     listed.delete("A");
     const writer = startStatusWriter(store, coreStatusSink(ideMessenger));
     inA(setActive());
     await flush();
-    // Asked, not written: core answered that it does not list A
+    // Core answered that it does not list A, and keeps the status
     expect(calls).toHaveLength(1);
 
-    // A's first save lands. Its turn ends where it started (done, which the
-    // writer found at its start), and the next turn's working is written:
-    // the one core never took is not taken for written
-    listed.add("A");
+    // The turn ends where the writer found A at its start (done). Core would
+    // write the working it keeps, so the end is said as well
     vi.setSystemTime(12_000);
     inA(setInactive());
     await flush();
+    vi.setSystemTime(14_000);
     inA(setActive());
     await flush();
     expect(calls.map((c) => (c.fields as any).status)).toEqual([
       "working",
+      "done",
       "working",
     ]);
     writer.dispose();

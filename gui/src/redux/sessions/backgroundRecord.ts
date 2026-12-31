@@ -1,21 +1,23 @@
 /**
- * What this window remembers of the chats that go on off screen, so that the
- * page that comes after a reload, a crash or a closed window can say which ones
- * ended with it (plans/design/session-runtime.md, section 4.5; `restore.ts`
- * reads it back).
+ * What this window has core remember of the chats that go on off screen, so that
+ * the page that comes after a reload, a crash, a kill or a closed window can say
+ * which ones ended with it (plans/design/session-runtime.md, section 4.5;
+ * `restore.ts` reads it back).
  *
- * Each page keeps its own key in the webview's local storage,
- * `continuous.backgroundChats.v1:<page>`, as the drafts do. It is not part of
- * the state `store.ts` persists: that is one value for every window, and each
- * window writes the whole of it from its own memory, so one window would write
- * over what another remembers.
+ * It is a mark on the chat's entry in core's session list (`SessionBackground`),
+ * the only place it is kept. The webview's local storage is not used: Chromium
+ * holds its writes back for many seconds, and a killed editor loses them. Core
+ * writes the list before it answers.
  *
  * Only what is needed to show a chat is kept, never a runtime, an aborter or run
- * control. The key is written when one of those facts changes, in the same tick,
- * and removed when nothing is left. A window that parks nothing writes nothing.
+ * control. The mark is written when one of those facts changes, in the same tick,
+ * and removed when the chat has nothing under way any more, is shown, or was dealt
+ * with. A window that parks nothing sets no mark. For a chat that is not saved yet
+ * core writes the mark with its first save.
  */
+import type { SessionBackground } from "core";
 import { shortChatTitle } from "core/util/attention";
-import { v4 as uuidv4 } from "uuid";
+import type { IIdeMessenger } from "../../context/IdeMessenger";
 import {
   currentWorkspaceDirs,
   workspaceKey,
@@ -25,12 +27,6 @@ import type { SessionRuntime } from "./runtime";
 import { shownTitle } from "./sessionView";
 import { deriveStatus, liveFlagsOf, waitOf } from "./status";
 
-export const RECORD_KEY_PREFIX = "continuous.backgroundChats.v1:";
-/**
- * `<this><id>` holds the `since` of an entry the person dealt with. Another
- * window of the workspace can still remember the entry, and write it again.
- */
-const DEALT_KEY_PREFIX = "continuous.backgroundChatDealt.v1:";
 /** A chat whose last change is older than this is no longer offered */
 export const RECORD_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -81,13 +77,6 @@ export interface StoppedChat extends BackgroundChat {
   checkedAt?: number;
 }
 
-export interface BackgroundRecord {
-  v: 1;
-  /** `workspaceKey` of the window */
-  workspace: string;
-  chats: StoppedChat[];
-}
-
 /**
  * What a chat off screen is doing that would end with the page, or undefined
  * when a reload takes nothing from it.
@@ -112,162 +101,52 @@ export function doingOf(rt: SessionRuntime): Doing | undefined {
   return rt.queuedMessages?.length ? "messages" : undefined;
 }
 
-type RecordStorage = Pick<
-  Storage,
-  "getItem" | "setItem" | "removeItem" | "key" | "length"
->;
-
-function defaultStorage(): RecordStorage | undefined {
-  try {
-    return typeof localStorage === "undefined" ? undefined : localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
-function isChat(value: unknown): value is StoppedChat {
-  const chat = value as Partial<StoppedChat> | null;
-  return (
-    !!chat &&
-    typeof chat === "object" &&
-    typeof chat.id === "string" &&
-    chat.id !== "" &&
-    typeof chat.title === "string" &&
-    typeof chat.since === "number" &&
-    (chat.checkedAt === undefined || typeof chat.checkedAt === "number") &&
-    DOINGS.includes(chat.doing as Doing)
-  );
-}
-
-/** A stored value as a record; undefined for one that is not of this version */
-export function parseRecord(raw: string | null): BackgroundRecord | undefined {
-  if (!raw) return undefined;
-  try {
-    const value = JSON.parse(raw) as Partial<BackgroundRecord> | null;
-    if (
-      value?.v !== 1 ||
-      typeof value.workspace !== "string" ||
-      !Array.isArray(value.chats)
-    ) {
-      return undefined;
-    }
-    return {
-      v: 1,
-      workspace: value.workspace,
-      chats: value.chats.filter(isChat),
-    };
-  } catch {
-    return undefined;
-  }
-}
-
-/** Writes a record, or removes its key when no chat is left in it */
-export function writeRecord(
-  key: string,
-  record: BackgroundRecord,
-  storage: RecordStorage | undefined = defaultStorage(),
-): void {
-  try {
-    if (record.chats.length === 0) storage?.removeItem(key);
-    else storage?.setItem(key, JSON.stringify(record));
-  } catch {
-    // Storage full or refused: History still lists the chats
-  }
-}
-
-function keysWith(storage: RecordStorage, prefix: string): string[] {
-  const keys: string[] = [];
-  for (let i = 0; i < storage.length; i++) {
-    const key = storage.key(i);
-    if (key?.startsWith(prefix)) keys.push(key);
-  }
-  return keys;
-}
-
-/** The person resumed, opened or dismissed it, in this window or another */
-export function isDealtWith(
-  chat: BackgroundChat,
-  storage: RecordStorage | undefined = defaultStorage(),
-): boolean {
-  try {
-    const dealt = storage?.getItem(DEALT_KEY_PREFIX + chat.id);
-    return !!dealt && chat.since <= Number(dealt);
-  } catch {
-    return false;
-  }
-}
-
-function noteDealtWith(
-  chat: BackgroundChat,
-  storage: RecordStorage | undefined,
-): void {
-  if (isDealtWith(chat, storage)) return;
-  try {
-    storage?.setItem(DEALT_KEY_PREFIX + chat.id, String(chat.since));
-  } catch {
-    // Storage full or refused: another window may name it once more
-  }
+/** The mark of a chat, for a window of this workspace */
+export function markOf(
+  { id: _id, ...chat }: StoppedChat,
+  workspace: string,
+): SessionBackground {
+  return { workspace, ...chat };
 }
 
 /**
- * The chats earlier pages of this workspace left, with the keys that hold them,
- * without the ones the person dealt with. Values that cannot be read and chats
- * that are too old go from storage, of any workspace: the window that wrote them
- * may never come back.
+ * The chat a mark is of; undefined without one, for one that is too old, and for
+ * one that a newer version wrote in words this one does not know.
  */
-export function readRecords(
-  workspace: string,
-  ownKey: string,
+export function chatOf(
+  entry: { sessionId: string; background?: SessionBackground },
   now: number = Date.now(),
-  storage: RecordStorage | undefined = defaultStorage(),
-): { key: string; record: BackgroundRecord }[] {
-  const found: { key: string; record: BackgroundRecord }[] = [];
-  try {
-    if (!storage) return [];
-    for (const key of keysWith(storage, DEALT_KEY_PREFIX)) {
-      // No record can name an entry that old any more
-      if (!(now - Number(storage.getItem(key)) < RECORD_MAX_AGE_MS)) {
-        storage.removeItem(key);
-      }
-    }
-    for (const key of keysWith(storage, RECORD_KEY_PREFIX)) {
-      if (key === ownKey) continue;
-      const record = parseRecord(storage.getItem(key));
-      const chats = (record?.chats ?? []).filter(
-        (chat) =>
-          now - chat.since < RECORD_MAX_AGE_MS && !isDealtWith(chat, storage),
-      );
-      if (!record || chats.length === 0) {
-        storage.removeItem(key);
-        continue;
-      }
-      if (record.workspace === workspace) {
-        found.push({ key, record: { ...record, chats } });
-      }
-    }
-  } catch {
-    // As much as could be read
-  }
-  return found;
+): StoppedChat | undefined {
+  if (!entry.background) return undefined;
+  const { workspace: _workspace, doing, ...mark } = entry.background;
+  if (!DOINGS.includes(doing as Doing)) return undefined;
+  if (!(now - mark.since < RECORD_MAX_AGE_MS)) return undefined;
+  return { id: entry.sessionId, ...mark, doing: doing as Doing };
 }
 
-/** Takes chats out of the record an earlier page left */
-export function forgetInRecord(
-  key: string,
-  ids: ReadonlySet<string>,
-  storage: RecordStorage | undefined = defaultStorage(),
-): void {
-  try {
-    const record = parseRecord(storage?.getItem(key) ?? null);
-    if (!record) return;
-    writeRecord(
-      key,
-      { ...record, chats: record.chats.filter((chat) => !ids.has(chat.id)) },
-      storage,
-    );
-  } catch {
-    // It is looked at again at the next start
-  }
+/** Where the marks go: the one place that talks to core */
+export interface MarkSink {
+  set(id: string, mark: SessionBackground): void;
+  /** Removes a mark that began at `upTo` or before. Newer work keeps its own */
+  remove(id: string, upTo: number): void;
+}
+
+export function coreMarkSink(ideMessenger: IIdeMessenger): MarkSink {
+  const send = (
+    id: string,
+    background: SessionBackground | null,
+    backgroundUpTo?: number,
+  ) =>
+    void Promise.resolve(
+      ideMessenger.request("history/setRunFields", {
+        id,
+        fields: { background },
+        ...(backgroundUpTo !== undefined && { backgroundUpTo }),
+      }),
+    ).catch(() => {
+      // The next change writes again, and History still lists the chat
+    });
+  return { set: send, remove: (id, upTo) => send(id, null, upTo) };
 }
 
 export interface RecorderStore {
@@ -276,31 +155,27 @@ export interface RecorderStore {
 }
 
 export interface BackgroundRecorder {
-  /** The key of this page's record */
-  readonly key: string;
   /** This window's workspace, once the editor has said it */
   setWorkspace(workspace: string): void;
   dispose(): void;
 }
 
 /**
- * Keeps this page's record: the chats off screen that would end with the page,
- * and the ones an earlier page left that were not dealt with yet.
+ * Keeps the marks of the chats off screen that would end with the page, and takes
+ * them off the chats an earlier page left once each was dealt with.
  */
 export function startBackgroundRecorder(
   store: RecorderStore,
-  {
-    now = Date.now,
-    storage = defaultStorage(),
-  }: { now?: () => number; storage?: RecordStorage } = {},
+  sink: MarkSink,
+  now: () => number = Date.now,
 ): BackgroundRecorder {
-  const key = `${RECORD_KEY_PREFIX}${uuidv4()}`;
   let workspace: string | undefined;
-  let written = "";
   let last: [unknown, unknown, unknown] | undefined;
   let offered: StoppedChat[] = [];
   /** By runtime, which is a new object whenever anything in it changes */
   let facts = new Map<string, { of: SessionRuntime; chat?: BackgroundChat }>();
+  /** The marks this page set, as text to compare */
+  const marked = new Map<string, { since: number; text: string }>();
 
   function look(force = false): void {
     const { runtimes, tabs } = store.getState();
@@ -314,7 +189,7 @@ export function startBackgroundRecorder(
     }
     last = inputs;
     const next: typeof facts = new Map();
-    const chats: StoppedChat[] = [];
+    const chats = new Map<string, StoppedChat>();
     for (const [id, runtime] of Object.entries(runtimes.parked)) {
       const before = facts.get(id);
       let chat = before?.chat;
@@ -332,37 +207,43 @@ export function startBackgroundRecorder(
       next.set(id, { of: runtime, chat });
       if (!chat) continue;
       const noTab = tabs.closedLive?.includes(id);
-      chats.push(noTab ? { ...chat, noTab } : chat);
+      chats.set(id, noTab ? { ...chat, noTab } : chat);
     }
     facts = next;
+
     const stopped = runtimes.stopped ?? [];
-    for (const chat of offered) {
-      if (!stopped.some((c) => c.id === chat.id)) noteDealtWith(chat, storage);
-    }
+    const dealtWith = offered.filter(
+      ({ id }) => !stopped.some((chat) => chat.id === id),
+    );
     offered = stopped;
-    for (const chat of stopped) {
-      if (!next.has(chat.id) && !isDealtWith(chat, storage)) chats.push(chat);
+    for (const { id, since } of dealtWith) {
+      if (!chats.has(id)) sink.remove(id, since);
     }
-    const record: BackgroundRecord = {
-      v: 1,
-      workspace: workspace ?? workspaceKey(currentWorkspaceDirs()),
-      chats,
-    };
-    const text = chats.length > 0 ? JSON.stringify(record) : "";
-    if (text === written) return;
-    written = text;
-    writeRecord(key, record, storage);
+    for (const [id, { since }] of marked) {
+      if (chats.has(id)) continue;
+      marked.delete(id);
+      sink.remove(id, since);
+    }
+    for (const [id, chat] of chats) {
+      const mark = markOf(
+        chat,
+        workspace ?? workspaceKey(currentWorkspaceDirs()),
+      );
+      const text = JSON.stringify(mark);
+      if (marked.get(id)?.text === text) continue;
+      marked.set(id, { since: chat.since, text });
+      sink.set(id, mark);
+    }
   }
 
   look();
   const unsubscribe = store.subscribe(() => look());
   return {
-    key,
     setWorkspace: (value) => {
       workspace = value;
       look(true);
     },
-    // What is written stays: the page is going away, and the next one reads it
+    // The marks stay: the page is going away, and the next one reads them
     dispose: unsubscribe,
   };
 }

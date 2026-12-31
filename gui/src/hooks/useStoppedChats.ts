@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useContext, useEffect, useRef } from "react";
 import { useStore } from "react-redux";
+import { IdeMessengerContext } from "../context/IdeMessenger";
 import { useAppDispatch } from "../redux/hooks";
-import { startBackgroundRecorder } from "../redux/sessions/backgroundRecord";
+import {
+  coreMarkSink,
+  startBackgroundRecorder,
+} from "../redux/sessions/backgroundRecord";
 import {
   adoptStoppedChats,
   checkStoppedChats,
@@ -15,17 +19,18 @@ import type { RootState } from "../redux/store";
 export const LOOK_AGAIN_MS = [2_000, 5_000, 15_000, 60_000];
 
 /**
- * Remembers the chats that go on off screen, and finds the ones an earlier page
+ * Has core remember the chats that go on off screen, and finds the ones an earlier page
  * of this window left when it ended. Mounted once. The function it returns looks
  * for them, the first time it is called: call it when the chat on screen is known.
  */
 export function useStoppedChats(): () => void {
   const dispatch = useAppDispatch();
   const store = useStore<RootState>();
+  const ideMessenger = useContext(IdeMessengerContext);
   const start = useRef<() => void>(undefined);
 
   useEffect(() => {
-    const own = startBackgroundRecorder(store);
+    const own = startBackgroundRecorder(store, coreMarkSink(ideMessenger));
     let timer: ReturnType<typeof setTimeout> | undefined;
     let started = false;
     let gone = false;
@@ -73,7 +78,7 @@ export function useStoppedChats(): () => void {
       unsubscribe();
       own.dispose();
     };
-  }, [store, dispatch]);
+  }, [store, dispatch, ideMessenger]);
 
   return useCallback(() => start.current?.(), []);
 }

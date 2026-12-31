@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import type { LoopState, Session } from "core";
 import type { SessionSwitch } from "core/util/sessionSwitch";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -27,7 +28,6 @@ import {
 } from "../../../components/a11y/announcer";
 import Layout from "../../../components/Layout";
 import { MockIdeMessenger } from "../../../context/MockIdeMessenger";
-import { RECORD_KEY_PREFIX } from "../../../redux/sessions/backgroundRecord";
 import { reachPause } from "../../../redux/sessions/runControl";
 import { switchSession } from "../../../redux/sessions/runtimesSlice";
 import {
@@ -60,7 +60,8 @@ import { Chat } from "../Chat";
  * and Resume for them (plans/design/session-runtime.md, section 4.5). The
  * sessions are on disk, behind core's own HistoryManager and its leases. A
  * reload here is a page that ends without a word and a new store on what it
- * left in the webview's storage.
+ * left in core's files. A kill leaves nothing in the webview's storage, and the
+ * lease of a process that is gone.
  */
 
 configure({ asyncUtilTimeout: 10_000 });
@@ -156,14 +157,14 @@ async function page(
   );
   on("history/save", (data) => manager.save(data));
   on("history/saveDelta", (data) => manager.saveDelta(data));
-  on("history/lookup", ({ ids }) => manager.lookup(ids));
+  on("history/lookup", (which) => manager.lookup(which));
   on("history/open", ({ id }) => manager.openSession(id));
   on("history/close", ({ id }) => manager.closeSession(id));
   on("history/closeOthers", ({ keep }) => manager.closeOtherSessions(keep));
-  on("history/setRunFields", ({ id, fields, onlyLeftOver }) =>
-    onlyLeftOver
-      ? manager.correctLeftOverStatus(id, fields)
-      : manager.setLiveStatus(id, fields),
+  on("history/setRunFields", (data) =>
+    data.onlyLeftOver
+      ? manager.correctLeftOverStatus(data.id, data.fields)
+      : manager.setLiveStatus(data.id, data.fields, data.backgroundUpTo),
   );
   on("getWorkspaceDirs", () => dirs);
   on("audit/timer", () => undefined);
@@ -239,8 +240,24 @@ async function work(p: Page, id: string) {
   );
 }
 
+const readLeases = () =>
+  fs.existsSync(leases)
+    ? fs
+        .readdirSync(leases)
+        .filter((f) => f !== "other.json")
+        .map((f) => JSON.parse(fs.readFileSync(path.join(leases, f), "utf8")))
+    : [];
+function writeLease(lease: object) {
+  const file = path.join(leases, "other.json");
+  fs.mkdirSync(leases, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(lease));
+  return () => fs.rmSync(file, { force: true });
+}
+/** The id of a process that has ended */
+const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
+
 /** The page ends as it is: what it does while it is taken down is undone */
-async function end(p: Page) {
+async function end(p: Page, killed = false) {
   await manager.flush();
   const kept = { ...localStorage } as Record<string, string>;
   const list = fs.readFileSync(path.join(root, "sessions", "sessions.json"));
@@ -254,6 +271,16 @@ async function end(p: Page) {
   // The extension host ends too
   resetOwnLease();
   fs.rmSync(leases, { recursive: true, force: true });
+  if (killed) {
+    localStorage.clear();
+    const open = manager.list({}).map((s) => s.sessionId);
+    writeLease({
+      pid: deadPid(),
+      host: os.hostname(),
+      sessions: Object.fromEntries(open.map((id) => [id, Date.now()])),
+      open,
+    });
+  }
   resetSessionDeltaState();
   manager = new HistoryManager();
   manager.setSessionLog(sessionLog);
@@ -265,26 +292,24 @@ async function reload(p: Page, ...args: Parameters<typeof page>) {
 
 /** Another window of this machine has the chat open, or only read it once */
 function openInAnotherWindow(id: string, open = [id]) {
-  const file = path.join(leases, "other.json");
-  fs.mkdirSync(leases, { recursive: true });
-  fs.writeFileSync(
-    file,
-    JSON.stringify({
-      pid: process.ppid,
-      host: os.hostname(),
-      sessions: { [id]: Date.now() },
-      open,
-    }),
-  );
-  return () => fs.rmSync(file, { force: true });
+  return writeLease({
+    pid: process.ppid,
+    host: os.hostname(),
+    sessions: { [id]: Date.now() },
+    open,
+  });
 }
 
 const box = () => screen.findByTestId("stopped-chats");
 const noBox = () =>
   expect(screen.queryByTestId("stopped-chats")).not.toBeInTheDocument();
 const button = (name: string) => screen.getByRole("button", { name });
-const records = () =>
-  Object.keys(localStorage).filter((k) => k.startsWith(RECORD_KEY_PREFIX));
+/** The chats core holds a mark of, for any workspace */
+const marked = () =>
+  manager
+    .list({})
+    .filter((s) => s.background)
+    .map((s) => s.sessionId);
 /** Long enough for a start to have looked */
 const settled = () => act(() => new Promise((r) => setTimeout(r, 300)));
 
@@ -327,7 +352,7 @@ describe("a chat that worked off screen", () => {
     expect(p.streams).not.toHaveBeenCalled();
     expect(p.runtime(id)).toBeUndefined();
     // History and the tabs say Stopped, not Was working
-    expect(manager.lookup([id])[0].entry.status).toBe("stopped");
+    expect(manager.lookup({ ids: [id] })[0].entry.status).toBe("stopped");
 
     const onScreen = p.shown();
     p.ide.chatResponse = [{ role: "assistant", content: " and the rest" }];
@@ -353,10 +378,10 @@ describe("a chat that worked off screen", () => {
     await box();
     const third = await reload(second);
     await box();
-    expect(records()).toHaveLength(1);
+    expect(marked()).toEqual(["alpha"]);
     fireEvent.click(button("Dismiss"));
     noBox();
-    expect(records()).toEqual([]);
+    expect(marked()).toEqual([]);
     await reload(third);
     await settled();
     noBox();
@@ -372,7 +397,7 @@ describe("a chat that worked off screen", () => {
     noBox();
     await settled();
     expect(p.streams).not.toHaveBeenCalled();
-    expect(records()).toEqual([]);
+    expect(marked()).toEqual([]);
   });
 
   it("has its tab back, as stopped, with the tabs setting on", async () => {
@@ -388,10 +413,10 @@ describe("a chat that worked off screen", () => {
     await show(first, "alpha", "beta");
     await save(first, "alpha");
     await first.inChat("alpha", setActive());
-    expect(records()).toHaveLength(1);
+    expect(marked()).toEqual(["alpha"]);
     const { setInactive } = await import("../../../redux/slices/sessionSlice");
     await first.inChat("alpha", setInactive());
-    expect(records()).toEqual([]);
+    expect(marked()).toEqual([]);
     await reload(first);
     await settled();
     noBox();
@@ -642,7 +667,7 @@ describe("what became of a chat meanwhile", () => {
     await page();
     await settled();
     noBox();
-    expect(manager.lookup(["alpha"])[0].entry.status).toBe("working");
+    expect(manager.lookup({ ids: ["alpha"] })[0].entry.status).toBe("working");
     close();
     await box();
   });
@@ -655,7 +680,7 @@ describe("what became of a chat meanwhile", () => {
     openInAnotherWindow("alpha", ["its-own-chat"]);
     const p = await page();
     await box();
-    expect(manager.lookup(["alpha"])[0].entry.status).toBe("stopped");
+    expect(manager.lookup({ ids: ["alpha"] })[0].entry.status).toBe("stopped");
     fireEvent.click(button("Resume “alpha”"));
     await waitFor(() => expect(p.streams).toHaveBeenCalledTimes(1));
   });
@@ -676,13 +701,9 @@ describe("what became of a chat meanwhile", () => {
     expect(p.streams).not.toHaveBeenCalled();
     // It stays in the list: that window may let go of it untouched
     expect(button("Open “alpha”")).toBeInTheDocument();
-    expect(records()).toHaveLength(1);
+    expect(marked()).toEqual(["alpha"]);
     // And this window does not keep it open
-    const own = fs
-      .readdirSync(leases)
-      .filter((f) => f !== "other.json")
-      .map((f) => JSON.parse(fs.readFileSync(path.join(leases, f), "utf8")));
-    expect(own.flatMap((l) => l.open)).not.toContain("alpha");
+    expect(readLeases().flatMap((l) => l.open)).not.toContain("alpha");
   });
 
   it.each([
@@ -696,7 +717,7 @@ describe("what became of a chat meanwhile", () => {
           statusAt: Date.now() + 1000,
         }),
     ],
-  ])("%s: not offered", async (name, change) => {
+  ])("%s: not offered", async (_name, change) => {
     const first = await page();
     await show(first, "alpha", "beta");
     await work(first, "alpha");
@@ -706,8 +727,7 @@ describe("what became of a chat meanwhile", () => {
     await page();
     await settled();
     noBox();
-    // One that core does not list may not be saved yet: its record can wait
-    expect(records()).toHaveLength(name === "trashed" ? 1 : 0);
+    expect(marked()).toEqual([]);
   });
 
   it("archived in another window after it was listed: gone with the next list", async () => {
@@ -729,7 +749,7 @@ describe("what became of a chat meanwhile", () => {
     await page();
     await settled();
     noBox();
-    expect(records()).toHaveLength(1);
+    expect(marked()).toEqual(["alpha"]);
   });
 });
 
@@ -741,9 +761,148 @@ it("a config that loads only later still brings the chats up", async () => {
   await box();
 });
 
+/** The editor is killed: no localStorage write reached the disk */
+async function kill(p: Page, ...args: Parameters<typeof page>) {
+  await end(p, true);
+  return page(...args);
+}
+/** The first turn of a new chat, cut off in its reply */
+async function firstReply(p: Page) {
+  const [held] = scriptTurns(p.ide, [
+    { prompt: "write the tests", reply: "Here is half" },
+  ]);
+  await sendInputWithMockedResponse(p.ide, "write the tests", []);
+  await waitFor(() => expect(held.started()).toBe(true));
+  const id = p.shown();
+  await waitFor(() =>
+    expect(p.runtime(id)?.history.at(-1)?.message.content).toBe("Here is half"),
+  );
+  return id;
+}
+const entry = (id: string) => manager.lookup({ ids: [id] })[0]?.entry;
+
+describe.each([
+  ["log", true],
+  ["json", false],
+])("after the editor was killed, with %s storage", (_name, log) => {
+  beforeEach(() => {
+    sessionLog = log;
+    manager.setSessionLog(log);
+  });
+
+  const waits = async (p: Page) => {
+    await p.inChat(
+      "alpha",
+      updateHistoryItemAtIndex({
+        index: 1,
+        updates: { toolCallStates: [call("generated")] },
+      } as any),
+    );
+  };
+  const cases: [string, string, (p: Page) => Promise<void>][] = [
+    ["worked", "working", (p) => p.inChat("alpha", setActive())],
+    ["waited for approval", "waiting for your approval", waits],
+    [
+      "was paused",
+      "paused",
+      async (p) => {
+        await p.inChat("alpha", setActive());
+        await p.inChat("alpha", reachPause({ at: 5, resumeAs: "request" }));
+        const { setInactive } =
+          await import("../../../redux/slices/sessionSlice");
+        await p.inChat("alpha", setInactive());
+      },
+    ],
+    [
+      "was queued",
+      "waiting its turn to ask the model",
+      async (p) => {
+        const { waitForSlot } = await import("../../../redux/sessions/slots");
+        await p.inChat("alpha", setActive());
+        await p.inChat("alpha", waitForSlot({ since: 1 }));
+      },
+    ],
+  ];
+  it.each(cases)("a chat that %s is named", async (_what, words, act) => {
+    const first = await page();
+    await show(first, "alpha", "beta");
+    await save(first, "alpha");
+    await act(first);
+    const p = await kill(first);
+    expect(await box()).toHaveTextContent(`“alpha” was ${words}`);
+    await settled();
+    expect(p.streams).not.toHaveBeenCalled();
+    expect(entry("alpha").status).toBe(
+      words === "waiting for your approval" ? "needs-you" : "stopped",
+    );
+    // Once dealt with it does not come back, from anywhere
+    fireEvent.click(button("Dismiss"));
+    await waitFor(() => expect(marked()).toEqual([]));
+    await kill(p);
+    await settled();
+    noBox();
+  });
+
+  it("a chat in its first reply has its status and is named by what was asked", async () => {
+    const first = await page();
+    // It works, and goes off screen, before its first save reaches core
+    const answer = first.ide.responseHandlers as Record<string, unknown>;
+    const { "history/save": saveIt } = answer;
+    answer["history/save"] = async () => {
+      throw new Error("not yet");
+    };
+    const id = await firstReply(first);
+    await first.dispatch(switchSession({ load: session("beta") }));
+    expect(entry(id)).toBeUndefined();
+    answer["history/save"] = saveIt;
+    await first.inChat(
+      id,
+      saveCurrentSession({ openNewSession: false, generateTitle: false }),
+    );
+    expect(entry(id)).toMatchObject({
+      status: "working",
+      background: { doing: "working", title: "write the tests" },
+    });
+    await kill(first);
+    expect(await box()).toHaveTextContent("“write the tests” was working");
+  });
+
+  it("with the setting on Stop: no mark is written, and nothing is said of the chat that was on screen", async () => {
+    const first = await page(undefined);
+    const id = await firstReply(first);
+    await first.inChat(
+      id,
+      saveCurrentSession({ openNewSession: false, generateTitle: false }),
+    );
+    expect(entry(id).status).toBe("working");
+    expect(entry(id)).not.toHaveProperty("background");
+    expect(
+      first.requests.mock.calls.filter(
+        ([type, data]) =>
+          type === "history/setRunFields" && (data as any).fields.background,
+      ),
+    ).toEqual([]);
+    await kill(first, undefined);
+    await settled();
+    noBox();
+  });
+});
+
+it("a chat that was named, and then works on screen in another window, is not a background chat after a crash there", async () => {
+  await alphaWorked();
+  await box();
+  expect(marked()).toEqual(["alpha"]);
+  // That window: no list of its own, and the default setting
+  dirs = ["file:///Users/user/other"];
+  const other = await page(undefined);
+  await other.dispatch(newSession(session("alpha")));
+  await other.dispatch(setActive());
+  await waitFor(() => expect(entry("alpha").status).toBe("working"));
+  expect(marked()).toEqual([]);
+});
+
 describe("with the setting on Stop", () => {
   it("nothing is written and nothing is shown", async () => {
-    const writes = vi.spyOn(Storage.prototype, "setItem");
     const p = await page(undefined);
     await p.dispatch(newSession(session("alpha")));
     await p.dispatch(setActive());
@@ -751,11 +910,10 @@ describe("with the setting on Stop", () => {
     await settled();
     noBox();
     expect(
-      writes.mock.calls.filter(([key]) => key.startsWith(RECORD_KEY_PREFIX)),
+      p.requests.mock.calls.filter(
+        ([type, data]) =>
+          type === "history/setRunFields" && (data as any).fields.background,
+      ),
     ).toEqual([]);
-    expect(
-      p.requests.mock.calls.filter(([type]) => type === "history/lookup"),
-    ).toEqual([]);
-    writes.mockRestore();
   });
 });

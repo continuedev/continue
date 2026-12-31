@@ -1,5 +1,5 @@
 import type { Session } from "core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import {
   enqueueMessage,
@@ -12,13 +12,11 @@ import {
 import { noteTabClosed } from "../slices/tabsSlice";
 import { setupStore } from "../store";
 import {
-  RECORD_KEY_PREFIX,
-  RECORD_MAX_AGE_MS,
+  chatOf,
   doingOf,
-  parseRecord,
-  readRecords,
+  markOf,
   startBackgroundRecorder,
-  writeRecord,
+  type MarkSink,
   type StoppedChat,
 } from "./backgroundRecord";
 import { reachPause } from "./runControl";
@@ -57,74 +55,90 @@ function setup() {
   return { store, inA, a: () => selectRuntime(store.getState(), "A")! };
 }
 
-const stored = (key: string) => parseRecord(localStorage.getItem(key))?.chats;
+/** What was asked of core, in order */
+let asked: unknown[][];
+const sink: MarkSink = {
+  set: (...args) => void asked.push(["set", ...args]),
+  remove: (...args) => void asked.push(["remove", ...args]),
+};
+const set = (c: StoppedChat, workspace = "") => [
+  "set",
+  c.id,
+  markOf(c, workspace),
+];
 
 beforeEach(() => {
-  localStorage.clear();
+  asked = [];
   window.workspacePaths = undefined as never;
 });
 
-describe("the record of the chats off screen", () => {
-  it("is written on a change of what a chat does, not on every chunk, and goes when nothing is left", () => {
+describe("the marks of the chats off screen", () => {
+  it("are written on a change of what a chat does, not on every chunk, and go when nothing is left", () => {
     const { store, inA } = setup();
     let now = 100;
-    const write = vi.spyOn(Storage.prototype, "setItem");
-    const recorder = startBackgroundRecorder(store, { now: () => now });
+    startBackgroundRecorder(store, sink, () => now);
     // A is done: nothing to remember
-    expect(write).not.toHaveBeenCalled();
+    expect(asked).toEqual([]);
 
     inA(setActive());
-    expect(stored(recorder.key)).toEqual([chat("A", 100)]);
     now = 200;
     for (let i = 0; i < 20; i++) {
       inA(streamUpdate([{ role: "assistant", content: "word " }]));
     }
-    expect(write).toHaveBeenCalledTimes(1);
+    expect(asked.splice(0)).toEqual([set(chat("A", 100))]);
 
     inA(updateSessionTitle("Fix login"));
     store.dispatch(noteTabClosed("A"));
-    expect(stored(recorder.key)).toEqual([
-      { ...chat("A", 100), title: "Fix login", noTab: true },
+    const named = { ...chat("A", 100), title: "Fix login" };
+    expect(asked.splice(0)).toEqual([
+      set(named),
+      set({ ...named, noTab: true }),
     ]);
     inA(setInactive());
-    expect(localStorage.getItem(recorder.key)).toBeNull();
-    write.mockRestore();
+    expect(asked).toEqual([["remove", "A", 100]]);
   });
 
-  it("holds nothing of the runtime", () => {
+  it("go when the chat is shown, and carry the workspace once it is known", () => {
     const { store, inA } = setup();
-    const recorder = startBackgroundRecorder(store);
+    const recorder = startBackgroundRecorder(store, sink, () => 5);
     inA(setActive());
-    expect(
-      Object.keys(JSON.parse(localStorage.getItem(recorder.key)!)).sort(),
-    ).toEqual(["chats", "v", "workspace"]);
-    expect(Object.keys(stored(recorder.key)![0]).sort()).toEqual([
-      "doing",
-      "id",
-      "since",
-      "title",
+    recorder.setWorkspace("/ws");
+    recorder.setWorkspace("/ws");
+    store.dispatch(switchSession({ to: "A" }));
+    expect(asked).toEqual([
+      set(chat("A", 5)),
+      set(chat("A", 5), "/ws"),
+      ["remove", "A", 5],
     ]);
   });
 
-  it("keeps the chats an earlier page left until they are dealt with", () => {
-    const { store } = setup();
-    const recorder = startBackgroundRecorder(store);
-    store.dispatch(setStoppedChats([chat("old")]));
-    expect(stored(recorder.key)).toEqual([chat("old")]);
-    store.dispatch(dropStoppedChats(["old"]));
-    expect(localStorage.getItem(recorder.key)).toBeNull();
+  it("hold nothing of the runtime", () => {
+    const { store, inA } = setup();
+    startBackgroundRecorder(store, sink);
+    inA(setActive());
+    expect(Object.keys(asked[0][2] as object).sort()).toEqual([
+      "doing",
+      "since",
+      "title",
+      "workspace",
+    ]);
   });
 
-  it("of one window is not touched by another", () => {
-    const one = setup();
-    const two = setup();
-    const first = startBackgroundRecorder(one.store);
-    const second = startBackgroundRecorder(two.store);
-    one.inA(setActive());
-    two.inA(setActive());
-    two.inA(setInactive());
-    expect(stored(first.key)).toHaveLength(1);
-    expect(localStorage.getItem(second.key)).toBeNull();
+  it("stay on the chats an earlier page left until they are dealt with", () => {
+    const { store } = setup();
+    startBackgroundRecorder(store, sink);
+    store.dispatch(setStoppedChats([chat("old", 7)]));
+    expect(asked).toEqual([]);
+    store.dispatch(dropStoppedChats(["old"]));
+    expect(asked).toEqual([["remove", "old", 7]]);
+  });
+
+  it("stay when the page ends", () => {
+    const { store, inA } = setup();
+    const recorder = startBackgroundRecorder(store, sink);
+    inA(setActive());
+    recorder.dispose();
+    expect(asked).toHaveLength(1);
   });
 });
 
@@ -152,46 +166,14 @@ describe("what a chat was doing", () => {
   });
 });
 
-describe("what an earlier page left", () => {
-  const DAY = 24 * 60 * 60 * 1000;
-  const now = 100 * DAY;
-
-  it("damaged, foreign and old values read as empty, and go", () => {
-    const bad: Record<string, string> = {
-      a: "{not json",
-      b: "null",
-      c: '"text"',
-      d: JSON.stringify({ v: 9, workspace: "", chats: [chat("x", now)] }),
-      e: JSON.stringify({ v: 1, workspace: "", chats: "x" }),
-      f: JSON.stringify({
-        v: 1,
-        workspace: "",
-        chats: [null, { id: "x" }, { ...chat("x", now), doing: "flying" }],
-      }),
-      g: JSON.stringify({
-        v: 1,
-        workspace: "elsewhere",
-        chats: [chat("x", now - RECORD_MAX_AGE_MS)],
-      }),
-    };
-    for (const [k, v] of Object.entries(bad)) {
-      localStorage.setItem(RECORD_KEY_PREFIX + k, v);
-    }
-    localStorage.setItem("something.else", "stays");
-    expect(readRecords("", "own", now)).toEqual([]);
-    expect(Object.keys(localStorage)).toEqual(["something.else"]);
-  });
-
-  it("only this workspace's, only what is not too old, and never this page's own", () => {
-    const put = (key: string, workspace: string, chats: StoppedChat[]) =>
-      writeRecord(RECORD_KEY_PREFIX + key, { v: 1, workspace, chats });
-    put("mine", "/ws", [chat("old", now - 20 * DAY), chat("new", now - DAY)]);
-    put("other", "/other", [chat("theirs", now)]);
-    put("own", "/ws", [chat("own", now)]);
-    const found = readRecords("/ws", `${RECORD_KEY_PREFIX}own`, now);
-    expect(found.map((f) => f.record.chats.map((c) => c.id))).toEqual([
-      ["new"],
-    ]);
-    expect(localStorage).toHaveLength(3);
-  });
+it("a mark reads back as the chat it was made of", () => {
+  const all: StoppedChat = {
+    ...chat("A", 5),
+    checkedAt: 6,
+    noTab: true,
+    heldMessages: true,
+  };
+  const background = markOf(all, "/ws");
+  expect(chatOf({ sessionId: "A", background }, 7)).toEqual(all);
+  expect(chatOf({ sessionId: "A" }, 7)).toBeUndefined();
 });
