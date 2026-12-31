@@ -486,6 +486,7 @@ export async function streamChatResponse(
     // Get system message once per iteration (can change based on tool permissions mode)
     const systemMessage = await services.systemMessage.getSystemMessage(
       services.toolPermissions.getState().currentMode,
+      chatHistory,
     );
 
     // Recompute tools on each iteration to handle mode changes during streaming

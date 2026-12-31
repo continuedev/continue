@@ -633,6 +633,7 @@ extensions/cli/src/services/ServiceContainer.ts
 extensions/cli/src/services/StorageSyncService.test.ts
 extensions/cli/src/services/StorageSyncService.ts
 extensions/cli/src/services/SystemMessageService.test.ts
+extensions/cli/src/services/SystemMessageService.ts
 extensions/cli/src/services/ToolPermissionService.agentfile.test.ts
 extensions/cli/src/services/ToolPermissionService.modes.test.ts
 extensions/cli/src/services/ToolPermissionService.real.test.ts

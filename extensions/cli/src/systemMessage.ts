@@ -3,6 +3,9 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { parseMarkdownRule, RuleObject } from "@continuedev/config-yaml";
+import type { ChatHistoryItem, RuleWithSource } from "core/index.js";
+import { shouldApplyRule } from "core/llm/rules/getSystemMessageWithRules.js";
+import { extractPathsFromCodeBlocks } from "core/llm/util/extractPathsFromCodeBlocks.js";
 
 import { env } from "./env.js";
 import { processRule } from "./hubLoader.js";
@@ -40,6 +43,127 @@ async function getConfigYamlRules(): Promise<string[]> {
   }
 
   return [];
+}
+
+async function getAllConfigRuleObjects(): Promise<RuleObject[]> {
+  const configState = await serviceContainer.get<ConfigServiceState>(
+    SERVICE_NAMES.CONFIG,
+  );
+  if (!configState.config?.rules) {
+    return [];
+  }
+  return configState.config.rules.filter(
+    (rule): rule is RuleObject =>
+      typeof rule === "object" &&
+      rule !== null &&
+      typeof rule.rule === "string",
+  );
+}
+
+function getMessageText(content: unknown): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    return content
+      .filter(
+        (part): part is { type: "text"; text: string } =>
+          typeof part === "object" &&
+          part !== null &&
+          (part as { type?: unknown }).type === "text" &&
+          typeof (part as { text?: unknown }).text === "string",
+      )
+      .map((part) => part.text)
+      .join("\n");
+  }
+  return "";
+}
+
+/**
+ * 最新のユーザー発言に現れたファイルパス（コードブロック）と
+ * 履歴の contextItems から、core の `shouldApplyRule` で判定して
+ * 自動適用すべき globs / regex 付きルールの本文を返す。
+ *
+ * core と同じく `alwaysApply: false` かつ globs・regex の無いルールは
+ * 自動適用されず（`RequestRule` ツール専用）、`invokable` ルールは
+ * スラッシュコマンド側の責務のため対象外とする。
+ */
+async function getApplicableRuleTexts(
+  chatHistory: readonly ChatHistoryItem[],
+  alreadyIncluded: Set<string>,
+): Promise<string[]> {
+  const lastUserItem = [...chatHistory]
+    .reverse()
+    .find((item) => item.message.role === "user");
+  if (!lastUserItem) {
+    return [];
+  }
+
+  const filePaths = extractPathsFromCodeBlocks(
+    getMessageText(lastUserItem.message.content),
+  );
+  const fileContents: Record<string, string> = {};
+  for (const item of chatHistory) {
+    for (const contextItem of item.contextItems ?? []) {
+      if (contextItem.uri?.type === "file" && contextItem.uri.value) {
+        if (!filePaths.includes(contextItem.uri.value)) {
+          filePaths.push(contextItem.uri.value);
+        }
+        fileContents[contextItem.uri.value] = contextItem.content;
+      }
+    }
+  }
+  if (filePaths.length === 0) {
+    return [];
+  }
+
+  // regex 判定用に、contextItems に無いパスはディスクから読む。
+  for (const filePath of filePaths) {
+    if (fileContents[filePath] !== undefined) {
+      continue;
+    }
+    try {
+      const resolved = path.isAbsolute(filePath)
+        ? filePath
+        : path.join(process.cwd(), filePath);
+      if (fs.statSync(resolved).isFile()) {
+        fileContents[filePath] = fs.readFileSync(resolved, "utf-8");
+      }
+    } catch {
+      // 読めないパスは regex 判定から除外する（globs 判定は続行）
+    }
+  }
+
+  const ruleObjects = [
+    ...(await getAllConfigRuleObjects()),
+    ...loadMarkdownRulesWithMetadata(),
+  ];
+  const seen = new Set<string>();
+  const texts: string[] = [];
+  for (const ruleObject of ruleObjects) {
+    if (ruleObject.invokable || (!ruleObject.globs && !ruleObject.regex)) {
+      continue;
+    }
+    if (seen.has(ruleObject.rule) || alreadyIncluded.has(ruleObject.rule)) {
+      continue;
+    }
+    seen.add(ruleObject.rule);
+    const rule: RuleWithSource = {
+      name: ruleObject.name,
+      rule: ruleObject.rule,
+      description: ruleObject.description,
+      globs: ruleObject.globs,
+      regex: ruleObject.regex,
+      alwaysApply: ruleObject.alwaysApply,
+      invokable: ruleObject.invokable,
+      sourceFile: ruleObject.sourceFile,
+      source: "rules-block",
+    };
+    if (shouldApplyRule(rule, filePaths, {}, fileContents)) {
+      texts.push(ruleObject.rule);
+    }
+  }
+  return texts;
 }
 
 function getRuleNameFromPath(filePath: string): string {
@@ -119,6 +243,7 @@ export function loadMarkdownRulesWithMetadata(): RuleObject[] {
  * @param format - Output format for headless mode
  * @param headless - Whether running in headless mode
  * @param mode - Current permission mode
+ * @param chatHistory - 履歴があれば、最新ユーザー発言のファイルパスに一致する globs / regex 付きルールを自動適用する
  * @returns The comprehensive system message with base message and rules section
  */
 export async function constructSystemMessage(
@@ -126,6 +251,7 @@ export async function constructSystemMessage(
   additionalRules?: string[],
   format?: "json",
   headless?: boolean,
+  chatHistory?: readonly ChatHistoryItem[],
 ): Promise<string> {
   const agentFiles = ["AGENTS.md", "AGENT.md", "CLAUDE.md", "CODEX.md"];
 
@@ -172,6 +298,17 @@ export async function constructSystemMessage(
     if (!existingRulesSet.has(rule.rule)) {
       processedRules.push(rule.rule);
       existingRulesSet.add(rule.rule);
+    }
+  }
+
+  // 最新ユーザー発言のファイルパスに一致する globs / regex 付きルールを自動適用する
+  if (chatHistory && chatHistory.length > 0) {
+    for (const text of await getApplicableRuleTexts(
+      chatHistory,
+      existingRulesSet,
+    )) {
+      processedRules.push(text);
+      existingRulesSet.add(text);
     }
   }
 

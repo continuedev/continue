@@ -1,5 +1,8 @@
 // Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
-import { describe, expect, it, vi } from "vitest";
+import type { ChatHistoryItem } from "core/index.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { serviceContainer } from "./services/ServiceContainer.js";
 
 // Use the actual implementation instead of the mocked one
 vi.unmock("./systemMessage.js");
@@ -224,5 +227,154 @@ Rule 3: Third rule`;
     expect(result).toContain("assistantはJSONモードである");
     expect(result).toContain(PLAN_MODE_STRING);
     expect(result).toContain(PLAN_MODE_TEXT);
+  });
+});
+
+describe("constructSystemMessage globs / regex rule auto-application", () => {
+  const mockConfigRules = (rules: unknown[]) => {
+    vi.mocked(serviceContainer.get).mockResolvedValue({
+      config: { rules },
+    });
+  };
+
+  beforeEach(() => {
+    mockConfigRules([]);
+  });
+
+  const userHistory = (content: string): ChatHistoryItem[] => [
+    { message: { role: "user", content }, contextItems: [] },
+  ];
+
+  it("applies a globs rule when the latest user message references a matching file", async () => {
+    mockConfigRules([
+      {
+        name: "TS Rule",
+        rule: "TS-RULE-TEXT",
+        globs: "**/*.ts",
+        alwaysApply: false,
+      },
+    ]);
+
+    const result = await constructSystemMessage(
+      "normal",
+      undefined,
+      undefined,
+      undefined,
+      userHistory("直して\n```ts src/foo.ts\nconst x = 1;\n```"),
+    );
+
+    expect(result).toContain("TS-RULE-TEXT");
+  });
+
+  it("does not apply a globs rule when no referenced file matches", async () => {
+    mockConfigRules([
+      {
+        name: "TS Rule",
+        rule: "TS-RULE-TEXT",
+        globs: "**/*.ts",
+        alwaysApply: false,
+      },
+    ]);
+
+    const result = await constructSystemMessage(
+      "normal",
+      undefined,
+      undefined,
+      undefined,
+      userHistory("```md docs/readme.md\n# Title\n```"),
+    );
+
+    expect(result).not.toContain("TS-RULE-TEXT");
+  });
+
+  it("applies a regex rule when a context item content matches", async () => {
+    mockConfigRules([
+      {
+        name: "Hook Rule",
+        rule: "HOOK-RULE-TEXT",
+        regex: ["useEffect"],
+        alwaysApply: false,
+      },
+    ]);
+
+    const result = await constructSystemMessage(
+      "normal",
+      undefined,
+      undefined,
+      undefined,
+      [
+        {
+          message: { role: "user", content: "check this component" },
+          contextItems: [
+            {
+              id: { providerTitle: "test", itemId: "1" },
+              name: "comp.tsx",
+              description: "",
+              content: "useEffect(() => {}, []);",
+              uri: { type: "file", value: "src/comp.tsx" },
+            },
+          ],
+        },
+      ],
+    );
+
+    expect(result).toContain("HOOK-RULE-TEXT");
+  });
+
+  it("does not auto-apply an alwaysApply:false rule without globs or regex", async () => {
+    mockConfigRules([
+      {
+        name: "Manual Rule",
+        rule: "MANUAL-RULE-TEXT",
+        alwaysApply: false,
+      },
+    ]);
+
+    const result = await constructSystemMessage(
+      "normal",
+      undefined,
+      undefined,
+      undefined,
+      userHistory("```ts src/foo.ts\nconst x = 1;\n```"),
+    );
+
+    expect(result).not.toContain("MANUAL-RULE-TEXT");
+  });
+
+  it("does not auto-apply invokable rules", async () => {
+    mockConfigRules([
+      {
+        name: "Slash Rule",
+        rule: "SLASH-RULE-TEXT",
+        globs: "**/*.ts",
+        alwaysApply: false,
+        invokable: true,
+      },
+    ]);
+
+    const result = await constructSystemMessage(
+      "normal",
+      undefined,
+      undefined,
+      undefined,
+      userHistory("```ts src/foo.ts\nconst x = 1;\n```"),
+    );
+
+    expect(result).not.toContain("SLASH-RULE-TEXT");
+  });
+
+  it("does not apply globs rules when no chat history is given", async () => {
+    mockConfigRules([
+      {
+        name: "TS Rule",
+        rule: "TS-RULE-TEXT",
+        globs: "**/*.ts",
+        alwaysApply: false,
+      },
+    ]);
+
+    const result = await constructSystemMessage("normal");
+
+    expect(result).not.toContain("TS-RULE-TEXT");
   });
 });

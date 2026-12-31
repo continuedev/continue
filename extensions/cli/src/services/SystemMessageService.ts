@@ -1,3 +1,6 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
+import type { ChatHistoryItem } from "core/index.js";
+
 import { PermissionMode } from "../permissions/types.js";
 import { constructSystemMessage } from "../systemMessage.js";
 import { logger } from "../util/logger.js";
@@ -46,7 +49,10 @@ export class SystemMessageService extends BaseService<SystemMessageServiceState>
   /**
    * Get a fresh system message with current mode and configuration
    */
-  public async getSystemMessage(currentMode: PermissionMode): Promise<string> {
+  public async getSystemMessage(
+    currentMode: PermissionMode,
+    chatHistory?: readonly ChatHistoryItem[],
+  ): Promise<string> {
     const { additionalRules, format, headless } = this.currentState;
 
     const systemMessage = await constructSystemMessage(
@@ -54,6 +60,7 @@ export class SystemMessageService extends BaseService<SystemMessageServiceState>
       additionalRules,
       format,
       headless,
+      chatHistory,
     );
 
     logger.debug("Generated fresh system message", {
