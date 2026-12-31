@@ -58,15 +58,14 @@ runs:
       shell: bash
       run: |
         node ./scripts/build-packages.js
+        cd core
+        npm ci
+        cd ../extensions/vscode
+        if [ "${{ steps.vscode-node-modules-cache.outputs.cache-hit }}" != "true" ]; then
+          npm ci
+        fi
         if [ "${{ steps.storage-cache.outputs.cache-hit }}" != "true" ]; then
-          cd core
-          npm ci
-          cd ../extensions/vscode
-          npm ci
           npm run e2e:ci:download
-        else
-          cd core
-          npm ci
         fi
       env:
         GITHUB_TOKEN: ${{ inputs.github_token }}

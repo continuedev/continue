@@ -1,5 +1,5 @@
 import { renderInMode, testBothModes } from "./TUIChat.dualModeHelper.js";
-import { waitForCondition } from "./TUIChat.testHelper.js";
+import { waitForCondition, waitForNextRender } from "./TUIChat.testHelper.js";
 
 describe("TUIChat - Slash Commands Tests", () => {
   testBothModes("shows slash when user types /", async (mode) => {
@@ -121,7 +121,8 @@ describe("TUIChat - Slash Commands Tests", () => {
     async (mode) => {
       const { lastFrame, stdin } = renderInMode(mode);
 
-      // Type a complete command name first
+      // Let Ink attach the input handler before sending the first command.
+      await waitForNextRender();
       stdin.write("/title");
 
       let frameAfterCommand = lastFrame();

@@ -44,7 +44,6 @@ runs:
     - name: Setup FFmpeg
       uses: AnimMouse/setup-ffmpeg@v1
       with:
-        version: 7.1
         token: ${{ inputs.github-token }}
 
     - name: Setup Gradle
@@ -106,6 +105,14 @@ runs:
       run: |
         cd binary
         npm run build
+
+    - name: Verify the packaged core starts before launching IntelliJ
+      shell: bash
+      # Match ContinueBinaryProcess so native modules resolve relative to the executable.
+      working-directory: binary/bin/linux-x64
+      run: ./continue-binary --help
+      env:
+        CONTINUE_GLOBAL_DIR: ${{ runner.temp }}/continue-smoke
 
     - name: Run tests
       shell: bash

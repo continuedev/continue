@@ -42,12 +42,13 @@ export class CohereApi implements BaseLlmApi {
   }
 
   private _convertBody(oaiBody: ChatCompletionCreateParams) {
+    const history = oaiBody.messages.slice(0, -1);
     return {
-      message: oaiBody.messages.pop()?.content,
+      message: oaiBody.messages.at(-1)?.content,
       chat_history: this._convertMessages(
-        oaiBody.messages.filter((msg) => msg.role !== "system"),
+        history.filter((msg) => msg.role !== "system"),
       ),
-      preamble: oaiBody.messages.find((msg) => msg.role === "system")?.content,
+      preamble: history.find((msg) => msg.role === "system")?.content,
       model: oaiBody.model,
       stream: oaiBody.stream,
       temperature: oaiBody.temperature,
