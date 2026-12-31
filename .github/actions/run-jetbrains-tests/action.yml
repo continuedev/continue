@@ -106,6 +106,12 @@ runs:
         cd binary
         npm run build
 
+    - name: Verify the packaged core starts before launching IntelliJ
+      shell: bash
+      run: ./binary/bin/linux-x64/continue-binary --help
+      env:
+        CONTINUE_GLOBAL_DIR: ${{ runner.temp }}/continue-smoke
+
     - name: Run tests
       shell: bash
       run: |
