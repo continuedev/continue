@@ -11,3 +11,4 @@
 - The status of a new chat is no longer lost when it is set before the chat is first saved. A chat in its first reply was listed without one until its next change.
 - A window no longer counts as having a chat open because it only read it, for example when a window of another folder starts. Deleting such a chat no longer says that it is open in another window.
 - A tool call that waited for approval with a decision timer no longer runs, or is refused, as soon as its chat is opened after the timer ran out with the window closed. The timer starts again when the call is shown.
+- **Open** on a chat that waits for your approval puts the keyboard on the approval also when the chat takes a moment to appear.

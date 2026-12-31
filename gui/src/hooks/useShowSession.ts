@@ -12,8 +12,37 @@ import { ROUTES } from "../util/navigation";
 export const PROMPT_SELECTOR =
   '[data-testid="editor-input-main"] [contenteditable="true"]';
 
-/** The chat has rendered by then */
+/** How often to look whether the chat has rendered */
 const FOCUS_DELAY_MS = 50;
+/** A slow computer can need this long; after it the input gets the keyboard */
+export const FOCUS_WAIT_MS = 1000;
+
+/**
+ * Puts the keyboard on `focus` once it is on the page, or on the input when it
+ * is not asked for or does not come. Does nothing once `shown` is false or the
+ * person has put the keyboard somewhere else.
+ */
+export function focusInChat(focus: string | undefined, shown: () => boolean) {
+  const start = Date.now();
+  const before = document.activeElement;
+  const look = () => {
+    const now = document.activeElement;
+    // A chat that opens can take the keyboard to its empty input by itself
+    const byItself =
+      !now ||
+      now === document.body ||
+      (now.matches(PROMPT_SELECTOR) && !now.textContent?.trim());
+    const moved = now !== before && !byItself;
+    if (!shown() || (moved && Date.now() - start > FOCUS_DELAY_MS * 1.5))
+      return;
+    const waiting = focus && document.querySelector<HTMLElement>(focus);
+    if (waiting) focusWaiting(waiting);
+    else if (focus && Date.now() - start < FOCUS_WAIT_MS)
+      setTimeout(look, FOCUS_DELAY_MS);
+    else document.querySelector<HTMLElement>(PROMPT_SELECTOR)?.focus();
+  };
+  setTimeout(look, FOCUS_DELAY_MS);
+}
 
 /**
  * Brings a session to the screen from anywhere: the chat page, with that
@@ -41,11 +70,7 @@ export function useShowSession() {
         if (!shown()) return false;
       }
       void navigate(ROUTES.HOME);
-      setTimeout(() => {
-        const waiting = focus && document.querySelector<HTMLElement>(focus);
-        if (waiting) focusWaiting(waiting);
-        else document.querySelector<HTMLElement>(PROMPT_SELECTOR)?.focus();
-      }, FOCUS_DELAY_MS);
+      focusInChat(focus, shown);
       return true;
     },
     [dispatch, store, navigate],
