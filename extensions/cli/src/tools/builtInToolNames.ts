@@ -24,6 +24,7 @@ export const BUILT_IN_TOOL_NAMES = [
   "Checklist",
   "RequestRule",
   "Write",
+  "GetDate",
   // core 実装を再利用するツール（名前は CLI 側の PascalCase に揃える）
   "ReadRange",
   "CountLines",
