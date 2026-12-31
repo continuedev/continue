@@ -9,8 +9,8 @@ on:
 jobs:
   build-and-upload-vsix:
     runs-on: ${{ matrix.runner }}
-    # Windows can spend several minutes saving caches after uploading the VSIX.
-    timeout-minutes: ${{ matrix.platform == 'win32' && 15 || 10 }}
+    # Allow time for post-job cache saves after uploading the VSIX.
+    timeout-minutes: 15
     strategy:
       matrix:
         include:
