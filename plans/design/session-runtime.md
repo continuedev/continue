@@ -41,18 +41,22 @@ Updated 2026-12-30. Pull requests 0 to 9, 11 and most of 12 are on main (release
 - **The background compaction summary** runs under the scope of the session it is made for. Leaving that session aborts it and clears `preparedCompaction`, so the next idle there makes it again.
 
 - **Reload recovery (10)** is `redux/sessions/backgroundRecord.ts` (what is remembered), `redux/sessions/restore.ts` (what is made of it), `hooks/useStoppedChats.ts` and `components/sessions/StoppedChatsNotice.tsx`:
-  - **There is no `runtimes.index` in the persisted store, and no new store version.** `persist:root` is one value for every window, and each window writes the whole of it from its own memory, so one window would write over what another remembers. Each page has its own key instead, `continuous.backgroundChats.v1:<page>`, as the drafts do. It is written when a fact in it changes and removed when it is empty, so with `stop` nothing is written.
-  - **The record is a hint and core is the answer.** The new request `history/lookup` gives the list entries of the chats named and whether another process has each one open. One that is not listed, is archived, or has a newer status that says it ended is dropped.
+  - **What is remembered is a mark in core's session list, and nothing in the webview.** There is no `runtimes.index` in the persisted store. The entry of a chat in `sessions.json` has `background` (`SessionBackground`: workspace, title, what it was doing, since when) while the chat has something under way off screen. The recorder sends it with `history/setRunFields` when a fact in it changes, and core writes the list before it answers. With `stop` nothing is parked, so no mark is written.
+  - **Why not localStorage.** The first build kept a record per page there. In a trial VS Code was killed, once right after the last change and once 40 seconds after it, and both times the record was not on disk: Chromium holds those writes back. Nothing is left there now, so there are no two sources to weigh.
+  - **The mark is in the list entry only,** not in the session's file or log: it is about a window, not the conversation. An older build changes entries in place, so it keeps the field and does not read it. When `sessions.json` is damaged and rebuilt from the files, the marks are lost.
+  - **Who removes a mark:** the window that set it, when the chat has nothing under way any more, is shown or is closed; any window, when the person resumes, opens or dismisses the chat; an archive and the trash; and the first status a chat on screen writes, so that a chat that was opened from History and works on screen is not taken for a background chat after a crash.
+  - **A mark is not believed alone.** The new request `history/lookup` gives the list entries with a mark of this workspace, or the ones named, and whether another process has each one open. One that is archived, or has a newer status that says it ended, is dropped. The window that takes a chat over writes `stopped` and `checkedAt` in the mark in one write, so that its own `stopped` is not read as an end.
   - **A chat that another process has open** at the start is not shown. It is asked about again after 2, 5, 15 and 60 seconds and with each new session list, because the extension host of the page that ended can still be going away. Resume opens the lease first and asks then, so two windows that resume one chat at once cannot both go on.
   - **A call that waited for approval was not cancelled.** It is saved as waiting, and a load leaves it so. Resume therefore brings it back to be approved, and asks the model for nothing. When the page ended before that save, the call is loaded as cancelled and Resume asks the model, which is told so.
   - **The countdown of such a call is dropped when the session is read** (`getSession`). It had run out while the window was closed, and one that lets the call run would have run it as soon as the chat was opened.
   - A loop, a plan, a held message and queued messages without a turn offer Open alone.
   - **Open elsewhere means held open, not read.** `history/load` no longer marks a session as open: a starting window reads the session id every window shares before it knows the folder, and that alone made the chat look open for two hours. `history/lookup` and the correction of a leftover status also ignore what a process merely read when it has an open set of its own.
-  - **An entry the person dealt with stays dealt with in every window.** Two windows on one workspace can both remember it, so resuming, opening or dismissing it leaves `continuous.backgroundChatDealt.v1:<id>` with the entry's `since`, for as long as a record could name it. Newer work in the same chat has a later `since` and is named again.
-  - **An entry is not removed from another page's record because core does not list the chat:** it can be a first turn that is not saved yet, in a window that runs it.
+  - **A chat the person dealt with stays dealt with in every window,** because there is one mark. Another window drops the chat with its next session list. A removal says how new the mark is that it knows (`backgroundUpTo`), so dismissing an old list does not take the mark of newer work in the same chat.
+  - **A chat that is not saved yet** has no list entry. Core keeps its status and its mark in memory and writes them with its first save.
+  - **A killed process does not count as having a chat open.** Its lease file stays, and core asks the system whether the process id is alive. Another program can have that id by then, so for this question a lease from before the last boot, or one with an open set and no heartbeat for 30 minutes, counts as gone. A cleanup, a delete and the trash do not go by that. A computer that slept can make a live window's lease look as old until its next heartbeat, at most 10 minutes later.
   - **With the session log off** a turn is not saved while it runs. Resume finds no turn that was cut off in the file, says so, and leaves Open. Saving the chat once when it is parked was not done: Resume would go on from that old point and could run tools again that ran after it.
-  - A reload, a crash and a closed window are not told apart: each is a page that left a record.
-  - An entry is dropped 14 days after the chat last changed what it was doing.
+  - A reload, a crash, a kill and a closed window are not told apart: each is a page that left marks. A kill loses at most the change under way.
+  - A mark is no longer offered 14 days after the chat last changed what it was doing.
 
 **Not built**
 
@@ -475,7 +479,7 @@ The cap is `MAX_RUNNING_SESSIONS = 3`, the constant until O35/O37 give capacity.
 
 ### 4.5 Webview reload
 
-Built, with the differences in section 0.2: the index is a record per page outside the store, and Resume leaves the chat on screen.
+Built, with the differences in section 0.2: the index is a mark in core's session list, and Resume leaves the chat on screen.
 
 A reload ends every runtime, because the webview is the host (D1). What comes back:
 
@@ -524,7 +528,7 @@ A Loop keeps its status while a pause holds it, but takes no step then. Such a s
 
 - **Live:** derived on read. `selectSessionStatus(state, id)` is memoized on the runtime object.
 - **Durable:** core session metadata `status`, added by MS0b. The webview writes it on transitions only, through one subscriber that diffs `deriveStatus` per live runtime and posts the change, debounced at 1 s. The message name belongs to MS0b; a `history/setStatus` request is assumed here **(inferred; not yet in `core/protocol`)**. `runtimes.index` mirrors it for the reload case.
-  - As built, the message is `history/setRunFields`. It writes the `sessions.json` entry, which every list reads, and a meta line in the session's log. With the log off (`ui.sessionLogStorage: false`) only the entry is written, because the `.json` would have to be read and rewritten whole at each change. The next save carries the status into the file, and a load takes the entry's status when it is newer.
+  - As built, the message is `history/setRunFields`. It writes the `sessions.json` entry, which every list reads, and a meta line in the session's log. With the log off (`ui.sessionLogStorage: false`) only the entry is written, because the `.json` would have to be read and rewritten whole at each change. The next save carries the status into the file, and a load takes the entry's status when it is newer. A status that comes before the session's first save is kept in core and written with that save.
 - **Leftover status.** A window that closes in the middle of a turn leaves `working`, `needs-you`, `queued` or `paused` behind. When a window opens such a session and finds that it ended, the writer sends the derived status with `onlyLeftOver`, once when it is found and again when the session closes. Core writes it only over a status that says the session goes on, and not while another process has the session open.
 
 **Where it is shown.**

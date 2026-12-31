@@ -99,7 +99,7 @@ The setting is `ui.sessionsOnSwitch` (`keep`, `pause`, `stop` or `ask`).
 
 ### After a reload
 
-Reloading or closing the window ends the work of every chat in it, and so does a crash. The chat that was on screen opens again. When chats in the background were working, waiting for you, queued or paused, a line above the input says which ones, for example **"Fix login" was working when the window reloaded or closed.** Two or more are a list, each with what it was doing. Nothing goes on until you say so:
+Reloading or closing the window ends the work of every chat in it, and so does a crash or an editor that is ended from the task manager. The chat that was on screen opens again. When chats in the background were working, waiting for you, queued or paused, a line above the input says which ones, for example **"Fix login" was working when the window reloaded or closed.** Two or more are a list, each with what it was doing. Nothing goes on until you say so:
 
 - **Resume** carries that chat on in the background. The chat on screen stays. **Resume all** does it for every chat in the list that can be resumed.
 - **Open** shows the chat and starts nothing.
@@ -117,6 +117,8 @@ Reloading or closing the window ends the work of every chat in it, and so does a
 With **Show Session Tabs** on, these chats have their tabs back too.
 
 A chat that is open in another window or terminal agent is not listed, because one chat runs in one place at a time. If it is opened elsewhere while it is in the list, it stays there, and **Resume** says so and does nothing. A chat that was deleted, archived or finished meanwhile is not listed either, nor one that belongs to another folder. What you do not deal with is listed again after the next reload, for 14 days.
+
+Which chats were at work is kept with the session list in `~/.continuous/sessions/sessions.json`, and written each time a background chat starts, waits, pauses or ends. After a crash only a change in the last moment can be missing.
 
 With **Save chats as an append-only log** off (`ui.sessionLogStorage`), a turn is not saved while it runs. **Resume** then says that the last turn was not saved, and only **Open** is left: the chat holds what came before that turn. A new chat whose first reply had not ended may not be saved at all, and is then not listed.
 
