@@ -98,7 +98,6 @@
     "nock": "^15.0.7",
     "node-fetch": "^3.3.2",
     "node-machine-id": "^1.1.12",
-    "open": "^11.0.4",
     "openai": "^7.82.1",
     "prettier": "^3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",

@@ -40,11 +40,6 @@ global.fetch = vi
     return originalFetch(url, ...args);
   });
 
-// Mock the 'open' package to prevent browser opening during tests
-vi.mock("open", () => ({
-  default: vi.fn().mockResolvedValue(undefined),
-}));
-
 // Mock constructSystemMessage to avoid service container issues in tests
 vi.mock("./src/systemMessage.js", () => ({
   constructSystemMessage: vi

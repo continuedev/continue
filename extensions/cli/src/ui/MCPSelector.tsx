@@ -133,12 +133,6 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
       );
     }
 
-    // Add "Explore MCP Servers" option at the bottom
-    options.push({
-      label: t("🔍 Explore MCP Servers", "🔍 MCPサーバーを検索"),
-      value: "explore-mcp-servers",
-    });
-
     return options;
   };
 
@@ -312,18 +306,6 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
         await mcpService?.shutdownConnections();
         setMessage(t("All servers stopped", "全サーバーを停止しました"));
         break;
-      case "explore-mcp-servers": {
-        // Open the MCP servers hub in the default browser
-        const open = (await import("open")).default;
-        await open("https://continue.dev/hub?type=mcpServers");
-        setMessage(
-          t(
-            "Opened MCP servers hub in browser",
-            "ブラウザでMCPサーバーハブを開きました",
-          ),
-        );
-        break;
-      }
       case "back":
         onCancel();
         return;
