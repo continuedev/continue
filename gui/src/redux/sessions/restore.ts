@@ -253,7 +253,7 @@ export type ResumeOutcome =
   | "loop"
   /** Its file could not be read */
   | "unreadable"
-  /** A Resume for it is under way, or it is alive here already */
+  /** A Resume for it is under way, it is alive here already, or was dismissed */
   | "ignored";
 
 const resuming = new Set<string>();
@@ -325,13 +325,17 @@ export const resumeStoppedChat =
       const waits = findAllCurToolCalls(runtime.history).some(
         (call) => call.status === "generated",
       );
+      // Dismissed while its file was read: a new mark would bring it back
+      const listed = selectStoppedChats(getState()).some((c) => c.id === id);
       // A loop would take its next step by itself once it is alive
       if (runtime.loop && runtime.loop.status !== "stopped") {
+        if (!listed) return "ignored";
         dispatch(relabel(chat, "loop", found.entry.background));
         return "loop";
       }
       // With the session log off a turn is not saved while it runs
       if (!waits && !holdsCutOffTurn(runtime.history)) {
+        if (!listed) return "ignored";
         const mark = found.entry.background;
         const unsaved = dispatch(relabel(chat, "unsaved", mark));
         if (mark) {

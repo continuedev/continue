@@ -299,6 +299,25 @@ describe("Resume for a chat whose file does not hold what the record says", () =
     // And after the next reload it says the same
     expect(listed.alpha.background?.doing).toBe("loop");
   });
+
+  it("dismissed while Resume still reads its file, it does not get its mark back", async () => {
+    listed.alpha = { status: "working", statusAt: 1 };
+    // Its file ends before the turn that was cut off
+    files.alpha = loaded("alpha");
+    leave(left("alpha"));
+    const a = page();
+    await a.adopt();
+    a.ide.responseHandlers["history/load"] = async ({ id }) => {
+      a.store.dispatch(dropStoppedChats([id]));
+      expect(marked()).toEqual([]);
+      return files[id];
+    };
+    await a.store.dispatch(resumeStoppedChat("alpha"));
+    expect(marked()).toEqual([]);
+    const next = page();
+    await next.adopt();
+    expect(next.named()).toEqual([]);
+  });
 });
 
 it("a chat with queued messages beside its turn says so", () => {
