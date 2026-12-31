@@ -14,7 +14,7 @@ describe("focusInChat", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     document.body.innerHTML =
-      '<input id="other"><div data-testid="editor-input-main"><div contenteditable="true" tabindex="0"></div></div>';
+      '<input id="other"><div data-testid="editor-input-main" contenteditable="true" tabindex="0"></div>';
   });
   afterEach(() => vi.useRealTimers());
 
@@ -53,6 +53,30 @@ describe("focusInChat", () => {
   it("goes to the input at once when nothing is waited for", () => {
     focusInChat(undefined, () => true);
     vi.advanceTimersByTime(60);
+    expect(document.activeElement).toBe(input());
+  });
+
+  it("also guards an approval that took the keyboard itself", () => {
+    focusInChat("#accept", () => true);
+    vi.advanceTimersByTime(80);
+    const button = accept();
+    button.focus();
+    vi.advanceTimersByTime(60);
+    input().focus();
+    vi.advanceTimersByTime(60);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("keeps it while the page settles, until the person does something", () => {
+    const button = accept();
+    focusInChat("#accept", () => true);
+    vi.advanceTimersByTime(60);
+    input().focus();
+    vi.advanceTimersByTime(60);
+    expect(document.activeElement).toBe(button);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    input().focus();
+    vi.advanceTimersByTime(FOCUS_WAIT_MS);
     expect(document.activeElement).toBe(input());
   });
 
