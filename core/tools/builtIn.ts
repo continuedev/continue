@@ -38,6 +38,7 @@ export enum BuiltInToolNames {
   AskQuestion = "ask_question",
   WriteChecklist = "write_checklist",
   SpawnSubagent = "spawn_subagent",
+  GetDate = "get_date",
 }
 
 export const BUILT_IN_GROUP_NAME = "Built-In";

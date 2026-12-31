@@ -13,6 +13,7 @@ import { createDirImpl } from "./implementations/createDir";
 import { createNewFileImpl } from "./implementations/createNewFile";
 import { createRuleBlockImpl } from "./implementations/createRuleBlock";
 import { fetchUrlContentImpl } from "./implementations/fetchUrlContent";
+import { getDateImpl } from "./implementations/getDate";
 import { getErrorsImpl } from "./implementations/getErrors";
 import { getTerminalOutputImpl } from "./implementations/getTerminalOutput";
 import { gitBranchImpl } from "./implementations/gitBranch";
@@ -257,6 +258,8 @@ export async function callBuiltInTool(
       return getErrorsImpl(args, extras);
     case BuiltInToolNames.GetTerminalOutput:
       return getTerminalOutputImpl(args, extras);
+    case BuiltInToolNames.GetDate:
+      return getDateImpl(args, extras);
     case BuiltInToolNames.GrepSearch:
       return grepSearchImpl(args, extras);
     case BuiltInToolNames.FileGlobSearch:

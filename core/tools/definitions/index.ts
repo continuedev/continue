@@ -7,6 +7,7 @@ export { createNewFileTool } from "./createNewFile";
 export { createRuleBlock } from "./createRuleBlock";
 export { editFileTool } from "./editFile";
 export { fetchUrlContentTool } from "./fetchUrlContent";
+export { getDateTool } from "./getDate";
 export { getErrorsTool } from "./getErrors";
 export { getTerminalOutputTool } from "./getTerminalOutput";
 export { gitBranchTool } from "./gitBranch";

@@ -47,6 +47,7 @@ export const getBaseToolDefinitions = () => [
   toolDefinitions.gitPullTool,
   toolDefinitions.gitPushTool,
   toolDefinitions.fetchUrlContentTool,
+  toolDefinitions.getDateTool,
   toolDefinitions.createRuleBlock,
 ];
 

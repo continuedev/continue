@@ -1350,6 +1350,7 @@ core/test/testEnv.vitest.ts
 core/tools/definitions/askQuestion.ts
 core/tools/definitions/countLines.ts
 core/tools/definitions/createDir.ts
+core/tools/definitions/getDate.ts
 core/tools/definitions/getErrors.ts
 core/tools/definitions/getTerminalOutput.ts
 core/tools/definitions/gitBranch.ts
@@ -1374,6 +1375,8 @@ core/tools/implementations/countLines.vitest.ts
 core/tools/implementations/createDir.ts
 core/tools/implementations/createDir.vitest.ts
 core/tools/implementations/createRuleBlock.vitest.ts
+core/tools/implementations/getDate.ts
+core/tools/implementations/getDate.vitest.ts
 core/tools/implementations/getErrors.ts
 core/tools/implementations/getErrors.vitest.ts
 core/tools/implementations/getTerminalOutput.ts
@@ -2008,6 +2011,7 @@ extensions/cli/src/tools/coreBackedTools.test.ts
 extensions/cli/src/tools/countLines.ts
 extensions/cli/src/tools/createDir.ts
 extensions/cli/src/tools/fsToolParity.test.ts
+extensions/cli/src/tools/getDate.ts
 extensions/cli/src/tools/gitTools.test.ts
 extensions/cli/src/tools/gitTools.ts
 extensions/cli/src/tools/glob.ts

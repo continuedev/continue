@@ -18,6 +18,7 @@ import { countLinesCliTool } from "./countLines.js";
 import { createDirCliTool } from "./createDir.js";
 import { exitTool } from "./exit.js";
 import { fetchTool } from "./fetch.js";
+import { getDateCliTool } from "./getDate.js";
 import {
   gitReadCliTools,
   gitWriteCliTools,
@@ -84,6 +85,7 @@ const BASE_BUILTIN_TOOLS: Tool[] = [
   readTailCliTool,
   grepFileCliTool,
   readGrepFileCliTool,
+  getDateCliTool,
 ];
 
 // ripgrep を使うツールはまとめて capability ゲートの下に置く

@@ -8,6 +8,7 @@ import { createDirCliTool } from "./createDir.js";
 import { editTool } from "./edit.js";
 import { exitTool } from "./exit.js";
 import { fetchTool } from "./fetch.js";
+import { getDateCliTool } from "./getDate.js";
 import { gitReadCliTools, gitWriteCliTools } from "./gitTools.js";
 import { globCliTool } from "./glob.js";
 import { grepFileCliTool } from "./grepFile.js";
@@ -19,8 +20,8 @@ import { readGrepFileCliTool } from "./readGrepFile.js";
 import { readRangeTool } from "./readRange.js";
 import { readTailCliTool } from "./readTail.js";
 import { removeFileCliTool } from "./removeFile.js";
-import { REQUEST_RULE_TOOL_META } from "./requestRule.js";
 import { reportFailureTool } from "./reportFailure.js";
+import { REQUEST_RULE_TOOL_META } from "./requestRule.js";
 import { runTerminalCommandTool } from "./runTerminalCommand.js";
 import { searchCodeTool } from "./searchCode.js";
 import { SKILLS_TOOL_META } from "./skills.js";
@@ -56,6 +57,7 @@ export const ALL_BUILT_IN_TOOLS = [
   grepFileCliTool,
   readGrepFileCliTool,
   globCliTool,
+  getDateCliTool,
   ...gitReadCliTools,
   ...gitWriteCliTools,
 ];

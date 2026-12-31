@@ -16,6 +16,7 @@ import {
 import { ALL_BUILT_IN_TOOLS } from "./allBuiltIns.js";
 import { buildCountLinesTool } from "./countLines.js";
 import { buildCreateDirTool } from "./createDir.js";
+import { buildGetDateTool } from "./getDate.js";
 import { buildGlobTool } from "./glob.js";
 import { buildGrepFileTool } from "./grepFile.js";
 import { buildMoveFileTool } from "./moveFile.js";
@@ -107,6 +108,29 @@ describe("core-backed CLI tools", () => {
       await expect(tool.run({ filepath: "missing.txt" })).rejects.toThrow(
         ContinueError,
       );
+    });
+  });
+
+  describe("GetDate", () => {
+    const tool = buildGetDateTool(ide);
+
+    it("returns the current local time in ISO 8601 from the core impl", async () => {
+      const output = await tool.run({});
+      expect(output).toMatch(
+        /\[現在の日時\]\n\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} \(.+\)/,
+      );
+      // 出力されたタイムスタンプは今この瞬間を指している
+      const stamp = output.match(
+        /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}/,
+      )?.[0];
+      expect(Math.abs(Date.parse(stamp ?? "") - Date.now())).toBeLessThan(
+        60_000,
+      );
+    });
+
+    it("advertises the call in preprocess", async () => {
+      const pre = await tool.preprocess?.({});
+      expect(pre?.preview?.[0]?.content).toBe("現在の日時を取得予定");
     });
   });
 
@@ -253,6 +277,7 @@ describe("core-backed CLI tools", () => {
       "ReadTail",
       "GrepFile",
       "ReadGrepFile",
+      "GetDate",
       "Search",
       "CheckBackgroundJob",
       "Glob",
@@ -310,6 +335,7 @@ describe("core-backed CLI tools", () => {
       "CheckBackgroundJob",
       "GitStatus",
       "RequestRule",
+      "GetDate",
     ]) {
       expect(defaultPermissions.get(name)).toBe("allow");
       expect(planPermissions.get(name)).toBe("allow");
@@ -322,6 +348,7 @@ describe("core-backed CLI tools", () => {
     expect(buildReadTailTool(ide).readonly).toBe(true);
     expect(buildGrepFileTool(ide).readonly).toBe(true);
     expect(buildReadGrepFileTool(ide).readonly).toBe(true);
+    expect(buildGetDateTool(ide).readonly).toBe(true);
     expect(buildGlobTool(ide).readonly).toBe(true);
     expect(buildCreateDirTool(ide).readonly).toBe(false);
     expect(buildRemoveFileTool(ide).readonly).toBe(false);

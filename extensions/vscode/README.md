@@ -21,6 +21,7 @@
 
 - git系ツールを追加（status / log / diff / show / branch / checkout / commit / pull / push）。
 - ファイル操作ツールを追加（create_dir / move_file / remove_file / grep_file / count_lines / get_errors / read_file_tail / read_grep_file）。
+- 日時取得ツールを追加（get_date）。会話から現在日時が分からないため、ツールで取得する。
 - 検索系ツールに`dirPath`によるフォルダ指定を追加。
 - `run_terminal_command`をPowerShell 7使用に変更。タイムアウト設定の追加。
 - `run_terminal_command`の承認を簡素化：ツール設定に従う。
