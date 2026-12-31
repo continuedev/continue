@@ -2018,6 +2018,8 @@ extensions/cli/src/tools/readGrepFile.ts
 extensions/cli/src/tools/readRange.ts
 extensions/cli/src/tools/readTail.ts
 extensions/cli/src/tools/removeFile.ts
+extensions/cli/src/tools/requestRule.test.ts
+extensions/cli/src/tools/requestRule.ts
 extensions/cli/src/ui/components/MemoizedMessage.thinking.test.tsx
 extensions/cli/src/ui/sessionSelection.test.ts
 extensions/cli/src/ui/sessionSelection.ts

@@ -26,6 +26,7 @@ export function getDefaultToolPolicies(
     { tool: "AskQuestion", permission: "allow" },
     { tool: "Checklist", permission: "allow" },
     { tool: "Skills", permission: "allow" },
+    { tool: "RequestRule", permission: "allow" },
     { tool: "Exit", permission: "allow" }, // Exit tool is generally safe (headless mode only)
     { tool: "Fetch", permission: "allow" }, // Technically not read only but edge casey to post w query params
     { tool: "List", permission: "allow" },
@@ -94,6 +95,7 @@ export const PLAN_MODE_POLICIES: ToolPermissionPolicy[] = [
   { tool: "GitShow", permission: "allow" },
   { tool: "GitBranch", permission: "allow" },
   { tool: "Skills", permission: "allow" },
+  { tool: "RequestRule", permission: "allow" },
   { tool: "Status", permission: "allow" },
   // Allow MCP tools
   { tool: "*", permission: "allow" },

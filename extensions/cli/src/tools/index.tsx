@@ -39,6 +39,7 @@ import { readGrepFileCliTool } from "./readGrepFile.js";
 import { readRangeTool } from "./readRange.js";
 import { readTailCliTool } from "./readTail.js";
 import { removeFileCliTool } from "./removeFile.js";
+import { requestRuleTool } from "./requestRule.js";
 import { reportFailureTool } from "./reportFailure.js";
 import { runTerminalCommandTool } from "./runTerminalCommand.js";
 import { checkIfRipgrepIsInstalled, searchCodeTool } from "./searchCode.js";
@@ -152,6 +153,12 @@ export async function getAllAvailableTools(
   }
 
   tools.push(await skillsTool());
+
+  // 要求可能なルールがある場合のみ公開する（requestRuleTool が undefined を返す）
+  const requestRule = await requestRuleTool();
+  if (requestRule) {
+    tools.push(requestRule);
+  }
 
   const mcpState = await serviceContainer.get<MCPServiceState>(
     SERVICE_NAMES.MCP,

@@ -268,6 +268,7 @@ describe("core-backed CLI tools", () => {
       "GitCommit",
       "GitPull",
       "GitPush",
+      "RequestRule",
     ];
     const registeredNames = new Set(
       ALL_BUILT_IN_TOOLS.filter((tool) =>
@@ -308,6 +309,7 @@ describe("core-backed CLI tools", () => {
       "Search",
       "CheckBackgroundJob",
       "GitStatus",
+      "RequestRule",
     ]) {
       expect(defaultPermissions.get(name)).toBe("allow");
       expect(planPermissions.get(name)).toBe("allow");

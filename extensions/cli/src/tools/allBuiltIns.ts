@@ -19,6 +19,7 @@ import { readGrepFileCliTool } from "./readGrepFile.js";
 import { readRangeTool } from "./readRange.js";
 import { readTailCliTool } from "./readTail.js";
 import { removeFileCliTool } from "./removeFile.js";
+import { REQUEST_RULE_TOOL_META } from "./requestRule.js";
 import { reportFailureTool } from "./reportFailure.js";
 import { runTerminalCommandTool } from "./runTerminalCommand.js";
 import { searchCodeTool } from "./searchCode.js";
@@ -42,6 +43,7 @@ export const ALL_BUILT_IN_TOOLS = [
   statusTool,
   SUBAGENT_TOOL_META,
   SKILLS_TOOL_META,
+  REQUEST_RULE_TOOL_META,
   writeChecklistTool,
   writeFileTool,
   checkBackgroundJobTool,

@@ -10,6 +10,7 @@ import type {
   ContextItem,
   ContinueConfig,
   ILLM,
+  RuleWithSource,
   Tool as CoreTool,
   ToolExtras,
 } from "core/index.js";
@@ -50,6 +51,11 @@ export interface CoreToolExtrasParams {
   tokenLimitModel?: ReadTokenLimitModel | null;
   /** core の partial output を CLI のチャット履歴へ書き戻すための回调 */
   onPartialOutput?: ToolExtras["onPartialOutput"];
+  /**
+   * core の `request_rule` 実装が `extras.config.rules` から名前検索するルール一覧。
+   * 未指定なら空配列（既存のツール実装は rules を参照しない）。
+   */
+  rules?: RuleWithSource[];
 }
 
 /**
@@ -60,6 +66,7 @@ export interface CoreToolExtrasParams {
  */
 export function createCliToolConfig(
   tokenLimitModel: ReadTokenLimitModel | null,
+  rules: RuleWithSource[] = [],
 ): ContinueConfig {
   return {
     selectedModelByRole: {
@@ -67,7 +74,7 @@ export function createCliToolConfig(
       embed: undefined,
       rerank: undefined,
     },
-    rules: [],
+    rules,
   } as unknown as ContinueConfig;
 }
 
@@ -98,7 +105,7 @@ export function createCoreToolExtras(params: CoreToolExtrasParams): ToolExtras {
     tool: params.tool,
     toolCallId: params.toolCallId,
     onPartialOutput: params.onPartialOutput,
-    config: createCliToolConfig(tokenLimitModel),
+    config: createCliToolConfig(tokenLimitModel, params.rules),
   };
 }
 
