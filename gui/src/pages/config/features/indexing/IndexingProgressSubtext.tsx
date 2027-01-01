@@ -35,7 +35,7 @@ function IndexingProgressSubtext({
         {STATUS_TO_SUBTITLE_TEXT[update.status]}
       </span>
 
-      <div className={`${showIndexingDesc ? "w-2/3" : "flex-1"}`}>
+      <div className={showIndexingDesc ? "w-2/3" : "flex-1"}>
         {showIndexingDesc && (
           <span className="text-lightgray block truncate text-right">
             {update.desc}

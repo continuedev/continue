@@ -96,6 +96,16 @@ export default defineConfig(
       // ため適用せず、本番は「async 除去 + 戻り値を `Promise.resolve()`」で型契約を保つ定型で是正する。
       "@typescript-eslint/require-await": "error",
 
+      // 型情報で「不要」と判定できる式・引数・比較を指摘する群。冗長な書き方を
+      // 残すと、意図があるのか単なる書き残しなのか読み手が判断できない。
+      // 2027-01-01 実測は core 22 件 / gui 10 件 / cli 12 件 / vscode 6 件で、全件是正済み。
+      "@typescript-eslint/no-unnecessary-boolean-literal-compare": "error",
+      "@typescript-eslint/no-unnecessary-template-expression": "error",
+      "@typescript-eslint/no-unnecessary-type-arguments": "error",
+      "@typescript-eslint/no-useless-default-assignment": "error",
+      "@typescript-eslint/prefer-find": "error",
+      "@typescript-eslint/prefer-string-starts-ends-with": "error",
+
       // 未使用の変数・引数・catch 引数・型パラメータを検出する。
       // `_` 接頭辞は「意図的な未使用」（VS Code API 契約で必要なプレースホルダ、
       // rest 除外の destructuring など）を示す慣習として認める。

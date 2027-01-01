@@ -22,11 +22,7 @@ export function isServe(): boolean {
  * Returns true if stdin, stdout, and stderr are all not TTYs
  */
 export function isTTYless(): boolean {
-  return (
-    process.stdin.isTTY !== true &&
-    process.stdout.isTTY !== true &&
-    process.stderr.isTTY !== true
-  );
+  return !process.stdin.isTTY && !process.stdout.isTTY && !process.stderr.isTTY;
 }
 
 /**

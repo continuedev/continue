@@ -171,10 +171,9 @@ export class InlineTipManager {
         uri.toString().startsWith(prefix),
       ) && uri.scheme !== "comment";
 
-    const isEnabled =
-      !!vscode.workspace
-        .getConfiguration(EXTENSION_NAME)
-        .get<boolean>(ContinueSettingKey.SHOW_INLINE_TIP) === true;
+    const isEnabled = !!vscode.workspace
+      .getConfiguration(EXTENSION_NAME)
+      .get<boolean>(ContinueSettingKey.SHOW_INLINE_TIP);
 
     return isAllowedUri && isEnabled;
   }

@@ -39,7 +39,7 @@ interface ClaudeCodeProjectJsonConfig {
 export async function loadJsonMcpConfigs(
   ide: IDE,
   includeGlobal: boolean,
-  globalRequestOptions: RequestOptions | undefined = undefined,
+  globalRequestOptions?: RequestOptions,
 ): Promise<{
   mcpServers: InternalMcpOptions[];
   errors: ConfigValidationError[];

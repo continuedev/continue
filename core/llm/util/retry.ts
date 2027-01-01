@@ -260,7 +260,7 @@ export function withRetry(options: RetryOptions = {}) {
               const generator = originalMethod.apply(
                 this,
                 methodArgs,
-              ) as AsyncGenerator<unknown>;
+              ) as AsyncGenerator;
               yield* createRetryableAsyncGenerator(
                 generator,
                 config,

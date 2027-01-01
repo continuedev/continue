@@ -79,7 +79,7 @@ export function ToolCallStatusMessage({
       className="text-description line-clamp-4 min-w-0 wrap-break-word"
       data-testid="tool-call-title"
     >
-      {`${message}`}
+      {message}
     </div>
   );
 }

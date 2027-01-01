@@ -93,7 +93,7 @@ function ParallelListeners() {
       const isReasoningDisabled =
         chatModel?.completionOptions?.reasoning === false;
       const wasReasoningPreviouslyEnabled = chatModel?.title
-        ? reasoningSettings[chatModel.title] !== false
+        ? (reasoningSettings[chatModel.title] ?? true)
         : true;
       dispatch(
         setHasReasoningEnabled(

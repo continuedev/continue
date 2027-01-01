@@ -225,7 +225,7 @@ async function serializedToIntermediateConfig(
 function applyRequestOptionsToModels(
   models: BaseLLM[],
   config: Config,
-  roles: ModelRole[] | undefined = undefined,
+  roles?: ModelRole[],
 ) {
   // Prepare models
   for (const model of models) {

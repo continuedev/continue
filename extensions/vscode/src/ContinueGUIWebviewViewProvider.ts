@@ -68,8 +68,8 @@ export class ContinueGUIWebviewViewProvider
   getSidebarContent(
     context: vscode.ExtensionContext | undefined,
     panel: vscode.WebviewPanel | vscode.WebviewView,
-    page: string | undefined = undefined,
-    edits: FileEdit[] | undefined = undefined,
+    page?: string,
+    edits?: FileEdit[],
     isFullScreen = false,
   ): string {
     const extensionUri = getExtensionUri();

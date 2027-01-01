@@ -527,7 +527,7 @@ describe("NextEditWindowManager", () => {
       expect(manager["keyReservationState"]).toBe("reserved");
 
       // All calls should be trying to reserve (true)
-      expect(contextCalls.every((call) => call === true)).toBe(true);
+      expect(contextCalls.every((call) => call)).toBe(true);
     });
 
     it("should handle truly concurrent mixed operations", async () => {

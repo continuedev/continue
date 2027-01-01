@@ -41,7 +41,7 @@ export function chunksToContextItems(
           ? baseName
           : `${baseName} (${chunk.startLine + 1}-${chunk.endLine + 1})`,
       description: last2Parts,
-      content: `${relativePathOrBasename}`,
+      content: relativePathOrBasename,
       uri: {
         type: "file" as const,
         value: chunk.filepath,

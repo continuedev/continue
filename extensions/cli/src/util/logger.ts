@@ -141,9 +141,7 @@ export function configureHeadlessMode(headless: boolean) {
 
   // Detect TTY-less environment
   isTTYlessEnvironment =
-    process.stdin.isTTY !== true &&
-    process.stdout.isTTY !== true &&
-    process.stderr.isTTY !== true;
+    !process.stdin.isTTY && !process.stdout.isTTY && !process.stderr.isTTY;
 
   // In TTY-less environments with headless mode, ensure output is line-buffered
   if (headless && isTTYlessEnvironment) {

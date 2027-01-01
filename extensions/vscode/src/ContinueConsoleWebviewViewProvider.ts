@@ -163,7 +163,7 @@ export class ContinueConsoleWebviewViewProvider
   private getSidebarContent(
     context: vscode.ExtensionContext | undefined,
     panel: vscode.WebviewPanel | vscode.WebviewView,
-    _page: string | undefined = undefined,
+    _page?: string,
   ): string {
     const extensionUri = getExtensionUri();
     let scriptUri: string;

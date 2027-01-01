@@ -111,7 +111,7 @@ export const streamNormalInput = createAsyncThunk<
     // eslint-disable-next-line complexity
   ) => {
     if (process.env.NODE_ENV === "test" && depth > 50) {
-      const message = `テストで最大ストリーム深度 ${50} に達しました`;
+      const message = `テストで最大ストリーム深度 50 に達しました`;
       console.error(message, JSON.stringify(getState(), null, 2));
       throw new Error(message);
     }

@@ -69,7 +69,7 @@ async function getIdeSnippets(
 function getSnippetsFromRecentlyEditedRanges(
   helper: HelperVars,
 ): AutocompleteCodeSnippet[] {
-  if (helper.options.useRecentlyEdited === false) {
+  if (!helper.options.useRecentlyEdited) {
     return [];
   }
 
@@ -100,12 +100,12 @@ const getSnippetsFromRecentlyOpenedFiles = async (
   helper: HelperVars,
   ide: IDE,
 ): Promise<AutocompleteCodeSnippet[]> => {
-  if (helper.options.useRecentlyOpened === false) {
+  if (!helper.options.useRecentlyOpened) {
     return [];
   }
 
   try {
-    const currentFileUri = `${helper.filepath}`;
+    const currentFileUri = helper.filepath;
 
     // Get all file URIs excluding the current file
     const fileUrisToRead = [...openedFilesLruCache.entriesDescending()]

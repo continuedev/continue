@@ -79,7 +79,7 @@ async function handleFork() {
     } catch {
       return {
         exit: false,
-        output: chalk.gray(`${forkCommand}`),
+        output: chalk.gray(forkCommand),
       };
     }
   } catch (error: any) {

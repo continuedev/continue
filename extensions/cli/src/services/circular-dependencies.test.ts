@@ -15,9 +15,9 @@ describe("Service Circular Dependencies", () => {
     testContainer.register = function <T>(
       serviceName: string,
       factory: () => Promise<T>,
-      deps: string[] = [],
+      deps?: string[],
     ) {
-      serviceDependencies[serviceName] = [...deps]; // Capture actual dependencies
+      serviceDependencies[serviceName] = [...(deps ?? [])]; // Capture actual dependencies
       originalRegister(serviceName, factory, deps);
     };
 
