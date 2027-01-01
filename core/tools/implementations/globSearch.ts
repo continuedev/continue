@@ -8,7 +8,10 @@ const MAX_AGENT_GLOB_RESULTS = 100;
 
 export const fileGlobSearchImpl: ToolImpl = async (args, extras) => {
   const pattern = getStringArg(args, "pattern");
-  const results = await extras.ide.getFileResults(
+  // The IDE type is Promise<string[]>, but JetBrains/IPC can return error
+  // text as a string. Treat the awaited value as unknown so the runtime
+  // guard below is not narrowed away.
+  const results: unknown = await extras.ide.getFileResults(
     pattern,
     MAX_AGENT_GLOB_RESULTS,
   );

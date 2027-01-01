@@ -133,4 +133,48 @@ class IntelliJIdeGapsTest : TestCase() {
             FileSearch.ripgrepFailureMessage(127, "  \n"),
         )
     }
+
+    fun `test a mixed folder search keeps hits and names the failed folder`() {
+        val note = FileSearch.folderSearchFailure("/work/b", "Process exited with code 2")
+        assertEquals(
+            "Search failed in /work/b: Process exited with code 2",
+            note,
+        )
+        assertEquals(
+            listOf("/work/a/Hit.kt", note),
+            FileSearch.finishMultiFolderSearch(
+                listOf("/work/a/Hit.kt"),
+                listOf(note),
+                true,
+            ),
+        )
+        assertEquals(
+            listOf("/work/a/Hit.kt"),
+            FileSearch.finishMultiFolderGlob(
+                listOf("/work/a/Hit.kt"),
+                listOf(note),
+                true,
+            ),
+        )
+    }
+
+    fun `test a folder search fails clearly when nothing succeeded`() {
+        val note = FileSearch.folderSearchFailure("/work/b", "Process exited with code 127")
+        try {
+            FileSearch.finishMultiFolderSearch(emptyList(), listOf(note), false)
+            fail("a search where no folder succeeded should throw")
+        } catch (error: IllegalStateException) {
+            assertEquals(note, error.message)
+        }
+        try {
+            FileSearch.finishMultiFolderSearch(emptyList(), listOf(note), true)
+            fail("a mixed search with no hits should throw rather than look empty")
+        } catch (error: IllegalStateException) {
+            assertEquals(note, error.message)
+        }
+        assertEquals(
+            emptyList<String>(),
+            FileSearch.finishMultiFolderSearch(emptyList(), emptyList(), true),
+        )
+    }
 }

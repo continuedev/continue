@@ -102,7 +102,10 @@ describe("a diff that stops with an error is not a successful edit", () => {
     );
     expect(result).toContain("socket hang up");
     expect(result).toContain("src/a.ts is as it was before this call.");
-    expect(result).toContain("single_find_and_replace");
+    expect(result).not.toContain("single_find_and_replace");
+    expect(result).toContain(
+      "Tell the person that the edit could not be applied",
+    );
   });
 
   it("tells the model when the file was left partly changed", async () => {

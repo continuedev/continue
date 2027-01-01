@@ -139,4 +139,45 @@ internal object FileSearch {
             "Process exited with code $exitCode: $reason"
         }
     }
+
+    fun folderSearchFailure(folder: String, message: String?): String {
+        val reason = message?.trim().orEmpty().ifEmpty { "search failed" }
+        return "Search failed in $folder: $reason"
+    }
+
+    /**
+     * Hits from folders that ran, plus a note for each folder that failed.
+     * Throws when no folder search succeeded, or when the folders that did
+     * run found nothing and at least one folder failed: an empty result
+     * would look like no matches.
+     *
+     * Grep results are text, so a failure note can sit after the hits. Glob
+     * results are a file list: a failure note is not a filename, so
+     * [finishMultiFolderGlob] keeps the hits and leaves the notes out.
+     */
+    fun finishMultiFolderSearch(
+        hits: List<String>,
+        failures: List<String>,
+        anyFolderSucceeded: Boolean,
+    ): List<String> {
+        val kept = finishMultiFolderGlob(hits, failures, anyFolderSucceeded)
+        return if (failures.isEmpty()) kept else kept + failures
+    }
+
+    /**
+     * File hits from folders that ran. Failure notes stay out of the list.
+     * Throws on the same empty-or-failed cases as [finishMultiFolderSearch].
+     */
+    fun finishMultiFolderGlob(
+        hits: List<String>,
+        failures: List<String>,
+        anyFolderSucceeded: Boolean,
+    ): List<String> {
+        if (!anyFolderSucceeded || (hits.isEmpty() && failures.isNotEmpty())) {
+            throw IllegalStateException(
+                failures.joinToString("\n").ifEmpty { "Search failed" },
+            )
+        }
+        return hits
+    }
 }

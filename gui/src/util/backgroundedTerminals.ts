@@ -38,6 +38,27 @@ export function commandResultFinished(toolCallState: ToolCallState): boolean {
   );
 }
 
+/**
+ * Status line after a backgrounded process is no longer live. The tool
+ * result still says it is running, because that message was already sent;
+ * the card should match the exited process. The exit code is not in that
+ * stored result, so the line says the command finished rather than that it
+ * succeeded.
+ */
+export function backgroundedDisplayStatus(
+  statusMessage: string,
+  stillLive: boolean,
+): string {
+  if (stillLive) return statusMessage;
+  if (
+    /moved to background|running in the background/i.test(statusMessage) &&
+    !/^Command stopped/i.test(statusMessage)
+  ) {
+    return "Command finished";
+  }
+  return statusMessage;
+}
+
 /** The command is in the background and has not been stopped. */
 export function wasMovedToBackground(toolCallState: ToolCallState): boolean {
   if (commandResultFinished(toolCallState)) return false;

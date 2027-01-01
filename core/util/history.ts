@@ -1352,23 +1352,40 @@ export class HistoryManager {
   }
 
   /**
-   * Saves the whole session. With the session log on, only what changed
-   * since the last save in this process is appended (a `.json` is migrated
-   * on its first save); with it off, the `.json` is rewritten (and a `.jsonl`
-   * of the same session is replaced by it). Answers the revision a
-   * `saveDelta` can continue from, or null when deltas cannot be used.
+   * The session as the file holds it, without adopting the log or marking
+   * it open. `load` would take over a write another window just appended,
+   * and the next delta would then ask for the whole session instead of
+   * saving this window's turns as a copy.
    */
+  private readSavedSession(sessionId: string): Session | undefined {
+    const logFile = getSessionLogFilePath(sessionId);
+    const overlay = this.log.overlay(this.log.resolve(sessionId));
+    const useLogFile = !!overlay || fs.existsSync(logFile);
+    const sessionFile = useLogFile ? logFile : getSessionFilePath(sessionId);
+    let read: ReturnType<typeof readSessionFile>;
+    try {
+      if (overlay && !fs.existsSync(logFile)) {
+        const parsed = parseSessionLog("", logFile, overlay);
+        read = "session" in parsed ? parsed : undefined;
+      } else {
+        read = readSessionFile(sessionFile, overlay);
+      }
+    } catch {
+      return undefined;
+    }
+    if (!read || !("session" in read)) return undefined;
+    read.session.sessionId = sessionId;
+    read.session.history = slimHistory(read.session.history);
+    return read.session;
+  }
+
   /**
    * A stale client save must not strip a summary the file already holds for
    * the same item, when the client history is at least as long.
    */
   private keepDiskSummaries(session: Session): Session {
-    let disk: Session;
-    try {
-      disk = this.load(session.sessionId);
-    } catch {
-      return session;
-    }
+    const disk = this.readSavedSession(session.sessionId);
+    if (!disk) return session;
     if (
       !disk?.history?.length ||
       session.history.length < disk.history.length
@@ -1395,12 +1412,8 @@ export class HistoryManager {
   }
 
   private keepDiskSummariesOnDelta(delta: SessionDelta): SessionDelta {
-    let disk: Session;
-    try {
-      disk = this.load(delta.sessionId);
-    } catch {
-      return delta;
-    }
+    const disk = this.readSavedSession(delta.sessionId);
+    if (!disk) return delta;
     if (!disk?.history?.length || delta.length < disk.history.length) {
       return delta;
     }
@@ -1450,6 +1463,13 @@ export class HistoryManager {
     }
   }
 
+  /**
+   * Saves the whole session. With the session log on, only what changed
+   * since the last save in this process is appended (a `.json` is migrated
+   * on its first save); with it off, the `.json` is rewritten (and a `.jsonl`
+   * of the same session is replaced by it). Answers the revision a
+   * `saveDelta` can continue from, or null when deltas cannot be used.
+   */
   save(full: Session): SessionSaveResult & { fileBytes?: number } {
     if (this.readOnlySessions.has(full.sessionId)) {
       return { rev: null, refused: true };
@@ -1533,7 +1553,7 @@ export class HistoryManager {
         item: slimItem(withoutPrompts([item])[0]),
       })),
     });
-    if (result.needFull) return result;
+    if ("needFull" in result && result.needFull) return result;
     const savedAs = this.log.resolve(delta.sessionId);
     const before = this.log.listEntry(savedAs);
     const fileBytes = this.afterLogSave(savedAs, started);

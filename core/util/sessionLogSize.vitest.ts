@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatHistoryItem, Session } from "../index.js";
 
 import { HistoryManager } from "./history.js";
+import { saveNeedsFull } from "./sessionLog.js";
 import {
   getSessionBlobFolderPath,
   getSessionLogFilePath,
@@ -115,7 +116,7 @@ describe("session size on a log session", () => {
       items: round.map((item, i) => ({ index: i + 1, item })),
       meta: { title: s.title, workspaceDirectory: s.workspaceDirectory },
     });
-    expect(result.needFull).toBeFalsy();
+    expect(saveNeedsFull(result)).toBeFalsy();
     await m.flush(s.sessionId);
     const disk = onDisk(s.sessionId);
     expect(result.fileBytes).toBe(disk.log + disk.blobs);

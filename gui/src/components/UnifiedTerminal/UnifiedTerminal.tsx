@@ -13,6 +13,7 @@ import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { updateToolCallOutput } from "../../redux/slices/sessionSlice";
 import { moveTerminalProcessToBackground } from "../../redux/thunks/moveTerminalProcessToBackground";
 import {
+  backgroundedDisplayStatus,
   stoppedBackgroundOutput,
   useLiveBackgroundedProcess,
 } from "../../util/backgroundedTerminals";
@@ -455,6 +456,12 @@ export function UnifiedTerminalCommand({
     toolCallState,
     watchingBackground,
   );
+  // The stored result still says the command is in the background after it
+  // exits; once the poll says it is gone, the line should match that.
+  const shownStatusMessage =
+    watchingBackground && Boolean(toolCallId)
+      ? backgroundedDisplayStatus(statusMessage, isBackgrounded)
+      : statusMessage;
   const hasOutput = output.length > 0;
   const meter = commandMeterText(commandOutput, isRunning || isBackgrounded);
 
@@ -494,7 +501,7 @@ export function UnifiedTerminalCommand({
   }, [shown, displayLines]);
 
   // Determine status type
-  const statusType = terminalStatusType(statusMessage, status, isRunning);
+  const statusType = terminalStatusType(shownStatusMessage, status, isRunning);
 
   const handleMoveToBackground = () => {
     if (toolCallId) {
@@ -667,7 +674,7 @@ export function UnifiedTerminalCommand({
         )}
 
         {/* Status information */}
-        {(statusMessage || isRunning || isBackgrounded || meter) && (
+        {(shownStatusMessage || isRunning || isBackgrounded || meter) && (
           <div
             className="flex items-center px-2 pt-2 pb-2 text-xs text-description"
             style={{
@@ -676,7 +683,7 @@ export function UnifiedTerminalCommand({
             }}
           >
             <StatusIcon status={statusType} />
-            {isRunning ? "Running" : statusMessage}
+            {isRunning ? "Running" : shownStatusMessage}
             {meter && (
               <span className="ml-3" data-testid="terminal-meter">
                 {meter}

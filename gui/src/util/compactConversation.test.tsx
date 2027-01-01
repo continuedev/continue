@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import ConversationSummary from "../components/StepContainer/ConversationSummary";
 import { MockIdeMessenger } from "../context/MockIdeMessenger";
 import { EMPTY_CONFIG, updateConfig } from "../redux/slices/configSlice";
+import type { RootState } from "../redux/store";
 import { createMockStore, getEmptyRootState } from "../util/test/mockStore";
 import { renderWithProviders } from "./test/render";
 import { useCompactConversation } from "./compactConversation";
@@ -103,6 +104,7 @@ async function setup(
   result = undefined;
   const ideMessenger = new MockIdeMessenger();
   const store = createMockStore(sessionState(opts.model), ideMessenger);
+  const getState = () => store.getState() as RootState;
   const posts: [string, unknown, string | undefined][] = [];
   const realPost = ideMessenger.post.bind(ideMessenger);
   ideMessenger.post = ((type: string, data: unknown, id?: string) => {
@@ -131,7 +133,7 @@ async function setup(
       return { status: "success", content: undefined, done: true };
     }
     if (type === "history/load") {
-      const history = store.getState().session.history.map((item, i) =>
+      const history = getState().session.history.map((item, i) =>
         i === 0 && opts.diskSummary !== null
           ? {
               ...item,
@@ -146,9 +148,7 @@ async function setup(
           title: "t",
           workspaceDirectory: "",
           history:
-            opts.diskSummary === null
-              ? store.getState().session.history
-              : history,
+            opts.diskSummary === null ? getState().session.history : history,
         },
         done: true,
       };
@@ -214,9 +214,9 @@ describe("useCompactConversation", () => {
     });
     await vi.waitFor(() => expect(result).toBe(true));
     expect(posts.some(([type]) => type === "showToast")).toBe(false);
-    expect(store.getState().session.history[0].conversationSummary).toBe(
-      "The summary.",
-    );
+    expect(
+      (store.getState() as RootState).session.history[0].conversationSummary,
+    ).toBe("The summary.");
   });
 
   it("fails when the saved session has no summary", async () => {
@@ -229,7 +229,7 @@ describe("useCompactConversation", () => {
     });
     await vi.waitFor(() => expect(result).toBe(false));
     expect(
-      store.getState().session.history[0].conversationSummary,
+      (store.getState() as RootState).session.history[0].conversationSummary,
     ).toBeUndefined();
     const toast = posts.find(([type]) => type === "showToast");
     expect(String((toast![1] as unknown[])[1])).toContain(
@@ -296,8 +296,10 @@ describe("useCompactConversation", () => {
     await vi.waitFor(() => expect(result).toBe(false));
     expect(requestOrder).toContain("history/deleteCompaction");
     expect(
-      store.getState().session.history[0].conversationSummary,
+      (store.getState() as RootState).session.history[0].conversationSummary,
     ).toBeUndefined();
-    expect(store.getState().session.compactionLoading).toEqual({});
+    expect((store.getState() as RootState).session.compactionLoading).toEqual(
+      {},
+    );
   });
 });

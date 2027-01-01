@@ -345,6 +345,12 @@ describe("UnifiedTerminalCommand", () => {
         screen.queryByTestId("terminal-stop-background"),
       ).not.toBeInTheDocument(),
     );
+    await waitFor(() =>
+      expect(screen.getByText("Command finished")).toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByText("Command is running in the background..."),
+    ).not.toBeInTheDocument();
   });
 
   test("hides Stop when the poll fails and the tool result already says the command finished", async () => {

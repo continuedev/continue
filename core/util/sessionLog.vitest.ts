@@ -19,6 +19,7 @@ import { BLOB_THRESHOLD_CHARS } from "./sessionBlobs.js";
 import {
   COMPACT_MIN_BYTES,
   replaySessionLog,
+  saveNeedsFull,
   SessionLogWriter,
 } from "./sessionLog.js";
 
@@ -320,13 +321,15 @@ describe("session log: migration from .json", () => {
     expect(m.save(next).rev).toBeNull();
     expect(json().history).toHaveLength(2);
     expect(
-      m.saveDelta({
-        sessionId: s.sessionId,
-        baseRev: "any",
-        length: 2,
-        items: [],
-        meta: {},
-      }).needFull,
+      saveNeedsFull(
+        m.saveDelta({
+          sessionId: s.sessionId,
+          baseRev: "any",
+          length: 2,
+          items: [],
+          meta: {},
+        }),
+      ),
     ).toBe(true);
   });
 
@@ -383,7 +386,7 @@ describe("session log: deltas", () => {
       meta: { title: "Renamed", workspaceDirectory: "/ws" },
     };
     const result = m.saveDelta(delta);
-    expect(result.needFull).toBeFalsy();
+    expect(saveNeedsFull(result)).toBeFalsy();
     expect(result.rev).not.toBe(rev);
     await m.flush(s.sessionId);
     const back = new HistoryManager().load(s.sessionId);
@@ -486,15 +489,17 @@ describe("session log: deltas", () => {
       items: [{ index: 1, item: assistant("a") }],
       meta: {},
     };
-    expect(m.saveDelta({ ...base, baseRev: "stale" }).needFull).toBe(true);
+    expect(saveNeedsFull(m.saveDelta({ ...base, baseRev: "stale" }))).toBe(
+      true,
+    );
     // a gap: item 2 is new and not sent
-    expect(m.saveDelta({ ...base, baseRev: rev!, length: 3 }).needFull).toBe(
-      true,
-    );
+    expect(
+      saveNeedsFull(m.saveDelta({ ...base, baseRev: rev!, length: 3 })),
+    ).toBe(true);
     // another process (or a restart) has no state for it
-    expect(logManager().saveDelta({ ...base, baseRev: rev! }).needFull).toBe(
-      true,
-    );
+    expect(
+      saveNeedsFull(logManager().saveDelta({ ...base, baseRev: rev! })),
+    ).toBe(true);
     // the log off
     expect(new HistoryManager().saveDelta({ ...base, baseRev: rev! })).toEqual({
       rev: null,
@@ -521,7 +526,7 @@ describe("session log: deltas", () => {
       items: [{ index: 1, item: assistant("mine") }],
       meta: {},
     });
-    expect(result.needFull).toBeFalsy();
+    expect(saveNeedsFull(result)).toBeFalsy();
     await m.flush(s.sessionId);
     const contents = (id: string) =>
       new HistoryManager().load(id).history.map((h) => h.message.content);

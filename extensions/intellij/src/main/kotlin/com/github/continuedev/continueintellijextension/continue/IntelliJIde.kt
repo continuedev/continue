@@ -489,7 +489,8 @@ class IntelliJIDE(
                     ),
                 )
                 val collected = mutableListOf<String>()
-                var failed: Exception? = null
+                val failures = mutableListOf<String>()
+                var anyFolderSucceeded = false
                 for (root in roots) {
                     if (maxResults != null && collected.size >= maxResults) break
                     try {
@@ -507,17 +508,27 @@ class IntelliJIDE(
                                 FileSearch.ripgrepFailureMessage(output.exitCode, output.stderr),
                             )
                         }
+                        anyFolderSucceeded = true
                         for (line in FileSearch.lines(output.stdout)) {
                             collected.add(FileSearch.displayPath(root, line))
                         }
                     } catch (exception: Exception) {
-                        failed = exception
+                        failures.add(
+                            FileSearch.folderSearchFailure(root, exception.message),
+                        )
                     }
                 }
-                if (collected.isEmpty() && failed != null) {
-                    throw failed
+                if (failures.isNotEmpty() && collected.isNotEmpty()) {
+                    showToast(
+                        ToastType.WARNING,
+                        failures.joinToString("\n"),
+                    )
                 }
-                return FileSearch.cap(collected, maxResults)
+                return FileSearch.finishMultiFolderGlob(
+                    FileSearch.cap(collected, maxResults),
+                    failures,
+                    anyFolderSucceeded,
+                )
             } catch (exception: Exception) {
                 val message = "Error executing ripgrep: ${exception.message}"
                 showToast(ToastType.ERROR, message)
@@ -542,7 +553,8 @@ class IntelliJIDE(
                     ),
                 )
                 val collected = mutableListOf<String>()
-                var failed: Exception? = null
+                val failures = mutableListOf<String>()
+                var anyFolderSucceeded = false
                 for (root in roots) {
                     try {
                         val commandArgs = FileSearch.searchArgs(
@@ -560,17 +572,21 @@ class IntelliJIDE(
                                 FileSearch.ripgrepFailureMessage(output.exitCode, output.stderr),
                             )
                         }
+                        anyFolderSucceeded = true
                         if (output.stdout.isNotBlank()) {
                             collected.add(output.stdout)
                         }
                     } catch (exception: Exception) {
-                        failed = exception
+                        failures.add(
+                            FileSearch.folderSearchFailure(root, exception.message),
+                        )
                     }
                 }
-                if (collected.isEmpty() && failed != null) {
-                    throw failed
-                }
-                return collected.joinToString("\n")
+                return FileSearch.finishMultiFolderSearch(
+                    collected,
+                    failures,
+                    anyFolderSucceeded,
+                ).joinToString("\n")
             } catch (exception: Exception) {
                 val message = "Error executing ripgrep: ${exception.message}"
                 showToast(ToastType.ERROR, message)

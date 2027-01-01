@@ -206,7 +206,7 @@ export function describeAction(
           value: maskCommandForDisplay(
             typeof value === "string"
               ? value
-              : JSON.stringify(maskArgsForDisplay(value)),
+              : JSON.stringify(maskNamedForDisplay(value)),
           ),
         });
       }

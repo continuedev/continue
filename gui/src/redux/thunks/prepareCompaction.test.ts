@@ -600,7 +600,9 @@ describe("planned compaction: a running agent loop", () => {
     await vi.advanceTimersByTimeAsync(0);
     await vi.waitFor(() => expect(calls).toHaveLength(1));
     expect(
-      store.getState().session.history.some((h) => h.conversationSummary),
+      (store.getState() as RootState).session.history.some(
+        (h) => h.conversationSummary,
+      ),
     ).toBe(false);
   });
 });

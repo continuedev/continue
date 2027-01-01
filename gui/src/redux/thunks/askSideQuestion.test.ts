@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMockStore, getEmptyRootState } from "../../util/test/mockStore";
 import { askSideQuestion } from "./askSideQuestion";
-import type { RootState } from "../store";
+import type { AppThunkDispatch, RootState } from "../store";
 
 const mockModel = {
   title: "Mock LLM",
@@ -64,6 +64,8 @@ function stateWithHistory(): RootState {
 describe("askSideQuestion", () => {
   it("streams with tools off and leaves history, queue and cache ledger alone", async () => {
     const store = createMockStore(stateWithHistory());
+    const getState = () => store.getState() as RootState;
+    const dispatch = store.dispatch as AppThunkDispatch;
     const messenger = store.mockIdeMessenger;
     messenger.responses["llm/compileChat"] = {
       compiledChatMessages: [],
@@ -73,21 +75,21 @@ describe("askSideQuestion", () => {
     messenger.setChatResponseText("A side answer.");
     const streamSpy = vi.spyOn(messenger, "llmStreamChat");
 
-    const historyBefore = store.getState().session.history;
-    const queueBefore = store.getState().session.queuedMessages;
-    const cacheBefore = store.getState().session.promptCache;
+    const historyBefore = getState().session.history;
+    const queueBefore = getState().session.queuedMessages;
+    const cacheBefore = getState().session.promptCache;
 
-    await store.dispatch(askSideQuestion({ question: "what did we do?" }));
+    await dispatch(askSideQuestion({ question: "what did we do?" }));
 
-    expect(store.getState().ui.sideQuestion).toEqual({
+    expect(getState().ui.sideQuestion).toEqual({
       question: "what did we do?",
       answer: "A side answer.",
       status: "ready",
     });
-    expect(store.getState().session.history).toBe(historyBefore);
-    expect(store.getState().session.queuedMessages).toBe(queueBefore);
-    expect(store.getState().session.promptCache).toBe(cacheBefore);
-    expect(store.getState().session.isStreaming).toBe(false);
+    expect(getState().session.history).toBe(historyBefore);
+    expect(getState().session.queuedMessages).toBe(queueBefore);
+    expect(getState().session.promptCache).toBe(cacheBefore);
+    expect(getState().session.isStreaming).toBe(false);
 
     expect(streamSpy).toHaveBeenCalledTimes(1);
     const request = streamSpy.mock.calls[0][0];

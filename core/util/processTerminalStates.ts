@@ -45,8 +45,7 @@ export function markProcessStartedInBackground(
   toolCallId: string,
   process: ChildProcess,
 ): void {
-  const stillRunning = process.exitCode == null && process.signalCode == null;
-  if (!stillRunning) {
+  if (!processStillAlive(process)) {
     return;
   }
   processTerminalBackgroundStates.set(toolCallId, { process });
@@ -60,9 +59,7 @@ export function markProcessAsBackgrounded(toolCallId: string): void {
   if (!running) {
     return;
   }
-  const stillRunning =
-    running.process.exitCode == null && running.process.signalCode == null;
-  if (!stillRunning) {
+  if (!processStillAlive(running.process)) {
     return;
   }
   processTerminalForegroundStates.delete(toolCallId);
@@ -74,7 +71,7 @@ export function markProcessAsBackgrounded(toolCallId: string): void {
 
 /** True while the child has neither an exit code nor a terminating signal. */
 function processStillAlive(child: ChildProcess): boolean {
-  return child.exitCode == null && child.signalCode == null;
+  return child.exitCode === null && child.signalCode === null;
 }
 
 export function isProcessBackgrounded(toolCallId: string): boolean {

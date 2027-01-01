@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatHistoryItem, Session } from "../index.js";
 
 import { HistoryManager } from "./history.js";
+import { saveNeedsFull } from "./sessionLog.js";
 import {
   closeSession,
   isLeaseHeartbeatRunning,
@@ -134,7 +135,7 @@ describe("saves to the session log record the session as open", () => {
       items: [{ index: 1, item: assistant("partial") }],
       meta: { title: s.title, workspaceDirectory: s.workspaceDirectory },
     });
-    expect(result.needFull).toBeFalsy();
+    expect(saveNeedsFull(result)).toBeFalsy();
     await m.flush();
     const lease = openSessions().get(s.sessionId)!;
     expect(lease.at).toBeGreaterThanOrEqual(before);

@@ -2,6 +2,7 @@ import { ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
 import { describe, expect, it } from "vitest";
 import {
+  backgroundedDisplayStatus,
   commandResultFinished,
   keepStopWhenPollFails,
   wasMovedToBackground,
@@ -58,6 +59,30 @@ describe("backgrounded terminal status", () => {
         terminalCall("Command is running in the background..."),
       ),
     ).toBe(false);
+  });
+
+  it("shows a finished status after the backgrounded process is no longer live", () => {
+    expect(
+      backgroundedDisplayStatus(
+        "Command is running in the background...",
+        true,
+      ),
+    ).toBe("Command is running in the background...");
+    expect(
+      backgroundedDisplayStatus(
+        "Command is running in the background...",
+        false,
+      ),
+    ).toBe("Command finished");
+    expect(
+      backgroundedDisplayStatus("Command moved to background", false),
+    ).toBe("Command finished");
+    expect(backgroundedDisplayStatus("Command stopped", false)).toBe(
+      "Command stopped",
+    );
+    expect(backgroundedDisplayStatus("Command completed", false)).toBe(
+      "Command completed",
+    );
   });
 
   it("does not keep Stop after a failed poll when the result already finished", () => {

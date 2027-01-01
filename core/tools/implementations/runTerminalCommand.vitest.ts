@@ -14,6 +14,8 @@ import {
   onTestFinished,
 } from "vitest";
 import { IDE, ToolExtras } from "../..";
+import { fullText } from "../../util/commandOutputBuffer";
+import { findCommand } from "../../util/commandOutputStore";
 import * as processTerminalStates from "../../util/processTerminalStates";
 import { setTerminalEnvironmentSettings } from "../../util/terminalEnvironment";
 import { runTerminalCommandTool } from "../definitions/runTerminalCommand";
@@ -502,6 +504,14 @@ describe("runTerminalCommandImpl", () => {
     // Stop and process/isBackgrounded look at this map
     expect(processTerminalStates.isProcessBackgrounded("test-tool-call")).toBe(
       true,
+    );
+    await vi.waitFor(
+      () => {
+        const record = findCommand("test-tool-call");
+        expect(record).toBeDefined();
+        expect(fullText(record!.capture)).toContain("done");
+      },
+      { timeout: 5_000 },
     );
     await processTerminalStates.killTerminalProcess("test-tool-call");
   });

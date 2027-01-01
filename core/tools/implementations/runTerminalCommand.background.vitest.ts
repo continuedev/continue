@@ -82,7 +82,7 @@ describe("runTerminalCommand: move to background", () => {
       tool: {} as never,
       toolCallId,
       onPartialOutput: vi.fn(),
-    }) as ToolExtras;
+    }) as unknown as ToolExtras;
 
   async function waitUntilRunning() {
     const started = Date.now();

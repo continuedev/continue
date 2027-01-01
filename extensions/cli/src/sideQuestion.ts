@@ -187,3 +187,24 @@ export async function answerParsedSideQuestion(args: {
   });
   return { question: parsed.question, answer };
 }
+
+/**
+ * Headless `/btw`: answer from the current conversation and return the text
+ * to print. Undefined when the input is not a side question.
+ */
+export async function answerHeadlessSideQuestion(args: {
+  userInput: string;
+  model: ModelConfig;
+  llmApi: BaseLlmApi;
+}): Promise<string | undefined> {
+  const parsed = parseSideQuestion(args.userInput);
+  if (parsed.kind === "none") return undefined;
+  const result = await answerParsedSideQuestion({
+    parsed,
+    chatHistory: services.chatHistory.getHistory(),
+    model: args.model,
+    llmApi: args.llmApi,
+    abortSignal: new AbortController().signal,
+  });
+  return result.error ?? (result.answer || "No answer.");
+}

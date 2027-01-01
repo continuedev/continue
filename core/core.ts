@@ -711,6 +711,7 @@ export class Core {
       );
 
       this.registerMessageHandlers(ideSettingsPromise);
+      this.registerSessionControlHandlers();
       this.registerSubagentHandlers();
       this.registerCommandHandlers();
       this.registerModelListHandlers();
@@ -2058,6 +2059,25 @@ export class Core {
   }
 
   /**
+   * Abort every in-flight request, report whether a session is busy, and
+   * drop a saved summary. Kept out of registerMessageHandlers, which is at
+   * its statement limit.
+   */
+  private registerSessionControlHandlers() {
+    const on = this.messenger.on.bind(this.messenger);
+    on("abortAll", () => {
+      this.abortAllInFlight();
+    });
+    on("llm/sessionBusy", (msg) => this.sessionIsBusy(msg.data.sessionId));
+    on("history/deleteCompaction", (msg) => {
+      historyManager.deleteConversationSummary(
+        msg.data.sessionId,
+        msg.data.index,
+      );
+    });
+  }
+
+  /**
    * What a server's card can read about it: its output and its history. A
    * method of their own, since registerMessageHandlers is at its statement
    * limit.
@@ -2108,12 +2128,6 @@ export class Core {
       this.abortById(msg.data ?? msg.messageId);
     });
 
-    on("abortAll", () => {
-      this.abortAllInFlight();
-    });
-
-    on("llm/sessionBusy", (msg) => this.sessionIsBusy(msg.data.sessionId));
-
     on("ping", (msg) => {
       if (msg.data !== "ping") {
         throw new Error("ping message incorrect");
@@ -2162,13 +2176,6 @@ export class Core {
 
     on("history/saveDelta", (msg) => {
       return historyManager.saveDelta(msg.data);
-    });
-
-    on("history/deleteCompaction", (msg) => {
-      historyManager.deleteConversationSummary(
-        msg.data.sessionId,
-        msg.data.index,
-      );
     });
 
     on("history/share", async (msg) => {

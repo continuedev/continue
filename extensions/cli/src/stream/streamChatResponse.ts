@@ -462,6 +462,20 @@ function noteChunk(callbacks: StreamCallbacks | undefined): void {
   callbacks?.onChunk?.();
 }
 
+/** One chat-sized generation at a time on a local server. */
+async function holdLocalSlot(
+  apiBase: string | undefined,
+  signal: AbortSignal | undefined,
+): Promise<() => void> {
+  return acquireLocalRequestSlot(apiBase, signal);
+}
+
+function throwIfContextLength(error: unknown): void {
+  if (!isContextLengthError(error)) return;
+  logger.debug(`Context length exceeded: ${error}`);
+  throw new Error(`Context length exceeded: ${error}`);
+}
+
 // Process a single streaming response and return whether we need to continue
 // eslint-disable-next-line max-statements
 export async function processStreamingResponse(
@@ -633,7 +647,7 @@ export async function processStreamingResponse(
   // this model request, so a `/btw` can run while tools execute.
   let releaseLocalSlot: () => void = () => {};
   try {
-    releaseLocalSlot = await acquireLocalRequestSlot(
+    releaseLocalSlot = await holdLocalSlot(
       model.apiBase,
       abortController?.signal,
     );
@@ -779,11 +793,7 @@ export async function processStreamingResponse(
       };
     }
 
-    // Handle context length errors with helpful message
-    if (isContextLengthError(error)) {
-      logger.debug(`Context length exceeded: ${error}`);
-      throw new Error(`Context length exceeded: ${error}`);
-    }
+    throwIfContextLength(error);
 
     // A refused connection to a local server names its host and port
     throwIfLocalServerUnreachable(error, model);

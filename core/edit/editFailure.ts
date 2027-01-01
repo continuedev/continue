@@ -168,8 +168,8 @@ export interface EditFailure {
  *  (a) build the next call from what this result attaches (the file's lines
  *      nearest old_string, the places it occurs, the tool's shape), which the
  *      failed call did not have;
- *  (c) change the tool or the approach (single_find_and_replace in place of
- *      a model merge, create_new_file in place of the editor, ls for a path);
+ *  (c) change the approach only when that is new information (ls for a path,
+ *      create_new_file when the editor cannot open the file);
  *  (d) stop and tell the person.
  * A file that changed (file-changed, an apply that stopped part-way) is the
  * one case where reading it again is new information. editRepeat.ts catches
@@ -224,7 +224,7 @@ export function editNextStep(
       switch (options.notApplied) {
         case EditNotAppliedReason.NoApplyModel:
           return tool === "edit_existing_file"
-            ? `edit_existing_file needs a model to merge the change, and none is available. If single_find_and_replace is among your tools, make the change with it, as it needs no model: old_string a few exact lines from ${file}, new_string their replacement; otherwise tell the person that the edit could not be applied.`
+            ? "edit_existing_file needs a model to merge the change, and none is available. Do not send this call again. Tell the person that the edit could not be applied."
             : "Do not send this call again. Say that the edit could not be applied and why.";
         case EditNotAppliedReason.NoEditor:
         case EditNotAppliedReason.NoDiffView:
@@ -241,7 +241,7 @@ export function editNextStep(
 /** The step after a diff stopped with an error and left the file as it was. */
 function stoppedDiffNextStep(tool: string, file: string): string {
   return tool === "edit_existing_file"
-    ? `If single_find_and_replace is among your tools, make the change with it, as it needs no model to merge it: old_string a few exact lines from ${file}, new_string their replacement; otherwise tell the person that the edit could not be applied.`
+    ? "Do not send this call again. Tell the person that the edit could not be applied."
     : `If you have read all of ${file}, write its full new contents with create_new_file and overwrite set to true, which does not go through the diff; otherwise tell the person that the editor could not apply the edit.`;
 }
 

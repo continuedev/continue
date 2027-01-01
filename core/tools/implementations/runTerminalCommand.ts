@@ -56,6 +56,7 @@ function startCommand(
 }
 
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { ContextItem } from "../..";
 import { ToolImpl } from ".";
 import { getCommandExecutor } from "../../util/commandExecutor";
 import {
@@ -227,6 +228,94 @@ function runawayActionOf(value: string | undefined): RunawayAction {
 }
 
 /**
+ * Non-streaming background: same pipes as the streaming path, so later
+ * polls can read the output. The call still returns at once.
+ */
+async function startNonStreamingBackground(args: {
+  command: string;
+  cwd: string;
+  toolCallId: string;
+  extras: Parameters<ToolImpl>[1];
+}): Promise<ContextItem[]> {
+  const { command, cwd, toolCallId, extras } = args;
+  try {
+    const childProc = await startCommand(command, spawnOptions(cwd));
+    const record = registerCommand({
+      toolCallId,
+      sessionId: extras.sessionId,
+      command,
+      process: childProc,
+      runawayAction: runawayActionOf(extras.runawayAction),
+      background: true,
+    });
+
+    if (toolCallId) {
+      markProcessStartedInBackground(toolCallId, childProc);
+    }
+
+    let finished = false;
+    let exitTimeoutId: ReturnType<typeof setTimeout> | undefined;
+    const onData = (data: Buffer) => {
+      if (finished) return;
+      recordOutput(record, getDecodedOutput(data), data.length);
+    };
+    childProc.stdout?.on("data", onData);
+    childProc.stderr?.on("data", onData);
+
+    const onDone = (code: number | null) => {
+      if (finished) return;
+      finished = true;
+      if (exitTimeoutId) clearTimeout(exitTimeoutId);
+      finishCommand(record, code, undefined, {
+        signal: childProc.signalCode,
+      });
+      if (toolCallId && isProcessBackgrounded(toolCallId)) {
+        removeBackgroundedProcess(toolCallId);
+      }
+    };
+
+    childProc.on("close", onDone);
+    childProc.on("exit", (code) => {
+      if (finished) return;
+      exitTimeoutId = setTimeout(() => {
+        releaseStreams(childProc);
+        onDone(code);
+      }, EXIT_GRACE_MS);
+    });
+
+    childProc.on("error", (error) => {
+      if (finished) return;
+      finished = true;
+      if (exitTimeoutId) clearTimeout(exitTimeoutId);
+      finishCommand(record, null, undefined, { error: error.message });
+      if (toolCallId && isProcessBackgrounded(toolCallId)) {
+        removeBackgroundedProcess(toolCallId);
+      }
+    });
+
+    const status = "Command is running in the background...";
+    return [
+      {
+        name: "Terminal",
+        description: "Terminal command output",
+        content: status,
+        status: status,
+      },
+    ];
+  } catch (error: any) {
+    const status = `Command failed with: ${error.message || error.toString()}`;
+    return [
+      {
+        name: "Terminal",
+        description: "Terminal command output",
+        content: status,
+        status: status,
+      },
+    ];
+  }
+}
+
+/**
  * The terminal item, with the meter's numbers and where the full output is.
  * `content` is what the model reads, so it has no terminal escape sequences.
  * `display` is the coloured text for the screen, present only when there was
@@ -327,6 +416,326 @@ function commandNotRun(message: string) {
   ];
 }
 
+/**
+ * Local command with live output. The streaming host gets the running
+ * view; a background start returns at once and keeps the pipes open.
+ */
+async function runLocalStreamingCommand(args: {
+  command: string;
+  requestedCwd: unknown;
+  toolCallId: string;
+  waitForCompletion: boolean;
+  extras: Parameters<ToolImpl>[1];
+}): Promise<ContextItem[]> {
+  const { command, requestedCwd, toolCallId, waitForCompletion, extras } = args;
+  try {
+    const workspaceDirs = await extras.ide.getWorkspaceDirs();
+    const where = workingDirectoryFor(workspaceDirs, requestedCwd);
+    if (!where.ok) return commandNotRun(where.error);
+    const cwd = where.cwd;
+
+    if (!waitForCompletion) {
+      const status = "Command is running in the background...";
+      if (extras.onPartialOutput) {
+        extras.onPartialOutput({
+          toolCallId,
+          contextItems: [
+            {
+              name: "Terminal",
+              description: "Terminal command output",
+              content: "",
+              status: status,
+            },
+          ],
+        });
+      }
+    }
+
+    // Started with the color environment; a shell that cannot start
+    // rejects here, as its "error" event did
+    const childProc = await startCommand(command, spawnOptions(cwd));
+
+    return new Promise((resolve, reject) => {
+      // Bounded whatever the command prints (commandOutputBuffer.ts)
+      const record = registerCommand({
+        toolCallId,
+        sessionId: extras.sessionId,
+        command,
+        process: childProc,
+        runawayAction: runawayActionOf(extras.runawayAction),
+        background: !waitForCompletion,
+      });
+      // Once the call has returned nothing more is sent to the chat:
+      // the tool message is part of the next request, and changing it
+      // would break the prompt cache
+      let returned = false;
+      let stopping = false;
+      let lastViewAt = 0;
+      let viewTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      let sigkillTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      let forceTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      let exitTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      let timedOut = false;
+      let finished = false;
+
+      // Track this process for foreground cancellation, and for a later
+      // "Move to background": that call resolves this promise at once
+      if (toolCallId && waitForCompletion) {
+        markProcessAsRunning(
+          toolCallId,
+          childProc,
+          extras.onPartialOutput,
+          "",
+          () => resolveAsBackgrounded(),
+        );
+      } else if (toolCallId) {
+        markProcessStartedInBackground(toolCallId, childProc);
+      }
+
+      // Check if the child process is still running.
+      // `childProc.killed` only indicates that kill() was called,
+      // not that the process has actually exited.
+      const isRunning = () =>
+        childProc.exitCode === null && childProc.signalCode === null;
+
+      /** Ends the command and its children; the call finishes even if pipes stay open. */
+      const endCommand = () => {
+        killProcessTree(childProc, "SIGTERM");
+        sigkillTimeoutId = setTimeout(() => {
+          if (isRunning()) {
+            killProcessTree(childProc, "SIGKILL");
+          }
+        }, 5_000);
+        // A child holding the pipes open must not hold the call open
+        forceTimeoutId = setTimeout(() => {
+          releaseStreams(childProc);
+          onDone(null);
+        }, 5_000 + FORCE_FINISH_AFTER_KILL_MS);
+      };
+
+      // The chat view: the end of the output, at most every VIEW_UPDATE_MS
+      const sendView = (status: string | undefined) => {
+        lastViewAt = Date.now();
+        extras.onPartialOutput?.({
+          toolCallId,
+          contextItems: [
+            // The chat view draws colour, so it gets the escape sequences;
+            // content, which a saved session keeps, does not have them
+            terminalItem(
+              viewText(record.capture, record.limits),
+              status,
+              record,
+              viewText(record.capture, record.limits),
+            ),
+          ],
+        });
+      };
+      const runningStatus = waitForCompletion
+        ? ""
+        : "Command is running in the background...";
+      const scheduleView = () => {
+        if (returned || finished || isProcessBackgrounded(toolCallId)) {
+          return;
+        }
+        const wait = VIEW_UPDATE_MS - (Date.now() - lastViewAt);
+        if (wait <= 0) {
+          sendView(runningStatus);
+        } else if (!viewTimeoutId) {
+          viewTimeoutId = setTimeout(() => {
+            viewTimeoutId = undefined;
+            if (!returned && !finished) sendView(runningStatus);
+          }, wait);
+        }
+      };
+
+      // A flood or a loop: stopped, unless the Tools level lets it run.
+      // A full output file always stops it.
+      const checkRunaway = () => {
+        if (stopping || finished) return;
+        const reason = record.capture.runaway;
+        if (!reason) return;
+        if (
+          reason !== RunawayReason.FileCap &&
+          record.runawayAction === RunawayAction.KeepRunning
+        ) {
+          return;
+        }
+        stopping = true;
+        record.stoppedFor = reason;
+        if (timeoutId) clearTimeout(timeoutId);
+        endCommand();
+      };
+
+      // Set up timeout for waitForCompletion mode
+      if (waitForCompletion) {
+        timeoutId = setTimeout(() => {
+          // Moved to the background since: the foreground limit no longer
+          // applies, it follows the background rules (no time limit)
+          if (record.background || isProcessBackgrounded(toolCallId)) {
+            return;
+          }
+          if (isRunning() && !stopping) {
+            timedOut = true;
+            stopping = true;
+            recordOutput(
+              record,
+              "\n[Timeout: process killed after 2 minutes]\n",
+              0,
+            );
+            if (!returned && !isProcessBackgrounded(toolCallId)) {
+              sendView("Command timed out");
+            }
+            endCommand();
+          }
+        }, DEFAULT_TOOL_TIMEOUT_MS);
+      }
+
+      // Both streams, into one bounded capture. A command moved to the
+      // background keeps its output (for read_command_output) but sends
+      // nothing more to the chat.
+      const onData = (data: Buffer) => {
+        if (finished) return;
+        recordOutput(record, getDecodedOutput(data), data.length);
+        checkRunaway();
+        scheduleView();
+      };
+      childProc.stdout?.on("data", onData);
+      childProc.stderr?.on("data", onData);
+
+      // If we don't need to wait for completion, resolve immediately
+      if (!waitForCompletion) {
+        returned = true;
+        const status = "Command is running in the background...";
+        resolve([
+          terminalItem(
+            `Command is running in the background (id ${record.id}). Its output is kept: read it with read_command_output, and end the command with stop_command.`,
+            status,
+            record,
+          ),
+        ]);
+      }
+
+      const resolveAsBackgrounded = () => {
+        if (returned || finished) return;
+        returned = true;
+        record.background = true;
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+          timeoutId = undefined;
+        }
+        if (viewTimeoutId) {
+          clearTimeout(viewTimeoutId);
+          viewTimeoutId = undefined;
+        }
+        const note = `Command moved to background (id ${record.id}). It keeps running; read its output with read_command_output and end it with stop_command.`;
+        const outputSoFar = modelText(record.capture, {
+          failed: false,
+          outputPath: record.outputPath,
+          commandId: record.id,
+          limits: record.limits,
+        });
+        const displaySoFar = modelText(record.capture, {
+          failed: false,
+          keepAnsi: true,
+          outputPath: record.outputPath,
+          commandId: record.id,
+          limits: record.limits,
+        });
+        resolve([
+          terminalItem(
+            outputSoFar ? `${outputSoFar}\n${note}` : note,
+            note,
+            record,
+            displaySoFar ? `${displaySoFar}\n${note}` : note,
+          ),
+        ]);
+      };
+
+      const onDone = (code: number | null) => {
+        if (finished) return;
+        finished = true;
+        // Clear timeout on normal completion
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+        }
+
+        // Clear inner SIGKILL timeout if process exits before grace period
+        if (sigkillTimeoutId) {
+          clearTimeout(sigkillTimeoutId);
+        }
+        if (forceTimeoutId) clearTimeout(forceTimeoutId);
+        if (exitTimeoutId) clearTimeout(exitTimeoutId);
+        if (viewTimeoutId) clearTimeout(viewTimeoutId);
+        finishCommand(record, code, undefined, {
+          signal: childProc.signalCode,
+          timedOut,
+        });
+
+        // Clean up process tracking
+        if (toolCallId) {
+          if (isProcessBackgrounded(toolCallId)) {
+            removeBackgroundedProcess(toolCallId);
+            return;
+          }
+          // Remove from foreground tracking if it was tracked
+          removeRunningProcess(toolCallId);
+        }
+
+        // A background command already returned; its end is read with
+        // read_command_output, not sent into a message already sent
+        if (!waitForCompletion || returned) return;
+        returned = true;
+        resolve([endedItem(record, code, timedOut)]);
+      };
+
+      childProc.on("close", onDone);
+      // The shell is gone but something it started may hold the pipes:
+      // finish shortly after the exit instead of waiting for them.
+      // Background commands need this too: otherwise a child that keeps
+      // the pipes open leaves the call on the background map for ever.
+      childProc.on("exit", (code) => {
+        if (finished) return;
+        exitTimeoutId = setTimeout(() => {
+          releaseStreams(childProc);
+          onDone(code);
+        }, EXIT_GRACE_MS);
+      });
+
+      childProc.on("error", (error) => {
+        finished = true;
+        if (forceTimeoutId) clearTimeout(forceTimeoutId);
+        if (exitTimeoutId) clearTimeout(exitTimeoutId);
+        if (viewTimeoutId) clearTimeout(viewTimeoutId);
+        finishCommand(record, null, undefined, { error: error.message });
+        // Clear timeout on error
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+        }
+
+        // Clear SIGKILL timeout to prevent delayed kill after rejection
+        if (sigkillTimeoutId) {
+          clearTimeout(sigkillTimeoutId);
+        }
+
+        // Clean up process tracking
+        if (toolCallId) {
+          if (isProcessBackgrounded(toolCallId)) {
+            removeBackgroundedProcess(toolCallId);
+            return;
+          }
+          // Remove from foreground tracking if it was tracked
+          removeRunningProcess(toolCallId);
+        }
+
+        reject(error);
+      });
+    });
+  } catch (error: any) {
+    throw error;
+  }
+}
+
 export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
   // Nothing the agent starts outlives the window
   killCommandsOnExit();
@@ -351,70 +760,56 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
   if (LOCAL_ONLY.includes(ideInfo.remoteName)) {
     // For streaming output
     if (extras.onPartialOutput) {
+      return runLocalStreamingCommand({
+        command,
+        requestedCwd: args.cwd,
+        toolCallId,
+        waitForCompletion,
+        extras,
+      });
+    }
+    // Fallback to non-streaming for older clients
+    const workspaceDirs = await extras.ide.getWorkspaceDirs();
+    const where = workingDirectoryFor(workspaceDirs, args.cwd);
+    if (!where.ok) return commandNotRun(where.error);
+    const cwd = where.cwd;
+
+    if (waitForCompletion) {
+      // Standard execution, waiting for completion
       try {
-        const workspaceDirs = await extras.ide.getWorkspaceDirs();
-        const where = workingDirectoryFor(workspaceDirs, args.cwd);
-        if (!where.ok) return commandNotRun(where.error);
-        const cwd = where.cwd;
-
-        if (!waitForCompletion) {
-          const status = "Command is running in the background...";
-          if (extras.onPartialOutput) {
-            extras.onPartialOutput({
-              toolCallId,
-              contextItems: [
-                {
-                  name: "Terminal",
-                  description: "Terminal command output",
-                  content: "",
-                  status: status,
-                },
-              ],
-            });
-          }
-        }
-
-        // Started with the color environment; a shell that cannot start
-        // rejects here, as its "error" event did
+        // Same start as the streaming version; a shell that cannot start
+        // is reported below, as its "error" event was
         const childProc = await startCommand(command, spawnOptions(cwd));
-
-        return new Promise((resolve, reject) => {
-          // Bounded whatever the command prints (commandOutputBuffer.ts)
-          const record = registerCommand({
-            toolCallId,
-            sessionId: extras.sessionId,
-            command,
-            process: childProc,
-            runawayAction: runawayActionOf(extras.runawayAction),
-            background: !waitForCompletion,
-          });
-          // Once the call has returned nothing more is sent to the chat:
-          // the tool message is part of the next request, and changing it
-          // would break the prompt cache
-          let returned = false;
-          let stopping = false;
-          let lastViewAt = 0;
-          let viewTimeoutId: ReturnType<typeof setTimeout> | undefined;
+        const output = await new Promise<{
+          stdout: string;
+          stderr: string;
+          backgrounded?: boolean;
+        }>((resolve, reject) => {
           let timeoutId: ReturnType<typeof setTimeout> | undefined;
           let sigkillTimeoutId: ReturnType<typeof setTimeout> | undefined;
           let forceTimeoutId: ReturnType<typeof setTimeout> | undefined;
           let exitTimeoutId: ReturnType<typeof setTimeout> | undefined;
-          let timedOut = false;
           let finished = false;
+          let resolved = false;
 
           // Track this process for foreground cancellation, and for a later
           // "Move to background": that call resolves this promise at once
-          if (toolCallId && waitForCompletion) {
-            markProcessAsRunning(
-              toolCallId,
-              childProc,
-              extras.onPartialOutput,
-              "",
-              () => resolveAsBackgrounded(),
+          if (toolCallId) {
+            markProcessAsRunning(toolCallId, childProc, undefined, "", () =>
+              resolveAsBackgrounded(),
             );
-          } else if (toolCallId) {
-            markProcessStartedInBackground(toolCallId, childProc);
           }
+
+          // Bounded, as in the streaming version
+          let stdout: CaptureState = newCapture(Date.now());
+          let stderr: CaptureState = newCapture(Date.now());
+          const add = (state: CaptureState, data: Buffer | string) =>
+            appendChunk(
+              state,
+              typeof data === "string" ? data : getDecodedOutput(data),
+              typeof data === "string" ? 0 : data.length,
+              Date.now(),
+            );
 
           // Check if the child process is still running.
           // `childProc.killed` only indicates that kill() was called,
@@ -422,163 +817,60 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           const isRunning = () =>
             childProc.exitCode === null && childProc.signalCode === null;
 
-          /** Ends the command and its children; the call finishes even if pipes stay open. */
-          const endCommand = () => {
-            killProcessTree(childProc, "SIGTERM");
-            sigkillTimeoutId = setTimeout(() => {
-              if (isRunning()) {
-                killProcessTree(childProc, "SIGKILL");
-              }
-            }, 5_000);
-            // A child holding the pipes open must not hold the call open
-            forceTimeoutId = setTimeout(() => {
-              releaseStreams(childProc);
-              onDone(null);
-            }, 5_000 + FORCE_FINISH_AFTER_KILL_MS);
-          };
+          // Set up timeout
+          timeoutId = setTimeout(() => {
+            if (isRunning()) {
+              stderr = add(
+                stderr,
+                "\n[Timeout: process killed after 2 minutes]\n",
+              );
 
-          // The chat view: the end of the output, at most every VIEW_UPDATE_MS
-          const sendView = (status: string | undefined) => {
-            lastViewAt = Date.now();
-            extras.onPartialOutput?.({
-              toolCallId,
-              contextItems: [
-                // The chat view draws colour, so it gets the escape sequences;
-                // content, which a saved session keeps, does not have them
-                terminalItem(
-                  viewText(record.capture, record.limits),
-                  status,
-                  record,
-                  viewText(record.capture, record.limits),
-                ),
-              ],
-            });
-          };
-          const runningStatus = waitForCompletion
-            ? ""
-            : "Command is running in the background...";
-          const scheduleView = () => {
-            if (returned || finished || isProcessBackgrounded(toolCallId)) {
-              return;
-            }
-            const wait = VIEW_UPDATE_MS - (Date.now() - lastViewAt);
-            if (wait <= 0) {
-              sendView(runningStatus);
-            } else if (!viewTimeoutId) {
-              viewTimeoutId = setTimeout(() => {
-                viewTimeoutId = undefined;
-                if (!returned && !finished) sendView(runningStatus);
-              }, wait);
-            }
-          };
+              // Try graceful termination first
+              killProcessTree(childProc, "SIGTERM");
 
-          // A flood or a loop: stopped, unless the Tools level lets it run.
-          // A full output file always stops it.
-          const checkRunaway = () => {
-            if (stopping || finished) return;
-            const reason = record.capture.runaway;
-            if (!reason) return;
-            if (
-              reason !== RunawayReason.FileCap &&
-              record.runawayAction === RunawayAction.KeepRunning
-            ) {
-              return;
-            }
-            stopping = true;
-            record.stoppedFor = reason;
-            if (timeoutId) clearTimeout(timeoutId);
-            endCommand();
-          };
-
-          // Set up timeout for waitForCompletion mode
-          if (waitForCompletion) {
-            timeoutId = setTimeout(() => {
-              // Moved to the background since: the foreground limit no longer
-              // applies, it follows the background rules (no time limit)
-              if (record.background || isProcessBackgrounded(toolCallId)) {
-                return;
-              }
-              if (isRunning() && !stopping) {
-                timedOut = true;
-                stopping = true;
-                recordOutput(
-                  record,
-                  "\n[Timeout: process killed after 2 minutes]\n",
-                  0,
-                );
-                if (!returned && !isProcessBackgrounded(toolCallId)) {
-                  sendView("Command timed out");
+              // Force kill after 5 seconds if still running
+              sigkillTimeoutId = setTimeout(() => {
+                if (isRunning()) {
+                  killProcessTree(childProc, "SIGKILL");
                 }
-                endCommand();
-              }
-            }, DEFAULT_TOOL_TIMEOUT_MS);
-          }
+              }, 5_000);
 
-          // Both streams, into one bounded capture. A command moved to the
-          // background keeps its output (for read_command_output) but sends
-          // nothing more to the chat.
-          const onData = (data: Buffer) => {
-            if (finished) return;
-            recordOutput(record, getDecodedOutput(data), data.length);
-            checkRunaway();
-            scheduleView();
-          };
-          childProc.stdout?.on("data", onData);
-          childProc.stderr?.on("data", onData);
+              // A child holding the pipes open must not hold the call open
+              forceTimeoutId = setTimeout(() => {
+                releaseStreams(childProc);
+                onDone(null);
+              }, 5_000 + FORCE_FINISH_AFTER_KILL_MS);
+            }
+          }, DEFAULT_TOOL_TIMEOUT_MS);
 
-          // If we don't need to wait for completion, resolve immediately
-          if (!waitForCompletion) {
-            returned = true;
-            const status = "Command is running in the background...";
-            resolve([
-              terminalItem(
-                `Command is running in the background (id ${record.id}). Its output is kept: read it with read_command_output, and end the command with stop_command.`,
-                status,
-                record,
-              ),
-            ]);
-          }
+          childProc.stdout?.on("data", (data) => {
+            stdout = add(stdout, data);
+          });
+
+          childProc.stderr?.on("data", (data) => {
+            stderr = add(stderr, data);
+          });
 
           const resolveAsBackgrounded = () => {
-            if (returned || finished) return;
-            returned = true;
-            record.background = true;
+            if (finished || resolved) return;
+            resolved = true;
             if (timeoutId) {
               clearTimeout(timeoutId);
               timeoutId = undefined;
             }
-            if (viewTimeoutId) {
-              clearTimeout(viewTimeoutId);
-              viewTimeoutId = undefined;
-            }
-            const note = `Command moved to background (id ${record.id}). It keeps running; read its output with read_command_output and end it with stop_command.`;
-            const outputSoFar = modelText(record.capture, {
-              failed: false,
-              outputPath: record.outputPath,
-              commandId: record.id,
-              limits: record.limits,
+            resolve({
+              stdout: modelText(stdout, { failed: false }),
+              stderr: modelText(stderr, { failed: true }),
+              backgrounded: true,
             });
-            const displaySoFar = modelText(record.capture, {
-              failed: false,
-              keepAnsi: true,
-              outputPath: record.outputPath,
-              commandId: record.id,
-              limits: record.limits,
-            });
-            resolve([
-              terminalItem(
-                outputSoFar ? `${outputSoFar}\n${note}` : note,
-                note,
-                record,
-                displaySoFar ? `${displaySoFar}\n${note}` : note,
-              ),
-            ]);
           };
 
           const onDone = (code: number | null) => {
             if (finished) return;
             finished = true;
-            // Clear timeout on normal completion
+            if (forceTimeoutId) clearTimeout(forceTimeoutId);
+            if (exitTimeoutId) clearTimeout(exitTimeoutId);
+            // Clear outer timeout
             if (timeoutId) {
               clearTimeout(timeoutId);
             }
@@ -587,36 +879,36 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
             if (sigkillTimeoutId) {
               clearTimeout(sigkillTimeoutId);
             }
-            if (forceTimeoutId) clearTimeout(forceTimeoutId);
-            if (exitTimeoutId) clearTimeout(exitTimeoutId);
-            if (viewTimeoutId) clearTimeout(viewTimeoutId);
-            finishCommand(record, code, undefined, {
-              signal: childProc.signalCode,
-              timedOut,
-            });
 
             // Clean up process tracking
             if (toolCallId) {
               if (isProcessBackgrounded(toolCallId)) {
                 removeBackgroundedProcess(toolCallId);
-                return;
+              } else {
+                removeRunningProcess(toolCallId);
               }
-              // Remove from foreground tracking if it was tracked
-              removeRunningProcess(toolCallId);
             }
 
-            // A background command already returned; its end is read with
-            // read_command_output, not sent into a message already sent
-            if (!waitForCompletion || returned) return;
-            returned = true;
-            resolve([endedItem(record, code, timedOut)]);
+            // Already returned when the person moved it to the background
+            if (resolved) return;
+            resolved = true;
+
+            if (code === 0) {
+              resolve({
+                stdout: modelText(stdout, { failed: false }),
+                stderr: modelText(stderr, { failed: true }),
+              });
+            } else {
+              const error = new ContinueError(
+                ContinueErrorReason.CommandExecutionFailed,
+                `Command failed with exit code ${code}`,
+              );
+              (error as any).stderr = modelText(stderr, { failed: true });
+              reject(error);
+            }
           };
 
           childProc.on("close", onDone);
-          // The shell is gone but something it started may hold the pipes:
-          // finish shortly after the exit instead of waiting for them.
-          // Background commands need this too: otherwise a child that keeps
-          // the pipes open leaves the call on the background map for ever.
           childProc.on("exit", (code) => {
             if (finished) return;
             exitTimeoutId = setTimeout(() => {
@@ -629,8 +921,6 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
             finished = true;
             if (forceTimeoutId) clearTimeout(forceTimeoutId);
             if (exitTimeoutId) clearTimeout(exitTimeoutId);
-            if (viewTimeoutId) clearTimeout(viewTimeoutId);
-            finishCommand(record, null, undefined, { error: error.message });
             // Clear timeout on error
             if (timeoutId) {
               clearTimeout(timeoutId);
@@ -645,288 +935,61 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
             if (toolCallId) {
               if (isProcessBackgrounded(toolCallId)) {
                 removeBackgroundedProcess(toolCallId);
-                return;
+              } else {
+                removeRunningProcess(toolCallId);
               }
-              // Remove from foreground tracking if it was tracked
-              removeRunningProcess(toolCallId);
             }
-
+            if (resolved) return;
             reject(error);
           });
         });
+
+        if (output.backgrounded) {
+          const note =
+            "Command moved to background. It keeps running; read its output with read_command_output and end it with stop_command.";
+          const soFar = [output.stdout, output.stderr]
+            .filter((part) => part)
+            .join("\n");
+          return [
+            {
+              name: "Terminal",
+              description: "Terminal command output",
+              content: soFar ? `${soFar}\n${note}` : note,
+              status: note,
+            },
+          ];
+        }
+
+        const status = "Command completed";
+        return [
+          {
+            name: "Terminal",
+            description: "Terminal command output",
+            content:
+              (output.stdout ?? "").trim() === ""
+                ? EMPTY_COMMAND_OUTPUT
+                : (output.stdout ?? ""),
+            status: status,
+          },
+        ];
       } catch (error: any) {
-        throw error;
+        const status = `Command failed with: ${error.message || error.toString()}`;
+        return [
+          {
+            name: "Terminal",
+            description: "Terminal command output",
+            content: error.stderr ?? error.toString(),
+            status: status,
+          },
+        ];
       }
     } else {
-      // Fallback to non-streaming for older clients
-      const workspaceDirs = await extras.ide.getWorkspaceDirs();
-      const where = workingDirectoryFor(workspaceDirs, args.cwd);
-      if (!where.ok) return commandNotRun(where.error);
-      const cwd = where.cwd;
-
-      if (waitForCompletion) {
-        // Standard execution, waiting for completion
-        try {
-          // Same start as the streaming version; a shell that cannot start
-          // is reported below, as its "error" event was
-          const childProc = await startCommand(command, spawnOptions(cwd));
-          const output = await new Promise<{
-            stdout: string;
-            stderr: string;
-            backgrounded?: boolean;
-          }>((resolve, reject) => {
-            let timeoutId: ReturnType<typeof setTimeout> | undefined;
-            let sigkillTimeoutId: ReturnType<typeof setTimeout> | undefined;
-            let forceTimeoutId: ReturnType<typeof setTimeout> | undefined;
-            let exitTimeoutId: ReturnType<typeof setTimeout> | undefined;
-            let finished = false;
-            let resolved = false;
-
-            // Track this process for foreground cancellation, and for a later
-            // "Move to background": that call resolves this promise at once
-            if (toolCallId) {
-              markProcessAsRunning(toolCallId, childProc, undefined, "", () =>
-                resolveAsBackgrounded(),
-              );
-            }
-
-            // Bounded, as in the streaming version
-            let stdout: CaptureState = newCapture(Date.now());
-            let stderr: CaptureState = newCapture(Date.now());
-            const add = (state: CaptureState, data: Buffer | string) =>
-              appendChunk(
-                state,
-                typeof data === "string" ? data : getDecodedOutput(data),
-                typeof data === "string" ? 0 : data.length,
-                Date.now(),
-              );
-
-            // Check if the child process is still running.
-            // `childProc.killed` only indicates that kill() was called,
-            // not that the process has actually exited.
-            const isRunning = () =>
-              childProc.exitCode === null && childProc.signalCode === null;
-
-            // Set up timeout
-            timeoutId = setTimeout(() => {
-              if (isRunning()) {
-                stderr = add(
-                  stderr,
-                  "\n[Timeout: process killed after 2 minutes]\n",
-                );
-
-                // Try graceful termination first
-                killProcessTree(childProc, "SIGTERM");
-
-                // Force kill after 5 seconds if still running
-                sigkillTimeoutId = setTimeout(() => {
-                  if (isRunning()) {
-                    killProcessTree(childProc, "SIGKILL");
-                  }
-                }, 5_000);
-
-                // A child holding the pipes open must not hold the call open
-                forceTimeoutId = setTimeout(() => {
-                  releaseStreams(childProc);
-                  onDone(null);
-                }, 5_000 + FORCE_FINISH_AFTER_KILL_MS);
-              }
-            }, DEFAULT_TOOL_TIMEOUT_MS);
-
-            childProc.stdout?.on("data", (data) => {
-              stdout = add(stdout, data);
-            });
-
-            childProc.stderr?.on("data", (data) => {
-              stderr = add(stderr, data);
-            });
-
-            const resolveAsBackgrounded = () => {
-              if (finished || resolved) return;
-              resolved = true;
-              if (timeoutId) {
-                clearTimeout(timeoutId);
-                timeoutId = undefined;
-              }
-              resolve({
-                stdout: modelText(stdout, { failed: false }),
-                stderr: modelText(stderr, { failed: true }),
-                backgrounded: true,
-              });
-            };
-
-            const onDone = (code: number | null) => {
-              if (finished) return;
-              finished = true;
-              if (forceTimeoutId) clearTimeout(forceTimeoutId);
-              if (exitTimeoutId) clearTimeout(exitTimeoutId);
-              // Clear outer timeout
-              if (timeoutId) {
-                clearTimeout(timeoutId);
-              }
-
-              // Clear inner SIGKILL timeout if process exits before grace period
-              if (sigkillTimeoutId) {
-                clearTimeout(sigkillTimeoutId);
-              }
-
-              // Clean up process tracking
-              if (toolCallId) {
-                if (isProcessBackgrounded(toolCallId)) {
-                  removeBackgroundedProcess(toolCallId);
-                } else {
-                  removeRunningProcess(toolCallId);
-                }
-              }
-
-              // Already returned when the person moved it to the background
-              if (resolved) return;
-              resolved = true;
-
-              if (code === 0) {
-                resolve({
-                  stdout: modelText(stdout, { failed: false }),
-                  stderr: modelText(stderr, { failed: true }),
-                });
-              } else {
-                const error = new ContinueError(
-                  ContinueErrorReason.CommandExecutionFailed,
-                  `Command failed with exit code ${code}`,
-                );
-                (error as any).stderr = modelText(stderr, { failed: true });
-                reject(error);
-              }
-            };
-
-            childProc.on("close", onDone);
-            childProc.on("exit", (code) => {
-              if (finished) return;
-              exitTimeoutId = setTimeout(() => {
-                releaseStreams(childProc);
-                onDone(code);
-              }, EXIT_GRACE_MS);
-            });
-
-            childProc.on("error", (error) => {
-              finished = true;
-              if (forceTimeoutId) clearTimeout(forceTimeoutId);
-              if (exitTimeoutId) clearTimeout(exitTimeoutId);
-              // Clear timeout on error
-              if (timeoutId) {
-                clearTimeout(timeoutId);
-              }
-
-              // Clear SIGKILL timeout to prevent delayed kill after rejection
-              if (sigkillTimeoutId) {
-                clearTimeout(sigkillTimeoutId);
-              }
-
-              // Clean up process tracking
-              if (toolCallId) {
-                if (isProcessBackgrounded(toolCallId)) {
-                  removeBackgroundedProcess(toolCallId);
-                } else {
-                  removeRunningProcess(toolCallId);
-                }
-              }
-              if (resolved) return;
-              reject(error);
-            });
-          });
-
-          if (output.backgrounded) {
-            const note =
-              "Command moved to background. It keeps running; read its output with read_command_output and end it with stop_command.";
-            const soFar = [output.stdout, output.stderr]
-              .filter((part) => part)
-              .join("\n");
-            return [
-              {
-                name: "Terminal",
-                description: "Terminal command output",
-                content: soFar ? `${soFar}\n${note}` : note,
-                status: note,
-              },
-            ];
-          }
-
-          const status = "Command completed";
-          return [
-            {
-              name: "Terminal",
-              description: "Terminal command output",
-              content:
-                (output.stdout ?? "").trim() === ""
-                  ? EMPTY_COMMAND_OUTPUT
-                  : (output.stdout ?? ""),
-              status: status,
-            },
-          ];
-        } catch (error: any) {
-          const status = `Command failed with: ${error.message || error.toString()}`;
-          return [
-            {
-              name: "Terminal",
-              description: "Terminal command output",
-              content: error.stderr ?? error.toString(),
-              status: status,
-            },
-          ];
-        }
-      } else {
-        // For non-streaming but also not waiting for completion, use spawn
-        // but don't attach any listeners other than error
-        try {
-          // Use spawn with color environment
-          const childProc = await startCommand(command, {
-            cwd,
-            env: getColorEnv(), // Add color environment
-            // Detach the process so it's not tied to the parent
-            detached: true,
-            // Redirect to /dev/null equivalent (works cross-platform)
-            stdio: "ignore",
-          });
-
-          // Even for detached processes, add event handlers to clean up the background process map
-          if (toolCallId) {
-            markProcessStartedInBackground(toolCallId, childProc);
-          }
-
-          childProc.on("close", () => {
-            if (isProcessBackgrounded(toolCallId)) {
-              removeBackgroundedProcess(toolCallId);
-            }
-          });
-
-          childProc.on("error", () => {
-            if (isProcessBackgrounded(toolCallId)) {
-              removeBackgroundedProcess(toolCallId);
-            }
-          });
-
-          // Unref the child to allow the Node.js process to exit
-          childProc.unref();
-          const status = "Command is running in the background...";
-          return [
-            {
-              name: "Terminal",
-              description: "Terminal command output",
-              content: status,
-              status: status,
-            },
-          ];
-        } catch (error: any) {
-          const status = `Command failed with: ${error.message || error.toString()}`;
-          return [
-            {
-              name: "Terminal",
-              description: "Terminal command output",
-              content: status,
-              status: status,
-            },
-          ];
-        }
-      }
+      return startNonStreamingBackground({
+        command,
+        cwd,
+        toolCallId,
+        extras,
+      });
     }
   }
 

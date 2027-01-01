@@ -10,11 +10,11 @@ import { LumpToolbar } from "./LumpToolbar";
 
 const backgroundedCall = {
   toolCallId: "t1",
-  status: "done",
+  status: "done" as const,
   parsedArgs: { command: "npm run dev" },
   toolCall: {
     id: "t1",
-    type: "function",
+    type: "function" as const,
     function: {
       name: BuiltInToolNames.RunTerminalCommand,
       arguments: '{"command":"npm run dev"}',
@@ -39,27 +39,27 @@ async function setup(options: {
 }) {
   const base = getEmptyRootState();
   const call = options.calling
-    ? { ...backgroundedCall, status: "calling", output: [] }
+    ? { ...backgroundedCall, status: "calling" as const, output: [] }
     : backgroundedCall;
-  const history: any[] = [
+  const history: typeof base.session.history = [
     {
-      message: { role: "user", content: "run it" },
+      message: { id: "u1", role: "user", content: "run it" },
       contextItems: [],
     },
     {
-      message: { role: "assistant", content: "" },
+      message: { id: "a1", role: "assistant", content: "" },
       contextItems: [],
       toolCallStates: options.backgrounded || options.calling ? [call] : [],
     },
   ];
   if (options.laterUserTurn) {
     history.push({
-      message: { role: "user", content: "next" },
+      message: { id: "u2", role: "user", content: "next" },
       contextItems: [],
     });
   }
   const store = createMockStore({
-    session: { ...base.session, history } as typeof base.session,
+    session: { ...base.session, history },
   });
   store.mockIdeMessenger.responses["process/isBackgrounded"] =
     options.stillRunning !== false;
@@ -116,14 +116,17 @@ describe("LumpToolbar terminal Stop", () => {
       session: {
         ...base.session,
         history: [
-          { message: { role: "user", content: "run it" }, contextItems: [] },
           {
-            message: { role: "assistant", content: "" },
+            message: { id: "u1", role: "user", content: "run it" },
+            contextItems: [],
+          },
+          {
+            message: { id: "a1", role: "assistant", content: "" },
             contextItems: [],
             toolCallStates: [finished],
           },
         ],
-      } as typeof base.session,
+      },
     });
     store.mockIdeMessenger.responseHandlers["process/isBackgrounded"] =
       async () => {
@@ -153,14 +156,17 @@ describe("LumpToolbar terminal Stop", () => {
       session: {
         ...base.session,
         history: [
-          { message: { role: "user", content: "run it" }, contextItems: [] },
           {
-            message: { role: "assistant", content: "" },
+            message: { id: "u1", role: "user", content: "run it" },
+            contextItems: [],
+          },
+          {
+            message: { id: "a1", role: "assistant", content: "" },
             contextItems: [],
             toolCallStates: [started],
           },
         ],
-      } as typeof base.session,
+      },
     });
     store.mockIdeMessenger.responses["process/isBackgrounded"] = true;
     await renderWithProviders(<LumpToolbar />, {
