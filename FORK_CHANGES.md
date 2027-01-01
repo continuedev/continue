@@ -1427,6 +1427,7 @@ core/util/compactionCutoff.vitest.ts
 core/util/conversationCompaction.vitest.ts
 core/util/nameOrder.ts
 core/util/nameOrder.vitest.ts
+core/util/paths.vitest.ts
 core/util/toolCallDeltas.ts
 core/util/toolCallDeltas.vitest.ts
 core/util/treeSitter.vitest.ts

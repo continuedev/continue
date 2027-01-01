@@ -94,7 +94,31 @@ export function getIndexFolderPath(): string {
 }
 
 export function getGlobalContextFilePath(): string {
-  return path.join(getIndexFolderPath(), "globalContext.json");
+  const globalContextPath = path.join(
+    getContinueGlobalPath(),
+    "globalContext.json",
+  );
+
+  // 旧配置場所 (index/globalContext.json) からの一度きりの移行。
+  // 新場所のファイルが無い && 旧ファイルがある場合のみ移動する。
+  // getIndexFolderPath() はディレクトリ作成の副作用があるため、旧パスは直接構成する。
+  const legacyPath = path.join(
+    getContinueGlobalPath(),
+    "index",
+    "globalContext.json",
+  );
+  if (!fs.existsSync(globalContextPath) && fs.existsSync(legacyPath)) {
+    try {
+      fs.renameSync(legacyPath, globalContextPath);
+    } catch (error) {
+      console.warn(
+        `Failed to migrate globalContext.json from ${legacyPath}:`,
+        error,
+      );
+    }
+  }
+
+  return globalContextPath;
 }
 
 export function getSharedConfigFilePath(): string {

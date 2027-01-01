@@ -10,11 +10,7 @@ export class TestUtils {
   public static CONTINUE_GLOBAL_DIR = process.env.CONTINUE_GLOBAL_DIR ?? "";
 
   public static getGlobalContextFilePath(): string {
-    return path.join(
-      TestUtils.CONTINUE_GLOBAL_DIR,
-      "index",
-      "globalContext.json",
-    );
+    return path.join(TestUtils.CONTINUE_GLOBAL_DIR, "globalContext.json");
   }
 
   public static async fileExists(path: string): Promise<boolean> {
