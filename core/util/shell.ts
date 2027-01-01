@@ -68,8 +68,13 @@ export function shellKindOf(executable: string | undefined): ShellKind {
  * process before PowerShell formats objects, so `Get-ChildItem | Select-Object`
  * came back as a blank line and a recursive search looked empty.
  * `SetShouldExit` lets that formatting finish, then ends with the real code.
- * Constrained Language Mode cannot call it, so there the tail still uses
- * `exit` and keeps the code.
+ * Constrained Language Mode cannot call `SetShouldExit`. A successful command
+ * there ends without `exit`, so formatting still finishes and `-Command`
+ * reports 0. A failure whose code is 1 ends with `Write-Error -ErrorAction
+ * SilentlyContinue`: that statement fails, so `-Command` reports 1, and the
+ * process still ends normally, so formatted objects are written. Any other
+ * code still uses `exit`, because `-Command` reports 1 for a native program
+ * that exited 3, and only `exit` (or `SetShouldExit`) can report 3.
  *
  * `resetFirst: false` leaves out the line that clears `$LASTEXITCODE`, so the
  * command stays on line 1 and PowerShell's own error text ("At line:1
@@ -91,7 +96,9 @@ export function withRealExitCode(
     command,
     "$__ok = $?",
     "$__code = if ($__ok) { 0 } elseif ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { $LASTEXITCODE } else { 1 }",
-    "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') { $host.SetShouldExit($__code) } else { exit $__code }",
+    "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') { $host.SetShouldExit($__code) }",
+    "elseif ($__code -eq 1) { Write-Error -Message ' ' -ErrorAction SilentlyContinue }",
+    "elseif ($__code -ne 0) { exit $__code }",
   ].join("\n");
 }
 

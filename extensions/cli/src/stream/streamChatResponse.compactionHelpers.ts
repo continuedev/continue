@@ -50,7 +50,7 @@ export async function handlePreApiCompaction(
     return { chatHistory, wasCompacted: false };
   }
 
-  const { wasCompacted, chatHistory: preCompactHistory } =
+  let { wasCompacted, chatHistory: preCompactHistory } =
     await handleAutoCompaction(chatHistory, model, llmApi, {
       isHeadless,
       callbacks: {
@@ -62,6 +62,51 @@ export async function handlePreApiCompaction(
       persistSession,
       abortController,
     });
+
+  const fits = (history: ChatHistoryItem[]) =>
+    validateContextLength({
+      chatHistory: expandOrphanedReadNotes(fromCheckpoint(history)),
+      model,
+      safetyBuffer: 100,
+      systemMessage,
+      tools,
+    });
+
+  // Over the window before the force share (a large reply reserve): compact
+  // now rather than sending a request that does not fit.
+  if (!wasCompacted && !fits(preCompactHistory).isValid) {
+    const forced = await handleAutoCompaction(
+      preCompactHistory,
+      model,
+      llmApi,
+      {
+        isHeadless,
+        callbacks: {
+          onSystemMessage: callbacks?.onSystemMessage,
+          onContent: callbacks?.onContent,
+        },
+        systemMessage,
+        tools,
+        persistSession,
+        abortController,
+        force: true,
+      },
+    );
+    wasCompacted = forced.wasCompacted;
+    preCompactHistory = forced.chatHistory;
+    if (
+      !wasCompacted &&
+      !abortController?.signal.aborted &&
+      !fits(preCompactHistory).isValid
+    ) {
+      logger.error(
+        "Overflow compaction failed; not continuing with the uncompacted request",
+      );
+      throw new Error(
+        "Context limit exceeded and compaction failed. Unable to continue.",
+      );
+    }
+  }
 
   if (wasCompacted) {
     logger.debug("Pre-API compaction occurred, updating chat history");
@@ -76,7 +121,7 @@ export async function handlePreApiCompaction(
     return { chatHistory: [...preCompactHistory], wasCompacted: true };
   }
 
-  return { chatHistory, wasCompacted: false };
+  return { chatHistory: preCompactHistory, wasCompacted: false };
 }
 
 /**
@@ -141,6 +186,7 @@ export async function handlePostToolValidation(
         tools,
         persistSession,
         abortController,
+        force: true,
       });
 
     if (wasCompacted) {
@@ -197,8 +243,8 @@ export async function handlePostToolValidation(
 }
 
 /**
- * Handle normal auto-compaction check at the model's threshold
- * (see getAutoCompactThreshold)
+ * Handle prepare at the planner's prepare share, then compact at the force
+ * share (see getAutoCompactThreshold). A CLI turn does not wait for idle.
  */
 export async function handleNormalAutoCompaction(
   chatHistory: ChatHistoryItem[],

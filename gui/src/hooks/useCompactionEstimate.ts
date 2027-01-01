@@ -1,3 +1,4 @@
+import { countModelTokens } from "core/llm/contextBreakdown";
 import {
   bedrockExpectedModelId,
   findModelPricing,
@@ -76,7 +77,7 @@ export function compactionEstimateFor(
   const prewarmed = ready && prepared?.prewarm?.status === "done";
   const summaryTokens =
     ready && prepared?.summary
-      ? Math.ceil(prepared.summary.length / 4)
+      ? countModelTokens(prepared.summary, model.model)
       : undefined;
 
   const local = isLocalModel(model);

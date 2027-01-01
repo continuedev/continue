@@ -116,7 +116,11 @@ describe("a diff that stops with an error is not a successful edit", () => {
     expect(result).toContain(
       "src/a.ts is not as it was before this call: it may hold part of this edit and be missing lines it had.",
     );
-    expect(result).toContain("Read src/a.ts with read_file");
+    expect(result).toContain(
+      "Tell the person that the apply step failed part-way",
+    );
+    expect(result).not.toContain("read_file");
+    expect(result).not.toContain("create_new_file");
   });
 
   it("does not tell a find-and-replace to use itself again", async () => {
@@ -126,7 +130,10 @@ describe("a diff that stops with an error is not a successful edit", () => {
     );
 
     expect(result).not.toContain("with single_find_and_replace");
-    expect(result).toContain("create_new_file");
+    expect(result).not.toContain("create_new_file");
+    expect(result).toContain(
+      "Tell the person that the editor could not apply the edit",
+    );
   });
 
   it("waits for the retry: a failed first diff does not end the call", async () => {
@@ -251,7 +258,11 @@ describe("an apply that fails before a diff opens", () => {
       expect(stateOf(store).result).toContain(
         "edit_existing_file did not change src/a.ts: the apply step failed.",
       );
-      expect(stateOf(store).result).toContain("read_file");
+      expect(stateOf(store).result).toContain(
+        "Tell the person that the apply step failed",
+      );
+      expect(stateOf(store).result).not.toContain("read_file");
+      expect(stateOf(store).result).not.toContain("create_new_file");
       expect(streamResponseAfterToolCall).toHaveBeenCalledTimes(1);
     },
   );

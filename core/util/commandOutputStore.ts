@@ -14,6 +14,7 @@ import {
   withRunaway,
 } from "./commandOutputBuffer";
 import { getContinueGlobalPath } from "./paths";
+import { commandVisibleTo } from "./web/contentStoreIds";
 
 /**
  * The commands the agent started in this window, with their bounded output
@@ -197,7 +198,9 @@ function keepOwed(record: CommandRecord): void {
 
 /** One session's dropped commands whose end the agent is still owed. */
 export function owedCommandsOf(sessionId: string | undefined): CommandRecord[] {
-  return [...owed.values()].filter((r) => r.sessionId === sessionId);
+  return [...owed.values()].filter((r) =>
+    commandVisibleTo(sessionId, r.sessionId),
+  );
 }
 
 function pruneFinished(): void {
@@ -212,11 +215,12 @@ function pruneFinished(): void {
 }
 
 /**
- * One session's commands. A record answers only to the session that started
- * it, so another session's id, output or end is as good as absent.
+ * One session's commands. A record answers to the session that started it
+ * and to that session's parent, so the parent chat can list a subagent's
+ * command. Another session's id, output or end is as good as absent.
  */
 export function commandsOf(sessionId: string | undefined): CommandRecord[] {
-  return listCommands().filter((r) => r.sessionId === sessionId);
+  return listCommands().filter((r) => commandVisibleTo(sessionId, r.sessionId));
 }
 
 /** By its id (cmd-3) or the tool call that started it (the newest, when a call id is reused). */
@@ -325,35 +329,43 @@ export function finishCommand(
 
 /**
  * Waits for a command to end, for at most `ms`. Resolves true when it has
- * ended (at once when it already had) and false when the time ran out. It
- * waits on the end itself, which finishCommand reports after the shell's own
- * exit and its grace for the output streams, so it does not poll and does not
- * answer before the last output is written.
+ * ended (at once when it already had) and false when the time ran out or
+ * `signal` aborted. It waits on the end itself, which finishCommand reports
+ * after the shell's own exit and its grace for the output streams, so it
+ * does not poll and does not answer before the last output is written.
  */
 export function waitForEnd(
   record: CommandRecord,
   ms: number,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   if (record.endedAt !== undefined) return Promise.resolve(true);
-  if (!(ms > 0)) return Promise.resolve(false);
+  if (!(ms > 0) || signal?.aborted) return Promise.resolve(false);
   return new Promise<boolean>((resolve) => {
     let timer: NodeJS.Timeout | undefined;
-    const wake = () => {
+    let settled = false;
+    const dropWaiter = (wake: () => void) => {
+      const now = waiters.get(record);
+      if (!now) return;
+      const rest = now.filter((w) => w !== wake);
+      if (rest.length) waiters.set(record, rest);
+      else waiters.delete(record);
+    };
+    const wake = () => finish(true);
+    const onAbort = () => finish(false);
+    const finish = (ended: boolean) => {
+      if (settled) return;
+      settled = true;
       if (timer) clearTimeout(timer);
-      resolve(true);
+      signal?.removeEventListener("abort", onAbort);
+      dropWaiter(wake);
+      resolve(ended);
     };
     const list = waiters.get(record) ?? [];
     list.push(wake);
     waiters.set(record, list);
-    timer = setTimeout(() => {
-      const now = waiters.get(record);
-      if (now) {
-        const rest = now.filter((w) => w !== wake);
-        if (rest.length) waiters.set(record, rest);
-        else waiters.delete(record);
-      }
-      resolve(false);
-    }, ms);
+    timer = setTimeout(() => finish(false), ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 

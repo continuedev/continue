@@ -1,6 +1,9 @@
 import type { ModelDescription } from "core";
 import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
-import { computeContextBreakdown } from "core/llm/contextBreakdown";
+import {
+  computeContextBreakdown,
+  farBelowThreshold,
+} from "core/llm/contextBreakdown";
 import { contextClassFor, contextLimits } from "core/llm/contextThresholds";
 import type { CompactionPlan } from "core/util/compactionPlan";
 import { renderChatMessage } from "core/util/messageContent";
@@ -19,17 +22,17 @@ import {
 } from "../slices/sessionSlice";
 import type { AppThunkDispatch, RootState, ThunkExtrasType } from "../store";
 import { buildChatRequest } from "../util/buildChatRequest";
-import { describeChatRequest } from "../util/describeChatRequest";
 import {
   currentCompactionPlan,
   forceAtTokens,
   isLocalModel,
+  planHeadTokens,
   planningWindow,
   unscaledCompactionPlan,
   usablePreparedCompaction,
   withQuotedRequest,
 } from "./prepareCompaction";
-import { checkpointSession, saveSessionNow } from "./session";
+import { persistAppliedCompaction, saveSessionNow } from "./session";
 
 /**
  * Compaction between tool rounds (plans/research/cache-friendly-context-trimming.md
@@ -78,8 +81,11 @@ export interface ToolRoundCompactionNeed {
 }
 
 /**
- * The unscaled estimate of the prompt core will compile, against the same
- * force line the hold and the meter use.
+ * The unscaled count of the prompt core will compile, against the same
+ * force line the hold and the meter use. chars/4 is only the pre-check far
+ * below that line; otherwise the model tokenizer, or the last provider
+ * prompt_tokens when that count describes this conversation and is not a
+ * silent truncation at the window.
  */
 export function coreWouldPrune(
   state: RootState,
@@ -88,17 +94,6 @@ export function coreWouldPrune(
 ): boolean {
   const window = planningWindow(model);
   if (!window || window <= 0) return false;
-  let segments: ReturnType<typeof describeChatRequest> = [];
-  try {
-    segments = describeChatRequest(state);
-  } catch {
-    // No request: count the history alone
-  }
-  const estimated =
-    computeContextBreakdown({
-      segments,
-      history: state.session.history,
-    }).estimatedTokens + newTokens;
   // Same line as the hold and the meter: local 85% less the 5% headroom,
   // cloud contextLimits.forceAt.
   const forceAt = isLocalModel(model)
@@ -108,7 +103,36 @@ export function coreWouldPrune(
         model.completionOptions?.maxTokens,
         contextClassFor(model.apiBase),
       ).forceAt;
-  return estimated >= forceAt;
+  const cheap =
+    computeContextBreakdown({
+      segments: [],
+      history: state.session.history,
+      cheap: true,
+    }).estimatedTokens +
+    planHeadTokens(state, model, true) +
+    newTokens;
+  if (farBelowThreshold(cheap, forceAt) && !state.session.isPruned) {
+    return false;
+  }
+  const estimated =
+    computeContextBreakdown({
+      segments: [],
+      history: state.session.history,
+      modelName: model.model,
+    }).estimatedTokens +
+    planHeadTokens(state, model, false) +
+    newTokens;
+  if (estimated >= forceAt) return true;
+  // Last successful request's fill, when it still describes this conversation
+  const last = state.session.isPruned
+    ? undefined
+    : state.session.usage?.lastRequest;
+  if (!last) return false;
+  const reported = last.inputTokens + last.outputTokens;
+  // A count at the window below the tokenizer is a silent truncation, not a
+  // smaller conversation: the tokenizer count above already decided.
+  if (reported < estimated && reported >= window * 0.95) return false;
+  return reported >= forceAt;
 }
 
 /**
@@ -204,7 +228,7 @@ export async function compactAtToolRound(args: {
     if (!getState().session.history[need.prepared.index]?.conversationSummary) {
       return "failed";
     }
-    void checkpointSession(getState, extra.ideMessenger);
+    await persistAppliedCompaction(getState, extra.ideMessenger);
     return "applied-prepared";
   }
   // A cloud summary costs money; only a ready one is used (C114)
@@ -262,7 +286,7 @@ export async function compactAtToolRound(args: {
     if (!getState().session.history[index]?.conversationSummary) {
       return "failed";
     }
-    void checkpointSession(getState, extra.ideMessenger);
+    await persistAppliedCompaction(getState, extra.ideMessenger);
     return "summarized";
   } catch {
     return "failed";

@@ -12,6 +12,7 @@ import {
   forceAtTokens,
 } from "../redux/thunks/prepareCompaction";
 import { streamResponseThunk } from "../redux/thunks/streamResponse";
+import { countModelTokens } from "core/llm/contextBreakdown";
 import { compactionHoldFor, draftTokens } from "./compactionHold";
 import { createMockStore, getEmptyRootState } from "./test/mockStore";
 
@@ -52,7 +53,7 @@ function stateWith(
       message: {
         id: `u${t}`,
         role: "user",
-        content: `${t} ${"q".repeat(14_400)}`,
+        content: `${t} ${"x".repeat(14_400)}`,
       },
       contextItems: [],
     },
@@ -193,9 +194,32 @@ describe("compactionHoldFor", () => {
     expect(compactionHoldFor(state, 0)).toBeUndefined();
   });
 
-  it("counts a draft at four characters a token", () => {
-    expect(draftTokens(text("x".repeat(400)))).toBe(100);
+  it("counts a draft with the model tokenizer", () => {
+    expect(draftTokens(text("x".repeat(400)))).toBe(
+      countModelTokens("x".repeat(400)),
+    );
     expect(draftTokens(undefined)).toBe(0);
+  });
+
+  it("holds a hash-heavy conversation that chars/4 would still call under force", () => {
+    const state = stateWith(4);
+    const hash = "a1b2c3d4e5f67890".repeat(900);
+    state.session.history = Array.from({ length: 8 }, (_, t) => [
+      {
+        message: { id: `u${t}`, role: "user", content: `${t} ${hash}` },
+        contextItems: [],
+      },
+      {
+        message: { id: `a${t}`, role: "assistant", content: `${t} ${hash}` },
+        contextItems: [],
+      },
+    ]).flat() as any;
+    const cheap = state.session.history.reduce(
+      (n, item) => n + Math.ceil(String(item.message.content).length / 4),
+      0,
+    );
+    expect(cheap).toBeLessThan(80_952);
+    expect(compactionHoldFor(state, 0)).toBeDefined();
   });
 });
 

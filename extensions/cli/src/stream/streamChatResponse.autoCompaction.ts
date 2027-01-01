@@ -7,7 +7,12 @@ import React from "react";
 import {
   compactChatHistory,
   getAutoCompactMessage,
+  lastRequestPrefix,
+  planCliCompaction,
+  rememberPreparedCliCompaction,
   shouldAutoCompact,
+  shouldPrepareCompact,
+  usablePreparedCliCompaction,
 } from "../compaction.js";
 import { updateSessionHistory } from "../session.js";
 import { formatError } from "../util/formatError.js";
@@ -126,6 +131,49 @@ function handleCompactionError(
   }
 }
 
+async function prepareWithoutApplying(args: {
+  chatHistory: ChatHistoryItem[];
+  model: ModelConfig;
+  llmApi: BaseLlmApi;
+  compactCallbacks:
+    | {
+        onStreamContent?: (content: string) => void;
+        onStreamComplete: () => void;
+      }
+    | undefined;
+  systemMessageTokens: number;
+  abortController?: AbortController;
+  prefix: {
+    systemMessage?: string;
+    tools?: ChatCompletionFunctionTool[];
+  };
+  plan: ReturnType<typeof planCliCompaction>;
+  ready: boolean;
+}): Promise<void> {
+  if (args.ready) return;
+  const made = await compactChatHistory(
+    args.chatHistory,
+    args.model,
+    args.llmApi,
+    {
+      callbacks: args.compactCallbacks,
+      systemMessageTokens: args.systemMessageTokens,
+      trigger: "auto",
+      abortController: args.abortController,
+      prepareOnly: true,
+      prefix: args.prefix,
+      ...(args.plan && { preparedSpanEnd: args.plan.spanEnd }),
+    },
+  );
+  if (args.abortController?.signal.aborted) return;
+  if (!args.plan) return;
+  rememberPreparedCliCompaction({
+    planId: args.plan.id,
+    spanEnd: args.plan.spanEnd,
+    summary: made.compactionContent,
+  });
+}
+
 /**
  * Unified auto-compaction handler for all modes (streaming, TUI, headless)
  * @param chatHistory Current chat history
@@ -154,26 +202,26 @@ export async function handleAutoCompaction(
     abortController,
   } = options;
 
-  if (
-    abortController?.signal.aborted ||
-    !model ||
-    (!force &&
-      !shouldAutoCompact({
-        chatHistory,
-        model,
-        systemMessage: providedSystemMessage,
-        tools,
-      }))
-  ) {
+  const check = {
+    chatHistory,
+    model,
+    systemMessage: providedSystemMessage,
+    tools,
+  };
+  const forceNow = force || (model ? shouldAutoCompact(check) : false);
+  const prepareNow = !!model && !forceNow && shouldPrepareCompact(check);
+
+  if (abortController?.signal.aborted || !model || (!forceNow && !prepareNow)) {
     return { chatHistory, compactionIndex: null, wasCompacted: false };
   }
 
   logger.info(
-    `Auto-compaction triggered${isHeadless ? " in headless mode" : ""}`,
+    `${forceNow ? "Auto-compaction" : "Compaction prepare"} triggered${isHeadless ? " in headless mode" : ""}`,
   );
 
-  // Notify about compaction start
-  notifyCompactionStart(getAutoCompactMessage(model), isHeadless, callbacks);
+  if (forceNow) {
+    notifyCompactionStart(getAutoCompactMessage(model), isHeadless, callbacks);
+  }
 
   try {
     // Get system message to calculate its token count for compaction pruning
@@ -201,18 +249,55 @@ export async function handleAutoCompaction(
       model,
     );
 
-    // Compact the history
+    const prefix = lastRequestPrefix() ?? {
+      systemMessage: resolvedSystemMessage,
+      tools,
+    };
+    const plan = planCliCompaction({
+      chatHistory,
+      model,
+      systemMessage: resolvedSystemMessage,
+      tools,
+    });
+    const ready = usablePreparedCliCompaction(plan);
+    const compactCallbacks = isHeadless
+      ? undefined
+      : {
+          onStreamContent: callbacks?.onContent,
+          onStreamComplete: () => {},
+        };
+
+    if (prepareNow) {
+      // A CLI turn is an agent loop: prepare at once, with no idle wait, and
+      // do not write the summary into the history until force.
+      await prepareWithoutApplying({
+        chatHistory,
+        model,
+        llmApi,
+        compactCallbacks,
+        systemMessageTokens,
+        abortController,
+        prefix,
+        plan,
+        ready: !!ready,
+      });
+      return { chatHistory, compactionIndex: null, wasCompacted: false };
+    }
+
+    // Compact the history: a prepared summary for this plan is applied with
+    // no second request
     const result = await compactChatHistory(chatHistory, model, llmApi, {
-      callbacks: isHeadless
-        ? undefined
-        : {
-            onStreamContent: callbacks?.onContent,
-            onStreamComplete: () => {},
-          },
+      callbacks: compactCallbacks,
       systemMessageTokens,
       trigger: "auto",
       abortController,
+      prefix,
+      ...(ready && {
+        preparedSummary: ready.summary,
+        preparedSpanEnd: ready.spanEnd,
+      }),
     });
+    rememberPreparedCliCompaction(undefined);
     // Stopped: what came back is part of a summary, so it is not used
     if (abortController?.signal.aborted) {
       return { chatHistory, compactionIndex: null, wasCompacted: false };
@@ -237,7 +322,9 @@ export async function handleAutoCompaction(
       handleCompactionError(error, isHeadless, callbacks);
     }
 
-    // Continue without compaction on error
+    // Overflow compact must not continue as if nothing happened: the caller
+    // sees wasCompacted false and stops when the request still does not fit.
+    // A prepare failure is not an overflow: the turn goes on uncompacted.
     return { chatHistory, compactionIndex: null, wasCompacted: false };
   }
 }

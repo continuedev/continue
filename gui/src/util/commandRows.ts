@@ -6,17 +6,17 @@ import { isTold, toldKeys } from "core/util/boundaryReports";
 export const FINISHED_LISTED_MS = 5 * 60 * 1000;
 
 /**
- * The rows of this session: the background commands whose tool call the
- * session made, running ones first (oldest first), then the finished ones
- * that ended within FINISHED_LISTED_MS, newest first. Another session in the
- * same window shows none of these.
+ * The rows of this session: the background commands core listed for it,
+ * running ones first (oldest first), then the finished ones that ended
+ * within FINISHED_LISTED_MS, newest first. Core already includes a
+ * subagent run's commands, whose tool calls are not in the parent history.
+ * Another session in the same window shows none of these.
  */
 export function sessionRows(
   all: readonly CommandSummary[],
-  toolCallIds: ReadonlySet<string>,
   now: number,
 ): CommandSummary[] {
-  const mine = all.filter((c) => c.background && toolCallIds.has(c.toolCallId));
+  const mine = all.filter((c) => c.background);
   const running = mine
     .filter((c) => c.state === "running")
     .sort((a, b) => a.startedAt - b.startedAt);

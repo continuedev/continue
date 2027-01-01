@@ -16,6 +16,7 @@ import {
 } from "../../util/commandOutputStore";
 import { stripAnsi } from "../../util/ansi";
 import { killProcessTree } from "../../util/killProcessTree";
+import { commandVisibleTo } from "../../util/web/contentStoreIds";
 import { getOptionalStringArg } from "../parseArgs";
 
 /** Lines read_command_output returns at most. */
@@ -52,25 +53,25 @@ function stateLine(record: CommandRecord): string {
 }
 
 /**
- * The record the model means: by id or tool call, else the newest. Only a
- * command of the caller's own session: another session's command is not
- * found, whatever its id.
+ * The record the model means: by id or tool call, else the newest. A command
+ * of the caller's session, or of a subagent run of that session: another
+ * session's command is not found, whatever its id.
  */
 function recordFor(
   id: string | undefined,
   sessionId: string | undefined,
 ): CommandRecord | undefined {
   const own = (r: CommandRecord | undefined) =>
-    r && r.sessionId === sessionId ? r : undefined;
+    r && commandVisibleTo(sessionId, r.sessionId) ? r : undefined;
   if (id) return own(findCommand(id));
   return listCommands()
-    .filter((r) => r.sessionId === sessionId)
+    .filter((r) => commandVisibleTo(sessionId, r.sessionId))
     .sort((a, b) => b.startedAt - a.startedAt)[0];
 }
 
 function notFound(id: string | undefined, sessionId: string | undefined) {
   const known = listCommands()
-    .filter((r) => r.sessionId === sessionId)
+    .filter((r) => commandVisibleTo(sessionId, r.sessionId))
     .map((r) => r.id)
     .join(", ");
   return item(
@@ -145,8 +146,7 @@ function capped(text: string): string {
 /**
  * The longest a read_command_output call waits for a command to end. It is
  * below the foreground command limit so a wait never outlasts the call it
- * replaces, and short enough that stopping the turn is not held up for long
- * (a tool call carries no abort signal).
+ * replaces. Stop aborts the wait through extras.abortSignal.
  */
 export const MAX_WAIT_SECONDS = 60;
 
@@ -160,11 +160,15 @@ export const readCommandOutputImpl: ToolImpl = async (args, extras) => {
   let waitNote = "";
   if (waited > 0 && record.endedAt === undefined) {
     const startedWaiting = Date.now();
-    const ended = await waitForEnd(record, waited * 1000);
+    const ended = await waitForEnd(record, waited * 1000, extras?.abortSignal);
     const took = Math.max(0, Math.round((Date.now() - startedWaiting) / 1000));
-    waitNote = ended
-      ? `[waited ${took} s: the command ended]\n`
-      : `[waited ${waited} s: the command is still running]\n`;
+    if (extras?.abortSignal?.aborted && !ended) {
+      waitNote = `[wait ended after ${took} s: the call was stopped]\n`;
+    } else {
+      waitNote = ended
+        ? `[waited ${took} s: the command ended]\n`
+        : `[waited ${waited} s: the command is still running]\n`;
+    }
   }
   const status = record.endedAt === undefined ? "Running" : "Finished";
 

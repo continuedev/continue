@@ -38,6 +38,25 @@ export class GeneratorReuseManager {
     );
   }
 
+  /** Abort the in-flight model request, if any. */
+  cancel() {
+    this.currentGenerator?.cancel();
+    this.currentGenerator = undefined;
+    this.pendingGeneratorPrefix = undefined;
+    this.pendingCompletion = "";
+  }
+
+  /**
+   * Abort the in-flight request unless the new prefix is a continuation of
+   * it. Called as soon as a newer keystroke wins the debounce, so a local
+   * server is not left generating a completion nobody will see.
+   */
+  cancelUnlessReusable(prefix: string) {
+    if (!this.shouldReuseExistingGenerator(prefix)) {
+      this.cancel();
+    }
+  }
+
   async *getGenerator(
     prefix: string,
     newGenerator: (abortSignal: AbortSignal) => AsyncGenerator<string>,

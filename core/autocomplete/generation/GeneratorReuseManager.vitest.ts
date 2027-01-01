@@ -140,6 +140,27 @@ describe("GeneratorReuseManager", () => {
     expect(output).toEqual(data);
   });
 
+  test("cancelUnlessReusable aborts the previous generator when the prefix does not match", async () => {
+    let aborted = false;
+    const newGenerator = (abortSignal: AbortSignal) => {
+      abortSignal.addEventListener("abort", () => {
+        aborted = true;
+      });
+      return createMockGenerator(["hello"], 1000)(abortSignal);
+    };
+
+    const generator = reuseManager.getGenerator("hello ", newGenerator, true);
+    const consume = (async () => {
+      for await (const chunk of generator) {
+        void chunk;
+      }
+    })();
+
+    reuseManager.cancelUnlessReusable("other");
+    expect(aborted).toBe(true);
+    await consume;
+  });
+
   test("cancels previous generator when creating a new one", async () => {
     const data1 = ["data from generator 1", "not generated"];
     const data2 = ["data from generator 2"];

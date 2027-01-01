@@ -1,3 +1,5 @@
+import { NO_REWRITE } from "./emptySearch";
+
 /**
  * Tool search (plans/tool-overhead.md): when the MCP tools a session carries
  * cost more than a token budget, offer the ones that fit plus one
@@ -278,7 +280,7 @@ export function formatSearchResult(
   query: string,
 ): string {
   if (matches.length === 0) {
-    return `${ACTIVATED_PREFIX} none\nsearch_tools finished. Query: ${JSON.stringify(query)}\nNo tool matches.\nThis is not an error: the search ran.`;
+    return `${ACTIVATED_PREFIX} none\nsearch_tools finished. Query: ${JSON.stringify(query)}\nNo tool matches.\nThis is not an error: the search ran.\n${NO_REWRITE}`;
   }
   return [
     `${ACTIVATED_PREFIX} ${matches.map((m) => m.name).join(", ")}`,

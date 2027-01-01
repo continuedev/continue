@@ -10,9 +10,18 @@ import type { ChatMessage } from "../index.js";
  */
 export const SUMMARY_MESSAGE_PREFIX = "Previous conversation summary:\n\n";
 
+/**
+ * Told on every summary message: what compaction did, that the tail is
+ * verbatim, that constraints and the task list were sent again, and how to
+ * read what the summary omitted. The names cover the IDE (`recall`,
+ * `search_history`) and the CLI (`Recall`, `SearchHistory`).
+ */
+export const COMPACTION_STATE_NOTICE =
+  "Earlier messages were compacted into the summary above. The messages after it are verbatim. Standing constraints and the task list were sent again. recall / search_history (Recall / SearchHistory) return omitted tool results and messages by id.";
+
 /** The text of the summary message. */
 export function summaryMessageText(summary: string): string {
-  return `${SUMMARY_MESSAGE_PREFIX}${summary}`;
+  return `${SUMMARY_MESSAGE_PREFIX}${summary}\n\n${COMPACTION_STATE_NOTICE}`;
 }
 
 /** The environment block that leads a summary in the IDE (environmentPrompt.ts). */

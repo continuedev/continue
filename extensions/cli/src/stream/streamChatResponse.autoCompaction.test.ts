@@ -8,7 +8,12 @@ import { handleAutoCompaction } from "./streamChatResponse.autoCompaction.js";
 vi.mock("../compaction.js", () => ({
   compactChatHistory: vi.fn(),
   shouldAutoCompact: vi.fn(),
+  shouldPrepareCompact: vi.fn(() => false),
   getAutoCompactMessage: vi.fn(),
+  lastRequestPrefix: vi.fn(() => undefined),
+  planCliCompaction: vi.fn(() => undefined),
+  usablePreparedCliCompaction: vi.fn(() => undefined),
+  rememberPreparedCliCompaction: vi.fn(),
 }));
 
 vi.mock("../session.js", () => ({

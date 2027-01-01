@@ -21,7 +21,8 @@ import { webContentStore } from "core/util/web/contentStore.js";
 import type { ChatCompletionFunctionTool } from "openai/resources.mjs";
 
 import { runStoppedAfter, runStoppedBefore } from "../budget/runLimits.js";
-import { pruneLastMessage, requestInputTokens } from "../compaction.js";
+import { requestInputTokens } from "../compaction.js";
+import { noteLastRequestPrefix } from "../compactionCliPlan.js";
 import { prepareRequestEnvironment } from "../environmentContext.js";
 import {
   endItemRunOverBudget,
@@ -534,29 +535,29 @@ export async function processStreamingResponse(
   ]
     .filter(Boolean)
     .join("\n");
-  // Leave out the newest items until the request fits (pruneToFit.ts): never
-  // the person's latest message, and never without saying so
-  const fit = pruneToFit(
-    chatHistory,
-    (history) =>
-      validateContextLength({
-        chatHistory: history,
-        model,
-        safetyBuffer: SAFETY_BUFFER,
-        systemMessage: fixedText,
-        tools,
-      }),
-    pruneLastMessage,
+  // Recall the oldest post-summary tool results until the request fits
+  // (pruneToFit.ts): never the newest turn, and never without saying so
+  const fit = pruneToFit(chatHistory, (history) =>
+    validateContextLength({
+      chatHistory: history,
+      model,
+      safetyBuffer: SAFETY_BUFFER,
+      systemMessage: fixedText,
+      tools,
+    }),
   );
   if (!fit.validation.isValid) {
     throw new Error(cannotFitMessage(fit));
   }
   if (fit.removed > 0) {
-    logger.warn("Left the newest items out of the request to fit the window", {
-      removed: fit.removed,
-      inputTokens: fit.validation.inputTokens,
-      contextLimit: fit.validation.contextLimit,
-    });
+    logger.warn(
+      "Left the oldest post-summary tool results out of the request to fit the window",
+      {
+        removed: fit.removed,
+        inputTokens: fit.validation.inputTokens,
+        contextLimit: fit.validation.contextLimit,
+      },
+    );
     callbacks?.onStatusMessage?.(prunedNotice(fit.removed));
   }
   chatHistory = fit.history;
@@ -869,6 +870,10 @@ export interface StreamChatResponseOptions {
    * run passes its own (`subagentStoreId`). Default: the current session's.
    */
   webSessionId?: string;
+  /** Compaction: the last conversation request's tools, for a prefix-identical summary. */
+  tools?: ChatCompletionFunctionTool[];
+  /** Compaction: the last conversation request's system message. */
+  systemMessage?: string;
 }
 
 /** The current session's id, or none before one exists (some tests). */
@@ -1000,10 +1005,12 @@ async function runTurn(
     // change with the permission mode, and a Loop turn has a use of its own);
     // a caller with a use of its own (a subagent's run, the review worker)
     // keeps it
-    const { systemMessage, turnTail } = await turnTextsForRequest(
-      isCompacting,
-      fixedUse,
-    );
+    const turnTexts = await turnTextsForRequest(isCompacting, fixedUse);
+    const systemMessage =
+      isCompacting && options.systemMessage
+        ? options.systemMessage
+        : turnTexts.systemMessage;
+    const turnTail = turnTexts.turnTail;
 
     // Recompute tools on each iteration to handle mode changes during
     // streaming; while the prompt cache is warm a change to them waits (C80)
@@ -1015,10 +1022,16 @@ async function runTurn(
       main: mainRequest,
       callbacks,
     });
-    const tools = applyChatCompletionToolOverrides(
-      held.tools,
-      model.chatOptions?.toolOverrides,
-    );
+    const tools =
+      isCompacting && options.tools
+        ? options.tools
+        : applyChatCompletionToolOverrides(
+            held.tools,
+            model.chatOptions?.toolOverrides,
+          );
+    if (!isCompacting) {
+      noteLastRequestPrefix({ systemMessage, tools });
+    }
 
     // Pre-API auto-compaction checkpoint (now includes tools)
     const preCompactionResult = await handlePreApiCompaction(chatHistory, {

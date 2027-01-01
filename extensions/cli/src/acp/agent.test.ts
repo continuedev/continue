@@ -1,10 +1,10 @@
 import { toolPermissionManager } from "../permissions/permissionManager.js";
 import { requestUserPermission } from "../stream/streamChatResponse.helpers.js";
-import type { StreamCallbacks } from "../stream/streamChatResponse.types.js";
 import type { PreprocessedToolCall } from "../tools/types.js";
 
 import { AcpAgent, resultTextForClient, type AcpBackend } from "./agent.js";
 import { JsonRpcPeer } from "./rpc.js";
+import type { AcpTurnCallbacks } from "./sideNotice.js";
 
 const NL = String.fromCharCode(10);
 
@@ -83,7 +83,7 @@ function setup(backend: AcpBackend) {
 const resolved: Array<[string, boolean]> = [];
 
 function scriptedBackend(
-  run: (cb: StreamCallbacks, signal: AbortSignal) => Promise<void>,
+  run: (cb: AcpTurnCallbacks, signal: AbortSignal) => Promise<void>,
 ): AcpBackend {
   return {
     newSession: async () => "s1",
@@ -99,10 +99,13 @@ function scriptedBackend(
   };
 }
 
-async function start(client: ScriptedClient) {
+async function start(
+  client: ScriptedClient,
+  clientCapabilities: Record<string, unknown> = {},
+) {
   await client.call("initialize", {
     protocolVersion: 1,
-    clientCapabilities: {},
+    clientCapabilities,
   });
   const res = await client.call("session/new", {
     cwd: process.cwd(),
@@ -196,6 +199,58 @@ describe("ACP agent", () => {
     });
     expect(client.updates[4].kind).toBe("execute");
     expect(client.updates[5].status).toBe("failed");
+  });
+
+  it("shows a /btw answer as a notice when the client advertised notices", async () => {
+    const client = setup(
+      scriptedBackend(async (cb) => {
+        cb.onSideNotice?.({
+          title: "/btw what did we do?",
+          description: "A side answer.",
+          severity: "info",
+        });
+      }),
+    );
+    const sessionId = await start(client, { session: { notices: {} } });
+    const res = await client.call("session/prompt", {
+      sessionId,
+      prompt: [{ type: "text", text: "/btw what did we do?" }],
+    });
+    expect(res.result).toEqual({ stopReason: "end_turn" });
+    expect(client.updates).toEqual([
+      {
+        sessionUpdate: "notice",
+        severity: "info",
+        title: "/btw what did we do?",
+        description: "A side answer.",
+      },
+    ]);
+  });
+
+  it("marks a /btw answer when the client has no notice channel", async () => {
+    const client = setup(
+      scriptedBackend(async (cb) => {
+        cb.onSideNotice?.({
+          title: "/btw",
+          description: "Type a question after /btw.",
+          severity: "error",
+        });
+      }),
+    );
+    const sessionId = await start(client);
+    await client.call("session/prompt", {
+      sessionId,
+      prompt: [{ type: "text", text: "/btw" }],
+    });
+    expect(client.updates).toEqual([
+      {
+        sessionUpdate: "agent_message_chunk",
+        content: {
+          type: "text",
+          text: "/btw\nType a question after /btw.",
+        },
+      },
+    ]);
   });
 
   it("refuses prompt content it did not advertise", async () => {

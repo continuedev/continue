@@ -3,9 +3,10 @@ import { BaseLlmApi } from "@continuedev/openai-adapters";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  AUTO_COMPACT_BUFFER_CAP,
   getAutoCompactThreshold,
+  getPrepareThreshold,
   shouldAutoCompact,
+  shouldPrepareCompact,
 } from "./compaction.js";
 import { getRequestBodyHints, getSubagentModel } from "./contextManagement.js";
 import { processStreamingResponse } from "./stream/streamChatResponse.js";
@@ -27,13 +28,22 @@ const createModel = (
 });
 
 describe("getAutoCompactThreshold", () => {
-  it("keeps today's buffer when nothing is configured", () => {
-    // 1000 context, 200 output: buffer = max(200, ceil(0.2 * 800)) = 200
-    expect(getAutoCompactThreshold(createModel(1000, 200))).toBe(600);
-    // Large windows hit the buffer cap: 512K - 64K - 15K
+  it("compacts at the GUI planner force share of the window", () => {
+    // Cloud (openai, no local apiBase): force 90% of the window
+    expect(getAutoCompactThreshold(createModel(1000, 200))).toBe(900);
+    expect(getPrepareThreshold(createModel(1000, 200))).toBe(750);
     expect(getAutoCompactThreshold(createModel(524_288, 65_536))).toBe(
-      524_288 - 65_536 - AUTO_COMPACT_BUFFER_CAP,
+      Math.floor(524_288 * 0.9),
     );
+  });
+
+  it("uses the local prepare and force shares for a local server", () => {
+    const model = {
+      ...createModel(1000, 200),
+      apiBase: "http://127.0.0.1:8080/v1",
+    };
+    expect(getPrepareThreshold(model)).toBe(700);
+    expect(getAutoCompactThreshold(model)).toBe(850);
   });
 
   it("uses autoCompactRatio as a plain fraction of the input space", () => {
@@ -52,9 +62,9 @@ describe("getAutoCompactThreshold", () => {
     // A cap above the default threshold changes nothing
     expect(
       getAutoCompactThreshold(
-        createModel(1000, 200, { autoCompactTokens: 900 }),
+        createModel(1000, 200, { autoCompactTokens: 950 }),
       ),
-    ).toBe(600);
+    ).toBe(900);
   });
 
   it("takes the lower of ratio and token cap", () => {
@@ -83,9 +93,30 @@ describe("getAutoCompactThreshold", () => {
         contextItems: [],
       },
     ];
-    // Threshold 200: compacts well before the default threshold of 600
+    // Threshold 200: compacts well before the default threshold of 900
     expect(shouldAutoCompact({ chatHistory: history(150), model })).toBe(false);
     expect(shouldAutoCompact({ chatHistory: history(250), model })).toBe(true);
+  });
+
+  it("prepares between the prepare and force shares, without compacting yet", () => {
+    const model = createModel(1000, 200);
+    const history = (tokens: number) => [
+      {
+        message: { role: "user" as const, content: "x".repeat(tokens * 4) },
+        contextItems: [],
+      },
+    ];
+    expect(shouldPrepareCompact({ chatHistory: history(700), model })).toBe(
+      false,
+    );
+    expect(shouldPrepareCompact({ chatHistory: history(800), model })).toBe(
+      true,
+    );
+    expect(shouldAutoCompact({ chatHistory: history(800), model })).toBe(false);
+    expect(shouldPrepareCompact({ chatHistory: history(920), model })).toBe(
+      false,
+    );
+    expect(shouldAutoCompact({ chatHistory: history(920), model })).toBe(true);
   });
 });
 

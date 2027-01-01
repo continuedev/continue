@@ -127,6 +127,72 @@ describe("summariseSpan", () => {
     expect(summary.match(new RegExp(RECORD_HEADING, "g"))).toHaveLength(1);
   });
 
+  it("copies the failing test, assertion, last tool error, paths and active task into the record", async () => {
+    const messages: ChatMessage[] = [
+      { role: "user", content: "Fix the parser. Do not commit." },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "c1",
+            type: "function",
+            function: {
+              name: "read_file",
+              arguments: JSON.stringify({ filepath: "src/parser.ts" }),
+            },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        toolCallId: "c1",
+        content: "export function parse() {}",
+      },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "c2",
+            type: "function",
+            function: {
+              name: "run_terminal_command",
+              arguments: JSON.stringify({ command: "npm test" }),
+            },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        toolCallId: "c2",
+        content:
+          "FAIL src/parser.test.ts\nAssertionError: expected 3 tokens, received 2\n1 failed",
+      },
+    ];
+    const { summary, record } = await summariseSpan({
+      messages,
+      requestTokens: 100_000,
+      countTokens: count,
+      complete: async () => "## Goals and requests\nFixed the parser.",
+      activeTaskItem: "Fix the parser tests",
+    });
+    expect(record.failingTest).toBe("FAIL src/parser.test.ts");
+    expect(record.assertion).toBe(
+      "AssertionError: expected 3 tokens, received 2",
+    );
+    expect(record.lastToolError).toContain("FAIL src/parser.test.ts");
+    expect(record.touchedPaths).toEqual(["src/parser.ts"]);
+    expect(record.activeTaskItem).toBe("Fix the parser tests");
+    expect(summary).toContain("- Failing test: FAIL src/parser.test.ts");
+    expect(summary).toContain(
+      "- Assertion: AssertionError: expected 3 tokens, received 2",
+    );
+    expect(summary).toContain("- Touched paths: src/parser.ts");
+    expect(summary).toContain("- Active task-list item: Fix the parser tests");
+    expect(summary).not.toMatch(/\/btw/i);
+  });
+
   it("rejects an empty reply instead of saving an empty summary", async () => {
     await expect(
       summariseSpan({

@@ -217,6 +217,7 @@ export async function runMcpAppToolCall(input: {
 
   const output = await input.ideMessenger.request("tools/call", {
     toolCall: toolCallState.toolCall,
+    sessionId: input.state.session.id,
   });
   if (output.status === "error") {
     return { ok: false, error: output.error || "The tool call failed." };

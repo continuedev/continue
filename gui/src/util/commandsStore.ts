@@ -21,6 +21,13 @@ export async function refreshCommands(
   ideMessenger: Pick<IIdeMessenger, "request">,
   sessionId: string,
 ): Promise<void> {
+  // A switch to another session must not keep showing the last one's rows
+  // until the new list arrives: the GUI now trusts this list rather than
+  // matching tool call ids in the history.
+  if (asked && asked !== sessionId) {
+    list = [];
+    subscribers.forEach((s) => s());
+  }
   asked = sessionId;
   try {
     const result = await ideMessenger.request("commands/list", { sessionId });

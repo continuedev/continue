@@ -7,6 +7,7 @@ import {
   onCommandChange,
   owedCommandsOf,
 } from "./commandOutputStore";
+import { commandVisibleTo } from "./web/contentStoreIds";
 import {
   type CommandSummary,
   endedCommands,
@@ -17,8 +18,9 @@ import { stopCommandRecord } from "../tools/implementations/commandOutputTools";
 
 /**
  * What the webview asks of core about the commands of its session. Every
- * answer is filtered by the session that started the command: asking for, or
- * stopping, another session's command gets what an unknown id gets.
+ * answer is filtered by the session that started the command, and a parent
+ * session also sees a subagent run's commands: asking for, or stopping,
+ * another session's command gets what an unknown id gets.
  */
 
 /** The most lines `commands/output` returns. */
@@ -26,10 +28,12 @@ export const MAX_OUTPUT_LINES = 200;
 /** The webview is told of changes at most this often. */
 export const CHANGE_NOTICE_MS = 250;
 
-/** A command by id, only when `sessionId` started it. */
+/** A command by id, when `sessionId` started it or a subagent of it did. */
 function ownCommand(sessionId: string | undefined, id: string) {
   const record = findCommand(id);
-  return record && record.sessionId === sessionId ? record : undefined;
+  return record && commandVisibleTo(sessionId, record.sessionId)
+    ? record
+    : undefined;
 }
 
 export function commandsList(sessionId: string | undefined): CommandSummary[] {

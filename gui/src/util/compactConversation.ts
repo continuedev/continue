@@ -15,6 +15,7 @@ import {
 import type { RootState } from "../redux/store";
 import { withSession } from "../redux/sessions/scope";
 import {
+  currentCompactionPlan,
   isLocalModel,
   summaryPrefix,
   usablePreparedCompaction,
@@ -85,7 +86,14 @@ export const useCompactConversation = () => {
       );
       return summaryIndexOf(store.getState().session.history) >= 0;
     }
-    const index = requestedIndex;
+    // Compact now on the last item, with a plan and no prepared summary,
+    // still keeps the planned tail: summarise up to the plan's boundary
+    const last = store.getState().session.history.length - 1;
+    const planForIndex = currentCompactionPlan(store.getState());
+    const index =
+      requestedIndex === last && planForIndex
+        ? planForIndex.spanEnd - 1
+        : requestedIndex;
     const running = store.getState().session.preparedCompaction;
     if (running?.status === "running" && running.requestId) {
       ideMessenger.post("abort", undefined, running.requestId);
@@ -151,21 +159,19 @@ export const useCompactConversation = () => {
         });
         return false;
       }
-      const at = summaryIndexOf(saved.history);
-      const summary =
-        at >= 0 ? saved.history[at].conversationSummary : undefined;
-      if (at < 0 || !summary) {
+      const summary = saved.history[index]?.conversationSummary;
+      if (!summary) {
         ideMessenger.post("showToast", [
           "error",
           "Compacting failed, so the conversation was not changed: the summary was not saved.",
         ]);
         return false;
       }
-      dispatch(applyPreparedSummary({ index: at, summary }));
+      dispatch(applyPreparedSummary({ index, summary }));
       await dispatch(
         saveCurrentSession({ openNewSession: false, generateTitle: false }),
       );
-      return summaryIndexOf(store.getState().session.history) >= 0;
+      return !!store.getState().session.history[index]?.conversationSummary;
     } catch (error) {
       if (cancelledCompactIds.has(requestId)) {
         await ideMessenger.request("history/deleteCompaction", {

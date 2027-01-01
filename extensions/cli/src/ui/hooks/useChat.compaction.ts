@@ -136,9 +136,10 @@ export async function handleAutoCompaction({
   currentChatHistory: ChatHistoryItem[];
   currentCompactionIndex: number | null;
 }> {
-  // Delegate to core handleAutoCompaction which decides whether compaction is needed
-  // Note: TUI mode doesn't have access to tools/systemMessage at this point,
-  // so the core function uses a simplified check.
+  // Delegate to core handleAutoCompaction: prepare at the planner share,
+  // compact at the force share. A CLI turn does not wait 10 seconds of idle.
+  // TUI mode doesn't have tools/systemMessage at this point, so the core
+  // function uses a simplified check.
   let warning: string | undefined;
   const result = await coreHandleAutoCompaction(chatHistory, model, llmApi, {
     isHeadless: false,

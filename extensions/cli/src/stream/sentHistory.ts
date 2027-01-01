@@ -2,6 +2,7 @@ import type { ChatHistoryItem } from "core/index.js";
 import { thinkingCutAfterCompaction } from "core/tools/toolListHold.js";
 import { withLoopPlanBlock } from "core/util/loopMode.js";
 import { renderChatMessage } from "core/util/messageContent.js";
+import { pinnedConstraintBlock } from "core/util/pinnedConstraints.js";
 
 import {
   getSessionLoop,
@@ -57,6 +58,34 @@ export interface SentHistory {
   userTurnBase: number;
 }
 
+/**
+ * After a compaction the sliced history no longer holds the summarised user
+ * turns, so standing constraints from those turns would be dropped. The pin
+ * is built from the full saved history and put on the summary message.
+ */
+function withPinnedConstraints(
+  sent: ChatHistoryItem[],
+  all: ChatHistoryItem[],
+): ChatHistoryItem[] {
+  if (!sent.length || sent[0].conversationSummary === undefined) return sent;
+  const pin = pinnedConstraintBlock({ history: all });
+  if (!pin) return sent;
+  const first = sent[0];
+  const text = renderChatMessage(first.message);
+  if (text.includes(pin)) return sent;
+  return [
+    {
+      ...first,
+      message: {
+        ...first.message,
+        role: "user",
+        content: `${text}\n\n${pin}`,
+      },
+    },
+    ...sent.slice(1),
+  ];
+}
+
 /** The history the request sends, and where its user turns are counted from. */
 export function sentHistory(
   all: ChatHistoryItem[],
@@ -88,10 +117,13 @@ export function sentHistory(
     // plan block, and the run goes on from the checkpoint
     const block = loopPlanBlockForRequest(isCompacting);
     return {
-      history: [
-        withRunPrompt(history[at], history[start], block),
-        ...history.slice(at + 1),
-      ],
+      history: withPinnedConstraints(
+        [
+          withRunPrompt(history[at], history[start], block),
+          ...history.slice(at + 1),
+        ],
+        all,
+      ),
       userTurnBase: before(at),
     };
   }
@@ -100,7 +132,10 @@ export function sentHistory(
     return { history: looped, userTurnBase: before(start) };
   }
   if (at < 0) return { history: looped, userTurnBase: 0 };
-  return { history: looped.slice(at), userTurnBase: before(at) };
+  return {
+    history: withPinnedConstraints(looped.slice(at), all),
+    userTurnBase: before(at),
+  };
 }
 
 /**

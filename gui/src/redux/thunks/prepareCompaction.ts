@@ -1,9 +1,17 @@
 import { createAsyncThunk, createNextState } from "@reduxjs/toolkit";
 import type { ModelDescription } from "core";
-import { computeContextBreakdown } from "core/llm/contextBreakdown";
+import {
+  computeContextBreakdown,
+  countModelTokens,
+  farBelowThreshold,
+} from "core/llm/contextBreakdown";
 import { CORRECTION_HEADROOM } from "core/llm/contextOverflow";
 import { prewarmAllowed, prewarmSetting } from "core/llm/localPrewarm";
 import { isLocalApiBase } from "core/llm/localServers";
+import { tailFor } from "core/llm/prompts/usePrompts";
+import { canonicalTools } from "core/llm/promptSegments";
+import { BUILT_IN_GROUP_NAME } from "core/tools/builtIn";
+import { SUMMARY_MESSAGE_PREFIX } from "core/util/summaryMessage";
 import {
   COMPACTION_THRESHOLDS,
   type CompactionPlan,
@@ -31,6 +39,7 @@ import {
 } from "../../util/promptCache";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import { selectCacheSetting } from "../selectors/selectCacheSetting";
+import { selectModelUse } from "../selectors/selectModelUse";
 import {
   applyPreparedSummary,
   applySummaryToSession,
@@ -47,6 +56,7 @@ import type {
 import { buildChatRequest } from "../util/buildChatRequest";
 import { describeChatRequest } from "../util/describeChatRequest";
 import { withSession } from "../sessions/scope";
+import { saveSessionNow } from "./session";
 
 /**
  * Planned compaction in the IDE (plans/research/cache-friendly-context-trimming.md
@@ -150,11 +160,93 @@ export function compactionSizes(
   });
 }
 
+/** The message that carries a compaction summary: the first after the system message. */
+function summaryMessageOf(
+  messages: { role: string; content?: unknown }[],
+): (typeof messages)[number] | undefined {
+  const first = messages.find((m) => m.role !== "system");
+  return first?.role === "user" &&
+    typeof first.content === "string" &&
+    (first.content.startsWith(SUMMARY_MESSAGE_PREFIX) ||
+      (first.content.startsWith("<context ") &&
+        first.content.includes(`\n\n${SUMMARY_MESSAGE_PREFIX}`)))
+    ? first
+    : undefined;
+}
+
 /**
- * Each item's size and the head's, estimated as the context meter does and
- * scaled to the provider's count for the last request: on a local server
- * that count is the one C102's usage calibration learns from, so the plan
- * is sized in the server's tokens.
+ * The head the planner sizes: tools, the system message, a summary, the
+ * turn tail and the task list. chars/4 (`cheap`) is the pre-check; otherwise
+ * the model tokenizer.
+ */
+export function planHeadTokens(
+  state: RootState,
+  model: ModelDescription,
+  cheap = false,
+): number {
+  const count = (text: string) =>
+    cheap ? Math.ceil(text.length / 4) : countModelTokens(text, model.model);
+  try {
+    const request = buildChatRequest(state);
+    let head = 0;
+    const tools = request.completionOptions.tools ?? [];
+    if (tools.length > 0) {
+      const builtin = tools.filter((t) => t.group === BUILT_IN_GROUP_NAME);
+      const rest = tools.filter((t) => t.group !== BUILT_IN_GROUP_NAME);
+      head += count(canonicalTools(builtin));
+      if (rest.length > 0) head += count(canonicalTools(rest));
+    }
+    const system = request.messages[0];
+    if (system?.role === "system") head += count(renderChatMessage(system));
+    const summary = summaryMessageOf(request.messages);
+    if (summary) head += count(renderChatMessage(summary as any));
+    const use = selectModelUse(state);
+    const tail = use
+      ? tailFor(state.config.config.modeModels, use, request.model.model)
+      : undefined;
+    if (tail) head += count(tail);
+    if (request.taskListMessage) {
+      head += count(renderChatMessage(request.taskListMessage));
+    }
+    return head;
+  } catch {
+    // No request can be built: fall back to the manifest's chars/4 sizes
+    try {
+      let head = 0;
+      for (const segment of describeChatRequest(state)) {
+        if (segment.region !== "history") head += segment.tokens;
+      }
+      return head;
+    } catch {
+      return 0;
+    }
+  }
+}
+
+function itemTokenEstimates(
+  history: RootState["session"]["history"],
+  modelName: string,
+  cheap: boolean,
+): number[] {
+  const start = firstAfterSummary(history);
+  return history.map((item, i) =>
+    i < start
+      ? 0
+      : computeContextBreakdown({
+          segments: [],
+          history: [item],
+          modelName,
+          cheap,
+        }).estimatedTokens,
+  );
+}
+
+/**
+ * Each item's size and the head's, counted with the model tokenizer (or
+ * chars/4 when the cheap total is far below prepare) and scaled to the
+ * provider's count for the last request: on a local server that count is
+ * the one C102's usage calibration learns from, so the plan is sized in
+ * the server's tokens.
  */
 function measuredConversation(
   state: RootState,
@@ -166,45 +258,45 @@ function measuredConversation(
   if (!window || window <= 0) return undefined;
 
   const history = state.session.history;
-  const start = firstAfterSummary(history);
-  const estimates = history.map((item, i) =>
-    i < start
-      ? 0
-      : computeContextBreakdown({ segments: [], history: [item] })
-          .estimatedTokens,
-  );
-  let head = 0;
-  try {
-    for (const segment of describeChatRequest(state)) {
-      if (segment.region !== "history") head += segment.tokens;
-    }
-  } catch {
-    // No request can be built: only the history is counted
-  }
+  const thresholds = isLocalModel(model)
+    ? COMPACTION_THRESHOLDS.local
+    : COMPACTION_THRESHOLDS.cloud;
+  const cheapItems = itemTokenEstimates(history, model.model, true);
+  const cheapHead = planHeadTokens(state, model, true);
+  const cheapTotal = cheapHead + cheapItems.reduce((a, b) => a + b, 0);
+  const prepareAt = window * thresholds.prepare;
+  // Far below prepare even if chars/4 undercounts by CHEAP_UNDERCOUNT: skip
+  // the tokenizer. A pruned conversation still needs a real count.
+  const cheap =
+    !state.session.isPruned && farBelowThreshold(cheapTotal, prepareAt);
+  const estimates = cheap
+    ? cheapItems
+    : itemTokenEstimates(history, model.model, false);
+  const head = cheap ? cheapHead : planHeadTokens(state, model, false);
 
   // The provider's count of the last request, when it is close enough to the
   // estimate to describe this conversation (after a compaction it does not).
   // A pruned request counted only what was left of the conversation, so its
   // ratio would make the whole conversation look smaller than it is.
+  // A count at the window that is below the tokenizer is treated as a silent
+  // truncation (Ollama prompt_eval_count), not as the true fill.
   const last =
     !scaleToProvider || state.session.isPruned
       ? undefined
       : state.session.usage?.lastRequest;
   const estimated = head + estimates.reduce((a, b) => a + b, 0);
-  const ratio =
-    last && estimated > 0
-      ? (last.inputTokens + last.outputTokens) / estimated
-      : 1;
-  const factor = ratio >= 1 / MAX_SCALE && ratio <= MAX_SCALE ? ratio : 1;
+  const reported = last ? last.inputTokens + last.outputTokens : 0;
+  const truncated = !!last && reported < estimated && reported >= window * 0.95;
+  const ratio = last && estimated > 0 ? reported / estimated : 1;
+  const factor =
+    !truncated && ratio >= 1 / MAX_SCALE && ratio <= MAX_SCALE ? ratio : 1;
 
   return {
     history,
     itemTokens: estimates.map((t) => Math.round(t * factor)),
     headTokens: Math.round(head * factor),
     window,
-    thresholds: isLocalModel(model)
-      ? COMPACTION_THRESHOLDS.local
-      : COMPACTION_THRESHOLDS.cloud,
+    thresholds,
     modelKey: `${model.provider}/${model.model}`,
   };
 }
@@ -391,8 +483,9 @@ function turnUnfinished(state: RootState): boolean {
   );
 }
 
-/** Rough tokens of a summary, before the provider has counted it. */
-const summaryTokens = (summary: string) => Math.ceil(summary.length / 4);
+/** Tokens of a summary, counted with the model tokenizer. */
+const summaryTokens = (summary: string, modelName: string) =>
+  countModelTokens(summary, modelName);
 
 /**
  * The pre-warm of `[head][summary][tail]` (C106): once a summary is ready and
@@ -439,7 +532,9 @@ export async function prewarmPreparedCompaction(args: {
       messages: request.messages,
       options: request.options,
       promptTokens:
-        plan.tokens.head + summaryTokens(prepared.summary) + plan.tokens.tail,
+        plan.tokens.head +
+        summaryTokens(prepared.summary, model.model) +
+        plan.tokens.tail,
       liveTokens: plan.tokens.total,
       requestId,
       sessionId: state.session.id,
@@ -588,12 +683,23 @@ export const prepareCompaction = createAsyncThunk<
     }
   };
   try {
+    // Core reads the span from the saved session
+    try {
+      await saveSessionNow(getState, extra.ideMessenger);
+    } catch {
+      clearRunning();
+      return "failed";
+    }
+    if (signal?.aborted) {
+      clearRunning();
+      return "aborted";
+    }
     const response = await extra.ideMessenger.request(
       "conversation/summarize",
       {
         sessionId,
         index: plan.spanEnd - 1,
-        prefix: summaryPrefix(state, model),
+        prefix: summaryPrefix(getState(), model),
         requestId,
       },
     );

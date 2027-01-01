@@ -21,6 +21,11 @@ import { isSummaryMessage } from "../util/summaryMessage.js";
 import { isTaskPlanBlockText } from "../util/taskPlan.js";
 import { AsyncEncoder, LlamaAsyncEncoder } from "./asyncEncoder.js";
 import { ageRequest, type AgeingState } from "../util/contextAgeing.js";
+import {
+  clearOldToolResults,
+  inPreSummaryBand,
+  plannedTailBudget,
+} from "../util/toolResultClear.js";
 import { settleOrphanedNoteMessages } from "../tools/readDedupWindow.js";
 import { DEFAULT_CONTEXT_LENGTH, DEFAULT_PRUNING_LENGTH } from "./constants.js";
 import {
@@ -616,16 +621,8 @@ function compileChatMessages({
     didAge = aged.didAge;
   }
 
-  // Extract the tool sequence from the end of the message array
-  const toolSequence = extractToolSequence(msgsCopy);
-
-  // Count tokens for all messages in the tool sequence
-  let lastMessagesTokens = taskListTail
-    ? countChatMessageTokens(modelName, taskListTail)
-    : 0;
-  for (const msg of toolSequence) {
-    lastMessagesTokens += countChatMessageTokens(modelName, msg);
-  }
+  const contextLength = knownContextLength ?? DEFAULT_PRUNING_LENGTH;
+  const limits = contextLimits(contextLength, maxTokens, contextClass);
 
   // System message
   let systemMsgTokens = 0;
@@ -639,8 +636,36 @@ function compileChatMessages({
     toolTokens = countToolsTokens(tools, modelName);
   }
 
-  const contextLength = knownContextLength ?? DEFAULT_PRUNING_LENGTH;
-  const limits = contextLimits(contextLength, maxTokens, contextClass);
+  // Pre-summary clear: after prepare and before force, older large tool
+  // results go out as a placeholder plus the recall id. The current tool
+  // round and the planned tail stay. The saved session is not this list.
+  // At force this pass does not run: compact or prune does.
+  {
+    let unclearedTotal = systemMsgTokens + toolTokens;
+    if (taskListTail) {
+      unclearedTotal += countChatMessageTokens(modelName, taskListTail);
+    }
+    for (const message of msgsCopy) {
+      unclearedTotal += countChatMessageTokens(modelName, message);
+    }
+    if (inPreSummaryBand(unclearedTotal, limits)) {
+      msgsCopy = clearOldToolResults(msgsCopy, {
+        tokensOf: (message) => countChatMessageTokens(modelName, message),
+        tailBudget: plannedTailBudget(contextLength, contextClass),
+      }).messages;
+    }
+  }
+
+  // Extract the tool sequence from the end of the message array
+  const toolSequence = extractToolSequence(msgsCopy);
+
+  // Count tokens for all messages in the tool sequence
+  let lastMessagesTokens = taskListTail
+    ? countChatMessageTokens(modelName, taskListTail)
+    : 0;
+  for (const msg of toolSequence) {
+    lastMessagesTokens += countChatMessageTokens(modelName, msg);
+  }
   const countingSafetyBuffer = limits.safety;
   // The preferred reserve is 10% of the window. A latest turn that does not
   // fit beside it is still sent when it fits beside the minimum reply: the

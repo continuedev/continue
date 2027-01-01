@@ -1,7 +1,10 @@
-import { act, screen } from "@testing-library/react";
+import { act, renderHook, screen } from "@testing-library/react";
 import type { ModelDescription } from "core";
+import { createElement, type PropsWithChildren } from "react";
+import { Provider } from "react-redux";
 import { describe, expect, it, vi } from "vitest";
 import ConversationSummary from "../components/StepContainer/ConversationSummary";
+import { IdeMessengerProvider } from "../context/IdeMessenger";
 import { MockIdeMessenger } from "../context/MockIdeMessenger";
 import { EMPTY_CONFIG, updateConfig } from "../redux/slices/configSlice";
 import type { RootState } from "../redux/store";
@@ -133,8 +136,9 @@ async function setup(
       return { status: "success", content: undefined, done: true };
     }
     if (type === "history/load") {
+      const at = compactCalls.at(-1)?.index ?? 0;
       const history = getState().session.history.map((item, i) =>
-        i === 0 && opts.diskSummary !== null
+        i === at && opts.diskSummary !== null
           ? {
               ...item,
               conversationSummary: opts.diskSummary ?? "The summary.",
@@ -301,5 +305,225 @@ describe("useCompactConversation", () => {
     expect((store.getState() as RootState).session.compactionLoading).toEqual(
       {},
     );
+  });
+
+  it("applies the summary at the index Compact now requested", async () => {
+    const ideMessenger = new MockIdeMessenger();
+    const state = sessionState();
+    state.session.history = [
+      {
+        message: { id: "u0", role: "user", content: "hello" },
+        contextItems: [],
+        conversationSummary: "Older summary.",
+      },
+      {
+        message: { id: "a0", role: "assistant", content: "hi" },
+        contextItems: [],
+      },
+      {
+        message: { id: "u1", role: "user", content: "again" },
+        contextItems: [],
+      },
+    ] as any;
+    const store = createMockStore(state, ideMessenger);
+    const compactCalls: any[] = [];
+    const realRequest = ideMessenger.request.bind(ideMessenger);
+    ideMessenger.request = (async (type: any, data: any) => {
+      if (type === "conversation/compact") {
+        compactCalls.push(data);
+        return { status: "success", content: undefined, done: true };
+      }
+      if (type === "history/load") {
+        const history = (store.getState() as RootState).session.history.map(
+          (item, i) =>
+            i === 2
+              ? { ...item, conversationSummary: "The new summary." }
+              : item,
+        );
+        return {
+          status: "success",
+          content: {
+            sessionId: "s1",
+            title: "t",
+            workspaceDirectory: "",
+            history,
+          },
+          done: true,
+        };
+      }
+      return realRequest(type, data);
+    }) as typeof ideMessenger.request;
+    const wrapper = ({ children }: PropsWithChildren) =>
+      createElement(IdeMessengerProvider, {
+        messenger: ideMessenger,
+        children: createElement(Provider, { store: store as any, children }),
+      });
+    const compact = renderHook(() => useCompactConversation(), { wrapper })
+      .result.current;
+    await expect(compact(2)).resolves.toBe(true);
+    expect(compactCalls[0].index).toBe(2);
+    const history = (store.getState() as RootState).session.history;
+    expect(history[2].conversationSummary).toBe("The new summary.");
+    expect(history[0].conversationSummary).toBe("Older summary.");
+  });
+
+  it("fails when the requested index has no summary, even if an older one is still on disk", async () => {
+    const ideMessenger = new MockIdeMessenger();
+    const state = sessionState();
+    state.session.history = [
+      {
+        message: { id: "u0", role: "user", content: "hello" },
+        contextItems: [],
+        conversationSummary: "Older summary.",
+      },
+      {
+        message: { id: "a0", role: "assistant", content: "hi" },
+        contextItems: [],
+      },
+      {
+        message: { id: "u1", role: "user", content: "again" },
+        contextItems: [],
+      },
+    ] as any;
+    const store = createMockStore(state, ideMessenger);
+    const posts: [string, unknown][] = [];
+    const realPost = ideMessenger.post.bind(ideMessenger);
+    ideMessenger.post = ((type: string, data: unknown, id?: string) => {
+      posts.push([type, data]);
+      return realPost(type as any, data as any, id);
+    }) as typeof ideMessenger.post;
+    const realRequest = ideMessenger.request.bind(ideMessenger);
+    ideMessenger.request = (async (type: any, data: any) => {
+      if (type === "conversation/compact") {
+        return { status: "success", content: undefined, done: true };
+      }
+      if (type === "history/load") {
+        return {
+          status: "success",
+          content: {
+            sessionId: "s1",
+            title: "t",
+            workspaceDirectory: "",
+            history: (store.getState() as RootState).session.history,
+          },
+          done: true,
+        };
+      }
+      return realRequest(type, data);
+    }) as typeof ideMessenger.request;
+    const wrapper = ({ children }: PropsWithChildren) =>
+      createElement(IdeMessengerProvider, {
+        messenger: ideMessenger,
+        children: createElement(Provider, { store: store as any, children }),
+      });
+    const compact = renderHook(() => useCompactConversation(), { wrapper })
+      .result.current;
+    await expect(compact(2)).resolves.toBe(false);
+    expect(
+      (store.getState() as RootState).session.history[2].conversationSummary,
+    ).toBeUndefined();
+    const toast = posts.find(([type]) => type === "showToast");
+    expect(String((toast![1] as unknown[])[1])).toContain(
+      "the summary was not saved",
+    );
+  });
+});
+
+describe("useCompactConversation: unprepared Compact now at the last item", () => {
+  it("summarises at the current plan boundary so the planned tail is kept", async () => {
+    result = undefined;
+    const ideMessenger = new MockIdeMessenger();
+    const model: ModelDescription = {
+      title: "Qwen on Strata",
+      model: "qwen3-coder",
+      provider: "openai",
+      underlyingProviderName: "openai",
+      apiBase: "http://127.0.0.1:8086/v1",
+      contextLength: 100_000,
+    };
+    const state = getEmptyRootState();
+    state.session.id = "s1";
+    state.session.history = Array.from({ length: 10 }, (_, t) => [
+      {
+        message: {
+          id: `u${t}`,
+          role: "user",
+          content: `${t} ${"x".repeat(14_400)}`,
+        },
+        contextItems: [],
+      },
+      {
+        message: {
+          id: `a${t}`,
+          role: "assistant",
+          content: `${t} ${"a".repeat(14_400)}`,
+        },
+        contextItems: [],
+      },
+    ]).flat() as any;
+    state.config.config = {
+      ...state.config.config,
+      selectedModelByRole: {
+        ...state.config.config.selectedModelByRole,
+        chat: model,
+      },
+    };
+    const store = createMockStore(state, ideMessenger);
+    const compactCalls: any[] = [];
+    const realRequest = ideMessenger.request.bind(ideMessenger);
+    ideMessenger.request = (async (type: any, data: any) => {
+      if (type === "conversation/compact") {
+        compactCalls.push(data);
+        return { status: "success", content: undefined, done: true };
+      }
+      if (type === "history/load") {
+        const at = compactCalls.at(-1)?.index ?? 0;
+        const history = (store.getState() as RootState).session.history.map(
+          (item, i) =>
+            i === at ? { ...item, conversationSummary: "The summary." } : item,
+        );
+        return {
+          status: "success",
+          content: {
+            sessionId: "s1",
+            title: "t",
+            workspaceDirectory: "",
+            history,
+          },
+          done: true,
+        };
+      }
+      return realRequest(type, data);
+    }) as typeof ideMessenger.request;
+    store.dispatch(
+      updateConfig({
+        ...EMPTY_CONFIG,
+        selectedModelByRole: {
+          ...EMPTY_CONFIG.selectedModelByRole,
+          chat: model,
+        },
+        modelsByRole: { ...EMPTY_CONFIG.modelsByRole, chat: [model] },
+      } as any),
+    );
+    const { currentCompactionPlan } =
+      await import("../redux/thunks/prepareCompaction");
+    const plan = currentCompactionPlan(store.getState() as RootState)!;
+    expect(plan).toBeDefined();
+    const last = (store.getState() as RootState).session.history.length - 1;
+    expect(plan.spanEnd - 1).toBeLessThan(last);
+    const wrapper = ({ children }: PropsWithChildren) =>
+      createElement(IdeMessengerProvider, {
+        messenger: ideMessenger,
+        children: createElement(Provider, { store: store as any, children }),
+      });
+    const compact = renderHook(() => useCompactConversation(), { wrapper })
+      .result.current;
+    await expect(compact(last)).resolves.toBe(true);
+    expect(compactCalls).toHaveLength(1);
+    expect(compactCalls[0].index).toBe(plan.spanEnd - 1);
+    const history = (store.getState() as RootState).session.history;
+    expect(history[plan.spanEnd - 1].conversationSummary).toBe("The summary.");
+    expect(history[last].conversationSummary).toBeUndefined();
+    expect(history.length - plan.spanEnd).toBeGreaterThan(0);
   });
 });

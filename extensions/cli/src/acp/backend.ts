@@ -24,16 +24,16 @@ import {
   openSavedSession,
   sessionExists,
 } from "../session.js";
-import {
-  answerParsedSideQuestion,
-  parseSideQuestion,
-} from "../sideQuestion.js";
 import { streamChatResponse } from "../stream/streamChatResponse.js";
-import type { StreamCallbacks } from "../stream/streamChatResponse.types.js";
 import { constructSystemMessage } from "../systemMessage.js";
 
 import type { AcpBackend } from "./agent.js";
 import { runAcpPromptTurn } from "./promptTurn.js";
+import {
+  formatMarkedSideNotice,
+  runAcpSideQuestion,
+  type AcpTurnCallbacks,
+} from "./sideNotice.js";
 
 /**
  * The real backend: the CLI's services and its streaming turn loop, set up
@@ -107,7 +107,7 @@ export function createCliBackend(options: any): AcpBackend {
       return session.history;
     },
 
-    async runTurn(_id, text, callbacks: StreamCallbacks, signal) {
+    async runTurn(_id, text, callbacks: AcpTurnCallbacks, signal) {
       const { llmApi, model } = services.model.getState();
       if (!llmApi || !model) {
         throw new Error("The model service is not ready");
@@ -116,22 +116,20 @@ export function createCliBackend(options: any): AcpBackend {
       const onAbort = () => abort.abort();
       signal.addEventListener("abort", onAbort);
       try {
-        // `/btw` is a side question: answer it in the editor chat and do not
-        // write it to the history or start a turn.
-        const side = parseSideQuestion(text);
-        if (side.kind !== "none") {
-          const result = await answerParsedSideQuestion({
-            parsed: side,
-            chatHistory: services.chatHistory.getHistory(),
-            model,
-            llmApi,
-            abortSignal: abort.signal,
-          });
-          callbacks.onContent?.(
-            result.error ?? (result.answer || "No answer."),
-          );
-          return;
-        }
+        // `/btw` is a side question: show it as a side notice and do not
+        // write it to the history, the queue, or a conversation turn.
+        const handled = await runAcpSideQuestion({
+          text,
+          chatHistory: services.chatHistory.getHistory(),
+          model,
+          llmApi,
+          abortSignal: abort.signal,
+          show: (notice) => {
+            if (callbacks.onSideNotice) callbacks.onSideNotice(notice);
+            else callbacks.onStatusMessage?.(formatMarkedSideNotice(notice));
+          },
+        });
+        if (handled) return;
         // The hook events the other surfaces fire: UserPromptSubmit before
         // the prompt joins the conversation, Stop after the reply
         await runAcpPromptTurn({

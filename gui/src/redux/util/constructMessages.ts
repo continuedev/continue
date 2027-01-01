@@ -28,6 +28,10 @@ import { convertToolCallStatesToSystemCallsAndOutput } from "core/tools/systemMe
 import { SystemMessageToolsFramework } from "core/tools/systemMessageTools/types";
 import { readNoteMessageMetadata } from "core/tools/readDedupWindow";
 import { sendAttachmentsOnce } from "core/util/contextReferences";
+import {
+  pinnedConstraintBlock,
+  rulesForPin,
+} from "core/util/pinnedConstraints";
 import { summaryMessageText } from "core/util/summaryMessage";
 import {
   maskRemovedToolResults,
@@ -505,14 +509,25 @@ export function constructMessages(
   // breakpoint on the system prompt, Strata's system-prompt checkpoint), and
   // only the summary and what follows it are read again.
   if (summaryContent) {
+    const summaryBody = spanNotes
+      ? `${summaryContent}\n\n${spanNotes}`
+      : summaryContent;
+    // Standing constraints from compacted user turns, and the session rules
+    // already in force, sent again after the summary. Not in the system
+    // message (C104). The pin is built from the saved history, which still
+    // holds the compacted turns.
+    const pin = pinnedConstraintBlock({
+      history,
+      rules: rulesForPin(availableRules, spanNotes),
+    });
     msgs.unshift({
       ctxItems: [],
       at: summaryAt,
       message: {
         role: "user",
-        content: summaryMessageText(
-          spanNotes ? `${summaryContent}\n\n${spanNotes}` : summaryContent,
-        ),
+        content: pin
+          ? `${summaryMessageText(summaryBody)}\n\n${pin}`
+          : summaryMessageText(summaryBody),
       },
     });
   }

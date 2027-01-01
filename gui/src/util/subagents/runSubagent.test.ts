@@ -20,6 +20,7 @@ import {
 } from "core/tools/definitions";
 import { buildSubagentTool } from "core/tools/definitions/subagent";
 import { renderChatMessage } from "core/util/messageContent";
+import { subagentStoreId } from "core/util/web/contentStoreIds";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { abortStream } from "../../redux/slices/sessionSlice";
@@ -197,6 +198,11 @@ function extras(store: any, messenger: MockIdeMessenger) {
   };
 }
 
+function calledSessionId(request: { mock: { calls: unknown[][] } }) {
+  const called = request.mock.calls.filter(([type]) => type === "tools/call");
+  return (called[0]?.[1] as { sessionId?: string } | undefined)?.sessionId;
+}
+
 const args = (agent = "Explore") => ({
   agent,
   prompt: "Find foo",
@@ -258,6 +264,130 @@ describe("runSubagentTool", () => {
     expect(run.toolCalls).toEqual([
       { name: "grep_search", summary: "foo", status: "done" },
     ]);
+  });
+
+  it("sends the run's session id on tools/call so core can attach a stuck note", async () => {
+    const { store, messenger } = makeStore(["s1"]);
+    const request = vi.spyOn(messenger, "request");
+    script(messenger, [
+      [toolCallChunk("c1", BuiltInToolNames.GrepSearch, { query: "foo" })],
+      [{ role: "assistant", content: "foo is in a.ts:3" }],
+    ]);
+
+    await runSubagentTool(args(), "s1", extras(store, messenger));
+
+    const called = request.mock.calls.filter(([type]) => type === "tools/call");
+    expect(called).toHaveLength(1);
+    expect(called[0]?.[1]).toMatchObject({
+      sessionId: subagentStoreId(
+        (store.getState() as RootState).session.id,
+        "s1",
+      ),
+    });
+  });
+
+  it("kills a background command the run started when the run ends", async () => {
+    const { store, messenger } = makeStore(["s1"], {
+      toolSettings: {
+        [BuiltInToolNames.RunTerminalCommand]: "allowedWithoutPermission",
+      },
+    });
+    messenger.responseHandlers["tools/call"] = async () =>
+      ({
+        contextItems: [
+          {
+            name: "Terminal",
+            description: "Terminal command output",
+            content:
+              "Command is running in the background (id cmd-1). Its output is kept: read it with read_command_output, and end the command with stop_command.",
+            status: "Command is running in the background...",
+          },
+        ],
+      }) as never;
+    messenger.responseHandlers["commands/stop"] = async () =>
+      ({ stopped: true }) as never;
+    messenger.responseHandlers["commands/list"] = async () =>
+      [
+        {
+          id: "cmd-1",
+          toolCallId: "c1",
+          command: "sleep 600",
+          state: "running",
+          startedAt: Date.now(),
+          lastLine: "",
+          background: true,
+          untold: false,
+        },
+      ] as never;
+    const request = vi.spyOn(messenger, "request");
+    script(messenger, [
+      [
+        toolCallChunk("c1", BuiltInToolNames.RunTerminalCommand, {
+          command: "sleep 600",
+          waitForCompletion: false,
+        }),
+      ],
+      [{ role: "assistant", content: "Started it." }],
+    ]);
+
+    await runSubagentTool(args("runner"), "s1", extras(store, messenger));
+
+    expect(request).toHaveBeenCalledWith("process/killTerminalProcess", {
+      toolCallId: "c1",
+    });
+    expect(request).toHaveBeenCalledWith("commands/stop", {
+      sessionId: subagentStoreId(
+        (store.getState() as RootState).session.id,
+        "s1",
+      ),
+      id: "cmd-1",
+    });
+    expect(calledSessionId(request)).toBe(
+      subagentStoreId((store.getState() as RootState).session.id, "s1"),
+    );
+  });
+
+  it("kills a background command when the run is stopped after the call returned", async () => {
+    const { store, messenger } = makeStore(["s1"], {
+      toolSettings: {
+        [BuiltInToolNames.RunTerminalCommand]: "allowedWithoutPermission",
+      },
+    });
+    messenger.responseHandlers["tools/call"] = async () =>
+      ({
+        contextItems: [
+          {
+            name: "Terminal",
+            description: "Terminal command output",
+            content:
+              "Command is running in the background (id cmd-1). Its output is kept.",
+            status: "Command is running in the background...",
+          },
+        ],
+      }) as never;
+    const request = vi.spyOn(messenger, "request");
+    script(messenger, [
+      [
+        toolCallChunk("c1", BuiltInToolNames.RunTerminalCommand, {
+          command: "sleep 600",
+          waitForCompletion: false,
+        }),
+      ],
+      blockingTurn("watching"),
+    ]);
+    const done = runSubagentTool(
+      args("runner"),
+      "s1",
+      extras(store, messenger),
+    );
+    await until(() => runOf(store, "s1")?.text === "watching");
+
+    expect(stopSubagentRun("s1")).toBe(true);
+    await done;
+
+    expect(request).toHaveBeenCalledWith("process/killTerminalProcess", {
+      toolCallId: "c1",
+    });
   });
 
   it("asks the person on the card when the parent's policy asks, and a rejection skips the call", async () => {

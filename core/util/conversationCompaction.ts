@@ -293,6 +293,7 @@ export async function summarizeConversationWithRecord({
         countTokens: count,
         complete,
         notes: span.notes,
+        taskPlan: session.taskPlan,
       }),
     {
       headTokens,

@@ -16,6 +16,7 @@ import { BASE_NOTCHES } from "./contextNotches";
 import {
   countingSafetyBuffer,
   outputReserve,
+  verbatimTailRoom,
   type ContextThresholdShares,
 } from "./contextThresholds";
 
@@ -104,6 +105,6 @@ export function thresholdsForTarget(
     force: target / window,
     dropTo: shares.dropTo * scale,
     tailShare: shares.tailShare * scale,
-    tailMaxTokens: shares.tailMaxTokens,
+    tailMaxTokens: Math.min(shares.tailMaxTokens, verbatimTailRoom(window)),
   };
 }

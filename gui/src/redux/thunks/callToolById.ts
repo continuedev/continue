@@ -27,6 +27,7 @@ import {
 } from "../../util/editorCheckpoint";
 import { IIdeMessenger } from "../../context/IdeMessenger";
 import { callClientTool } from "../../util/clientTools/callClientTool";
+import { withClientStuckNote } from "../../util/clientTools/stuckNote";
 import {
   allowOutsideWorkspaceOf,
   allowSecretFilesOf,
@@ -183,31 +184,43 @@ export const callToolById = createAsyncThunk<
     streamResponse = true;
   }
 
+  const clientSide = !!CLIENT_TOOLS_IMPLS.find(
+    (toolName) => toolName === toolCallState.toolCall.function.name,
+  );
+
   if (error) {
     const toolName = toolCallState.toolCall.function.name;
+    const errorItems: ContextItem[] = [
+      {
+        icon: "problems",
+        name: "Tool Call Error",
+        description: "Tool Call Failed",
+        // An edit tool that throws here has written nothing yet: the
+        // result names the cause the error carries
+        content: isIdeEditTool(toolName)
+          ? editFailureResult({
+              tool: toolName,
+              file: toolCallState.parsedArgs?.filepath,
+              cause: editFailureCauseOf(error.reason),
+              detail: error.message,
+            })
+          : // The tool's own message says what went wrong; no tail
+            // tells the model to "try something else"
+            `${toolName} failed with the message: ${error.message}`,
+        hidden: false,
+      },
+    ];
     dispatch(
       updateToolCallOutput({
         toolCallId,
-        contextItems: [
-          {
-            icon: "problems",
-            name: "Tool Call Error",
-            description: "Tool Call Failed",
-            // An edit tool that throws here has written nothing yet: the
-            // result names the cause the error carries
-            content: isIdeEditTool(toolName)
-              ? editFailureResult({
-                  tool: toolName,
-                  file: toolCallState.parsedArgs?.filepath,
-                  cause: editFailureCauseOf(error.reason),
-                  detail: error.message,
-                })
-              : // The tool's own message says what went wrong; no tail
-                // tells the model to "try something else"
-                `${toolName} failed with the message: ${error.message}`,
-            hidden: false,
-          },
-        ],
+        contextItems: clientSide
+          ? withClientStuckNote(
+              getState().session.history,
+              toolCallState.toolCall,
+              errorItems,
+              true,
+            )
+          : errorItems,
       }),
     );
   } else if (output?.length) {
@@ -232,11 +245,18 @@ export const callToolById = createAsyncThunk<
           dedupReadOutput(toolCallState, output, getState()),
           flagOptions,
         ).items;
-    output = checked;
+    output = clientSide
+      ? withClientStuckNote(
+          getState().session.history,
+          toolCallState.toolCall,
+          checked,
+          false,
+        )
+      : checked;
     dispatch(
       updateToolCallOutput({
         toolCallId,
-        contextItems: checked,
+        contextItems: output,
         mcpUiState,
       }),
     );

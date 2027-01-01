@@ -9,6 +9,7 @@ import {
   stuckNoteForIdeCall,
   stuckNotesEnabled,
 } from "./stuckNoteHistory";
+import { stuckNoteForGuiCall } from "./stuckNoteGui";
 
 function item(
   name: string,
@@ -177,5 +178,48 @@ describe("appendStuckNoteToResult", () => {
       note,
     );
     expect(out.errorMessage).toBe(`boom${note}`);
+  });
+});
+
+describe("stuckNoteForGuiCall", () => {
+  afterEach(() => {
+    delete process.env.CONTINUE_CLI_DISABLE_STUCK_NOTES;
+  });
+
+  it("gives a note from the live history plus this unfinished call", () => {
+    const history = [
+      failing("npm test --silent", "1"),
+      item(
+        "run_terminal_command",
+        { command: "npm test --verbose" },
+        "",
+        "calling",
+        "2",
+      ),
+    ];
+    expect(
+      stuckNoteForGuiCall(
+        history,
+        call("2", "npm test --verbose"),
+        "Error: Cannot find module 'x'",
+        true,
+      ),
+    ).toContain("same error");
+  });
+
+  it("can be turned off", () => {
+    process.env.CONTINUE_CLI_DISABLE_STUCK_NOTES = "1";
+    const history = [
+      failing("npm test --silent", "1"),
+      failing("npm test --verbose", "2"),
+    ];
+    expect(
+      stuckNoteForGuiCall(
+        history,
+        call("2", "npm test --verbose"),
+        "Error: Cannot find module 'x'",
+        true,
+      ),
+    ).toBeUndefined();
   });
 });

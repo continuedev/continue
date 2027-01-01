@@ -450,7 +450,63 @@ export async function driveSubagent(
     return await driveSubagentTurns(input, hold);
   } finally {
     unregister?.();
+    await stopRunCommands(input);
   }
+}
+
+/** The store id this run's tools/call uses, including a Loop worker's. */
+function runStoreId(input: SubagentDriveInput): string {
+  return (
+    input.webSessionId ??
+    subagentStoreId(
+      input.audit?.sessionId ?? input.getState().session.id,
+      input.approvalScope,
+    )
+  );
+}
+
+function isTerminalCall(name: string | undefined): boolean {
+  return name === BuiltInToolNames.RunTerminalCommand || name === "Bash";
+}
+
+/**
+ * Ends every command this run started. A waitForCompletion false command
+ * outlives the call that started it; abort only kills a still-calling
+ * terminal, so the run's end has to kill the rest.
+ */
+async function stopRunCommands(input: SubagentDriveInput): Promise<void> {
+  const ids = new Set<string>();
+  for (const item of input.local.history) {
+    for (const state of item.toolCallStates ?? []) {
+      if (isTerminalCall(state.toolCall?.function?.name)) {
+        ids.add(state.toolCallId);
+      }
+    }
+  }
+  const storeId = runStoreId(input);
+  try {
+    const listed = await input.ideMessenger.request("commands/list", {
+      sessionId: storeId,
+    });
+    if (listed.status === "success") {
+      for (const row of listed.content) {
+        if (row.state !== "running") continue;
+        ids.add(row.toolCallId);
+        void input.ideMessenger
+          .request("commands/stop", { sessionId: storeId, id: row.id })
+          .catch(() => {});
+      }
+    }
+  } catch {
+    // Kill by tool call id still runs
+  }
+  await Promise.all(
+    [...ids].map((toolCallId) =>
+      input.ideMessenger
+        .request("process/killTerminalProcess", { toolCallId })
+        .catch(() => {}),
+    ),
+  );
 }
 
 /** The turn in flight and whether the person interrupted it. */
@@ -490,8 +546,13 @@ async function driveSubagentTurns(
     once: true,
   });
   let local = input.local;
+  const setLocal = (next: LocalSession) => {
+    local = next;
+    // driveSubagent's finally kills this run's commands from input.local
+    input.local = next;
+  };
   const reduce = (action: Parameters<typeof sessionSlice.reducer>[1]) => {
-    local = sessionSlice.reducer(local, action);
+    setLocal(sessionSlice.reducer(local, action));
   };
   let toolCalls: SubagentToolCallSummary[] = [];
   let usage: SubagentRunState["usage"];
@@ -510,7 +571,7 @@ async function driveSubagentTurns(
   let sent: NonNullable<SubagentRunState["messages"]> = [];
   const deliver = (messages: SubagentInboxMessage[]) => {
     if (messages.length === 0) return;
-    local = {
+    setLocal({
       ...local,
       history: [
         ...local.history,
@@ -523,7 +584,7 @@ async function driveSubagentTurns(
           contextItems: [],
         },
       ],
-    };
+    });
     sent = [...sent, ...messages.map((m) => recordOf(m, true))];
     update({ messages: sent });
   };
@@ -542,7 +603,7 @@ async function driveSubagentTurns(
       // The last call: ask for the report from what the run has. Tools stay
       // in the request (a history with tool calls needs them on some
       // providers), but any call in the reply is not run.
-      local = {
+      setLocal({
         ...local,
         history: [
           ...local.history,
@@ -555,7 +616,7 @@ async function driveSubagentTurns(
             contextItems: [],
           },
         ],
-      };
+      });
     }
 
     const messages = constructMessages(
@@ -939,7 +1000,16 @@ async function driveSubagentTurns(
             ? { allowOutsideWorkspace: true }
             : {}),
           ...(allowSecretFilesOf(getState()) ? { allowSecretFiles: true } : {}),
-          ...(input.webSessionId ? { sessionId: input.webSessionId } : {}),
+          // Core attaches the stuck note only when tools/call carries a
+          // session. A run with its own web store keeps that id; any other
+          // run (a Loop worker) gets a store of its own so its pages and
+          // remembered results stay apart from the parent's.
+          sessionId:
+            input.webSessionId ??
+            subagentStoreId(
+              input.audit?.sessionId ?? getState().session.id,
+              input.approvalScope,
+            ),
         }),
         turnSignal,
       );

@@ -211,6 +211,12 @@ describe("thresholdsForTarget", () => {
     expect(t.tailMaxTokens).toBe(cloud.tailMaxTokens);
   });
 
+  it("caps the tail token limit by the room a small window has left", () => {
+    const t = thresholdsForTarget(local, 16_384, 10_000);
+    expect(t.tailMaxTokens).toBeLessThan(local.tailMaxTokens);
+    expect(t.tailMaxTokens).toBeLessThan(16_384);
+  });
+
   it("keeps the tail below the force mark", () => {
     const t = thresholdsForTarget(cloud, 1_000_000, 90_000);
     expect(t.tailShare).toBeLessThan(t.force);

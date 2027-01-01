@@ -29,6 +29,11 @@ import { summaryMessageText } from "core/util/summaryMessage.js";
 import { encode } from "gpt-tokenizer";
 import { ChatCompletionFunctionTool } from "openai/resources.mjs";
 
+import {
+  cliCompactionShares,
+  getPrepareThreshold,
+  lastRequestPrefix,
+} from "./compactionCliPlan.js";
 import { runPreCompactHooks } from "./hooks/lifecycleHooks.js";
 import { fromCheckpoint } from "./stream/checkpoint.js";
 import { streamChatResponse } from "./stream/streamChatResponse.js";
@@ -67,6 +72,16 @@ export interface CompactionOptions {
   systemMessageTokens?: number;
   /** What started it, for PreCompact hooks. Defaults to "manual". */
   trigger?: "manual" | "auto";
+  /** Summarise and keep the result; do not write it into the history. */
+  prepareOnly?: boolean;
+  /** A summary already made for this span: insert it, with no request. */
+  preparedSummary?: string;
+  preparedSpanEnd?: number;
+  /** Last conversation request's system message and tools, when one exists. */
+  prefix?: {
+    systemMessage?: string;
+    tools?: ChatCompletionFunctionTool[];
+  };
 }
 
 /** Share of the room left after the reply one summary request may use. */
@@ -176,6 +191,36 @@ function compactionFailure(error: Error): Error {
   return failure;
 }
 
+/** Insert `summary` before the tail at `end` and keep every earlier item. */
+async function applySummaryAt(
+  chatHistory: ChatHistoryItem[],
+  end: number,
+  compactionContent: string,
+  abortController?: AbortController,
+): Promise<CompactionResult> {
+  const compactedHistory: ChatHistoryItem[] = [
+    ...chatHistory.slice(0, end),
+    summaryItem(
+      withCheckpointIndex(
+        compactionContent,
+        checkpointIndex(chatHistory, end - 1, {
+          recall: "Recall",
+          search: "SearchHistory",
+        }),
+      ),
+      chatHistory.length + 1,
+    ),
+    ...chatHistory.slice(end),
+  ];
+  const { rebaseLoopRun } = await import("./stream/sentHistory.js");
+  if (!abortController?.signal.aborted) {
+    rebaseLoopRun(end);
+    forgetWrittenFiles();
+    resetCliToolListHold();
+  }
+  return { compactedHistory, compactionContent, compactionIndex: end };
+}
+
 /**
  * Compacts a chat history into a summary (core/util/compactionSummarizer.ts):
  * the span since the last summary is deduplicated and summarised whole,
@@ -198,12 +243,23 @@ export async function compactChatHistory(
     abortController,
     systemMessageTokens = 0,
     trigger = "manual",
+    prepareOnly = false,
+    preparedSummary,
+    preparedSpanEnd,
+    prefix: givenPrefix,
   } = options || {};
+  const prefix = givenPrefix ?? lastRequestPrefix();
   await runPreCompactHooks(trigger);
 
-  const systemMessage = chatHistory.find(
+  const historySystem = chatHistory.find(
     (item) => item.message.role === "system",
   );
+  const systemMessage = prefix?.systemMessage
+    ? ({
+        message: { role: "system", content: prefix.systemMessage },
+        contextItems: [],
+      } satisfies ChatHistoryItem)
+    : historySystem;
   const head = systemMessage
     ? countChatHistoryTokens([systemMessage], model)
     : systemMessageTokens;
@@ -251,13 +307,24 @@ export async function compactChatHistory(
       controller,
       streamCallbacks,
       true,
+      {
+        persistSession: false,
+        ...(prefix?.tools && { tools: prefix.tools }),
+        ...(prefix?.systemMessage && { systemMessage: prefix.systemMessage }),
+      },
     );
     return text;
   };
 
   try {
     // The recent turns stay word for word after the summary
-    const end = tailStart(chatHistory, model);
+    const end =
+      preparedSpanEnd === undefined
+        ? tailStart(chatHistory, model)
+        : preparedSpanEnd;
+    if (preparedSummary !== undefined) {
+      return applySummaryAt(chatHistory, end, preparedSummary, abortController);
+    }
     const span = compactionSpan(chatHistory, end);
     // A request the provider refuses as too long is built again smaller
     const { summary } = await withOverflowRetry(
@@ -288,36 +355,14 @@ export async function compactChatHistory(
       firstRequestToQuote(before, before.length, (text) => encode(text).length),
     );
 
-    // Nothing is taken out of the history: the summary goes in before the
-    // tail, and the requests from now on start there (sentHistory.ts). The
-    // screen, a rewind and an export keep the whole conversation.
-    const compactedHistory: ChatHistoryItem[] = [
-      ...chatHistory.slice(0, end),
-      summaryItem(
-        // With the results it replaced that Recall still returns
-        withCheckpointIndex(
-          compactionContent,
-          checkpointIndex(chatHistory, end - 1, {
-            recall: "Recall",
-            search: "SearchHistory",
-          }),
-        ),
-        chatHistory.length + 1,
-      ),
-      ...chatHistory.slice(end),
-    ];
-    // A Loop run that starts in the tail keeps its prompt (loaded here: the
-    // loop's module reaches the services, which load this one)
-    const { rebaseLoopRun } = await import("./stream/sentHistory.js");
-    // Not after a stop: the caller then drops this summary
-    if (!abortController?.signal.aborted) {
-      rebaseLoopRun(end);
-      // What the agent wrote may only be in the summarised part now
-      forgetWrittenFiles();
-      // The summary starts a new prompt: tool changes that waited apply now
-      resetCliToolListHold();
+    if (prepareOnly) {
+      return {
+        compactedHistory: chatHistory,
+        compactionContent,
+        compactionIndex: end,
+      };
     }
-    return { compactedHistory, compactionContent, compactionIndex: end };
+    return applySummaryAt(chatHistory, end, compactionContent, abortController);
   } catch (error) {
     const failure = compactionFailure(error as Error);
     logger.error("Compaction failed", failure);
@@ -427,28 +472,16 @@ export function getReplyReserve(model: ModelConfig): number {
   const contextLimit = getModelContextLimit(model);
   const maxTokens = getModelMaxTokens(model);
   const inputSpace = contextLimit - maxTokens;
-  const buffer =
-    model.contextManagement?.autoCompactRatio === undefined
-      ? Math.min(
-          Math.max(
-            maxTokens,
-            Math.ceil((1 - AUTO_COMPACT_BUFFER_RATIO) * inputSpace),
-          ),
-          AUTO_COMPACT_BUFFER_CAP,
-        )
-      : 0;
-  return inputSpace - buffer > 0 ? maxTokens : Math.floor(contextLimit / 4);
+  return inputSpace > 0 ? maxTokens : Math.floor(contextLimit / 4);
 }
 
 /**
- * Input token count at which auto-compaction triggers.
+ * Input token count at which auto-compaction applies a summary.
  *
- * By default this keeps a buffer of up to AUTO_COMPACT_BUFFER_CAP tokens below
- * the input space (contextLength - maxTokens). A model's
- * `contextManagement.autoCompactRatio` replaces that with a plain fraction of
- * the input space, and `contextManagement.autoCompactTokens` caps the result.
- * @param model The model configuration
- * @returns The threshold in input tokens
+ * By default this is the GUI planner's force share of the accept-gated window
+ * (local 85%, cloud 90%). A model's `contextManagement.autoCompactRatio`
+ * replaces that with a plain fraction of the input space, and
+ * `contextManagement.autoCompactTokens` caps the result.
  */
 export function getAutoCompactThreshold(model: ModelConfig): number {
   const contextLimit = getModelContextLimit(model);
@@ -458,15 +491,7 @@ export function getAutoCompactThreshold(model: ModelConfig): number {
 
   let threshold: number;
   if (autoCompactRatio === undefined) {
-    const ratioCompactionBuffer = Math.ceil(
-      (1 - AUTO_COMPACT_BUFFER_RATIO) * inputSpace,
-    );
-    const safeCompactionBuffer = Math.max(maxTokens, ratioCompactionBuffer);
-    const compactionBuffer = Math.min(
-      safeCompactionBuffer,
-      AUTO_COMPACT_BUFFER_CAP,
-    );
-    threshold = inputSpace - compactionBuffer;
+    threshold = Math.floor(contextLimit * cliCompactionShares(model).force);
   } else {
     threshold = Math.floor(autoCompactRatio * inputSpace);
   }
@@ -476,6 +501,19 @@ export function getAutoCompactThreshold(model: ModelConfig): number {
 
   return Math.max(0, threshold);
 }
+
+export {
+  getPrepareThreshold,
+  lastRequestPrefix,
+  noteLastRequestPrefix,
+  planCliCompaction,
+  preparedCliCompaction,
+  recallOldestPostSummaryToolResults,
+  rememberCliPlan,
+  rememberPreparedCliCompaction,
+  resetCliCompactionState,
+  usablePreparedCliCompaction,
+} from "./compactionCliPlan.js";
 
 /**
  * The input tokens of the request built from the history: from the newest
@@ -511,6 +549,10 @@ export function shouldAutoCompact(params: AutoCompactParams): boolean {
   const contextLimit = getModelContextLimit(model);
   const maxTokens = getReplyReserve(model);
   const compactionThreshold = getAutoCompactThreshold(model);
+  const prepareThreshold = Math.min(
+    getPrepareThreshold(model),
+    compactionThreshold,
+  );
 
   const toolTokens = tools ? countToolDefinitionTokens(tools) : 0;
   const systemTokens = systemMessage ? encode(systemMessage).length : 0;
@@ -542,8 +584,26 @@ export function shouldAutoCompact(params: AutoCompactParams): boolean {
     reservedForOutput: maxTokens,
     compactionBuffer: contextLimit - maxTokens - compactionThreshold,
     compactionThreshold,
+    prepareThreshold,
     shouldCompact,
   });
 
   return shouldCompact;
+}
+
+/**
+ * Whether a summary should be prepared now: at the planner's prepare share,
+ * below the force share. A CLI turn is an agent loop, so this does not wait.
+ */
+export function shouldPrepareCompact(params: AutoCompactParams): boolean {
+  if (shouldAutoCompact(params)) return false;
+  const inputTokens = requestInputTokens({
+    chatHistory: params.chatHistory,
+    systemMessage: params.systemMessage,
+    tools: params.tools,
+    model: params.model,
+  });
+  const forceAt = getAutoCompactThreshold(params.model);
+  const prepareAt = Math.min(getPrepareThreshold(params.model), forceAt);
+  return inputTokens >= prepareAt && inputTokens < forceAt;
 }

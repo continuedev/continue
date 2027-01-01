@@ -22,7 +22,7 @@ const row = (over: Partial<CommandSummary>): CommandSummary => ({
 });
 
 describe("sessionRows", () => {
-  it("lists only this session's background commands, running first", () => {
+  it("lists background commands core gave this session, running first", () => {
     const all = [
       row({
         id: "a",
@@ -31,14 +31,14 @@ describe("sessionRows", () => {
         exitCode: 0,
         endedAt: 5000,
       }),
-      row({ id: "b", toolCallId: "theirs" }),
       row({ id: "c", toolCallId: "mine_run", startedAt: 3000 }),
       row({ id: "d", toolCallId: "mine_fg", background: false }),
       row({ id: "e", toolCallId: "mine_run2", startedAt: 2000 }),
+      row({ id: "f", toolCallId: "subagent_bg", startedAt: 2500 }),
     ];
-    const ids = new Set(["mine_old", "mine_run", "mine_fg", "mine_run2"]);
-    expect(sessionRows(all, ids, 6000).map((r) => r.id)).toEqual([
+    expect(sessionRows(all, 6000).map((r) => r.id)).toEqual([
       "e",
+      "f",
       "c",
       "a",
     ]);
@@ -46,9 +46,8 @@ describe("sessionRows", () => {
 
   it("drops finished commands after a while", () => {
     const all = [row({ state: "exited", exitCode: 0, endedAt: 1000 })];
-    const ids = new Set(["call_1"]);
-    expect(sessionRows(all, ids, 1000 + FINISHED_LISTED_MS)).toHaveLength(1);
-    expect(sessionRows(all, ids, 1001 + FINISHED_LISTED_MS)).toHaveLength(0);
+    expect(sessionRows(all, 1000 + FINISHED_LISTED_MS)).toHaveLength(1);
+    expect(sessionRows(all, 1001 + FINISHED_LISTED_MS)).toHaveLength(0);
   });
 });
 

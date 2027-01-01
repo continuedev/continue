@@ -476,6 +476,7 @@ export function currentBreakdown(args: {
   maxTokens?: number;
   contextClass?: ContextClass;
   reportedTokens?: number;
+  modelName?: string;
 }): ContextBreakdown {
   const { previousMarks, ...input } = args;
   if (!previousMarks) return computeContextBreakdown(input);
@@ -487,6 +488,7 @@ export function currentBreakdown(args: {
   const estimate = computeContextBreakdown({
     segments: input.segments,
     history: input.history,
+    modelName: input.modelName,
   }).estimatedTokens;
   return computeContextBreakdown({
     ...input,

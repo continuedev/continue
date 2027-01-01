@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { ChatHistoryItem } from "..";
 import {
   computeContextBreakdown,
+  countModelTokens,
   describeToolCall,
+  estimateTextTokens,
+  farBelowThreshold,
   IMAGE_TOKENS,
   reservedTokensFor,
 } from "./contextBreakdown";
+import { countTokens } from "./countTokens";
 import { contextLimits } from "./contextThresholds";
 import { getTokenCountingBufferSafety } from "./countTokens";
 import { makeSegment } from "./promptSegments";
@@ -171,10 +175,11 @@ describe("computeContextBreakdown", () => {
       ],
       contextLength: 200_000,
     });
-    // 4000 characters with the newline: 1000 tokens once, plus a short stub
+    // The file once, with the newline constructMessages adds, plus a short stub
+    const once = countModelTokens(`${file.content}\n`);
     const context = tokensOf(twice, "context");
-    expect(context).toBeGreaterThan(1000);
-    expect(context).toBeLessThan(1030);
+    expect(context).toBeGreaterThan(once);
+    expect(context).toBeLessThan(once + 40);
   });
 
   it("splits a fixture history into the categories the request carries", () => {
@@ -188,13 +193,13 @@ describe("computeContextBreakdown", () => {
     expect(tokensOf(b, "system")).toBe(1000);
     expect(tokensOf(b, "rules")).toBe(300);
     // The attached file: its content and the newline constructMessages adds
-    expect(tokensOf(b, "context")).toBe(1000);
-    expect(tokensOf(b, "user")).toBe(100);
+    expect(tokensOf(b, "context")).toBe(countModelTokens(`${chars(3999)}\n`));
+    expect(tokensOf(b, "user")).toBe(countModelTokens(chars(400)));
     expect(tokensOf(b, "images")).toBe(IMAGE_TOKENS);
-    expect(tokensOf(b, "reasoning")).toBe(200);
-    expect(tokensOf(b, "assistant")).toBe(50);
-    expect(tokensOf(b, "toolResults")).toBe(12_000);
-    expect(tokensOf(b, "terminal")).toBe(2000);
+    expect(tokensOf(b, "reasoning")).toBe(countModelTokens(chars(800)));
+    expect(tokensOf(b, "assistant")).toBe(countModelTokens(chars(200)));
+    expect(tokensOf(b, "toolResults")).toBe(countModelTokens(chars(48_000)));
+    expect(tokensOf(b, "terminal")).toBe(countModelTokens(chars(8000)));
     expect(tokensOf(b, "toolCalls")).toBeGreaterThan(0);
     // The turns before the summary are not in the request; the summary
     // itself is a system segment, absent from this fixture's segments
@@ -234,7 +239,7 @@ describe("computeContextBreakdown", () => {
     expect(b.largest[0]).toEqual({
       category: "toolResults",
       label: "Read src/x.ts",
-      tokens: 12_000,
+      tokens: countModelTokens(chars(48_000)),
     });
     expect(b.largest[1]).toMatchObject({
       category: "terminal",
@@ -289,8 +294,10 @@ describe("computeContextBreakdown", () => {
     expect(b.scaled).toBe(true);
     expect(b.usedTokens).toBe(reported);
     expect(b.estimatedTokens).toBe(plain.estimatedTokens);
-    expect(tokensOf(b, "toolResults")).toBe(24_000);
-    expect(b.largest[0].tokens).toBe(24_000);
+    expect(tokensOf(b, "toolResults")).toBe(
+      countModelTokens(chars(48_000)) * 2,
+    );
+    expect(b.largest[0].tokens).toBe(countModelTokens(chars(48_000)) * 2);
     const sum = b.categories.reduce((a, c) => a + c.tokens, 0);
     expect(Math.abs(sum - reported)).toBeLessThanOrEqual(b.categories.length);
   });
@@ -310,7 +317,7 @@ describe("computeContextBreakdown", () => {
     });
     expect(b.scaled).toBe(true);
     expect(b.usedTokens).toBe(reported);
-    expect(tokensOf(b, "toolResults")).toBe(12_000);
+    expect(tokensOf(b, "toolResults")).toBe(countModelTokens(chars(48_000)));
     expect(tokensOf(b, "other")).toBe(reported - plain.estimatedTokens);
     expect(b.categories.at(-1)?.label).toBe("Not itemised");
   });
@@ -372,5 +379,59 @@ describe("describeToolCall", () => {
       "grep_search foo",
     );
     expect(describeToolCall("mcp_tool", "not json")).toBe("mcp_tool");
+  });
+});
+
+describe("countModelTokens", () => {
+  it("matches core prune's countTokens for the same model", () => {
+    const hash = "a1b2c3d4e5f67890".repeat(80);
+    const json = JSON.stringify({
+      filepath: "src/x.ts",
+      content: "hello world ".repeat(40),
+    });
+    for (const model of [
+      "llama2",
+      "qwen3-coder",
+      "gpt-4",
+      "claude-sonnet-5-5",
+    ]) {
+      expect(countModelTokens(hash, model)).toBe(countTokens(hash, model));
+      expect(countModelTokens(json, model)).toBe(countTokens(json, model));
+    }
+  });
+
+  it("counts a hash well above four characters per token", () => {
+    const hash = "a1b2c3d4e5f67890".repeat(80);
+    expect(countModelTokens(hash, "qwen3-coder")).toBeGreaterThan(
+      estimateTextTokens(hash) * 2,
+    );
+  });
+
+  it("treats a cheap total as far below only when even a 4x undercount stays under", () => {
+    expect(farBelowThreshold(10_000, 70_000)).toBe(true);
+    expect(farBelowThreshold(20_000, 70_000)).toBe(false);
+  });
+
+  it("counts history with chars/4 only when cheap is set", () => {
+    const history: ChatHistoryItem[] = [
+      {
+        message: { role: "user", content: "a1b2c3d4e5f67890".repeat(80) },
+        contextItems: [],
+      },
+    ];
+    const cheap = computeContextBreakdown({
+      segments: [],
+      history,
+      cheap: true,
+    });
+    const counted = computeContextBreakdown({
+      segments: [],
+      history,
+      modelName: "qwen3-coder",
+    });
+    expect(cheap.estimatedTokens).toBe(
+      estimateTextTokens("a1b2c3d4e5f67890".repeat(80)),
+    );
+    expect(counted.estimatedTokens).toBeGreaterThan(cheap.estimatedTokens * 2);
   });
 });

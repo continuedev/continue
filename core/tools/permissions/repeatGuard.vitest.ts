@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { emptyGrepResult } from "../emptySearch";
+import { formatSymbols } from "../implementations/codeNavigation";
+import { emptyGrepResult, emptyLsResult, NO_REWRITE } from "../emptySearch";
+import { formatSearchResult } from "../toolSearch";
+import { searchHistoryAnswer } from "../../util/historySearch";
 import {
   callText,
   recordRefusal,
@@ -276,7 +279,7 @@ describe("a call that ran with the same result again", () => {
     const second =
       "Find the authentication helper used by the login forms in the session store";
     const empty = (query: string) =>
-      `Codebase search finished. Query: ${JSON.stringify(query)}\nNo results.\nThis is not an error: the search ran.`;
+      `No relevant code found for query: "${query}". This is not an error: the search ran. The codebase may not be indexed, nothing may match, or embeddings may not be configured. ${NO_REWRITE}`;
     recordResult("s", "codebase", { query: first }, empty(first), "c1");
     const count = recordResult(
       "s",
@@ -286,5 +289,134 @@ describe("a call that ran with the same result again", () => {
       "c2",
     );
     expect(count).toBe(2);
+  });
+
+  it("counts rewritten empty search_web results that name the new query", () => {
+    const first =
+      "Find the authentication helper used by the login form in the session store";
+    const second =
+      "Find the authentication helper used by the login forms in the session store";
+    const empty = (query: string) =>
+      `search_web finished. Query: ${JSON.stringify(query)}\nNo results.\nThis is not an error: the search ran.\n${NO_REWRITE}`;
+    recordResult("s", "search_web", { query: first }, empty(first), "c1");
+    const count = recordResult(
+      "s",
+      "search_web",
+      { query: second },
+      empty(second),
+      "c2",
+    );
+    expect(count).toBe(2);
+  });
+
+  it("counts rewritten empty code_navigation results that name the new query", () => {
+    const first =
+      "Find the authentication helper used by the login form in the session store";
+    const second =
+      "Find the authentication helper used by the login forms in the session store";
+    recordResult(
+      "s",
+      "code_navigation",
+      { operation: "symbols", symbol: first },
+      formatSymbols([], first, []),
+      "c1",
+    );
+    const count = recordResult(
+      "s",
+      "code_navigation",
+      { operation: "symbols", symbol: second },
+      formatSymbols([], second, []),
+      "c2",
+    );
+    expect(count).toBe(2);
+  });
+
+  it("counts rewritten empty search_tools results that name the new query", () => {
+    const first =
+      "Find the authentication helper used by the login form in the session store";
+    const second =
+      "Find the authentication helper used by the login forms in the session store";
+    recordResult(
+      "s",
+      "search_tools",
+      { query: first },
+      formatSearchResult([], first),
+      "c1",
+    );
+    const count = recordResult(
+      "s",
+      "search_tools",
+      { query: second },
+      formatSearchResult([], second),
+      "c2",
+    );
+    expect(count).toBe(2);
+  });
+
+  it("counts rewritten empty search_history results that name the new query", () => {
+    const first =
+      "Find the authentication helper used by the login form in the session store";
+    const second =
+      "Find the authentication helper used by the login forms in the session store";
+    const names = { recall: "recall", searchFiles: "grep_search" };
+    recordResult(
+      "s",
+      "search_history",
+      { query: first },
+      searchHistoryAnswer([], { query: first }, names),
+      "c1",
+    );
+    const count = recordResult(
+      "s",
+      "search_history",
+      { query: second },
+      searchHistoryAnswer([], { query: second }, names),
+      "c2",
+    );
+    expect(count).toBe(2);
+  });
+
+  it("does not count clearly different search_web queries as repeats", () => {
+    const empty = (query: string) =>
+      `search_web finished. Query: ${JSON.stringify(query)}\nNo results.\nThis is not an error: the search ran.`;
+    recordResult(
+      "s",
+      "search_web",
+      {
+        query:
+          "Find the authentication helper used by the login form in the session store",
+      },
+      empty(
+        "Find the authentication helper used by the login form in the session store",
+      ),
+      "c1",
+    );
+    const count = recordResult(
+      "s",
+      "search_web",
+      { query: "List all network sockets opened at startup" },
+      empty("List all network sockets opened at startup"),
+      "c2",
+    );
+    expect(count).toBe(1);
+  });
+});
+
+describe("empty search wording", () => {
+  it("says a rewrite is not needed when ls, navigation, tools, and history find nothing", () => {
+    expect(emptyLsResult("emptyDir")).toContain(NO_REWRITE);
+    expect(emptyLsResult("emptyDir")).not.toMatch(/try |refine/i);
+    expect(formatSymbols([], "missing", [])).toContain(NO_REWRITE);
+    expect(formatSymbols([], "missing", [])).not.toMatch(/try |refine/i);
+    expect(formatSearchResult([], "missing")).toContain(NO_REWRITE);
+    expect(formatSearchResult([], "missing")).not.toMatch(/try |refine/i);
+    const history = searchHistoryAnswer(
+      [],
+      { query: "missing" },
+      { recall: "recall", searchFiles: "grep_search" },
+    );
+    expect(history).toContain("This is not an error: the search ran.");
+    expect(history).toContain(NO_REWRITE);
+    expect(history).not.toMatch(/try |refine/i);
   });
 });

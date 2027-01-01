@@ -124,6 +124,7 @@ describe("runMcpAppToolCall", () => {
     expect(called).toHaveLength(1);
     expect(called[0]?.[1]).toMatchObject({
       toolCall: { function: { name: "github_create_issue" } },
+      sessionId: expect.any(String),
     });
   });
 
@@ -156,6 +157,35 @@ describe("runMcpAppToolCall", () => {
     });
     expect(result.ok).toBe(true);
     expect(called).toHaveLength(1);
+  });
+
+  it("returns a stuck note that core wrote on the tool result", async () => {
+    const ide = new MockIdeMessenger();
+    const note =
+      "\n\n[Stuck check] 2 different calls have failed with the same error.";
+    ide.responseHandlers["tools/call"] = async () => ({
+      contextItems: [
+        {
+          name: "Tool Result",
+          description: "",
+          content: `failed${note}`,
+        },
+      ],
+    });
+    const { result, called } = await run({
+      ide,
+      tools: [issue],
+      server: "Github",
+      name: "create_issue",
+      patch: (state) => {
+        state.ui.toolSettings[issue.function.name] = ALLOW;
+      },
+    });
+    expect(called[0]?.[1]).toMatchObject({ sessionId: expect.any(String) });
+    expect(result).toEqual({
+      ok: true,
+      content: [{ type: "text", text: `failed${note}` }],
+    });
   });
 
   it("does not call a tool the person turned off, excluded, or that chat mode does not offer", async () => {

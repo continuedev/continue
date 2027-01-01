@@ -144,7 +144,7 @@ describe("editFailureResult: one fixture per cause", () => {
         detail: "Connection refused",
       }),
     ).toBe(
-      "edit_existing_file did not change src/app.ts: the apply step failed.\nConnection refused.\nAn apply that fails can stop part-way, so src/app.ts may hold part of this edit. Read src/app.ts with read_file, then make only what is still missing, as a new edit built from that output.",
+      "edit_existing_file did not change src/app.ts: the apply step failed.\nConnection refused.\nAn apply that fails can stop part-way, so src/app.ts may hold part of this edit. Tell the person that the apply step failed.",
     );
   });
 
@@ -157,7 +157,7 @@ describe("editFailureResult: one fixture per cause", () => {
         notApplied: EditNotAppliedReason.NoDiffView,
       }),
     ).toBe(
-      "edit_existing_file did not change src/app.ts: the apply step failed. The edit could not be shown as a diff. Nothing was written.\nThis does not depend on the edit's text: the editor could not open src/app.ts for it, so another edit of src/app.ts is likely to fail the same way. If you have read all of src/app.ts, write its full new contents with create_new_file and overwrite set to true, which does not go through the editor; otherwise tell the person that src/app.ts could not be opened for editing.",
+      "edit_existing_file did not change src/app.ts: the apply step failed. The edit could not be shown as a diff. Nothing was written.\nThis does not depend on the edit's text: the editor could not open src/app.ts for it, so another write of src/app.ts is likely to fail the same way. Tell the person that src/app.ts could not be opened for editing.",
     );
     // No model to merge with: say what failed and do not coach another tool
     expect(
@@ -242,6 +242,18 @@ describe("every edit failure result", () => {
       cause: "apply-failed" as const,
       notApplied,
     })),
+    {
+      tool: "single_find_and_replace",
+      file: FILE,
+      cause: "apply-failed" as const,
+      fileState: "unchanged" as const,
+    },
+    {
+      tool: "edit_existing_file",
+      file: FILE,
+      cause: "apply-failed" as const,
+      fileState: "partly-changed" as const,
+    },
   ];
 
   it.each(failures)("$tool $cause $notApplied", (failure) => {
@@ -280,5 +292,43 @@ describe("a first apply failure of edit_existing_file", () => {
     expect(result).toContain(
       "Tell the person that the edit could not be applied",
     );
+  });
+});
+
+describe("an apply failure does not coach another write of the same file", () => {
+  it.each([
+    { notApplied: EditNotAppliedReason.NoEditor },
+    { notApplied: EditNotAppliedReason.NoDiffView },
+    { fileState: "unchanged" as const },
+    { fileState: "partly-changed" as const },
+    { detail: "Connection refused" },
+  ])("$notApplied $fileState $detail", (failure) => {
+    for (const tool of [
+      "edit_existing_file",
+      "single_find_and_replace",
+      "multi_edit",
+    ]) {
+      const result = editFailureResult({
+        tool,
+        file: FILE,
+        cause: "apply-failed",
+        ...failure,
+      });
+      expect(result).not.toContain("create_new_file");
+      expect(result).not.toMatch(
+        /make only what is still missing|restore what was lost|as a new edit built from that output/,
+      );
+      expect(result).toMatch(/Tell the person/);
+    }
+  });
+
+  it("a file that does not exist may still name create_new_file", () => {
+    expect(
+      editFailureResult({
+        tool: "multi_edit",
+        file: FILE,
+        cause: "file-missing",
+      }),
+    ).toContain("to make a new file, use create_new_file");
   });
 });

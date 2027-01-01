@@ -18,6 +18,7 @@ import {
   stopCommandById,
   watchCommands,
 } from "./commandHandlers";
+import { subagentStoreId } from "./web/contentStoreIds";
 import { readCommandOutputImpl } from "../tools/implementations/commandOutputTools";
 
 let folder: string;
@@ -150,6 +151,28 @@ describe("two sessions in one window", () => {
     const { a } = twoSessions();
     expect(commandOutputOf("B", a.id)).toBeUndefined();
     expect(commandOutputOf("A", a.id)?.lines).toEqual(["secret of A"]);
+  });
+
+  it("lists, shows and stops a subagent command from the parent session", async () => {
+    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+    const run = subagentStoreId("parent", "run-1");
+    const r = registerCommand({
+      toolCallId: "call_sub",
+      sessionId: run,
+      command: "sleep 600",
+      background: true,
+      process: child as never,
+    });
+    recordOutput(r, "still going\n", 12);
+    expect(commandsList("parent").map((c) => c.command)).toEqual(["sleep 600"]);
+    expect(commandsList(run).map((c) => c.command)).toEqual(["sleep 600"]);
+    expect(commandsList("other")).toEqual([]);
+    expect(commandOutputOf("parent", r.id)?.lines).toEqual(["still going"]);
+    expect(commandOutputOf("other", r.id)).toBeUndefined();
+    const stopping = stopCommandById("parent", r.id);
+    child.emit("close", null);
+    expect(await stopping).toEqual({ stopped: true });
+    expect(r.stoppedBy).toBe("person");
   });
 
   it("tells a session nothing of another's endings, even given its call ids", () => {

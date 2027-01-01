@@ -101,6 +101,45 @@ export interface ContextLimits {
   block: number;
 }
 
+/**
+ * Tokens kept for the compaction summary that will sit in front of the
+ * verbatim tail. About 6,000 on a large window, and never more than a
+ * quarter of a small one, so the summary, the tail and the reply still fit.
+ */
+export const COMPACTION_SUMMARY_TOKENS = 6_000;
+export const COMPACTION_SUMMARY_MIN_TOKENS = 256;
+export const COMPACTION_SUMMARY_MAX_SHARE = 0.25;
+
+export function compactionSummaryReplyTokens(
+  window: number,
+  maxTokens?: number,
+): number {
+  if (!Number.isFinite(window) || window <= 0) return 0;
+  const reserve = outputReserve(window, maxTokens);
+  const safety = countingSafetyBuffer(window);
+  const room = Math.max(0, window - reserve - safety);
+  const cap = Math.min(
+    COMPACTION_SUMMARY_TOKENS,
+    Math.floor(window * COMPACTION_SUMMARY_MAX_SHARE),
+    Math.floor(room / 2),
+  );
+  if (cap <= 0) return 0;
+  return Math.max(Math.min(COMPACTION_SUMMARY_MIN_TOKENS, room), cap);
+}
+
+/**
+ * Tokens the verbatim tail may use after the summary, the reply reserve and
+ * the counting buffer. A 65,536-token tail cap is larger than a 16K–32K
+ * window, so the tail is also held to this room.
+ */
+export function verbatimTailRoom(window: number, maxTokens?: number): number {
+  if (!Number.isFinite(window) || window <= 0) return 0;
+  const summary = compactionSummaryReplyTokens(window, maxTokens);
+  const reserve = outputReserve(window, maxTokens);
+  const safety = countingSafetyBuffer(window);
+  return Math.max(0, Math.floor(window - summary - reserve - safety));
+}
+
 /** The token limits for one window, reply limit and class. */
 export function contextLimits(
   window: number,

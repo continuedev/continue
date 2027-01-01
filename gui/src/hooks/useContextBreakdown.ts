@@ -44,6 +44,7 @@ export function useContextBreakdown() {
       maxTokens: model?.completionOptions?.maxTokens,
       contextClass: contextClassFor(model?.apiBase),
       reportedTokens: last ? last.inputTokens + last.outputTokens : undefined,
+      modelName: model?.model,
     });
     return { segments, breakdown, history };
   }, [store, history, undo, usage, contextLength, model]);

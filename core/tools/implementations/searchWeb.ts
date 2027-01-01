@@ -4,6 +4,7 @@ import { ContinueError, ContinueErrorReason } from "../../util/errors";
 import { TRUNCATION_ITEM_NAME, toolNotice } from "../../util/fetchedText";
 import { searchQuerySecretRefusal } from "../../util/fetchUrlSafety";
 import { getWebConfig } from "../../util/webConfig";
+import { NO_REWRITE } from "../emptySearch";
 import { getStringArg } from "../parseArgs";
 import { spotlightItems, webSecretsChecked } from "./fetchUrlContent";
 
@@ -14,7 +15,7 @@ function emptyWebSearchResult(query: string): string {
     `search_web finished. Query: ${JSON.stringify(query)}`,
     "No results.",
     "This is not an error: the search ran.",
-    "A later search with a slightly different query is not needed to confirm this.",
+    NO_REWRITE,
   ].join("\n");
 }
 

@@ -52,7 +52,7 @@ function stateWith(
       message: {
         id: `u${t}`,
         role: "user",
-        content: t === 0 ? firstRequest : `${t} ${"q".repeat(14_400)}`,
+        content: t === 0 ? firstRequest : `${t} ${"x".repeat(14_400)}`,
       },
       contextItems: [],
     },
@@ -166,7 +166,7 @@ function deferred() {
 }
 
 /** As long as the message it replaces, so the context stays past the threshold. */
-const EDITED = `0 ${"e".repeat(14_400)}`;
+const EDITED = `0 ${"x".repeat(14_400)}`;
 
 let preparer: CompactionPreparer | undefined;
 
@@ -604,5 +604,83 @@ describe("planned compaction: a running agent loop", () => {
         (h) => h.conversationSummary,
       ),
     ).toBe(false);
+  });
+});
+
+describe("planned compaction: token counts and the saved session", () => {
+  it("saves the session before the background summary reads it from disk", async () => {
+    const t = setup();
+    preparer = t.preparer;
+    const order: string[] = [];
+    const real = t.messenger.request.bind(t.messenger);
+    t.messenger.request = (async (type: any, data: any) => {
+      order.push(type);
+      return real(type, data);
+    }) as typeof t.messenger.request;
+    t.messenger.responseHandlers["history/save"] = (async () =>
+      undefined) as any;
+    await vi.advanceTimersByTimeAsync(PREPARE_IDLE_MS);
+    await vi.waitFor(() => expect(t.calls).toHaveLength(1));
+    const saved = order.findIndex(
+      (type) => type === "history/save" || type === "history/saveDelta",
+    );
+    expect(saved).toBeGreaterThanOrEqual(0);
+    expect(saved).toBeLessThan(order.indexOf("conversation/summarize"));
+  });
+
+  it("plans from the tokenizer when hashes would sit under prepare at chars/4", () => {
+    const state = stateWith();
+    const hash = "a1b2c3d4e5f67890".repeat(900);
+    state.session.history = Array.from({ length: 8 }, (_, t) => [
+      {
+        message: { id: `u${t}`, role: "user", content: `${t} ${hash}` },
+        contextItems: [],
+      },
+      {
+        message: { id: `a${t}`, role: "assistant", content: `${t} ${hash}` },
+        contextItems: [],
+      },
+    ]).flat() as any;
+    const cheap = state.session.history.reduce(
+      (n, item) => n + Math.ceil(String(item.message.content).length / 4),
+      0,
+    );
+    expect(cheap).toBeLessThan(100_000 * 0.7);
+    expect(currentCompactionPlan(state)?.state).toBe("force");
+  });
+
+  it("does not treat a last count at the window as the true fill after a silent truncation", () => {
+    const state = stateWith();
+    state.session.history = Array.from({ length: 14 }, (_, t) => [
+      {
+        message: {
+          id: `u${t}`,
+          role: "user",
+          content: `${t} ${"x".repeat(14_400)}`,
+        },
+        contextItems: [],
+      },
+      {
+        message: {
+          id: `a${t}`,
+          role: "assistant",
+          content: `${t} ${"a".repeat(14_400)}`,
+        },
+        contextItems: [],
+      },
+    ]).flat() as any;
+    const plan = currentCompactionPlan(state)!;
+    expect(plan.tokens.total).toBeGreaterThan(96_000);
+    state.session.usage = {
+      lastRequest: {
+        provider: "openai",
+        model: "qwen3-coder",
+        inputTokens: 96_000,
+        outputTokens: 0,
+      },
+    } as any;
+    const scaled = currentCompactionPlan(state)!;
+    // Scaling to 96k would hide the fill the tokenizer still sees
+    expect(scaled.tokens.total).toBeGreaterThan(96_000);
   });
 });

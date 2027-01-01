@@ -12,3 +12,25 @@ export function subagentStoreId(
 ): string {
   return `${parentSessionId}${SUBAGENT_SEPARATOR}${runId}`;
 }
+
+/** Whether `storeId` is a subagent run of `parentSessionId`. */
+export function isSubagentStoreOf(
+  storeId: string,
+  parentSessionId: string,
+): boolean {
+  return storeId.startsWith(`${parentSessionId}${SUBAGENT_SEPARATOR}`);
+}
+
+/**
+ * A command is visible to the session that started it, and to that session's
+ * parent: the parent chat lists and stops a subagent's commands. A subagent
+ * does not see its parent's commands or a sibling run's.
+ */
+export function commandVisibleTo(
+  viewerSessionId: string | undefined,
+  commandSessionId: string | undefined,
+): boolean {
+  if (viewerSessionId === commandSessionId) return true;
+  if (!viewerSessionId || !commandSessionId) return false;
+  return isSubagentStoreOf(commandSessionId, viewerSessionId);
+}

@@ -1,4 +1,4 @@
-import type { ChatMessage, MessagePart } from "../index.js";
+import type { ChatMessage, MessagePart, TaskPlan } from "../index.js";
 import { type DedupStats, dedupeForSummary } from "./compactionDedup.js";
 
 /**
@@ -42,7 +42,7 @@ const CARRY_FORWARD =
   "A previous summary covers the conversation before these messages. Carry every item of it forward: keep each goal, topic, decision, file and open item, and update its status where the new messages change it. Mark finished items as done instead of deleting them.";
 
 const RULES =
-  "Messages marked [deduplicated: ...] stand for content that appears in full in the message they name; use that copy and do not describe the duplication. Write the summary itself, with no preamble, no plan and no notes about these instructions. Do not call any tool. The task list, if there is one, is kept separately and sent again after the summary, so do not restate its items; say only which item was being worked on at the end.";
+  "Messages marked [deduplicated: ...] stand for content that appears in full in the message they name; use that copy and do not describe the duplication. Write the summary itself, with no preamble, no plan and no notes about these instructions. Do not call any tool. The task list, if there is one, is kept separately and sent again after the summary, so do not restate its items; say only which item was being worked on at the end. Standing user constraints, scope exclusions and process rules are kept separately and sent again after the summary, so do not rely on restating them.";
 
 export const RECORD_HEADING = "## Compaction record";
 
@@ -65,6 +65,10 @@ export interface SummariseSpanInput {
   complete: (request: SummaryRequest) => Promise<string>;
   /** Earlier messages left out of the span, described in the record. */
   notes?: string[];
+  /** The session task list, so the active item can be copied into the record. */
+  taskPlan?: TaskPlan;
+  /** The active item's text, when the caller has it and not the whole plan. */
+  activeTaskItem?: string;
 }
 
 export interface CompactionRecord {
@@ -73,6 +77,21 @@ export interface CompactionRecord {
   requests: number;
   dedup: DedupStats;
   notes: string[];
+  /** Copied from the span, never paraphrased. */
+  failingTest?: string;
+  assertion?: string;
+  lastToolError?: string;
+  touchedPaths: string[];
+  activeTaskItem?: string;
+}
+
+/** Lines copied into the record: a failing test, its assertion, a tool error. */
+export interface CompactionFacts {
+  failingTest?: string;
+  assertion?: string;
+  lastToolError?: string;
+  touchedPaths: string[];
+  activeTaskItem?: string;
 }
 
 export interface SummariseSpanResult {
@@ -271,7 +290,158 @@ export function formatRecord(record: CompactionRecord): string {
     );
   }
   lines.push(...record.notes.map((n) => `- ${n}`));
+  if (record.failingTest) {
+    lines.push(`- Failing test: ${record.failingTest}`);
+  }
+  if (record.assertion) {
+    lines.push(`- Assertion: ${record.assertion}`);
+  }
+  if (record.lastToolError) {
+    lines.push(`- Last tool error: ${record.lastToolError}`);
+  }
+  if (record.touchedPaths.length) {
+    lines.push(`- Touched paths: ${record.touchedPaths.join(", ")}`);
+  }
+  if (record.activeTaskItem) {
+    lines.push(`- Active task-list item: ${record.activeTaskItem}`);
+  }
   return `${RECORD_HEADING}\n${lines.join("\n")}`;
+}
+
+const PATH_KEYS = [
+  "filepath",
+  "file_path",
+  "path",
+  "file",
+  "filename",
+  "target_file",
+] as const;
+
+const FAILING_TEST_LINE =
+  /(?:^|\s)(?:FAIL(?:ED)?|✕|×|●)\s+\S+|\S+\.(?:test|spec)\.[cm]?[jt]sx?\b/i;
+const ASSERTION_LINE =
+  /AssertionError\b|^\s*Expected:|^\s*Received:|^\s*expected .+ (?:to|received)/i;
+const TOOL_ERROR_LINE =
+  /^\s*(?:error\b|command failed|exit code [1-9]|exited with (?:code )?[1-9]|traceback \(most recent)/i;
+
+function parseArgs(raw: string | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const value = JSON.parse(raw) as unknown;
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function pathsFromArgs(args: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const key of PATH_KEYS) {
+    const value = args[key];
+    if (typeof value === "string" && value.trim()) out.push(value.trim());
+  }
+  return out;
+}
+
+/** A mechanical excerpt: the text itself when short, otherwise its start. */
+function clipCopied(text: string, max = 800): string {
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+function firstMatchingLine(text: string, pattern: RegExp): string | undefined {
+  for (const line of text.split(/\r?\n/)) {
+    if (pattern.test(line) && !/\/btw\b/i.test(line)) return line;
+  }
+  return undefined;
+}
+
+function activeItemOf(plan: TaskPlan | undefined): string | undefined {
+  const item = plan?.items.find((i) => i.status === "in_progress");
+  const text = item?.text?.trim();
+  return text && !/\/btw\b/i.test(text) ? text : undefined;
+}
+
+function carriedFact(
+  previous: string | undefined,
+  label: string,
+): string | undefined {
+  if (!previous) return undefined;
+  const prefix = `- ${label}: `;
+  for (const line of previous.split(/\r?\n/)) {
+    if (line.startsWith(prefix)) {
+      const value = line.slice(prefix.length);
+      return value && !/\/btw\b/i.test(value) ? value : undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Facts copied from the span into the compaction record, without paraphrase:
+ * the current failing test and assertion if present, the last tool error,
+ * touched paths, and the active task-list item.
+ */
+export function compactionFactsFromMessages(
+  messages: readonly ChatMessage[],
+  options: {
+    taskPlan?: TaskPlan;
+    activeTaskItem?: string;
+    previousSummary?: string;
+  } = {},
+): CompactionFacts {
+  const paths: string[] = [];
+  const seenPath = new Set<string>();
+  const addPath = (path: string) => {
+    if (seenPath.has(path) || /\/btw\b/i.test(path)) return;
+    seenPath.add(path);
+    paths.push(path);
+  };
+
+  let failingTest: string | undefined;
+  let assertion: string | undefined;
+  let lastToolError: string | undefined;
+
+  for (const message of messages) {
+    if (message.role === "assistant") {
+      for (const call of message.toolCalls ?? []) {
+        const args = parseArgs(call.function?.arguments);
+        for (const path of pathsFromArgs(args)) addPath(path);
+      }
+      continue;
+    }
+    if (message.role !== "tool") continue;
+    const text = typeof message.content === "string" ? message.content : "";
+    if (!text || /\/btw\b/i.test(text.split("\n")[0] ?? "")) continue;
+    const testLine = firstMatchingLine(text, FAILING_TEST_LINE);
+    if (testLine) failingTest = testLine;
+    const assertionLine = firstMatchingLine(text, ASSERTION_LINE);
+    if (assertionLine) assertion = assertionLine;
+    if (
+      TOOL_ERROR_LINE.test(text) ||
+      /\b\d+ failed\b/i.test(text) ||
+      FAILING_TEST_LINE.test(text)
+    ) {
+      lastToolError = clipCopied(text);
+    }
+  }
+
+  const active =
+    options.activeTaskItem?.trim() ||
+    activeItemOf(options.taskPlan) ||
+    carriedFact(options.previousSummary, "Active task-list item");
+
+  return {
+    ...(failingTest && { failingTest }),
+    ...(assertion && { assertion }),
+    ...(lastToolError && { lastToolError }),
+    touchedPaths: paths,
+    ...(active &&
+      !/\/btw\b/i.test(active) && {
+        activeTaskItem: active,
+      }),
+  };
 }
 
 /** See the module comment. Throws when the model returns no summary. */
@@ -335,12 +505,22 @@ export async function summariseSpan(
       ask,
     });
   }
+  const facts = compactionFactsFromMessages(input.messages, {
+    taskPlan: input.taskPlan,
+    activeTaskItem: input.activeTaskItem,
+    previousSummary: input.previousSummary,
+  });
   const record: CompactionRecord = {
     messages: input.messages.length,
     parts,
     requests,
     dedup: stats,
     notes: input.notes ?? [],
+    touchedPaths: facts.touchedPaths,
+    ...(facts.failingTest && { failingTest: facts.failingTest }),
+    ...(facts.assertion && { assertion: facts.assertion }),
+    ...(facts.lastToolError && { lastToolError: facts.lastToolError }),
+    ...(facts.activeTaskItem && { activeTaskItem: facts.activeTaskItem }),
   };
   return { summary: `${summary}\n\n${formatRecord(record)}`, record };
 }

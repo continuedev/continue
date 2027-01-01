@@ -93,6 +93,14 @@ describe("the exit code is the program's own", () => {
     // Line 1 is the command, so "At line:1 char:5" in an error is unchanged
     expect(text.split("\n")[0]).toBe("npm test");
     expect(text).toContain("$host.SetShouldExit($__code)");
+    // Constrained Language Mode cannot call SetShouldExit. Success ends
+    // without `exit` so formatted objects still print; code 1 ends with a
+    // silent failing statement for the same reason; any other code exits.
+    expect(text).toContain(
+      "elseif ($__code -eq 1) { Write-Error -Message ' ' -ErrorAction SilentlyContinue }",
+    );
+    expect(text).toContain("elseif ($__code -ne 0) { exit $__code }");
+    expect(text).not.toContain("else { exit $__code }");
     expect(text).not.toContain("$global:LASTEXITCODE = $null");
     // Loop checks keep the reset: their verdict is the number itself
     expect(withRealExitCode("npm test", "powershell").split("\n")[0]).toBe(
@@ -100,7 +108,9 @@ describe("the exit code is the program's own", () => {
     );
   });
 
-  it("leaves a command for bash, WSL or a container as written", () => {
+  it("leaves a command for bash, cmd, WSL or a container as written", () => {
+    expect(withRealExitCode("dir", "cmd")).toBe("dir");
+    expect(withRealExitCode("npm test", "bash")).toBe("npm test");
     const bash = getCommandExecutor({
       platform: "linux",
       terminalShell: "default",
@@ -172,6 +182,66 @@ describe("the exit code is the program's own", () => {
     }
   }, 120_000);
 });
+
+describe.runIf(process.platform === "win32")(
+  "Constrained Language Mode still prints formatted objects",
+  () => {
+    const table = "Get-ChildItem -Directory | Select-Object -First 1 Name";
+    const runClm = (command: string) => {
+      const wrapped = withRealExitCode(command, "powershell", {
+        resetFirst: false,
+      });
+      // LanguageMode is set first so the tail takes the Constrained Language
+      // branch. AppLocker/WDAC is what forces that mode on a locked-down
+      // machine; setting it here applies the same language rules.
+      const text = [
+        '$ExecutionContext.SessionState.LanguageMode = "ConstrainedLanguage"',
+        wrapped,
+      ].join("\n");
+      return finish(
+        spawn(
+          "powershell.exe",
+          [
+            "-NoLogo",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            text,
+          ],
+          { stdio: COMMAND_STDIO, windowsHide: true },
+        ),
+      );
+    };
+
+    it("Get-ChildItem | Select-Object still prints, and the code is 0", async () => {
+      const result = await runClm(table);
+      expect(result.err).not.toMatch(
+        /MethodInvocationNotSupportedInConstrainedLanguage/,
+      );
+      expect(result.code).toBe(0);
+      expect(result.out).toMatch(/Name/);
+    }, 60_000);
+
+    it("a native program that exits 3 is still reported as 3", async () => {
+      const result = await runClm(
+        `node -e "console.log('hello-native'); process.exit(3)"`,
+      );
+      expect(result.code).toBe(3);
+      expect(result.out).toContain("hello-native");
+    }, 60_000);
+
+    it("a failing cmdlet still reports 1, and a table before it still prints", async () => {
+      const missing = "Get-Item .\\no-such-file-for-this-test";
+      const failed = await runClm(missing);
+      expect(failed.code).toBe(1);
+      expect(failed.err).toMatch(/no-such-file-for-this-test/);
+      const tableThenFail = await runClm(`${table}; ${missing}`);
+      expect(tableThenFail.code).toBe(1);
+      expect(tableThenFail.out).toMatch(/Name/);
+    }, 60_000);
+  },
+);
 
 describe("commandEnvironment", () => {
   it("adds the passEnv names to WSLENV only when the command runs in WSL", () => {

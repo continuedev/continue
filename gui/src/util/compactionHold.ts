@@ -1,6 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
+import { countModelTokens } from "core/llm/contextBreakdown";
 import type { CompactionPlan } from "core/util/compactionPlan";
 import { selectSelectedChatModel } from "../redux/slices/configSlice";
 import type { RootState } from "../redux/store";
@@ -62,16 +63,19 @@ export interface CompactionHoldDecision {
   contextLengthUnknown: boolean;
 }
 
-/** Rough tokens of a draft: four characters each, as the meter estimates. */
-export function draftTokens(editorState: JSONContent | undefined): number {
+/** Tokens of a draft, counted with the model tokenizer (llama2 if no model). */
+export function draftTokens(
+  editorState: JSONContent | undefined,
+  modelName?: string,
+): number {
   if (!editorState) return 0;
-  let chars = 0;
+  let text = "";
   const walk = (node: JSONContent) => {
-    if (typeof node.text === "string") chars += node.text.length;
+    if (typeof node.text === "string") text += node.text;
     node.content?.forEach(walk);
   };
   walk(editorState);
-  return Math.ceil(chars / 4);
+  return countModelTokens(text, modelName);
 }
 
 /** Whether sending a message of `newTokens` now should hold first. */

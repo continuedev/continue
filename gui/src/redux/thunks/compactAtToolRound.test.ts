@@ -5,6 +5,7 @@ import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { createMockStore, getEmptyRootState } from "../../util/test/mockStore";
 import { setPreparedCompaction } from "../slices/sessionSlice";
 import type { AppThunkDispatch, RootState } from "../store";
+import { resetSessionDeltaState } from "../util/sessionDelta";
 import {
   compactAtToolRound,
   lastRequestPrefix,
@@ -48,6 +49,7 @@ vi.mock(
 
 afterEach(() => {
   nextRequests.length = 0;
+  resetSessionDeltaState();
 });
 
 const strata: ModelDescription = {
@@ -87,6 +89,12 @@ function loopState(
       contextItems: [],
     },
   ];
+  // x-runs count near chars/4 on the llama tokenizer and are slow on GPT;
+  // cloud Claude uses GPT, so those fixtures use ordinary words instead.
+  const fill = (r: number) =>
+    model.model.includes("claude")
+      ? `${r} ${"word ".repeat(3200)}`
+      : `${r} ${"x".repeat(16_000)}`;
   for (let r = 0; r < rounds; r++) {
     const id = `c${r}`;
     const last = r === rounds - 1;
@@ -118,7 +126,7 @@ function loopState(
             {
               name: "file",
               description: "file",
-              content: `${r} ${"r".repeat(16_000)}`,
+              content: fill(r),
             },
           ],
         },
@@ -129,7 +137,7 @@ function loopState(
         message: {
           id: `t${r}`,
           role: "tool",
-          content: `${r} ${"r".repeat(16_000)}`,
+          content: fill(r),
           toolCallId: id,
         },
         contextItems: [],
@@ -255,6 +263,27 @@ describe("toolRoundCompactionNeed", () => {
     expect(scaled?.tokens.total ?? 0).toBeLessThan(force);
     expect(toolRoundCompactionNeed(state)).toBeDefined();
   });
+
+  it("is due when tool-result hashes would sit under force at chars/4", () => {
+    const hash = "a1b2c3d4e5f67890".repeat(700);
+    const state = loopState(8);
+    for (const item of state.session.history) {
+      if (item.toolCallStates?.[0]?.output?.[0]) {
+        item.toolCallStates[0].output[0].content = hash;
+      }
+      if (item.message.role === "tool") {
+        item.message.content = hash;
+      }
+    }
+    const cheap = state.session.history.reduce((n, item) => {
+      const output = item.toolCallStates?.[0]?.output?.[0]?.content ?? "";
+      const text =
+        typeof item.message.content === "string" ? item.message.content : "";
+      return n + Math.ceil((output.length + text.length) / 4);
+    }, 0);
+    expect(cheap).toBeLessThan(forceAtTokens({ window: 100_000 }, strata));
+    expect(toolRoundCompactionNeed(state)).toBeDefined();
+  });
 });
 
 describe("lastRequestPrefix", () => {
@@ -266,7 +295,7 @@ describe("lastRequestPrefix", () => {
     // its result
     expect(prefix.messages.length).toBe(full.messages.length - 2);
     expect(prefix.messages).toEqual(full.messages.slice(0, -2));
-    expect(JSON.stringify(prefix.messages.at(-1))).toContain("19 r");
+    expect(JSON.stringify(prefix.messages.at(-1))).toContain("19 x");
     expect(prefix.messages[0].role).toBe("system");
   });
 
@@ -287,7 +316,7 @@ describe("compactAtToolRound", () => {
       sessionId: "s1",
       index: plan.spanEnd - 1,
     });
-    expect(JSON.stringify(t.calls[0].prefix.messages.at(-1))).toContain("19 r");
+    expect(JSON.stringify(t.calls[0].prefix.messages.at(-1))).toContain("19 x");
     const history = t.getState().session.history;
     expect(history[plan.spanEnd - 1].conversationSummary).toContain(
       "fixed two of them",
@@ -357,6 +386,53 @@ describe("compactAtToolRound", () => {
     expect(
       t.getState().session.history.some((h) => h.conversationSummary),
     ).toBe(false);
+  });
+
+  it("full-saves the applied summary when core keeps no session log", async () => {
+    resetSessionDeltaState();
+    const t = setup(loopState(21));
+    const saves: string[] = [];
+    const realRequest = t.messenger.request.bind(t.messenger);
+    t.messenger.request = (async (type: any, data: any) => {
+      if (type === "history/save" || type === "history/saveDelta") {
+        saves.push(type);
+      }
+      return realRequest(type, data);
+    }) as typeof t.messenger.request;
+    t.messenger.responseHandlers["history/save"] = (async () =>
+      undefined) as any;
+    expect(await t.run()).toBe("summarized");
+    expect(
+      saves.filter((type) => type === "history/save").length,
+    ).toBeGreaterThan(1);
+    expect(
+      t.getState().session.history.some((h) => h.conversationSummary),
+    ).toBe(true);
+  });
+
+  it("checkpoints the applied summary when core keeps a session log", async () => {
+    resetSessionDeltaState();
+    const t = setup(loopState(21));
+    const saves: { type: string; checkpoint?: boolean }[] = [];
+    t.messenger.responseHandlers["history/save"] = (async () => ({
+      rev: "r1",
+    })) as any;
+    t.messenger.responseHandlers["history/saveDelta"] = (async (data: any) => {
+      saves.push({
+        type: "history/saveDelta",
+        checkpoint: !!data?.history?.some?.(
+          (item: any) => item.interrupted === "reloaded",
+        ),
+      });
+      return { rev: "r2" };
+    }) as any;
+    const realRequest = t.messenger.request.bind(t.messenger);
+    t.messenger.request = (async (type: any, data: any) => {
+      if (type === "history/save") saves.push({ type });
+      return realRequest(type, data);
+    }) as typeof t.messenger.request;
+    expect(await t.run()).toBe("summarized");
+    expect(saves.some((s) => s.type === "history/saveDelta")).toBe(true);
   });
 
   it("fails when the prepared summary is not on the item send will see", async () => {

@@ -2,11 +2,7 @@ import { ModelConfig } from "@continuedev/config-yaml";
 import type { ChatHistoryItem } from "core/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  AUTO_COMPACT_BUFFER_CAP,
-  AUTO_COMPACT_BUFFER_RATIO,
-  shouldAutoCompact,
-} from "../compaction.js";
+import { getAutoCompactThreshold, shouldAutoCompact } from "../compaction.js";
 
 import { logger } from "./logger.js";
 import {
@@ -252,59 +248,38 @@ describe("tokenizer", () => {
       ];
     };
 
-    // Helper to calculate threshold using the new formula
-    const calculateThreshold = (
-      contextLength: number,
-      maxTokens: number,
-    ): number => {
-      const ratioCompactionBuffer = Math.ceil(
-        (1 - AUTO_COMPACT_BUFFER_RATIO) * (contextLength - maxTokens),
-      );
-      const safeCompactionBuffer = Math.max(maxTokens, ratioCompactionBuffer);
-      const compactionBuffer = Math.min(
-        safeCompactionBuffer,
-        AUTO_COMPACT_BUFFER_CAP,
-      );
-      return contextLength - maxTokens - compactionBuffer;
-    };
+    const calculateThreshold = (contextLength: number): number =>
+      Math.floor(contextLength * 0.9);
 
     it("should compact when input tokens exceed threshold with maxTokens", () => {
-      const model = createModel(1000, 200); // 1000 context, 200 max output
-      // ratioBuffer = ceil(0.2 * 800) = 160, safeBuffer = max(200, 160) = 200
-      // compactionBuffer = min(200, 15k) = 200
-      // Threshold: 1000 - 200 - 200 = 600
-      const threshold = calculateThreshold(1000, 200);
-      expect(threshold).toBe(600);
-      const chatHistory = createChatHistory(650); // Above threshold
+      const model = createModel(1000, 200);
+      const threshold = calculateThreshold(1000);
+      expect(threshold).toBe(900);
+      const chatHistory = createChatHistory(950);
 
       expect(shouldAutoCompact({ chatHistory, model })).toBe(true);
     });
 
     it("should not compact when input tokens are below threshold with maxTokens", () => {
-      const model = createModel(1000, 200); // 1000 context, 200 max output
-      const threshold = calculateThreshold(1000, 200);
-      const chatHistory = createChatHistory(threshold - 100); // Below threshold
+      const model = createModel(1000, 200);
+      const threshold = calculateThreshold(1000);
+      const chatHistory = createChatHistory(threshold - 100);
 
       expect(shouldAutoCompact({ chatHistory, model })).toBe(false);
     });
 
     it("should use 35% default reservation when maxTokens is not set", () => {
-      const model = createModel(1000); // No maxTokens
-      // Default maxTokens = min(1000 * 0.35, 64k) = 350
-      // ratioBuffer = ceil(0.2 * 650) = 130, safeBuffer = max(350, 130) = 350
-      // compactionBuffer = min(350, 15k) = 350
-      // Threshold: 1000 - 350 - 350 = 300
-      const threshold = calculateThreshold(1000, 350);
-      expect(threshold).toBe(300);
-      const chatHistory = createChatHistory(350); // Above threshold
+      const model = createModel(1000);
+      const threshold = calculateThreshold(1000);
+      expect(threshold).toBe(900);
+      const chatHistory = createChatHistory(950);
 
       expect(shouldAutoCompact({ chatHistory, model })).toBe(true);
     });
 
     it("should not compact when below default threshold without maxTokens", () => {
-      const model = createModel(1000); // No maxTokens
-      // Threshold: 300 (calculated above)
-      const chatHistory = createChatHistory(250); // Below threshold
+      const model = createModel(1000);
+      const chatHistory = createChatHistory(250);
 
       expect(shouldAutoCompact({ chatHistory, model })).toBe(false);
     });
@@ -316,25 +291,21 @@ describe("tokenizer", () => {
     ])(
       "keeps a quarter for the reply when maxTokens %s",
       (_name, maxTokens) => {
-        // reserve 250, input space 750, buffer 250: threshold 500
         const model = createModel(1000, maxTokens);
         expect(
           shouldAutoCompact({ chatHistory: createChatHistory(1), model }),
         ).toBe(false);
         expect(
-          shouldAutoCompact({ chatHistory: createChatHistory(600), model }),
+          shouldAutoCompact({ chatHistory: createChatHistory(950), model }),
         ).toBe(true);
       },
     );
 
     it("should handle edge case with very small context limit", () => {
       const model = createModel(200, 50); // Small context
-      // ratioBuffer = ceil(0.2 * 150) = 30, safeBuffer = max(50, 30) = 50
-      // compactionBuffer = min(50, 15k) = 50
-      // Threshold: 200 - 50 - 50 = 100
-      const threshold = calculateThreshold(200, 50);
-      expect(threshold).toBe(100);
-      const chatHistory = createChatHistory(110); // Above threshold
+      const threshold = calculateThreshold(200);
+      expect(threshold).toBe(180);
+      const chatHistory = createChatHistory(190);
 
       expect(shouldAutoCompact({ chatHistory, model })).toBe(true);
     });
@@ -342,8 +313,7 @@ describe("tokenizer", () => {
     it("should log debug information correctly", () => {
       const model = createModel(1000, 200);
       const chatHistory = createChatHistory(550);
-      const expectedBuffer = 200; // max(200, ceil(0.2*800)=160) = 200, min(200, 15k) = 200
-      const expectedThreshold = 1000 - 200 - expectedBuffer;
+      const expectedThreshold = getAutoCompactThreshold(model);
 
       shouldAutoCompact({ chatHistory, model });
 
@@ -355,21 +325,18 @@ describe("tokenizer", () => {
         contextLimit: 1000,
         maxTokens: 200,
         reservedForOutput: 200,
-        compactionBuffer: expectedBuffer,
+        compactionBuffer: 1000 - 200 - expectedThreshold,
         compactionThreshold: expectedThreshold,
+        prepareThreshold: expect.any(Number),
         shouldCompact: expect.any(Boolean),
       });
     });
 
     it("should handle model with zero maxTokens correctly", () => {
       const model = createModel(1000, 0); // Explicit zero
-      // When maxTokens is 0, getModelMaxTokens returns 0 (not the default)
-      // ratioBuffer = ceil(0.2 * 1000) = 200, safeBuffer = max(0, 200) = 200
-      // compactionBuffer = min(200, 15k) = 200
-      // Threshold: 1000 - 0 - 200 = 800
-      const threshold = calculateThreshold(1000, 0);
-      expect(threshold).toBe(800);
-      const chatHistory = createChatHistory(threshold + 50); // Above threshold
+      const threshold = calculateThreshold(1000);
+      expect(threshold).toBe(900);
+      const chatHistory = createChatHistory(threshold + 50);
 
       expect(shouldAutoCompact({ chatHistory, model })).toBe(true);
     });
@@ -378,11 +345,8 @@ describe("tokenizer", () => {
       it("should prevent Claude 3.5 Sonnet context overflow", () => {
         // Claude 3.5 Sonnet: 200k context, often uses 4k max_tokens
         const model = createModel(200_000, 4_000);
-        // ratioBuffer = ceil(0.2 * 196k) = 39200, safeBuffer = max(4k, 39200) = 39200
-        // compactionBuffer = min(39200, 15k) = 15000
-        // Threshold: 200k - 4k - 15k = 181k
-        const threshold = calculateThreshold(200_000, 4_000);
-        expect(threshold).toBe(181_000);
+        const threshold = calculateThreshold(200_000);
+        expect(threshold).toBe(180_000);
         const chatHistory = createChatHistory(threshold + 1000); // Above threshold
 
         expect(shouldAutoCompact({ chatHistory, model })).toBe(true);
@@ -391,11 +355,8 @@ describe("tokenizer", () => {
       it("should prevent GPT-4 context overflow", () => {
         // GPT-4: 128k context, often uses 4k max_tokens
         const model = createModel(128_000, 4_000);
-        // ratioBuffer = ceil(0.2 * 124k) = 24800, safeBuffer = max(4k, 24800) = 24800
-        // compactionBuffer = min(24800, 15k) = 15000
-        // Threshold: 128k - 4k - 15k = 109k
-        const threshold = calculateThreshold(128_000, 4_000);
-        expect(threshold).toBe(109_000);
+        const threshold = calculateThreshold(128_000);
+        expect(threshold).toBe(115_200);
         const chatHistory = createChatHistory(threshold + 1000); // Above threshold
 
         expect(shouldAutoCompact({ chatHistory, model })).toBe(true);
@@ -404,38 +365,30 @@ describe("tokenizer", () => {
       it("should handle models with very high max_tokens", () => {
         // Some models allow very high max_tokens (e.g., 64k)
         const model = createModel(200_000, 64_000);
-        // ratioBuffer = ceil(0.2 * 136k) = 27200, safeBuffer = max(64k, 27200) = 64000
-        // compactionBuffer = min(64k, 15k) = 15000
-        // Threshold: 200k - 64k - 15k = 121k
-        const threshold = calculateThreshold(200_000, 64_000);
-        expect(threshold).toBe(121_000);
+        const threshold = calculateThreshold(200_000);
+        expect(threshold).toBe(180_000);
         const chatHistory = createChatHistory(threshold + 1000); // Above threshold
 
         expect(shouldAutoCompact({ chatHistory, model })).toBe(true);
       });
 
-      it("should cap buffer at AUTO_COMPACT_BUFFER_CAP for large maxTokens", () => {
-        // When computed buffer > AUTO_COMPACT_BUFFER_CAP, buffer should be capped
+      it("still uses the force share when maxTokens is large", () => {
         const contextLength = 200_000;
         const maxTokens = 64_000;
         const model = createModel(contextLength, maxTokens);
-        const threshold = calculateThreshold(contextLength, maxTokens);
-        const chatHistory = createChatHistory(threshold - 1000); // Below threshold
+        const threshold = calculateThreshold(contextLength);
+        const chatHistory = createChatHistory(threshold - 1000);
 
         expect(shouldAutoCompact({ chatHistory, model })).toBe(false);
       });
 
-      it("should use ratio-based buffer when maxTokens is small", () => {
-        // When maxTokens is small, ratio-based buffer should take precedence
+      it("still uses the force share when maxTokens is small", () => {
         const contextLength = 100_000;
         const maxTokens = 1_000;
         const model = createModel(contextLength, maxTokens);
-        // ratioBuffer = ceil(0.2 * 99k) = 19800, safeBuffer = max(1k, 19800) = 19800
-        // compactionBuffer = min(19800, 15k) = 15000
-        // Threshold: 100k - 1k - 15k = 84k
-        const threshold = calculateThreshold(contextLength, maxTokens);
-        expect(threshold).toBe(84_000);
-        const chatHistory = createChatHistory(threshold + 1000); // Above threshold
+        const threshold = calculateThreshold(contextLength);
+        expect(threshold).toBe(90_000);
+        const chatHistory = createChatHistory(threshold + 1000);
 
         expect(shouldAutoCompact({ chatHistory, model })).toBe(true);
       });

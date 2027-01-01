@@ -1,3 +1,4 @@
+import { callText, sameCall } from "core/tools/permissions/repeatGuard.js";
 import { callKey } from "core/util/stuckSignals.js";
 
 import { TASK_LIST_TOOL_NAME } from "../tools/taskList.js";
@@ -14,9 +15,13 @@ import { TASK_LIST_TOOL_NAME } from "../tools/taskList.js";
  * Two counts, both per turn and both with the refusal cap's shape
  * (refusalCap.ts): a call identical to the ones before it (same tool, same
  * arguments as canonical JSON) is refused without running from the third
- * repeat, and the turn ends at the sixth; a round of calls that fail argument
- * validation counts the same way, whatever the arguments, because a model
- * whose tool input arrives truncated sends a different broken call each time.
+ * repeat, and the turn ends at the sixth. A search whose query, pattern or
+ * path was rewritten a little counts as that same call, matching core's
+ * rewrite guard: empty results name the query, so a small rewrite would
+ * otherwise look like a new call and run again. A round of calls that fail
+ * argument validation counts the same way, whatever the arguments, because a
+ * model whose tool input arrives truncated sends a different broken call each
+ * time.
  * A different call resets the run of identical ones; a round with a valid call
  * resets the run of invalid ones. A file edit that failed is refused from its
  * second identical call, until a call that may change a file runs
@@ -34,6 +39,8 @@ interface Repeat {
   count: number;
   /** Every earlier identical call errored (or was not run). */
   errored: boolean;
+  tool: string;
+  text: string;
 }
 
 /** The calls of the round before this one, by key. */
@@ -102,6 +109,39 @@ function repeatKey(call: CallLike): string {
   return callKey({ tool: call.name, args: call.arguments });
 }
 
+function storedCall(
+  call: CallLike,
+  repeat: Omit<Repeat, "tool" | "text">,
+): Repeat {
+  return {
+    ...repeat,
+    tool: call.name,
+    text: callText(call.name, call.arguments),
+  };
+}
+
+/**
+ * The earlier call this one continues: the same canonical arguments, or a
+ * search rewritten a little (core's sameCall). Looks at this round and the
+ * one before it, and keeps the highest count among matches.
+ */
+function earlierRepeat(call: CallLike): Repeat | undefined {
+  const key = repeatKey(call);
+  const exact = currentRound.get(key) ?? previousRound.get(key);
+  if (exact) return exact;
+  const text = callText(call.name, call.arguments);
+  let best: Repeat | undefined;
+  for (const stored of [...currentRound.values(), ...previousRound.values()]) {
+    if (
+      sameCall(call.name, stored.text, text, stored.tool) &&
+      (!best || stored.count > best.count)
+    ) {
+      best = stored;
+    }
+  }
+  return best;
+}
+
 /**
  * Counts a call and says whether to refuse it. Call it for every call of a
  * round, in order, before anything runs.
@@ -110,7 +150,10 @@ export function checkRepeatedCall(call: CallLike): RepeatVerdict {
   const key = repeatKey(call);
   if (failedEdit && FILE_EDIT_TOOLS.has(call.name) && failedEdit.key === key) {
     failedEdit = { key, count: failedEdit.count + 1 };
-    currentRound.set(key, { count: failedEdit.count, errored: true });
+    currentRound.set(
+      key,
+      storedCall(call, { count: failedEdit.count, errored: true }),
+    );
     return {
       refusal: repeatedEditRefusal(call.name, failedEdit.count),
       endTurn: failedEdit.count >= REPEAT_GUARD.endTurnAt,
@@ -120,11 +163,11 @@ export function checkRepeatedCall(call: CallLike): RepeatVerdict {
   if (failedEdit && failedEdit.key !== key && !READ_ONLY_TOOLS.has(call.name)) {
     failedEdit = undefined;
   }
-  const earlier = currentRound.get(key) ?? previousRound.get(key);
-  const repeat: Repeat = {
+  const earlier = earlierRepeat(call);
+  const repeat = storedCall(call, {
     count: (earlier?.count ?? 0) + 1,
     errored: earlier?.errored ?? true,
-  };
+  });
   currentRound.set(key, repeat);
   if (repeat.count < REPEAT_GUARD.refuseAt) {
     return { endTurn: false };

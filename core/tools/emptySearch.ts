@@ -7,7 +7,7 @@
 const NOT_AN_ERROR = "This is not an error: the search ran.";
 const IGNORED =
   "Ignored paths (build output, caches, secrets, and ignore files) are not searched.";
-const NO_REWRITE =
+export const NO_REWRITE =
   "A later search with a slightly different query is not needed to confirm this.";
 
 export function emptyGrepResult(query: string): string {
@@ -35,6 +35,7 @@ export function emptyLsResult(dirPath: string): string {
   return [
     `ls finished. Directory ${JSON.stringify(dirPath)} has no files or folders.`,
     "This is not an error: the listing ran.",
+    NO_REWRITE,
   ].join("\n");
 }
 
