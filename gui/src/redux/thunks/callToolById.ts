@@ -99,6 +99,14 @@ export const callToolById = createAsyncThunk<
     const now = getState().session.streamActivity?.sentAt;
     return now !== undefined && now !== requestAtStart;
   };
+  // After an endTurn tool, afterToolCall has already set streaming off. If a
+  // later turn is preparing or streaming by the time this call finishes, that
+  // turn owns the stream: ending it here cuts the reply ("streaming was
+  // already off"). A Loop item after present_plan hit that race.
+  const laterTurnOwnsStream = () => {
+    const now = getState().session;
+    return newerRequestStarted() || !!now.preparing || now.isStreaming;
+  };
 
   dispatch(
     setToolCallCalling({
@@ -294,7 +302,7 @@ export const callToolById = createAsyncThunk<
       }),
     );
     unwrapResult(wrapped);
-    if (endTurn && !newerRequestStarted()) {
+    if (endTurn && !laterTurnOwnsStream()) {
       dispatch(setInactive());
     }
   } else if (!newerRequestStarted()) {

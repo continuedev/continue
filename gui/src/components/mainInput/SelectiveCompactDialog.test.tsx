@@ -211,7 +211,7 @@ describe("Choose what to keep", () => {
     });
     const undo = store.getState().session.contextRemovalUndo!;
     expect(undo.previous).toEqual({ a1: null });
-    expect(undo.removedTokens).toBeGreaterThan(6000);
+    expect(undo.removedTokens).toBeGreaterThan(1000);
 
     await user.click(screen.getByTestId("context-meter"));
     const note = await screen.findByTestId("context-removal-undo-note");

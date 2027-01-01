@@ -204,8 +204,15 @@ export function SelectiveCompactDialog({ onClose }: { onClose: () => void }) {
     [history, keepModel, selection],
   );
   const totals = useMemo(
-    () => keepTotals({ history, segments, now: breakdown, changes }),
-    [history, segments, breakdown, changes],
+    () =>
+      keepTotals({
+        history,
+        segments,
+        now: breakdown,
+        changes,
+        modelName: model?.model,
+      }),
+    [history, segments, breakdown, changes, model?.model],
   );
   const changed = changes.firstChanged !== undefined;
   const loss =

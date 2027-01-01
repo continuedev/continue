@@ -102,6 +102,9 @@ export function PlanCard({ toolCallState, historyIndex }: PlanCardProps) {
   const fileUri = output?.uri?.type === "file" ? output.uri.value : undefined;
   const relativePath = output?.description;
   const status = toolCallState.status;
+  // Hooks stay above the early returns: a plan that finishes after
+  // "Writing the plan…" must not add a hook on the next render.
+  const questionPanel = useContext(QuestionPanelContext);
 
   if (status === "generating" || status === "generated") {
     return (
@@ -140,7 +143,7 @@ export function PlanCard({ toolCallState, historyIndex }: PlanCardProps) {
   const showActions =
     !rejected && ((!answered && !isStreaming && !loopActive) || awaitingLoop);
   // The Questions panel above the input answers the latest plan's decisions
-  const panelAnswers = useContext(QuestionPanelContext) && showActions;
+  const panelAnswers = questionPanel && showActions;
 
   /** Writes the answer into the plan file's Decisions section and shows it. */
   const answerDecision = async (decision: PlanDecision, answer: string) => {

@@ -102,8 +102,12 @@ function firstAfterSummary(history: ChatHistoryItem[]): number {
 }
 
 /** The tokens one stretch of history adds to the request, as it would be sent. */
-export function historyTokens(history: ChatHistoryItem[]): number {
-  return computeContextBreakdown({ segments: [], history }).estimatedTokens;
+export function historyTokens(
+  history: ChatHistoryItem[],
+  modelName?: string,
+): number {
+  return computeContextBreakdown({ segments: [], history, modelName })
+    .estimatedTokens;
 }
 
 /** Everything in the conversation the dialog can offer, with its size. */
@@ -399,13 +403,15 @@ export function keepTotals(args: {
   segments: PromptSegment[];
   now: ContextBreakdown;
   changes: MarkChanges;
+  modelName?: string;
 }): KeepTotals {
-  const { history, segments, now, changes } = args;
+  const { history, segments, now, changes, modelName } = args;
   const factor = scaleFactor(now);
   const after = withMarks(history, changes);
   const afterEstimate = computeContextBreakdown({
     segments,
     history: after,
+    modelName,
   }).estimatedTokens;
   const removedTokens = Math.round(
     (now.estimatedTokens - afterEstimate) * factor,
@@ -427,7 +433,7 @@ export function keepTotals(args: {
         .filter((i) => i.message.role === "user").length,
     );
     totals.rereadTokens = Math.round(
-      historyTokens(after.slice(changes.firstChanged)) * factor,
+      historyTokens(after.slice(changes.firstChanged), modelName) * factor,
     );
   }
   return totals;

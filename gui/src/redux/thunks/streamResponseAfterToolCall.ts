@@ -236,6 +236,7 @@ export const streamResponseAfterToolCall = createAsyncThunk<
     // Busy from here until the next request starts or the turn ends: Stop
     // in that gap must see selectTurnBusy and call cancelStream().
     const turnSignal = getState().session.streamAborter.signal;
+    const sentAtAtStart = getState().session.streamActivity?.sentAt;
     if (!getState().session.isStreaming) dispatch(setActive());
     const continuation = dispatch(
       streamThunkWrapper(async () => {
@@ -338,10 +339,16 @@ export const streamResponseAfterToolCall = createAsyncThunk<
       // Early returns (no call, result already written) must not leave the
       // turn streaming. Approval wait still has generated calls, so it stays.
       // A request started after Stop owns a fresh aborter and is left alone.
+      // The wrapper saves after the continuation returns: a Loop item can
+      // already be preparing or streaming by then, and ending that turn
+      // cuts its reply ("streaming was already off").
+      const now = getState().session;
       if (
         !toolsStillOut(getState()) &&
-        getState().session.isStreaming &&
-        getState().session.streamAborter.signal === turnSignal
+        now.isStreaming &&
+        now.streamAborter.signal === turnSignal &&
+        !now.preparing &&
+        now.streamActivity?.sentAt === sentAtAtStart
       ) {
         dispatch(setInactive());
       }
