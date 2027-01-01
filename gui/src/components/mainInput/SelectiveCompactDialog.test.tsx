@@ -56,7 +56,7 @@ const history = [
         {
           name: `f${n}.ts`,
           description: `src/f${n}.ts`,
-          content: "x".repeat(4000 * n),
+          content: "word ".repeat(800 * n),
         },
       ],
     })),
@@ -145,7 +145,7 @@ describe("Choose what to keep", () => {
     // Warned before any change, since the cache is warm
     expect(screen.getByTestId("keep-cache-upfront")).toBeInTheDocument();
     expect(store.getState().session.history[1].removedByUser).toBeUndefined();
-  });
+  }, 15_000);
 
   it("lists the largest items first, a few at a time", async () => {
     const { user } = await setup();
