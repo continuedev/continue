@@ -105,6 +105,13 @@ export const grepSearchImpl: ToolImpl = async (args, extras) => {
     );
   }
 
+  // A workspace folder with no hits reports the VS Code sentence. Drop it
+  // so hits from another folder are not mixed with that note.
+  results = results
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== VSCODE_NO_MATCHES)
+    .join("\n");
+
   const { formatted, numResults, truncated } = formatGrepSearchResults(
     results,
     DEFAULT_GREP_SEARCH_CHAR_LIMIT,

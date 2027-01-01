@@ -269,4 +269,22 @@ describe("a call that ran with the same result again", () => {
     );
     expect(count).toBe(2);
   });
+
+  it("counts rewritten empty codebase results that name the new query", () => {
+    const first =
+      "Find the authentication helper used by the login form in the session store";
+    const second =
+      "Find the authentication helper used by the login forms in the session store";
+    const empty = (query: string) =>
+      `Codebase search finished. Query: ${JSON.stringify(query)}\nNo results.\nThis is not an error: the search ran.`;
+    recordResult("s", "codebase", { query: first }, empty(first), "c1");
+    const count = recordResult(
+      "s",
+      "codebase",
+      { query: second },
+      empty(second),
+      "c2",
+    );
+    expect(count).toBe(2);
+  });
 });

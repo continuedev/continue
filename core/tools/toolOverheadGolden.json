@@ -21,12 +21,12 @@
     },
     "lists": {
       "plan": {
-        "tokens": 2835,
+        "tokens": 2823,
         "ceiling": 3000,
         "tools": {
           "read_file": 86,
           "read_command_output": 280,
-          "file_glob_search": 96,
+          "file_glob_search": 92,
           "view_diff": 28,
           "read_currently_open_file": 69,
           "ls": 99,
@@ -34,20 +34,20 @@
           "present_plan": 1182,
           "read_skill": 98,
           "subagent": 299,
-          "code_navigation": 388,
-          "grep_search": 122
+          "code_navigation": 381,
+          "grep_search": 121
         }
       },
       "agent": {
-        "tokens": 3069,
+        "tokens": 3097,
         "ceiling": 3250,
         "tools": {
           "read_file": 86,
           "create_new_file": 284,
-          "run_terminal_command": 465,
+          "run_terminal_command": 505,
           "read_command_output": 280,
           "stop_command": 97,
-          "file_glob_search": 96,
+          "file_glob_search": 92,
           "view_diff": 28,
           "read_currently_open_file": 69,
           "ls": 99,
@@ -55,20 +55,20 @@
           "read_skill": 98,
           "subagent": 299,
           "multi_edit": 570,
-          "code_navigation": 388,
-          "grep_search": 122
+          "code_navigation": 381,
+          "grep_search": 121
         }
       },
       "agent + task list": {
-        "tokens": 3524,
+        "tokens": 3552,
         "ceiling": 3750,
         "tools": {
           "read_file": 86,
           "create_new_file": 284,
-          "run_terminal_command": 465,
+          "run_terminal_command": 505,
           "read_command_output": 280,
           "stop_command": 97,
-          "file_glob_search": 96,
+          "file_glob_search": 92,
           "view_diff": 28,
           "read_currently_open_file": 69,
           "ls": 99,
@@ -77,20 +77,20 @@
           "read_skill": 98,
           "subagent": 299,
           "multi_edit": 570,
-          "code_navigation": 388,
-          "grep_search": 122
+          "code_navigation": 381,
+          "grep_search": 121
         }
       },
       "loop item": {
-        "tokens": 4396,
+        "tokens": 4424,
         "ceiling": 4500,
         "tools": {
           "read_file": 86,
           "create_new_file": 284,
-          "run_terminal_command": 465,
+          "run_terminal_command": 505,
           "read_command_output": 280,
           "stop_command": 97,
-          "file_glob_search": 96,
+          "file_glob_search": 92,
           "view_diff": 28,
           "read_currently_open_file": 69,
           "ls": 99,
@@ -101,8 +101,8 @@
           "read_skill": 98,
           "subagent": 299,
           "multi_edit": 570,
-          "code_navigation": 388,
-          "grep_search": 122
+          "code_navigation": 381,
+          "grep_search": 121
         }
       }
     }

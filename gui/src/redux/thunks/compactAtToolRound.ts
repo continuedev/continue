@@ -29,7 +29,7 @@ import {
   usablePreparedCompaction,
   withQuotedRequest,
 } from "./prepareCompaction";
-import { checkpointSession } from "./session";
+import { checkpointSession, saveSessionNow } from "./session";
 
 /**
  * Compaction between tool rounds (plans/research/cache-friendly-context-trimming.md
@@ -230,7 +230,7 @@ export async function compactAtToolRound(args: {
   );
   try {
     // Core reads the span's last message from the saved session
-    await checkpointSession(getState, extra.ideMessenger);
+    await saveSessionNow(getState, extra.ideMessenger);
     if (signal?.aborted) return "aborted";
     const response = await extra.ideMessenger.request(
       "conversation/summarize",

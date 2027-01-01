@@ -647,7 +647,10 @@ class VsCodeIde implements IDE {
         ".", // Directory to search in
       ]);
 
-      results.push(dirResults);
+      // Exit 1 is no matches. Keep that sentence out of another folder's hits.
+      if (dirResults.trim() && dirResults.trim() !== NO_MATCHES) {
+        results.push(dirResults);
+      }
     }
 
     const allResults = results.join("\n");

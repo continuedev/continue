@@ -20,9 +20,9 @@ import {
   usablePreparedCompaction,
 } from "../redux/thunks/prepareCompaction";
 import {
-  checkpointSession,
   getSession,
   saveCurrentSession,
+  saveSessionNow,
 } from "../redux/thunks/session";
 import { summaryIndexOf } from "../redux/util/constructMessages";
 import { compactionPrefix, type CompactionPrefix } from "./compactionPrefix";
@@ -109,7 +109,7 @@ export const useCompactConversation = () => {
       );
 
       // Core reads the span from the saved session
-      await checkpointSession(() => store.getState(), ideMessenger);
+      await saveSessionNow(() => store.getState(), ideMessenger);
       if (cancelledCompactIds.has(requestId)) {
         return false;
       }

@@ -117,7 +117,8 @@ function emptySearchOutcome(tool: string, text: string): string | undefined {
     /\bNo matches\./.test(text) ||
     /\bNo files matched\./.test(text) ||
     /has no files or folders/.test(text) ||
-    /No relevant code found for query:/.test(text)
+    /No relevant code found for query:/.test(text) ||
+    (/Codebase search finished\./.test(text) && /\bNo results\./.test(text))
   ) {
     return "empty-search";
   }

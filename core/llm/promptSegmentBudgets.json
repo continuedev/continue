@@ -17,7 +17,7 @@
       "maxTokens": 627
     },
     "format.agent": {
-      "maxTokens": 1228
+      "maxTokens": 1426
     },
     "summary.compaction": {
       "maxTokens": 18

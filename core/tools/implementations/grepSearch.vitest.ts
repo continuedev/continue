@@ -27,6 +27,15 @@ describe("grepResultsAreEmptySuccess", () => {
 });
 
 describe("grepSearchImpl", () => {
+  test("hits from one folder are not mixed with another folder's no-matches sentence", async () => {
+    const ide = {
+      getSearchResults: async () => `./src/a.ts\n  1: hit\n${NO_MATCHES}`,
+    } as any;
+    const items = await grepSearchImpl({ query: "hit" }, { ide } as any);
+    expect(items[0].content).toContain("./src/a.ts");
+    expect(items[0].content).not.toContain("No matches found.");
+  });
+
   test("the VS Code no-matches sentence stays an empty success", async () => {
     const ide = { getSearchResults: async () => NO_MATCHES } as any;
     const items = await grepSearchImpl({ query: "missing" }, { ide } as any);
