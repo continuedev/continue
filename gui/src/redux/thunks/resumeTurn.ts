@@ -26,11 +26,39 @@ function textEditorState(text: string): JSONContent {
  */
 export const resumeTurn = createAsyncThunk<void, undefined, ThunkApiType>(
   "chat/resumeTurn",
-  async (_, { dispatch, getState }) => {
+  async (_, { dispatch, getState, extra }) => {
     const state = getState();
     if (state.session.isStreaming) return;
     const plan = findResumableTurn(state.session.history);
     if (!plan) return;
+
+    try {
+      const busy = await extra.ideMessenger.request("llm/sessionBusy", {
+        sessionId: state.session.id,
+      });
+      if (busy.status === "success" && busy.content) {
+        extra.ideMessenger.post("showToast", [
+          "warning",
+          "This chat is still finishing a request from before the reload. Resume when that request has stopped.",
+        ]);
+        return;
+      }
+    } catch {
+      // Core did not answer: Resume still goes ahead
+    }
+
+    const { compactAtToolRound, toolRoundCompactionNeed } =
+      await import("./compactAtToolRound");
+    const need = toolRoundCompactionNeed(getState());
+    if (need) {
+      const compacted = await compactAtToolRound({
+        need,
+        dispatch,
+        getState,
+        extra,
+      });
+      if (compacted === "aborted" || compacted === "failed") return;
+    }
 
     if (plan.kind === "regenerate") {
       const user = state.session.history[plan.userIndex];

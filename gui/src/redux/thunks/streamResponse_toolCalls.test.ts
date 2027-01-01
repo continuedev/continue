@@ -1408,6 +1408,7 @@ describe("streamResponseThunk - tool calls", () => {
           },
         ],
         title: "Claude 3.5 Sonnet",
+        sessionId: "session-123",
       },
       expect.any(AbortSignal),
     );

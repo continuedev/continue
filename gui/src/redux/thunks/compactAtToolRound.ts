@@ -1,5 +1,7 @@
 import type { ModelDescription } from "core";
 import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
+import { computeContextBreakdown } from "core/llm/contextBreakdown";
+import { contextClassFor, contextLimits } from "core/llm/contextThresholds";
 import type { CompactionPlan } from "core/util/compactionPlan";
 import { renderChatMessage } from "core/util/messageContent";
 import { v4 as uuidv4 } from "uuid";
@@ -9,6 +11,7 @@ import { selectSelectedChatModel } from "../slices/configSlice";
 import {
   applyPreparedSummary,
   dropTrailingEmptyAssistant,
+  pauseQueuedMessages,
   setCompactionLoading,
   setCompactionPlan,
   setInactive,
@@ -16,14 +19,17 @@ import {
 } from "../slices/sessionSlice";
 import type { AppThunkDispatch, RootState, ThunkExtrasType } from "../store";
 import { buildChatRequest } from "../util/buildChatRequest";
+import { describeChatRequest } from "../util/describeChatRequest";
 import {
   currentCompactionPlan,
   forceAtTokens,
   isLocalModel,
+  planningWindow,
+  unscaledCompactionPlan,
   usablePreparedCompaction,
   withQuotedRequest,
 } from "./prepareCompaction";
-import { checkpointSession } from "./session";
+import { checkpointSession, saveSessionNow } from "./session";
 
 /**
  * Compaction between tool rounds (plans/research/cache-friendly-context-trimming.md
@@ -72,6 +78,40 @@ export interface ToolRoundCompactionNeed {
 }
 
 /**
+ * The unscaled estimate of the prompt core will compile, against the same
+ * force line the hold and the meter use.
+ */
+export function coreWouldPrune(
+  state: RootState,
+  model: ModelDescription,
+  newTokens: number,
+): boolean {
+  const window = planningWindow(model);
+  if (!window || window <= 0) return false;
+  let segments: ReturnType<typeof describeChatRequest> = [];
+  try {
+    segments = describeChatRequest(state);
+  } catch {
+    // No request: count the history alone
+  }
+  const estimated =
+    computeContextBreakdown({
+      segments,
+      history: state.session.history,
+    }).estimatedTokens + newTokens;
+  // Same line as the hold and the meter: local 85% less the 5% headroom,
+  // cloud contextLimits.forceAt.
+  const forceAt = isLocalModel(model)
+    ? forceAtTokens({ window }, model)
+    : contextLimits(
+        window,
+        model.completionOptions?.maxTokens,
+        contextClassFor(model.apiBase),
+      ).forceAt;
+  return estimated >= forceAt;
+}
+
+/**
  * Whether the next request, carrying `newTokens` more than the history, would
  * be cut by the block drop, and a compaction could stand in for it.
  */
@@ -83,12 +123,19 @@ export function toolRoundCompactionNeed(
   if (!model) return undefined;
   // Undefined with planned compaction off, below the prepare threshold, or
   // with nothing before the tail to summarise
-  const plan = currentCompactionPlan(state);
+  const extra = Math.max(0, newTokens);
+  const prune = coreWouldPrune(state, model, extra);
+  const plan =
+    currentCompactionPlan(state) ??
+    (prune ? unscaledCompactionPlan(state) : undefined);
   if (!plan) return undefined;
   // The person chose the drop for this plan at the hold
   if (state.session.compactionHoldContinued === plan.id) return undefined;
-  const total = plan.tokens.total + Math.max(0, newTokens);
-  if (!state.session.isPruned && total < forceAtTokens(plan, model)) {
+  const total = plan.tokens.total + extra;
+  // Core prunes from its own count of the compiled request, which can sit
+  // over the drop line while the planner's provider-scaled total is still
+  // under GUI force. Compact when either count would drop a block.
+  if (!state.session.isPruned && total < forceAtTokens(plan, model) && !prune) {
     return undefined;
   }
   const prepared = usablePreparedCompaction(
@@ -149,7 +196,14 @@ export async function compactAtToolRound(args: {
 }): Promise<ToolRoundCompaction> {
   const { need, dispatch, getState, extra, signal } = args;
   if (need.prepared) {
-    dispatch(applyPreparedSummary(need.prepared));
+    try {
+      dispatch(applyPreparedSummary(need.prepared));
+    } catch {
+      return "failed";
+    }
+    if (!getState().session.history[need.prepared.index]?.conversationSummary) {
+      return "failed";
+    }
     void checkpointSession(getState, extra.ideMessenger);
     return "applied-prepared";
   }
@@ -171,11 +225,12 @@ export async function compactAtToolRound(args: {
       loading: true,
       startedAt: Date.now(),
       spanTokens: plan.tokens.span,
+      requestId,
     }),
   );
   try {
     // Core reads the span's last message from the saved session
-    await checkpointSession(getState, extra.ideMessenger);
+    await saveSessionNow(getState, extra.ideMessenger);
     if (signal?.aborted) return "aborted";
     const response = await extra.ideMessenger.request(
       "conversation/summarize",
@@ -204,6 +259,9 @@ export async function compactAtToolRound(args: {
         summary: withQuotedRequest(after, plan, content.summary),
       }),
     );
+    if (!getState().session.history[index]?.conversationSummary) {
+      return "failed";
+    }
     void checkpointSession(getState, extra.ideMessenger);
     return "summarized";
   } catch {
@@ -223,7 +281,8 @@ export function compactionBlockedDetail(
   model: ModelDescription,
   plan: CompactionPlan,
 ): string {
-  const tokens = model.contextLength ?? DEFAULT_CONTEXT_LENGTH;
+  const tokens =
+    planningWindow(model) ?? model.contextLength ?? DEFAULT_CONTEXT_LENGTH;
   const unknown =
     model.contextLengthSource === "unknown" || model.contextLength == null;
   const percent =
@@ -245,6 +304,7 @@ export function explainCompactionBlocked(
   dispatch: AppThunkDispatch,
   result: "failed" | "none",
   need: ToolRoundCompactionNeed,
+  getState: () => RootState,
 ): void {
   const detail = compactionBlockedDetail(result, need.model, need.plan);
   noteContextWindow(detail);
@@ -256,4 +316,8 @@ export function explainCompactionBlocked(
       detail,
     }),
   );
+  // Same as Stop: chips wait until the person sends
+  if (getState().session.queuedMessages.length) {
+    dispatch(pauseQueuedMessages());
+  }
 }

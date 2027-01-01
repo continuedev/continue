@@ -54,6 +54,9 @@ describe("terminalStatusType", () => {
     expect(terminalStatusType("Command completed", "completed")).toBe(
       "completed",
     );
+    expect(terminalStatusType("Command finished", "background")).toBe(
+      "completed",
+    );
     expect(terminalStatusType(undefined, "failed")).toBe("failed");
   });
 });

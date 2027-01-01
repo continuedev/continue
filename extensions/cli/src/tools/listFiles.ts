@@ -51,6 +51,9 @@ export const listFilesTool: Tool = {
   run: async (args: { dirpath: string }): Promise<string> => {
     try {
       const files = fs.readdirSync(args.dirpath);
+      if (files.length === 0) {
+        return `List finished. Directory ${JSON.stringify(args.dirpath)} has no files or folders.\nThis is not an error: the listing ran.`;
+      }
       const fileDetails = files.map((file) => {
         const fullPath = path.join(args.dirpath, file);
         const stats = fs.statSync(fullPath);

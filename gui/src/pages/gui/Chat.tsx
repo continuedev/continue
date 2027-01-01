@@ -5,14 +5,7 @@ import {
 import { Editor, JSONContent } from "@tiptap/react";
 import { ChatHistoryItem, InputModifiers } from "core";
 import { renderChatMessage } from "core/util/messageContent";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import styled from "styled-components";
 import { useFindWidget } from "../../components/find/FindWidget";
@@ -52,6 +45,7 @@ import {
 } from "../../hooks/useRuntimeDrivers";
 import { LargeMessageNotice } from "../../components/mainInput/LargeMessageNotice";
 import { PendingToolChangesNotice } from "../../components/mainInput/PendingToolChangesNotice";
+import { SideQuestionNotice } from "../../components/mainInput/SideQuestionNotice";
 import { QueuedMessages } from "../../components/mainInput/QueuedMessages";
 import { useMainEditor } from "../../components/mainInput/TipTapEditor";
 import { useOnboardingCard } from "../../components/OnboardingCard";
@@ -59,7 +53,6 @@ import { HiddenSessionsNotice } from "../../components/sessions/HiddenSessionsNo
 import { StoppedChatsNotice } from "../../components/sessions/StoppedChatsNotice";
 import StepContainer from "../../components/StepContainer";
 import { TabBar } from "../../components/TabBar/TabBar";
-import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useApplyModeModel } from "../../hooks/useApplyModeModel";
 import { usePlannedCompaction } from "../../redux/thunks/prepareCompaction";
 import { useWebviewListener } from "../../hooks/useWebviewListener";
@@ -67,12 +60,15 @@ import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { selectCurrentToolCalls } from "../../redux/selectors/selectToolCalls";
 import {
   ChatHistoryItemWithMessageId,
+  enqueueMessage,
   QueuedMessage,
   moveQueuedMessage,
   removeQueuedMessage,
   steerQueuedMessages,
 } from "../../redux/slices/sessionSlice";
 import { loadLastSession } from "../../redux/thunks/session";
+import { askSideQuestion } from "../../redux/thunks/askSideQuestion";
+import { isSideQuestion, parseSideQuestion } from "../../util/sideQuestion";
 import {
   pinToShown,
   sendQueuedSessionMessages,
@@ -92,7 +88,13 @@ import { FatalErrorIndicator } from "../../components/config/FatalErrorNotice";
 import InlineErrorMessage from "../../components/mainInput/InlineErrorMessage";
 import { resolveEditorContent } from "../../components/mainInput/TipTapEditor/utils/resolveEditorContent";
 import { RootState } from "../../redux/store";
+import {
+  findChatHistoryItemByToolCallId,
+  findToolCallById,
+} from "../../redux/util";
+import { isTerminalToolCall } from "../../util/backgroundedTerminals";
 import { interruptStream } from "../../redux/thunks/cancelStream";
+import { moveTerminalProcessToBackground } from "../../redux/thunks/moveTerminalProcessToBackground";
 import { isLatestThought } from "../../util/latestThought";
 import {
   currentWorkspaceDirs,
@@ -118,6 +120,43 @@ function findLatestSummaryIndex(history: ChatHistoryItem[]): number {
   return -1; // No summary found
 }
 
+function agentIsWorking(state: RootState): boolean {
+  return (
+    selectTurnBusy(state) ||
+    selectCurrentToolCalls(state).some(
+      (tc) =>
+        tc.status === "calling" ||
+        tc.status === "generated" ||
+        tc.status === "generating",
+    )
+  );
+}
+
+/** Resolves true when `pred` holds, or false when `timeoutMs` passes first. */
+function waitForState(
+  store: {
+    getState: () => RootState;
+    subscribe: (listener: () => void) => () => void;
+  },
+  pred: (state: RootState) => boolean,
+  timeoutMs: number,
+): Promise<boolean> {
+  if (pred(store.getState())) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      unsub();
+      resolve(pred(store.getState()));
+    }, timeoutMs);
+    const unsub = store.subscribe(() => {
+      if (pred(store.getState())) {
+        clearTimeout(timer);
+        unsub();
+        resolve(true);
+      }
+    });
+  });
+}
+
 const StepsDiv = styled.div`
   position: relative;
   background-color: transparent;
@@ -139,7 +178,6 @@ export function Chat() {
   // Planned compaction: the summary is prepared while the person is idle
   usePlannedCompaction();
   const dispatch = useAppDispatch();
-  const ideMessenger = useContext(IdeMessengerContext);
   const reduxStore = useStore<RootState>();
   const onboardingCard = useOnboardingCard();
   const showSessionTabs = useAppSelector(
@@ -224,12 +262,41 @@ export function Chat() {
   } = useFindWidget(stepsDivRef, tabsRef, isStreaming);
 
   const sendInput = useCallback(
-    (
+    async (
       editorState: JSONContent,
       modifiers: InputModifiers,
       index?: number,
       editorToClearOnSend?: Editor,
     ) => {
+      const stateSnapshot = reduxStore.getState();
+      const isCurrentlyInEdit = stateSnapshot.session.isInEdit;
+
+      // `/btw` is a side question: answer it now, even while the agent works,
+      // and do not queue it or write it to the history.
+      if (
+        index === undefined &&
+        !isCurrentlyInEdit &&
+        isSideQuestion(editorState)
+      ) {
+        const parsed = parseSideQuestion(editorState);
+        const question = parsed.kind === "question" ? parsed.question : "";
+        void dispatch(askSideQuestion({ question }));
+        editorToClearOnSend?.commands.clearContent(false);
+        return;
+      }
+
+      // Typed while the agent works: queue it for when the turn ends, and
+      // leave the running turn alone. A tool waiting for approval or already
+      // running is work too, though nothing streams then: sending would
+      // cancel the pending calls or start a second request beside the turn.
+      if (agentIsWorking(stateSnapshot)) {
+        if (index === undefined && !isCurrentlyInEdit) {
+          dispatch(enqueueMessage({ editorState, modifiers }));
+          editorToClearOnSend?.commands.clearContent(false);
+        }
+        return;
+      }
+
       // The session on screen now: the turn goes on in it, whatever the
       // person does next (redux/thunks/sendSessionInput.ts)
       const outcome = dispatch(
@@ -296,18 +363,67 @@ export function Chat() {
   // "Steer now" while the model writes: end its reply where it is (what it
   // wrote stays, unfinished tool calls are cancelled) and send these at once,
   // instead of after the next tool round. Other queued messages keep waiting
-  // for the end of the new turn. A running tool is never cut short.
+  // for the end of the new turn. A non-terminal tool is never cut short. A
+  // running terminal command is moved to the background first, then the turn
+  // can take the queued message.
   const steerNow = useCallback(
     async (ids: string[]) => {
       const state = reduxStore.getState();
-      const isToolRunning = selectCurrentToolCalls(state).some(
+      const calling = selectCurrentToolCalls(state).filter(
         (tc) => tc.status === "calling",
       );
-      if (!state.session.isStreaming || isToolRunning) {
+      if (calling.some((tc) => !isTerminalToolCall(tc))) {
         sendNowOrSteer(ids);
         return;
       }
-      await dispatch(pinToShown(interruptStream()));
+      const callingTerminals = calling.filter(isTerminalToolCall);
+      if (callingTerminals.length > 0) {
+        await Promise.all(
+          callingTerminals.map((tc) =>
+            dispatch(
+              pinToShown(
+                moveTerminalProcessToBackground({ toolCallId: tc.toolCallId }),
+              ),
+            ),
+          ),
+        );
+        const idsToWait = callingTerminals.map((tc) => tc.toolCallId);
+        const resultsWritten = await waitForState(
+          reduxStore,
+          (next) =>
+            idsToWait.every(
+              (toolCallId) =>
+                findToolCallById(next.session.history, toolCallId)?.status !==
+                  "calling" &&
+                !!findChatHistoryItemByToolCallId(
+                  next.session.history,
+                  toolCallId,
+                ),
+            ),
+          8000,
+        );
+        if (!resultsWritten) {
+          sendNowOrSteer(ids);
+          return;
+        }
+        // The continuation starts the next request once the tool result is
+        // in. Wait until that request is running, or until it has already
+        // finished, so interrupt ends that request rather than racing it.
+        const historyAfterResult = reduxStore.getState().session.history.length;
+        await waitForState(
+          reduxStore,
+          (next) =>
+            next.session.isStreaming ||
+            next.session.history.length > historyAfterResult,
+          8000,
+        );
+      } else if (!state.session.isStreaming) {
+        sendNowOrSteer(ids);
+        return;
+      }
+      if (reduxStore.getState().session.isStreaming) {
+        await dispatch(pinToShown(interruptStream()));
+      }
       await sendQueuedMessages(ids);
     },
     [dispatch, reduxStore, sendNowOrSteer, sendQueuedMessages],
@@ -566,6 +682,7 @@ export function Chat() {
           data-testid="input-stack-notices"
           className={givesWay("shrink-[9999]")}
         >
+          <SideQuestionNotice />
           <HiddenSessionsNotice />
           <StoppedChatsNotice />
           <PausedNotice />

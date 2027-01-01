@@ -2,10 +2,10 @@ import { NO_TOOL_CALL_OUTPUT_MESSAGE } from "./constants";
 
 /**
  * What the model is told about a tool call that has no output because it never
- * finished, in place of "No tool output", which reads as a call that ran and
- * printed nothing. A call cut off while its arguments were still streaming
- * never ran; an edit that looked written then was not. The model should
- * check, not assume.
+ * finished, in place of the finished-and-empty sentence, which reads as a call
+ * that ran and printed nothing. A call cut off while its arguments were still
+ * streaming never ran; an edit that looked written then was not. The model
+ * should check, not assume.
  */
 export function unfinishedToolCallOutput(status: string | undefined): string {
   switch (status) {

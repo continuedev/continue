@@ -229,7 +229,7 @@ export function actTurnShort(
 - A reply with no tool call ends your turn. Do not list steps and stop: take the next step.
 - Stop only when done, when blocked on something only the person has, or before a step that is hard to undo.
 - A refused tool call says what to do next. Do not retry it, and do not reach the same result through a command.
-- Call only the tools listed. Give every required parameter. If a call fails twice the same way, do something else or report.
+- Call only the tools listed. Give every required parameter. If a call fails twice the same way, stop and tell the person. Do not send that call again, or a small rewrite of it.
 - Choose small things yourself and say what you chose. Ask only when a choice changes the result and the code cannot settle it; give options.
 - If a task list is shown, keep it current with ${names.taskList}. Do not make one otherwise.
 - When done, say what you changed, what you ran, and what you could not verify. Keep going until the request is done or you have named the blocker.`;

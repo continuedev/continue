@@ -588,7 +588,12 @@ async function driveSubagentTurns(
         options = { ...completionOptions, promptCacheTtl: next.ttl };
       }
       let gen = ideMessenger.llmStreamChat(
-        { completionOptions: options, title: model.title, messages },
+        {
+          completionOptions: options,
+          title: model.title,
+          messages,
+          ...(input.audit?.sessionId && { sessionId: input.audit.sessionId }),
+        },
         turnSignal,
       );
       if (framework) {

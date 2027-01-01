@@ -176,11 +176,40 @@ export function describeAction(
           value: maskCommandForDisplay(cwd),
         });
       }
-      if (args.waitForCompletion === false) {
+      const wait = args.waitForCompletion;
+      if (
+        wait === false ||
+        (typeof wait === "string" && wait.toLowerCase() === "false")
+      ) {
         fields.push({ label: "Runs", value: "in the background" });
       }
       const through = runsThrough(String(args.command ?? ""));
       if (through) fields.push({ label: "Runs through", value: through });
+      const shown = new Set([
+        "command",
+        "cwd",
+        "workdir",
+        "directory",
+        "waitForCompletion",
+      ]);
+      for (const [key, value] of Object.entries(args)) {
+        if (
+          shown.has(key) ||
+          value === undefined ||
+          value === null ||
+          value === ""
+        ) {
+          continue;
+        }
+        fields.push({
+          label: key,
+          value: maskCommandForDisplay(
+            typeof value === "string"
+              ? value
+              : JSON.stringify(maskNamedForDisplay(value)),
+          ),
+        });
+      }
       return {
         kind: "Run terminal command",
         fields,
@@ -290,6 +319,33 @@ export function describeAction(
         fields: rest,
         paths,
       };
+    }
+    case "read_command_output": {
+      const id = str(args.id);
+      if (id)
+        fields.push({ label: "Command", value: maskCommandForDisplay(id) });
+      if (str(args.grep)) {
+        fields.push({
+          label: "Matching",
+          value: maskCommandForDisplay(String(args.grep)),
+        });
+      }
+      if (args.lines !== undefined) {
+        fields.push({ label: "Lines", value: String(args.lines) });
+      }
+      if (args.waitSeconds !== undefined) {
+        fields.push({
+          label: "Wait",
+          value: `up to ${String(args.waitSeconds)}s`,
+        });
+      }
+      return { kind: "Read command output", fields, paths: [] };
+    }
+    case "stop_command": {
+      const id = str(args.id);
+      if (id)
+        fields.push({ label: "Command", value: maskCommandForDisplay(id) });
+      return { kind: "Stop command", fields, paths: [] };
     }
     case "subagent": {
       const rest = Object.keys(args).length

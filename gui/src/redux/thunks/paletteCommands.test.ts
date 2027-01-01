@@ -87,6 +87,44 @@ describe("palette Stop Response", () => {
     expect(calls).toEqual([]);
   });
 
+  it("kills a backgrounded terminal command that is still running", async () => {
+    const terminal = {
+      message: { id: "a1", role: "assistant", content: "" },
+      contextItems: [],
+      toolCallStates: [
+        {
+          toolCallId: "t1",
+          status: "done",
+          parsedArgs: {},
+          toolCall: {
+            id: "t1",
+            type: "function",
+            function: {
+              name: BuiltInToolNames.RunTerminalCommand,
+              arguments: "{}",
+            },
+          },
+          output: [
+            {
+              name: "Terminal",
+              description: "Terminal command output",
+              content: "ready\n",
+              status: "Command moved to background. It keeps running.",
+            },
+          ],
+        },
+      ],
+    } as unknown as ChatHistoryItem;
+    const store = storeWith({ history: [user(), terminal] });
+    const request = vi.spyOn(store.mockIdeMessenger, "request");
+    expect(await store.dispatch(stopResponseThunk() as any).unwrap()).toBe(
+      true,
+    );
+    expect(request).toHaveBeenCalledWith("process/killTerminalProcess", {
+      toolCallId: "t1",
+    });
+  });
+
   it("answers false when nothing runs", async () => {
     const store = storeWith({});
     expect(await store.dispatch(stopResponseThunk() as any).unwrap()).toBe(

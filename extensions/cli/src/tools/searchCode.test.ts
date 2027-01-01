@@ -91,5 +91,26 @@ describe("searchCodeTool", () => {
       expect(result).not.toContain(long);
       expect(result).not.toContain("[Results truncated:");
     });
+
+    it("an empty stdout says the search ran and found nothing", async () => {
+      const childProc = await import("child_process");
+
+      vi.mocked(childProc.exec as any).mockImplementation((...args: any[]) => {
+        const cb = args[args.length - 1];
+        cb(null, "", "");
+        return {} as any;
+      });
+
+      const { searchCodeTool } = await import("./searchCode.js");
+      const result = await searchCodeTool.run({
+        pattern: "missing",
+        path: ".",
+      });
+
+      expect(result).toContain('Pattern: "missing"');
+      expect(result).toContain("No matches.");
+      expect(result).toContain("This is not an error: the search ran.");
+      expect(result).not.toMatch(/try |refine/i);
+    });
   });
 });

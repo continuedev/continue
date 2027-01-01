@@ -35,21 +35,15 @@ export function ToolCallTitle(props: { toolName: string; args?: any }) {
   ) {
     formattedValue = formatToolArgument(value);
   } else if (typeof value === "string") {
-    const valueLines = value.split("\n");
-    if (valueLines.length === 1) {
-      formattedValue = formatToolArgument(value);
-    } else {
-      // For multi-line strings, show first line with ellipsis
-      const firstLine = valueLines[0].trim();
-      formattedValue = firstLine
-        ? `${formatToolArgument(firstLine)}...`
-        : "...";
-    }
+    // The whole value, wrapping in a narrow terminal: a command cut at the
+    // first line or at the window edge cannot be read before it is approved.
+    formattedValue = value;
   }
 
   return (
-    <Text wrap="truncate">
-      <Text bold>{displayName}</Text>({revealHidden(formattedValue).text})
+    <Text wrap="wrap">
+      <Text bold>{displayName}</Text>
+      {formattedValue ? `(${revealHidden(formattedValue).text})` : ""}
     </Text>
   );
 }

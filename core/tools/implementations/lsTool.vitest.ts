@@ -65,16 +65,14 @@ test("lsToolImpl truncates output when entries exceed MAX_LS_TOOL_LINES", async 
   expect(result.length).toBe(2);
   expect(result[0].content).toContain("file1.txt");
   expect(result[0].content).toContain("file199.txt");
-  expect(result[1].content).toContain("Try using a non-recursive search");
   expect(result[1].content).toContain("50 ls entries were truncated");
+  expect(result[1].content).toContain("The listing is incomplete.");
+  expect(result[1].content).not.toContain("Try using a non-recursive search");
 
   // Check that only MAX_LS_TOOL_LINES entries are included
   const contentLines = result[0].content.split("\n");
   // Account for the truncation message line
   expect(contentLines.length).toBe(200);
-
-  // Check the suggestion to use non-recursive search is included
-  expect(result[1].content).toContain("Try using a non-recursive search");
 });
 
 test("lsToolImpl shows truncation message without suggestion for non-recursive search", async () => {
@@ -105,5 +103,8 @@ test("lsToolImpl shows message when no files are found", async () => {
 
   // Check that the result contains the "no files found" message
   expect(result.length).toBe(1);
-  expect(result[0].content).toBe("No files/folders found in emptyDir");
+  expect(result[0].content).toContain(
+    'ls finished. Directory "emptyDir" has no files or folders.',
+  );
+  expect(result[0].content).toContain("This is not an error");
 });

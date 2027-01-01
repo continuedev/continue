@@ -240,7 +240,7 @@ export const BUILTIN_RULES: readonly {
     id: "steer-repeated-calls",
     label: "Tell the agent when it repeats a call",
     description:
-      "When the agent sends the same command again and again (or a small rewrite of one that was refused), the result says so and suggests another approach. Nothing is stopped. On unless you turn it off.",
+      "When the agent sends the same command or search again and again, or a small rewrite of one, the result says so and tells it not to send that call again. Nothing is stopped. On unless you turn it off.",
   },
   {
     id: "plan-keeps-checks",

@@ -413,7 +413,9 @@ export function applySummaryToSession(
   summary: string,
 ): void {
   const item = state.history[index];
-  if (!item) return;
+  if (!item) {
+    throw new Error(`No message ${index} in this session to compact at`);
+  }
   state.history[index] = {
     ...item,
     // With the results it replaced that recall still returns, as core
@@ -467,6 +469,8 @@ export interface EditUndo {
 export interface CompactionProgress {
   startedAt: number;
   spanTokens?: number;
+  /** The summary request Stop aborts; absent when none was sent. */
+  requestId?: string;
 }
 
 /**
@@ -1337,12 +1341,30 @@ export const sessionSlice = createSlice({
     },
     setQueuePaused: (state, { payload }: PayloadAction<boolean>) => {
       state.isQueuePaused = payload;
+      if (payload) state.isQueueSendRequested = false;
+    },
+    /**
+     * Stop, an error, or blocked compaction: wait until the person sends.
+     * Steering ends with the turn. An empty queue is left unpaused.
+     */
+    pauseQueuedMessages: (state) => {
+      if (!state.queuedMessages.length) return;
+      state.isQueuePaused = true;
+      state.isQueueSendRequested = false;
+      for (const m of state.queuedMessages) {
+        m.steer = undefined;
+      }
     },
     /** The asked-for send was done; the next turn end asks again. */
     clearQueuedMessagesSendRequest: (state) => {
       state.isQueueSendRequested = false;
     },
     requestQueuedMessagesSend: (state) => {
+      // Pause is a hard gate: nothing auto-sends until the person says so
+      if (state.isQueuePaused) {
+        state.isQueueSendRequested = false;
+        return;
+      }
       // Loop answers are only steered in, never sent as a turn of their own
       state.isQueueSendRequested = state.queuedMessages.some(
         (m) => !m.loopAnswerId,
@@ -2580,16 +2602,18 @@ export const sessionSlice = createSlice({
             loading: true;
             startedAt: number;
             spanTokens?: number;
+            requestId?: string;
           }
         | { index: number; loading: false }
       >,
     ) => {
       const { index } = action.payload;
       if (action.payload.loading) {
-        const { startedAt, spanTokens } = action.payload;
+        const { startedAt, spanTokens, requestId } = action.payload;
         state.compactionLoading[index] = {
           startedAt,
           ...(spanTokens !== undefined && { spanTokens }),
+          ...(requestId !== undefined && { requestId }),
         };
       } else {
         delete state.compactionLoading[index];
@@ -2692,6 +2716,7 @@ export const {
   moveQueuedMessage,
   clearQueuedMessages,
   setQueuePaused,
+  pauseQueuedMessages,
   requestQueuedMessagesSend,
   clearQueuedMessagesSendRequest,
   steerQueuedMessages,

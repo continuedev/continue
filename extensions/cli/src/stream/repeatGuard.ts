@@ -159,18 +159,15 @@ export function recordRepeatOutcome(
 
 /**
  * What the model reads in place of a run when it sends the file edit that
- * just failed, unchanged: the second time, a step that differs; from the
- * third, stop and tell the person.
+ * just failed, unchanged. It does not tell the model to send a rewrite.
  */
 export function repeatedEditRefusal(toolName: string, count: number): string {
+  const stop =
+    "Do not send this call again, or a small rewrite of it. Tell the person which change you were trying to make and that the edit does not apply, if the work cannot continue.";
   if (count >= 3) {
-    return `${toolName} was not run: this is the ${ordinal(count)} identical ${toolName} call in a row, and the ones before it failed the same way (the error is above). Stop sending it. Tell the person which change you were trying to make and that the edit does not apply, or make a different change.`;
+    return `${toolName} was not run: this is the ${ordinal(count)} identical ${toolName} call in a row, and the ones before it failed the same way (the error is above). Stop sending it. ${stop}`;
   }
-  const next =
-    toolName === "Write"
-      ? "Change what the error names (the path, or the content), or stop and tell the person."
-      : `Build a different call from what the error shows: copy old_string from the file lines it quotes, or Read the lines around the change and copy old_string from that output, with one change in each ${toolName === "MultiEdit" ? "edit, and fewer edits per call" : "call"}. Or stop and tell the person what you were trying to change.`;
-  return `${toolName} was not run: it is identical to the ${toolName} call just before it, which failed, and no file has changed since, so it would fail the same way. The error is above. ${next}`;
+  return `${toolName} was not run: it is identical to the ${toolName} call just before it, which failed, and no file has changed since, so it would fail the same way. The error is above. ${stop}`;
 }
 
 /**
@@ -189,7 +186,7 @@ export function recordInvalidCalls(anyInvalid: boolean): RepeatVerdict {
     return { endTurn: false };
   }
   return {
-    refusal: `This is the ${ordinal(invalidRoundsInARow)} round in a row of tool calls with invalid arguments. Read the error, then send a complete call with every required parameter, or answer in text with what you have.`,
+    refusal: `This is the ${ordinal(invalidRoundsInARow)} round in a row of tool calls with invalid arguments. The error is above. Do not send this call again, or a small rewrite of it. Tell the person if the work cannot continue.`,
     endTurn: invalidRoundsInARow >= REPEAT_GUARD.endTurnAt,
   };
 }
@@ -210,7 +207,7 @@ export function repeatedCallRefusal(toolName: string, repeat: Repeat): string {
     return `${toolName} was not run: the task list is already as you sent it, and it is sent to you with every request. Do not resend it unchanged. Call ${toolName} only to change an item's status or wording; otherwise go on with the work.`;
   }
   if (repeat.errored) {
-    return `${toolName} was not run: this call already failed ${earlier} ${earlier === 1 ? "time" : "times"} with the same arguments, and the error is above. Read it and change something (the arguments, the tool, or the approach) before calling again.`;
+    return `${toolName} was not run: this call already failed ${earlier} ${earlier === 1 ? "time" : "times"} with the same arguments, and the error is above. Do not send this call again, or a small rewrite of it. Tell the person what is in the way if the work cannot continue.`;
   }
-  return `${toolName} was not run: it is identical to the last ${earlier} ${earlier === 1 ? "call" : "calls"}, whose result is above. Use that result or change the arguments; do not repeat the call unchanged.`;
+  return `${toolName} was not run: it is identical to the last ${earlier} ${earlier === 1 ? "call" : "calls"}, whose result is above. Use that result. Do not send this call again, or a small rewrite of it. Tell the person what is in the way if the work cannot continue.`;
 }

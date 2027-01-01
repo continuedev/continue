@@ -391,7 +391,7 @@ function historyToMessages(
           } else if (toolCallState.status === "errored") {
             content = ERRORED_TOOL_CALL_OUTPUT_MESSAGE;
           } else {
-            // No output and not finished: say what that means, not "No tool output"
+            // No output and not finished: say what that means, not the finished-and-empty sentence
             content = unfinishedToolCallOutput(toolCallState.status);
           }
 

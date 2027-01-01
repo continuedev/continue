@@ -159,8 +159,7 @@ describe("editFailureResult: one fixture per cause", () => {
     ).toBe(
       "edit_existing_file did not change src/app.ts: the apply step failed. The edit could not be shown as a diff. Nothing was written.\nThis does not depend on the edit's text: the editor could not open src/app.ts for it, so another edit of src/app.ts is likely to fail the same way. If you have read all of src/app.ts, write its full new contents with create_new_file and overwrite set to true, which does not go through the editor; otherwise tell the person that src/app.ts could not be opened for editing.",
     );
-    // No model to merge with: edit_existing_file is pointed at the tool that
-    // needs none; a tool that needed none is told to say why
+    // No model to merge with: say what failed and do not coach another tool
     expect(
       editFailureResult({
         tool: "edit_existing_file",
@@ -168,8 +167,8 @@ describe("editFailureResult: one fixture per cause", () => {
         cause: "apply-failed",
         notApplied: EditNotAppliedReason.NoApplyModel,
       }),
-    ).toMatch(
-      /Nothing was written\.\nedit_existing_file needs a model to merge the change, and none is available\. If single_find_and_replace is among your tools, make the change with it, as it needs no model/,
+    ).toBe(
+      "edit_existing_file did not change src/app.ts: the apply step failed. No model is available to apply the edit: none has the apply or chat role, or the config did not load. Nothing was written.\nedit_existing_file needs a model to merge the change, and none is available. Do not send this call again. Tell the person that the edit could not be applied.",
     );
     expect(
       editFailureResult({
@@ -261,11 +260,11 @@ describe("every edit failure result", () => {
   });
 });
 
-describe("a next step that names another edit tool", () => {
+describe("a first apply failure of edit_existing_file", () => {
   it.each([
     { fileState: "unchanged" as const },
     { notApplied: EditNotAppliedReason.NoApplyModel },
-  ])("does not assume that tool is offered", (failure) => {
+  ])("does not coach another tool or a rewrite", (failure) => {
     const result = editFailureResult({
       tool: "edit_existing_file",
       file: "src/a.ts",
@@ -273,9 +272,13 @@ describe("a next step that names another edit tool", () => {
       ...failure,
     });
 
-    expect(result).toContain("If single_find_and_replace is among your tools");
     expect(result).toContain(
-      "otherwise tell the person that the edit could not be applied",
+      "edit_existing_file did not change src/a.ts: the apply step failed",
+    );
+    expect(result).not.toContain("single_find_and_replace");
+    expect(result).not.toMatch(/small rewrite|make the change with/i);
+    expect(result).toContain(
+      "Tell the person that the edit could not be applied",
     );
   });
 });

@@ -48,4 +48,21 @@ describe("the approval card names the interpreter a command hands its text to", 
     expect(shown).toBeDefined();
     expect(shown).not.toContain("abc123");
   });
+
+  it("labels a background run and leftover arguments", () => {
+    const summary = describeAction("run_terminal_command", {
+      command: "npm test",
+      cwd: "packages/gui",
+      waitForCompletion: "false",
+      timeout: 30,
+    });
+    expect(summary.block?.text).toBe("npm test");
+    expect(summary.fields).toEqual(
+      expect.arrayContaining([
+        { label: "Working directory", value: "packages/gui" },
+        { label: "Runs", value: "in the background" },
+        { label: "timeout", value: "30" },
+      ]),
+    );
+  });
 });

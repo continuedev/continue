@@ -1,13 +1,18 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import { describe, expect, it, vi } from "vitest";
 
-const limit = vi.hoisted(() => ({ value: undefined as number | undefined }));
+const limit = vi.hoisted(() => ({
+  value: undefined as number | undefined,
+  accepted: true,
+}));
 vi.mock("core/util/measuredCapacity.js", async () => {
   const actual = await vi.importActual<any>("core/util/measuredCapacity.js");
   return {
     ...actual,
     findCapacityLimit: () =>
-      limit.value === undefined ? undefined : { limit: limit.value },
+      limit.value === undefined
+        ? undefined
+        : { limit: limit.value, accepted: limit.accepted },
   };
 });
 
@@ -29,5 +34,12 @@ describe("the window cn plans for, with a remembered capacity limit", () => {
     limit.value = 562_500;
     expect(getModelContextLimit(model(1_048_576))).toBe(562_500);
     expect(getModelContextLimit(model(131_072))).toBe(131_072);
+  });
+
+  it("does not lower the window until the limit is accepted", () => {
+    limit.value = 562_500;
+    limit.accepted = false;
+    expect(getModelContextLimit(model(1_048_576))).toBe(1_048_576);
+    limit.accepted = true;
   });
 });

@@ -9,6 +9,15 @@ import { spotlightItems, webSecretsChecked } from "./fetchUrlContent";
 
 const DEFAULT_WEB_SEARCH_CHAR_LIMIT = 8000;
 
+function emptyWebSearchResult(query: string): string {
+  return [
+    `search_web finished. Query: ${JSON.stringify(query)}`,
+    "No results.",
+    "This is not an error: the search ran.",
+    "A later search with a slightly different query is not needed to confirm this.",
+  ].join("\n");
+}
+
 export const searchWebImpl: ToolImpl = async (args, extras) => {
   const query = getStringArg(args, "query");
 
@@ -26,6 +35,16 @@ export const searchWebImpl: ToolImpl = async (args, extras) => {
   const webResults = await fetchSearchResults(query, undefined, extras.fetch, {
     callId: extras.toolCallId,
   });
+
+  if (webResults.length === 0) {
+    return [
+      {
+        name: "Search results",
+        description: "Results from web search",
+        content: emptyWebSearchResult(query),
+      },
+    ];
+  }
 
   const mark = getWebConfig().spotlight;
 
@@ -54,7 +73,7 @@ export const searchWebImpl: ToolImpl = async (args, extras) => {
       toolNotice({
         name: TRUNCATION_ITEM_NAME,
         description: "",
-        content: `The content from the following search results was truncated because it exceeded the ${DEFAULT_WEB_SEARCH_CHAR_LIMIT} character limit: ${truncatedResults.join(", ")}. For more detailed information, consider refining your search query.`,
+        content: `The content from the following search results was truncated because it exceeded the ${DEFAULT_WEB_SEARCH_CHAR_LIMIT} character limit: ${truncatedResults.join(", ")}. The rest of each page was left out.`,
       }),
     );
   }

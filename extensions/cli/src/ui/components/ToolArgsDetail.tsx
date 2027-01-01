@@ -3,18 +3,25 @@ import { revealHidden } from "core/util/hiddenCharacters.js";
 import { Box, Text } from "ink";
 import React from "react";
 
-/** A value longer than this is described, not printed: an edit's whole new file is in the diff above. */
-const MAX_VALUE_CHARS = 4000;
+import { toolCallDisplayRows } from "../toolCallDisplay.js";
 
-export function formatArgValue(value: unknown): string {
-  // The model's text: control characters are written out, never sent to the
-  // terminal. JSON escapes some of them itself, not the C1 or bidi ones.
-  const text = revealHidden(
-    typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? ""),
-  ).text;
-  return text.length > MAX_VALUE_CHARS
-    ? `(${text.length} characters, too long to list here; see the preview above)`
-    : text;
+import { ToolArgRows } from "./ToolArgRows.js";
+
+export { formatArgValue } from "../toolCallDisplay.js";
+
+/** Control and bidi characters in the model's text are written out. */
+function revealForDisplay(value: unknown): unknown {
+  if (typeof value === "string") return revealHidden(value).text;
+  if (Array.isArray(value)) return value.map(revealForDisplay);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, nested]) => [
+        revealHidden(key).text,
+        revealForDisplay(nested),
+      ]),
+    );
+  }
+  return value;
 }
 
 /**
@@ -22,23 +29,21 @@ export function formatArgValue(value: unknown): string {
  * display, so that a command or URL the preview shortens is still there to
  * read before answering. Display only: the call gets the real arguments.
  */
-export const ToolArgsDetail: React.FC<{ toolArgs: unknown }> = ({
-  toolArgs,
-}) => {
-  if (!toolArgs || typeof toolArgs !== "object") return null;
-  const entries = Object.entries(maskNamedForDisplay(toolArgs));
-  if (entries.length === 0) return null;
+export const ToolArgsDetail: React.FC<{
+  toolName?: string;
+  toolArgs: unknown;
+}> = ({ toolName, toolArgs }) => {
+  const shown =
+    toolArgs && typeof toolArgs === "object"
+      ? revealForDisplay(maskNamedForDisplay(toolArgs))
+      : toolArgs;
+  if (toolCallDisplayRows(toolName, shown).length === 0) return null;
   return (
     <Box flexDirection="column" marginTop={1}>
-      <Text color="dim">Exactly what will be run:</Text>
-      {entries.map(([key, value]) => (
-        <Box key={key} flexDirection="column" paddingLeft={2}>
-          <Text color="dim">{revealHidden(key).text}:</Text>
-          <Box paddingLeft={2}>
-            <Text>{formatArgValue(value)}</Text>
-          </Box>
-        </Box>
-      ))}
+      <Text color="dim" wrap="wrap">
+        Exactly what will be run:
+      </Text>
+      <ToolArgRows toolName={toolName} toolArgs={shown} all />
     </Box>
   );
 };

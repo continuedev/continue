@@ -237,10 +237,10 @@ export function policyDenialContent(
 
 /**
  * A call the policy refused that comes back, or comes back rewritten a little:
- * the refusal says so and names another way (core's repeat guard, which the
- * editor uses too). Only a policy refusal counts; a person's "no" and a Loop
- * hold are not the model repeating itself. Off with the "Tell the agent when it
- * repeats a call" switch.
+ * the refusal says so and tells the model not to send that call again (core's
+ * repeat guard, which the editor uses too). Only a policy refusal counts; a
+ * person's "no" and a Loop hold are not the model repeating itself. Off with
+ * the "Tell the agent when it repeats a call" switch.
  */
 function withRepeatedRefusalNote(
   message: string,

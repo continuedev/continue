@@ -482,6 +482,12 @@ const commandHandlers: Record<string, CommandHandler> = {
   compact: () => {
     return { compact: true };
   },
+  // Intercepted before a turn on every CLI surface. If a path still reaches
+  // here, say so rather than sending `/btw` to the model as a normal message.
+  btw: () => ({
+    output:
+      "/btw is a side question and is not written to the conversation. Ask it from the chat prompt.",
+  }),
   mcp: handleMcp,
   resume: () => {
     return { openSessionSelector: true };

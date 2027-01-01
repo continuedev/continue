@@ -5,8 +5,8 @@
  * Reads the models in config.yaml, the local measured-facts file and what
  * each local server last reported (core/llm/serverFactsStore.ts), with the
  * settings that disagree with it. Sends no request and writes nothing,
- * except `--clear-capacity`, which removes the model's remembered capacity
- * limit (core/util/measuredCapacity.ts), and `--refresh`, which asks each
+ * except `--clear-capacity` and `--accept-capacity`, which change the model's
+ * remembered capacity limit (core/util/measuredCapacity.ts), and `--refresh`, which asks each
  * local OpenAI-compatible server's status endpoints again (GETs only). With
  * no --model it reports every model in the config.
  */
@@ -15,7 +15,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { buildFactsReport, formatFactsReport } from "core/util/factsReport.js";
-import { clearCapacityLimit } from "core/util/measuredCapacity.js";
+import {
+  acceptCapacityLimit,
+  clearCapacityLimit,
+} from "core/util/measuredCapacity.js";
 import { getContinueGlobalPath } from "core/util/paths.js";
 import * as YAML from "yaml";
 
@@ -32,6 +35,8 @@ export interface FactsOptions {
   json?: boolean;
   /** Forget the model's remembered capacity limit, then report. */
   clearCapacity?: boolean;
+  /** Accept the remembered capacity limit, then report. */
+  acceptCapacity?: boolean;
   /** Ask each local server's status endpoints again before reporting. */
   refresh?: boolean;
   /** For tests. */
@@ -129,6 +134,20 @@ export async function factsCommand(options: FactsOptions): Promise<number> {
         : "No models in config.yaml. Give --provider and --model to look one up.",
     );
     return 1;
+  }
+  if (options.acceptCapacity) {
+    if (!options.model) {
+      out("--accept-capacity needs --model.");
+      return 1;
+    }
+    for (const m of picked) {
+      const entry = acceptCapacityLimit(m, options.measuredFile);
+      out(
+        entry
+          ? `Accepted the capacity limit of ${m.model}: compaction plans for ${entry.limit.toLocaleString("en-US")} tokens.`
+          : `${m.model} had no capacity limit to accept.`,
+      );
+    }
   }
   if (options.clearCapacity) {
     if (!options.model) {

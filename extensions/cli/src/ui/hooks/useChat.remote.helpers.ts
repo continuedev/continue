@@ -209,6 +209,51 @@ interface HandleRemoteMessageOptions {
   messageContent: string;
 }
 
+export const REMOTE_SIDE_QUESTION_UNAVAILABLE =
+  "/btw is not available on this remote server. The side question was not sent as a turn.";
+
+/**
+ * Ask `/btw` on the remote server. Does not write history. Returns the
+ * answer, or an error the TUI can show.
+ */
+export async function handleRemoteSideQuestion({
+  remoteUrl,
+  question,
+  signal,
+}: {
+  remoteUrl: string;
+  question: string;
+  signal?: AbortSignal;
+}): Promise<{ answer?: string; error?: string }> {
+  try {
+    const response = await remoteFetch(`${remoteUrl}/btw`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ question }),
+      signal,
+    });
+    if (response.status === 404) {
+      return { error: REMOTE_SIDE_QUESTION_UNAVAILABLE };
+    }
+    const body = (await response.json().catch(() => ({}))) as {
+      answer?: string;
+      error?: string;
+    };
+    if (!response.ok) {
+      return {
+        error: body.error || `Failed to ask /btw: ${response.statusText}`,
+      };
+    }
+    return { answer: typeof body.answer === "string" ? body.answer : "" };
+  } catch (error) {
+    if (signal?.aborted) return {};
+    logger.error("Failed to ask remote /btw:", error);
+    return { error: "Failed to connect to remote server for /btw" };
+  }
+}
+
 /**
  * Send message to remote server
  */

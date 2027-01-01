@@ -5,12 +5,18 @@ import { ToolCallState } from "core";
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
 import { builtinIsOn } from "core/tools/permissions/policy";
 import { escapeCarriageReturn } from "escape-carriage";
-import { type JSX, useContext, useMemo } from "react";
+import { type JSX, useContext, useMemo, useState } from "react";
 import styled, { keyframes } from "styled-components";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useKeptOpenState } from "../../hooks/useKeptOpenState";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
+import { updateToolCallOutput } from "../../redux/slices/sessionSlice";
 import { moveTerminalProcessToBackground } from "../../redux/thunks/moveTerminalProcessToBackground";
+import {
+  backgroundedDisplayStatus,
+  stoppedBackgroundOutput,
+  useLiveBackgroundedProcess,
+} from "../../util/backgroundedTerminals";
 import { getFontSize } from "../../util";
 import { CopyButton } from "../StyledMarkdownPreview/StepContainerPreToolbar/CopyButton";
 import { RunInTerminalButton } from "../StyledMarkdownPreview/StepContainerPreToolbar/RunInTerminalButton";
@@ -232,6 +238,41 @@ function fixBackspace(txt: string) {
   return txt;
 }
 
+/** Keep the full command; give `&&`, `|`, and `;` a place to wrap. */
+function CommandText({ command }: { command: string }) {
+  const parts = command.split(/(\s(?:&&|\|\||\||;)\s)/);
+  return (
+    <>
+      {parts.map((part, i) => (
+        <span key={i}>
+          {part}
+          {/^\s(?:&&|\|\||\||;)\s$/.test(part) ? <wbr /> : null}
+        </span>
+      ))}
+    </>
+  );
+}
+
+function CommandMeta({ rows }: { rows: { label: string; value: string }[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <dl
+      className="m-0 flex min-w-0 flex-col gap-0.5 px-2 pb-1 text-description"
+      data-testid="terminal-command-meta"
+      style={{ fontSize: `${getFontSize() - 2}px` }}
+    >
+      {rows.map((row) => (
+        <div key={row.label} className="flex min-w-0 flex-wrap gap-x-1.5">
+          <dt className="shrink-0">{row.label}:</dt>
+          <dd className="m-0 min-w-0 font-mono break-all whitespace-pre-wrap text-foreground">
+            {row.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function AnsiRenderer({
   children,
   linkify = false,
@@ -350,6 +391,10 @@ interface UnifiedTerminalCommandProps {
   displayLines?: number;
   /** The numbers core sends with the output, and where its full output is. */
   commandOutput?: CommandOutputStats;
+  cwd?: string;
+  background?: boolean;
+  /** Other arguments of the call, already masked, shown under the command. */
+  extraArgs?: { label: string; value: string }[];
 }
 
 export function UnifiedTerminalCommand({
@@ -362,6 +407,9 @@ export function UnifiedTerminalCommand({
   toolCallId,
   displayLines = 15,
   commandOutput,
+  cwd,
+  background,
+  extraArgs,
 }: UnifiedTerminalCommandProps) {
   const dispatch = useAppDispatch();
   const ideMessenger = useContext(IdeMessengerContext);
@@ -398,11 +446,24 @@ export function UnifiedTerminalCommand({
     "terminal-output",
     false,
   );
+  const [stoppedBackground, setStoppedBackground] = useState(false);
 
   // Determine running state
   const isRunning = toolCallState?.status === "calling" || status === "running";
+  const watchingBackground = status === "background" && !stoppedBackground;
+  const isBackgrounded = useLiveBackgroundedProcess(
+    toolCallId,
+    toolCallState,
+    watchingBackground,
+  );
+  // The stored result still says the command is in the background after it
+  // exits; once the poll says it is gone, the line should match that.
+  const shownStatusMessage =
+    watchingBackground && Boolean(toolCallId)
+      ? backgroundedDisplayStatus(statusMessage, isBackgrounded)
+      : statusMessage;
   const hasOutput = output.length > 0;
-  const meter = commandMeterText(commandOutput, isRunning);
+  const meter = commandMeterText(commandOutput, isRunning || isBackgrounded);
 
   // Process terminal content for line limiting
   const processedTerminalContent = useMemo(() => {
@@ -440,7 +501,7 @@ export function UnifiedTerminalCommand({
   }, [shown, displayLines]);
 
   // Determine status type
-  const statusType = terminalStatusType(statusMessage, status, isRunning);
+  const statusType = terminalStatusType(shownStatusMessage, status, isRunning);
 
   const handleMoveToBackground = () => {
     if (toolCallId) {
@@ -454,6 +515,20 @@ export function UnifiedTerminalCommand({
     }
   };
 
+  const handleStopBackground = () => {
+    if (!toolCallId) return;
+    setStoppedBackground(true);
+    void ideMessenger.request("process/killTerminalProcess", { toolCallId });
+    if (toolCallState) {
+      dispatch(
+        updateToolCallOutput({
+          toolCallId,
+          contextItems: stoppedBackgroundOutput(toolCallState),
+        }),
+      );
+    }
+  };
+
   // Create combined content for copying (command + output)
   const copyContent = useMemo(() => {
     let content = command;
@@ -462,6 +537,31 @@ export function UnifiedTerminalCommand({
     }
     return content;
   }, [command, output, hasOutput]);
+
+  const metaRows = useMemo(() => {
+    const rows: { label: string; value: string }[] = [];
+    if (commandOutput?.id) {
+      rows.push({
+        label: "Command id",
+        value: maskCommandForDisplay(commandOutput.id),
+      });
+    }
+    if (cwd) {
+      rows.push({
+        label: "Working directory",
+        value: maskCommandForDisplay(cwd),
+      });
+    }
+    if (background) {
+      rows.push({ label: "Runs", value: "in the background" });
+    }
+    if (extraArgs) {
+      for (const row of extraArgs) {
+        if (row.label && row.value) rows.push(row);
+      }
+    }
+    return rows;
+  }, [commandOutput?.id, cwd, background, extraArgs]);
 
   return (
     <StyledTerminalContainer
@@ -479,14 +579,26 @@ export function UnifiedTerminalCommand({
           }`}
           style={{ fontSize: `${getFontSize() - 2}px` }}
         >
-          <div className="flex max-w-[50%] flex-row items-center">
+          <div
+            className={`flex min-w-0 flex-1 flex-row ${
+              isExpanded ? "items-center" : "items-start"
+            }`}
+          >
             <ChevronDownIcon
               onClick={() => setIsExpanded(!isExpanded)}
-              className={`h-3.5 w-3.5 shrink-0 cursor-pointer text-description hover:brightness-125 ${
+              className={`mt-0.5 h-3.5 w-3.5 shrink-0 cursor-pointer text-description hover:brightness-125 ${
                 isExpanded ? "rotate-0" : "-rotate-90"
               }`}
             />
-            <span className="ml-2 text-description select-none">Terminal</span>
+            <span
+              className={`ml-2 min-w-0 font-mono text-description select-none ${
+                isExpanded ? "truncate" : "break-words whitespace-pre-wrap"
+              }`}
+              data-testid="terminal-command-header"
+              title={isExpanded ? undefined : command}
+            >
+              {isExpanded ? "Terminal" : command}
+            </span>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -499,13 +611,21 @@ export function UnifiedTerminalCommand({
           </div>
         </div>
 
+        {!isExpanded && <CommandMeta rows={metaRows} />}
+
         {/* Content */}
         {isExpanded && (
           <TerminalContent>
             <pre className="bg-editor">
               <code>
-                {/* Command is always visible */}
-                <div className="pb-2 text-terminal">{command}</div>
+                <div
+                  className="pb-2 break-words whitespace-pre-wrap text-terminal"
+                  data-testid="terminal-command"
+                >
+                  <span className="text-description select-none">$ </span>
+                  <CommandText command={command} />
+                </div>
+                <CommandMeta rows={metaRows} />
 
                 {/* Running state with cursor */}
                 {isRunning && !hasOutput && (
@@ -554,7 +674,7 @@ export function UnifiedTerminalCommand({
         )}
 
         {/* Status information */}
-        {(statusMessage || isRunning || meter) && (
+        {(shownStatusMessage || isRunning || isBackgrounded || meter) && (
           <div
             className="flex items-center px-2 pt-2 pb-2 text-xs text-description"
             style={{
@@ -563,7 +683,7 @@ export function UnifiedTerminalCommand({
             }}
           >
             <StatusIcon status={statusType} />
-            {isRunning ? "Running" : statusMessage}
+            {isRunning ? "Running" : shownStatusMessage}
             {meter && (
               <span className="ml-3" data-testid="terminal-meter">
                 {meter}
@@ -595,6 +715,19 @@ export function UnifiedTerminalCommand({
               >
                 Move to background
               </a>
+            )}
+            {isBackgrounded && toolCallId && (
+              <button
+                type="button"
+                data-testid="terminal-stop-background"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleStopBackground();
+                }}
+                className="ml-3 cursor-pointer rounded border border-solid border-command-border bg-transparent px-2 py-0.5 text-xs font-medium text-foreground hover:brightness-125"
+              >
+                Stop
+              </button>
             )}
           </div>
         )}

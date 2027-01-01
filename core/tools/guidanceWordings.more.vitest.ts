@@ -4,9 +4,13 @@ import {
   containerUnavailableMessage,
 } from "../util/containerStatus";
 import { ACT_TURN_NUDGE } from "../util/turnEnd";
+import { NO_TOOL_CALL_OUTPUT_MESSAGE } from "./constants";
+import { globSearchTool } from "./definitions/globSearch";
+import { grepSearchTool } from "./definitions/grepSearch";
 import { fileGlobSearchImpl } from "./implementations/globSearch";
 import { grepSearchImpl } from "./implementations/grepSearch";
 import { formatLint } from "./permissions/commandLint";
+import { unfinishedToolCallOutput } from "./unfinishedCall";
 
 /**
  * More of the wordings in section 3 of
@@ -49,7 +53,7 @@ describe("3.1 shared wordings", () => {
 });
 
 describe("3.2 IDE-only wordings produced in core", () => {
-  test("#42 a glob that hit the cap says the results were cut and to refine the pattern", async () => {
+  test("#42 a glob that hit the cap says the results were cut", async () => {
     const files = Array.from({ length: 100 }, (_, i) => `f${i}.ts`);
     const ide = { getFileResults: async () => files } as any;
     const items = await fileGlobSearchImpl({ pattern: "*.ts" }, { ide } as any);
@@ -57,17 +61,66 @@ describe("3.2 IDE-only wordings produced in core", () => {
     expect(items[1].content).toContain(
       "the results above were truncated to the first 100 files",
     );
-    expect(items[1].content).toContain("refine your search pattern");
+    expect(items[1].content).toContain(
+      "The rest of the matches were left out.",
+    );
+    expect(items[1].content).not.toMatch(/refine|try /i);
   });
 
-  test("#42 a grep with too many results says why and to refine the query", async () => {
+  test("#42 a grep with too many results says why and that the rest were left out", async () => {
     const lines = Array.from({ length: 100 }, (_, i) => `./a.ts\n${i}: hit`);
     const ide = { getSearchResults: async () => lines.join("\n") } as any;
     const items = await grepSearchImpl({ query: "hit" }, { ide } as any);
     const notice = items.find((i) => i.name === "Truncation warning");
     expect(notice?.content).toMatch(
-      /^The above search results were truncated because .*try refining your search query\.$/,
+      /^The above search results were truncated because .*\. The rest of the matches were left out\.$/,
     );
+  });
+
+  test("an empty grep says the search ran and found nothing", async () => {
+    const ide = { getSearchResults: async () => "" } as any;
+    const items = await grepSearchImpl({ query: "missing" }, { ide } as any);
+    expect(items).toHaveLength(1);
+    expect(items[0].content).toContain('Query: "missing"');
+    expect(items[0].content).toContain("No matches.");
+    expect(items[0].content).toContain("This is not an error: the search ran.");
+    expect(items[0].content).not.toMatch(/try |refine/i);
+  });
+
+  test("an empty glob says the search ran and found nothing", async () => {
+    const ide = { getFileResults: async () => [] } as any;
+    const items = await fileGlobSearchImpl({ pattern: "**/*.dvcf" }, {
+      ide,
+    } as any);
+    expect(items).toHaveLength(1);
+    expect(items[0].content).toContain('Pattern: "**/*.dvcf"');
+    expect(items[0].content).toContain("No files matched.");
+    expect(items[0].content).toContain("This is not an error: the search ran.");
+    expect(items[0].content).not.toMatch(/try |refine/i);
+  });
+
+  test("a finished tool call with no output says it finished and is not an error", () => {
+    expect(unfinishedToolCallOutput("done")).toBe(NO_TOOL_CALL_OUTPUT_MESSAGE);
+    expect(NO_TOOL_CALL_OUTPUT_MESSAGE).toContain(
+      "The tool finished and returned no output.",
+    );
+    expect(NO_TOOL_CALL_OUTPUT_MESSAGE).toContain("This is not an error.");
+    expect(NO_TOOL_CALL_OUTPUT_MESSAGE).not.toMatch(
+      /try |retry|different|change/i,
+    );
+  });
+
+  test("grep and glob descriptions say ignored paths are omitted and output may be truncated", () => {
+    const grep = grepSearchTool.function.description ?? "";
+    const glob = globSearchTool.function.description ?? "";
+    expect(grep).toMatch(/ignored paths/i);
+    expect(grep).toMatch(/omitted/i);
+    expect(grep).toMatch(/output may be truncated/i);
+    expect(grep).not.toMatch(/use targeted/i);
+    expect(glob).toMatch(/ignored paths/i);
+    expect(glob).toMatch(/omitted/i);
+    expect(glob).toMatch(/output may be truncated/i);
+    expect(glob).not.toMatch(/use targeted|ls tool instead/i);
   });
 
   test("#44 a missing container runtime says how to get it, that the command was not run, and the way back", () => {

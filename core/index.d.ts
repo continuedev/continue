@@ -131,12 +131,17 @@ export interface ILLM
   readonly detectedContextLength?: number;
   /**
    * The size this model's server ran out of room at, when it did recently
-   * (core/util/measuredCapacity.ts): `contextLength` is lowered to its
-   * `limit`, never raised.
+   * (core/util/measuredCapacity.ts). After the person accepts it,
+   * `contextLength` is lowered to its `limit`, never raised.
    */
   readonly capacityLimit?: import("./util/measuredCapacity").CapacityEntry;
-  /** `contextLength` before the capacity limit lowered it. */
+  /** `contextLength` before an accepted capacity limit lowered it. */
   readonly uncappedContextLength?: number;
+  /**
+   * The window compaction, the meter and prune plan against. Same as
+   * `contextLength` once an accepted capacity limit is in force.
+   */
+  readonly planningContextLength?: number;
   /**
    * Where `completionOptions.maxTokens` came from. `none` means no output cap
    * is sent and the server decides (a local OpenAI-compatible server with no
@@ -419,7 +424,9 @@ export interface SessionDelta {
  * whole session (`history/save`).
  */
 export type SessionSaveResult =
-  { rev: string | null; needFull?: false } | { rev: null; needFull: true };
+  | { rev: string | null; needFull?: false; refused?: false }
+  | { rev: null; needFull: true }
+  | { rev: null; refused: true };
 
 export interface Session {
   sessionId: string;
@@ -569,7 +576,8 @@ export interface SessionRequestFailure {
   /**
    * What was done about it: compacted and sent again once; not compacted
    * (compaction off, a cloud model, nothing to summarise, the summary
-   * failed); the one retry was already used; or the person stopped it.
+   * failed); the one retry was already used; the person kept the
+   * configured window; or the person stopped it.
    */
   recovery?:
     | "compacted-retry"
@@ -578,6 +586,7 @@ export interface SessionRequestFailure {
     | "nothing-to-compact"
     | "compaction-failed"
     | "already-retried"
+    | "declined"
     | "stopped";
   /** The conversation's size after the compaction, estimated. */
   compactedTo?: number;
@@ -3074,12 +3083,14 @@ export interface ModelDescription {
   detectedContextLength?: number;
   /**
    * The size this model's server ran out of room at, when it did recently
-   * (core/util/measuredCapacity.ts). `contextLength` is already lowered to
-   * its `limit`; this says why.
+   * (core/util/measuredCapacity.ts). After the person accepts it,
+   * `contextLength` is lowered to its `limit`; this says why.
    */
   capacityLimit?: import("./util/measuredCapacity").CapacityEntry;
-  /** With `capacityLimit`: the window before it lowered `contextLength`. */
+  /** The window before an accepted capacity limit lowered `contextLength`. */
   uncappedContextLength?: number;
+  /** Window compaction, the meter and prune plan against. */
+  planningContextLength?: number;
   /** Where `completionOptions.maxTokens` came from; `none`: no cap is sent. */
   maxTokensSource?: import("./llm/providerModelLimits").MaxTokensSource;
   /**

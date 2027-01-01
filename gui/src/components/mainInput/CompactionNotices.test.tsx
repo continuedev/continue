@@ -278,6 +278,19 @@ describe("the forced-path hold", () => {
     t.ideMessenger.responseHandlers["conversation/compact"] = vi.fn(
       async () => undefined,
     ) as any;
+    t.ideMessenger.responseHandlers["history/load"] = (async () => {
+      const history = t
+        .getState()
+        .session.history.map((item, i) =>
+          i === 0 ? { ...item, conversationSummary: "The summary." } : item,
+        );
+      return {
+        sessionId: "s1",
+        title: "t",
+        workspaceDirectory: "",
+        history,
+      };
+    }) as any;
     await t.user.keyboard("{Enter}");
     expect(
       t.ideMessenger.responseHandlers["conversation/compact"],

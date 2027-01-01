@@ -125,6 +125,16 @@ describe("factsCommand", () => {
       "capacity: the server had no room at 625,000 positions",
     );
     expect(shown.text).toContain("--clear-capacity");
+    expect(shown.text).toContain("--accept-capacity");
+    const accepted = await run({
+      model: "Box",
+      measuredFile,
+      acceptCapacity: true,
+    });
+    expect(accepted.text).toContain(
+      "Accepted the capacity limit of qwen3-coder",
+    );
+    expect(accepted.text).toContain("compaction plans for");
     const cleared = await run({
       model: "Box",
       measuredFile,

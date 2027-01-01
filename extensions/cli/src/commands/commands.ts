@@ -122,6 +122,11 @@ export const SYSTEM_SLASH_COMMANDS: SystemCommand[] = [
     category: "system",
   },
   {
+    name: "btw",
+    description: "Ask a side question about this conversation",
+    category: "system",
+  },
+  {
     name: "thinking",
     description:
       "How the model's reasoning shows: /thinking fold (one line after the answer), expanded, or hide",

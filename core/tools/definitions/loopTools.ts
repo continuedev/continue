@@ -146,9 +146,12 @@ export const REMIND_ME_PARAMETERS = {
 export const holdQuestionTool: Tool = {
   type: "function",
   displayTitle: "Hold Question",
-  wouldLikeTo: "ask the person a question",
-  isCurrently: "asking the person a question",
-  hasAlready: "asked the person a question",
+  wouldLikeTo:
+    "ask the person{{#question}}: {{{ question }}}{{/question}}{{^question}} a question{{/question}}",
+  isCurrently:
+    "asking the person{{#question}}: {{{ question }}}{{/question}}{{^question}} a question{{/question}}",
+  hasAlready:
+    "asked the person{{#question}}: {{{ question }}}{{/question}}{{^question}} a question{{/question}}",
   readonly: true,
   isInstant: true,
   group: BUILT_IN_GROUP_NAME,
@@ -164,9 +167,9 @@ export const holdQuestionTool: Tool = {
 export const remindMeTool: Tool = {
   type: "function",
   displayTitle: "Remind Me",
-  wouldLikeTo: "save a reminder",
-  isCurrently: "saving a reminder",
-  hasAlready: "saved a reminder",
+  wouldLikeTo: "save a reminder{{#note}}: {{{ note }}}{{/note}}",
+  isCurrently: "saving a reminder{{#note}}: {{{ note }}}{{/note}}",
+  hasAlready: "saved a reminder{{#note}}: {{{ note }}}{{/note}}",
   readonly: true,
   isInstant: true,
   group: BUILT_IN_GROUP_NAME,

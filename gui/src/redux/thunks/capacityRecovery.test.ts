@@ -154,14 +154,21 @@ function failingTurn(rounds: number, model: ModelDescription = basalt) {
     return summarize();
   }) as any;
   messenger.responseHandlers["history/save"] = (async () => undefined) as any;
+  const cleared: any[] = [];
+  messenger.responseHandlers["llm/clearCapacityLimit"] = (async (data: any) => {
+    cleared.push(data);
+    return true;
+  }) as any;
   const getState = () => store.getState() as RootState;
   const run = (fn: () => Promise<void>) =>
     store.dispatch(streamThunkWrapper(fn) as any) as unknown as Promise<void>;
   return {
     store,
+    messenger,
     getState,
     run,
     recorded,
+    cleared,
     summaries,
     summarizeWith(fn: () => Promise<unknown>) {
       summarize = fn;
@@ -176,15 +183,41 @@ const failOnce = () => {
   throw new Error(BASALT);
 };
 
+/** The ask dialog recovery opens before it records or compact. */
+async function answerCapacityAsk(
+  t: ReturnType<typeof failingTurn>,
+  choice: "lower" | "keep",
+) {
+  for (let i = 0; i < 50; i++) {
+    const props = (t.getState().ui.dialogMessage as any)?.props;
+    if (t.getState().ui.showDialog && props?.onLower) {
+      if (choice === "lower") props.onLower();
+      else props.onKeep();
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error("capacity ask dialog did not appear");
+}
+
+async function runLowering(
+  t: ReturnType<typeof failingTurn>,
+  first: () => Promise<void>,
+) {
+  const pending = t.run(first);
+  await answerCapacityAsk(t, "lower");
+  await pending;
+}
+
 describe("a capacity failure in the agent loop", () => {
   it("is classified as capacity, not other", () => {
     expect(classifyRequestFailure(BASALT)).toBe("capacity");
   });
 
-  it("remembers the size, compacts, and sends the request again once, without the partial reply", async () => {
+  it("asks before it remembers the size, then compact and sends the request again once, without the partial reply", async () => {
     const t = failingTurn(15);
     const firstRun = vi.fn(async () => failOnce());
-    await t.run(firstRun);
+    await runLowering(t, firstRun);
 
     expect(firstRun).toHaveBeenCalledTimes(1);
     expect(t.recorded).toHaveLength(1);
@@ -215,10 +248,25 @@ describe("a capacity failure in the agent loop", () => {
     expect(t.getState().ui.showDialog).toBe(false);
   });
 
+  it("keeps the configured window and records nothing when the ask is declined", async () => {
+    const t = failingTurn(15);
+    const pending = t.run(async () => failOnce());
+    await answerCapacityAsk(t, "keep");
+    await pending;
+
+    expect(t.recorded).toHaveLength(0);
+    expect(t.cleared).toHaveLength(1);
+    expect(t.summaries).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+    expect(t.failures()[0].recovery).toBe("declined");
+    expect(t.dialogDetail()).toContain("configured window");
+    expect(t.getState().ui.showDialog).toBe(true);
+  });
+
   it("does not loop: a second capacity failure in the same turn is shown, not retried", async () => {
     const t = failingTurn(15);
     nextRequest = failOnce;
-    await t.run(async () => failOnce());
+    await runLowering(t, async () => failOnce());
 
     expect(t.summaries).toHaveLength(1);
     expect(sent).toHaveLength(1);
@@ -238,7 +286,7 @@ describe("a capacity failure in the agent loop", () => {
       ...basalt,
       contextManagement: { plannedCompaction: false },
     });
-    await t.run(async () => failOnce());
+    await runLowering(t, async () => failOnce());
 
     expect(t.summaries).toHaveLength(0);
     expect(sent).toHaveLength(0);
@@ -252,7 +300,7 @@ describe("a capacity failure in the agent loop", () => {
   it("says so when the summary cannot be built, and sends nothing", async () => {
     const t = failingTurn(15);
     t.summarizeWith(async () => ({ summary: "" }));
-    await t.run(async () => failOnce());
+    await runLowering(t, async () => failOnce());
     expect(sent).toHaveLength(0);
     expect(t.failures()[0].recovery).toBe("compaction-failed");
     expect(t.dialogDetail()).toContain("Compacting it failed");
@@ -264,7 +312,7 @@ describe("a capacity failure in the agent loop", () => {
       await t.store.dispatch(cancelStream() as any);
       return { summary: "too late" };
     });
-    await t.run(async () => failOnce());
+    await runLowering(t, async () => failOnce());
     expect(sent).toHaveLength(0);
     expect(t.failures()[0].recovery).toBe("stopped");
     expect(t.getState().ui.showDialog).toBe(false);

@@ -24,6 +24,10 @@ import {
   openSavedSession,
   sessionExists,
 } from "../session.js";
+import {
+  answerParsedSideQuestion,
+  parseSideQuestion,
+} from "../sideQuestion.js";
 import { streamChatResponse } from "../stream/streamChatResponse.js";
 import type { StreamCallbacks } from "../stream/streamChatResponse.types.js";
 import { constructSystemMessage } from "../systemMessage.js";
@@ -112,6 +116,22 @@ export function createCliBackend(options: any): AcpBackend {
       const onAbort = () => abort.abort();
       signal.addEventListener("abort", onAbort);
       try {
+        // `/btw` is a side question: answer it in the editor chat and do not
+        // write it to the history or start a turn.
+        const side = parseSideQuestion(text);
+        if (side.kind !== "none") {
+          const result = await answerParsedSideQuestion({
+            parsed: side,
+            chatHistory: services.chatHistory.getHistory(),
+            model,
+            llmApi,
+            abortSignal: abort.signal,
+          });
+          callbacks.onContent?.(
+            result.error ?? (result.answer || "No answer."),
+          );
+          return;
+        }
         // The hook events the other surfaces fire: UserPromptSubmit before
         // the prompt joins the conversation, Stop after the reply
         await runAcpPromptTurn({

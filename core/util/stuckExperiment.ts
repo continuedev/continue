@@ -63,27 +63,27 @@ export const CHECK_IN_GUIDANCE: Record<
 > = {
   "repeat-error": {
     card: "reproduce-first",
-    line: "The same error keeps coming back. State in one sentence what you expect, what you see, and the smallest experiment that would tell them apart, then run that instead of another variation.",
+    line: "The same error keeps coming back. Do not send those calls or a small rewrite of them again. Tell the person if the work cannot continue.",
   },
   "retry-after-fail": {
     card: "reproduce-first",
-    line: "You have retried this command several times and it fails each time. Reproduce the failure in the smallest form before changing the command again.",
+    line: "You have retried this command several times and it fails each time. Do not send that command or a small rewrite of it again. Tell the person if the work cannot continue.",
   },
   "ping-pong": {
     card: "trade-offs",
-    line: "You are alternating between two states. List the two approaches and what each breaks, then pick one and say why.",
+    line: "You are alternating between two states. Do not send either call or a small rewrite of them again. Tell the person if the work cannot continue.",
   },
   "edit-revert": {
     card: "trade-offs",
-    line: "A file is back to content it had before. List what each version fixes and breaks, then pick one.",
+    line: "A file is back to content it had before. Do not send that edit or a small rewrite of it again. Tell the person if the work cannot continue.",
   },
   "no-progress": {
     card: "restate-the-problem",
-    line: "Nothing has changed and nothing new has been learned for several steps. Restate the goal in two sentences and name the next concrete step that is not a repeat.",
+    line: "Nothing has changed and nothing new has been learned for several steps. Do not send the same call or a small rewrite of it again. Tell the person if the work cannot continue.",
   },
   monologue: {
     card: "restate-the-problem",
-    line: "You are restating the same plan without acting. Name the next concrete step and do it.",
+    line: "You are restating the same plan without acting. Do not restate it again. Tell the person if the work cannot continue.",
   },
   "repeated-block": {
     card: "where-stuck",
@@ -91,7 +91,7 @@ export const CHECK_IN_GUIDANCE: Record<
   },
   "persistent-failure": {
     card: "reproduce-first",
-    line: "The same failure has survived several different edits, so the edits are not touching its cause. Reproduce it in the smallest form and find which file the failing code actually uses before editing again.",
+    line: "The same failure has survived several different edits, so the edits are not touching its cause. Do not send those edits or a small rewrite of them again. Tell the person if the work cannot continue.",
   },
   "repeat-call": {
     card: "what-did-you-verify",
@@ -99,7 +99,7 @@ export const CHECK_IN_GUIDANCE: Record<
   },
   "near-repeat": {
     card: "what-did-you-verify",
-    line: "These calls differ only in spelling. The result will be the same; look for the assumption they share.",
+    line: "These calls differ only in spelling. Do not send that call or a small rewrite of it again. Tell the person if the work cannot continue.",
   },
 };
 
@@ -114,8 +114,8 @@ export function leadSignal(report: StuckReport) {
  * The check-in of the treatment arm: the work log (the information the model
  * lacks), what repeated, and one guidance line. Sent as a user-role message at
  * the tail of the next request, so the cached prefix is untouched; the text asks
- * for a change of approach, not another try. Undefined when there is nothing to
- * say.
+ * for stopping the repeated calls, not another try. Undefined when there is
+ * nothing to say.
  */
 export function buildCheckIn(
   steps: StuckStep[],
@@ -135,7 +135,7 @@ export function buildCheckIn(
     log,
     "",
     guidance.line,
-    "Change your approach; do not repeat what is listed above.",
+    "Do not send those calls or a small rewrite of them again. Tell the person if the work cannot continue.",
   ].join("\n");
 }
 

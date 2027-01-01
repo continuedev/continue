@@ -1,6 +1,7 @@
 import * as path from "node:path";
 
 import type { ChatHistoryItem } from "core/index.js";
+import { withLocalRequestGate } from "core/llm/localRequestGate.js";
 import { getLastNPathParts } from "core/util/uri.js";
 import { v4 as uuidv4 } from "uuid";
 
@@ -414,10 +415,11 @@ export async function generateSessionTitle(
 
   try {
     const { ChatDescriber } = await import("core/util/chatDescriber.js");
-    const generatedTitle = await ChatDescriber.describeWithBaseLlmApi(
-      llmApi,
-      model,
-      assistantResponse,
+    const generatedTitle = await withLocalRequestGate(
+      model?.apiBase,
+      undefined,
+      () =>
+        ChatDescriber.describeWithBaseLlmApi(llmApi, model, assistantResponse),
     );
 
     logger.debug("Generated session title", {

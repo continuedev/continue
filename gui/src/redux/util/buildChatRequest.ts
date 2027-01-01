@@ -159,11 +159,18 @@ export function requestContextStart(
   history: RootState["session"]["history"] = state.session.history,
 ): number {
   const loop = state.session.loop;
-  return history === state.session.history &&
+  const start =
+    history === state.session.history &&
     loop?.current &&
     loop.freshContext !== false
-    ? Math.min(loop.current.historyIndex, history.length)
-    : 0;
+      ? Math.min(loop.current.historyIndex, history.length)
+      : 0;
+  // The summary item must stay in the slice constructMessages reads, or the
+  // request is built from the unsummarised tail.
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].conversationSummary) return Math.min(start, i);
+  }
+  return start;
 }
 
 export function buildChatRequest(

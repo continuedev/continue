@@ -11,6 +11,7 @@ import {
   killTerminalProcess,
   markProcessAsBackgrounded,
   markProcessAsRunning,
+  markProcessStartedInBackground,
   removeBackgroundedProcess,
   removeRunningProcess,
   updateProcessOutput,
@@ -24,6 +25,8 @@ const createMockProcess = (
   const mockProcess = {
     pid,
     killed,
+    exitCode: killed ? 0 : null,
+    signalCode: null,
     kill: jest.fn(),
   } as unknown as jest.Mocked<ChildProcess>;
 
@@ -50,16 +53,35 @@ describe("processTerminalStates", () => {
     jest.clearAllTimers();
   });
 
+  test("a command started in the background is visible to Stop", () => {
+    const toolCallId = "bg-start";
+    markProcessStartedInBackground(toolCallId, createMockProcess());
+    expect(isProcessBackgrounded(toolCallId)).toBe(true);
+    expect(isProcessRunning(toolCallId)).toBe(false);
+  });
+
+  test("a backgrounded process that has already exited is not still backgrounded", () => {
+    const toolCallId = "bg-exited";
+    const mockProcess = createMockProcess();
+    markProcessStartedInBackground(toolCallId, mockProcess);
+    expect(isProcessBackgrounded(toolCallId)).toBe(true);
+    (mockProcess as { exitCode: number | null }).exitCode = 0;
+    expect(isProcessBackgrounded(toolCallId)).toBe(false);
+  });
+
   test("should mark a process as backgrounded", () => {
     const toolCallId = "test-123";
+    markProcessAsRunning(toolCallId, createMockProcess());
     markProcessAsBackgrounded(toolCallId);
     expect(isProcessBackgrounded(toolCallId)).toBe(true);
+    expect(isProcessRunning(toolCallId)).toBe(false);
   });
 
   test("should correctly identify non-backgrounded processes", () => {
     const toolCallId = "test-123";
     const anotherToolCallId = "test-456";
 
+    markProcessAsRunning(toolCallId, createMockProcess());
     markProcessAsBackgrounded(toolCallId);
 
     expect(isProcessBackgrounded(toolCallId)).toBe(true);
@@ -69,11 +91,34 @@ describe("processTerminalStates", () => {
   test("should remove a process from backgrounded state", () => {
     const toolCallId = "test-123";
 
+    markProcessAsRunning(toolCallId, createMockProcess());
     markProcessAsBackgrounded(toolCallId);
     expect(isProcessBackgrounded(toolCallId)).toBe(true);
 
     removeBackgroundedProcess(toolCallId);
     expect(isProcessBackgrounded(toolCallId)).toBe(false);
+  });
+
+  test("backgrounding a finished call is a no-op", () => {
+    const toolCallId = "test-123";
+    markProcessAsBackgrounded(toolCallId);
+    expect(isProcessBackgrounded(toolCallId)).toBe(false);
+  });
+
+  test("backgrounding resolves the waiter registered when the process started", () => {
+    const toolCallId = "test-123";
+    const onBackgrounded = jest.fn();
+    markProcessAsRunning(
+      toolCallId,
+      createMockProcess(),
+      undefined,
+      "",
+      onBackgrounded,
+    );
+    markProcessAsBackgrounded(toolCallId);
+    expect(onBackgrounded).toHaveBeenCalledTimes(1);
+    expect(isProcessRunning(toolCallId)).toBe(false);
+    expect(isProcessBackgrounded(toolCallId)).toBe(true);
   });
 
   test("should handle removing non-existent processes", () => {
@@ -89,6 +134,8 @@ describe("processTerminalStates", () => {
     const toolCallId2 = "test-456";
     const toolCallId3 = "test-789";
 
+    markProcessAsRunning(toolCallId1, createMockProcess(123));
+    markProcessAsRunning(toolCallId2, createMockProcess(456));
     markProcessAsBackgrounded(toolCallId1);
     markProcessAsBackgrounded(toolCallId2);
 
@@ -220,23 +267,38 @@ describe("processTerminalStates", () => {
 
     test("should handle cancelling already killed process", async () => {
       const toolCallId = "test-123";
-      const mockProcess = createMockProcess(123, true); // Already killed
+      const mockProcess = createMockProcess(123, true); // Already exited
 
       markProcessAsRunning(toolCallId, mockProcess);
 
       await killTerminalProcess(toolCallId);
 
       expect(mockProcess.kill).not.toHaveBeenCalled();
+      expect(isProcessRunning(toolCallId)).toBe(false);
+    });
+
+    test("should still stop a process that was signalled but has not exited", async () => {
+      const toolCallId = "test-123";
+      const mockProcess = createMockProcess();
+      (mockProcess as any).killed = true;
+
+      markProcessAsRunning(toolCallId, mockProcess);
+
+      await killTerminalProcess(toolCallId);
+
+      expect(mockProcess.kill).toHaveBeenCalledWith("SIGTERM");
+      expect(isProcessRunning(toolCallId)).toBe(false);
     });
 
     test("should send SIGKILL after timeout if process not killed", async () => {
       const toolCallId = "test-123";
       const mockProcess = createMockProcess();
 
-      // Mock kill to not actually set killed=true for SIGTERM
+      // SIGTERM does not end the process: exitCode stays null
       mockProcess.kill.mockImplementation((signal) => {
+        (mockProcess as any).killed = true;
         if (signal === "SIGKILL") {
-          (mockProcess as any).killed = true;
+          (mockProcess as any).exitCode = 1;
         }
         return true;
       });
@@ -254,9 +316,30 @@ describe("processTerminalStates", () => {
       expect(mockProcess.kill).toHaveBeenCalledWith("SIGKILL");
     });
 
+    test("should kill a backgrounded terminal command", async () => {
+      const toolCallId = "test-123";
+      const mockProcess = createMockProcess();
+
+      markProcessAsRunning(toolCallId, mockProcess);
+      markProcessAsBackgrounded(toolCallId);
+      expect(isProcessBackgrounded(toolCallId)).toBe(true);
+
+      await killTerminalProcess(toolCallId);
+
+      expect(mockProcess.kill).toHaveBeenCalledWith("SIGTERM");
+      expect(isProcessBackgrounded(toolCallId)).toBe(false);
+    });
+
     test("should not send SIGKILL if process was already killed", async () => {
       const toolCallId = "test-123";
       const mockProcess = createMockProcess();
+      mockProcess.kill.mockImplementation((signal) => {
+        (mockProcess as any).killed = true;
+        if (signal === "SIGTERM") {
+          (mockProcess as any).exitCode = 0;
+        }
+        return true;
+      });
 
       markProcessAsRunning(toolCallId, mockProcess);
 
@@ -292,6 +375,8 @@ describe("processTerminalStates", () => {
       const toolCallId1 = "test-123";
       const toolCallId2 = "test-456";
 
+      markProcessAsRunning(toolCallId1, createMockProcess(123));
+      markProcessAsRunning(toolCallId2, createMockProcess(456));
       markProcessAsBackgrounded(toolCallId1);
       markProcessAsBackgrounded(toolCallId2);
 
@@ -352,6 +437,8 @@ describe("processTerminalStates", () => {
       const toolCallId1 = "test-123";
       const toolCallId2 = "test-456";
 
+      markProcessAsRunning(toolCallId1, createMockProcess(123));
+      markProcessAsRunning(toolCallId2, createMockProcess(456));
       markProcessAsBackgrounded(toolCallId1);
       markProcessAsBackgrounded(toolCallId2);
 

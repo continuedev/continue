@@ -136,11 +136,11 @@ describe("3.2 IDE-only wordings produced in core", () => {
     );
   });
 
-  test("#37 reading a missing file says how to find the right path", async () => {
+  test("#37 reading a missing file says the file was not found", async () => {
     await expect(
       readFileImpl({ filepath: "missing.txt" }, extras),
     ).rejects.toThrow(
-      'File "missing.txt" does not exist or is not accessible. Find the right path with ls or file_glob_search, and read that path.',
+      'File "missing.txt" does not exist or is not accessible.',
     );
   });
 });

@@ -1,13 +1,18 @@
 import type { SessionRequestFailure } from "core";
+import { parseCapacityOverflow } from "core/llm/capacityOverflow";
 import { isCompactionPlan, planCompaction } from "core/util/compactionPlan";
 import { findLastIndex } from "core/util/findLast";
+import { createElement } from "react";
+import { CapacityRecoveryDialog } from "../../components/dialogs/CapacityRecoveryDialog";
 import { noteContextWindow } from "../../util/chatDebugLog";
+import { compiledPromptTokensFor } from "../../util/lastCompiledPrompt";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import {
   abortStream,
   discardPartialReply,
   setActive,
 } from "../slices/sessionSlice";
+import { setDialogMessage, setShowDialog } from "../slices/uiSlice";
 import type { AppThunkDispatch, RootState, ThunkExtrasType } from "../store";
 import { compactAtToolRound } from "./compactAtToolRound";
 import {
@@ -24,14 +29,17 @@ import {
  * server can hold now, not for the model's window, so sending it again as it
  * is fails again sooner or later. Instead, once per turn:
  *
- *  1. the size it failed at is remembered (core lowers the window
- *     compaction plans for to it, less a margin, core/util/measuredCapacity.ts);
- *  2. the partial reply is dropped, so nothing is shown twice and no tool
+ *  1. the person is asked whether to compact and lower the window
+ *     Continuous plans for; keeping the configured window records nothing;
+ *  2. if they agree, the size it failed at is remembered (core lowers the
+ *     window compaction plans for to it, less a margin,
+ *     core/util/measuredCapacity.ts);
+ *  3. the partial reply is dropped, so nothing is shown twice and no tool
  *     call is left that never ran;
- *  3. the conversation is compacted for the lowered window, as a tool round
+ *  4. the conversation is compacted for the lowered window, as a tool round
  *     compacts (compactAtToolRound.ts): a local server makes the summary from
  *     the prompt it holds; Stop stops it;
- *  4. the request goes out again, once.
+ *  5. the request goes out again, once.
  *
  * It does not compact with planned compaction off
  * (`contextManagement.plannedCompaction: false`, or a cloud model, where it
@@ -72,17 +80,86 @@ export function conversationTokens(state: RootState): number | undefined {
   return total > 0 ? total : undefined;
 }
 
+/**
+ * The size to remember for a capacity failure: the count the server named,
+ * else core's count of the prompt that just failed plus the reply that
+ * streamed, else the 4-character estimate.
+ */
+export function capacityFailureTokens(
+  state: RootState,
+  message?: string,
+): number | undefined {
+  const named = parseCapacityOverflow(message)?.positions;
+  if (named !== undefined) return named;
+  const compiled = compiledPromptTokensFor(state.session.id);
+  if (compiled !== undefined) {
+    const last = state.session.history.at(-1)?.message;
+    const reply =
+      last?.role === "assistant"
+        ? Math.ceil(
+            (typeof last.content === "string"
+              ? last.content.length
+              : JSON.stringify(last.content ?? "").length) / 4,
+          )
+        : 0;
+    return compiled + reply;
+  }
+  return conversationTokens(state);
+}
+
 const fmt = (n: number) => n.toLocaleString("en-US");
+
+/**
+ * Ask whether to compact and lower the window. Closing the dialog, Escape
+ * and Keep all keep the configured window. Resolves false when the person
+ * declines.
+ */
+async function askToLowerWindow(args: {
+  dispatch: AppThunkDispatch;
+  getState: () => RootState;
+  text: string;
+  configured?: number;
+}): Promise<boolean> {
+  const { dispatch, getState, text, configured } = args;
+  return await new Promise<boolean>((resolve) => {
+    let settled = false;
+    let poll: ReturnType<typeof setInterval> | undefined;
+    const finish = (lower: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (poll !== undefined) clearInterval(poll);
+      dispatch(setShowDialog(false));
+      dispatch(setDialogMessage(undefined));
+      resolve(lower);
+    };
+    dispatch(
+      setDialogMessage(
+        createElement(CapacityRecoveryDialog, {
+          text,
+          configured,
+          onLower: () => finish(true),
+          onKeep: () => finish(false),
+        }),
+      ),
+    );
+    dispatch(setShowDialog(true));
+    // Overlay click and Escape hide the dialog without a button
+    poll = setInterval(() => {
+      if (!settled && !getState().ui.showDialog) finish(false);
+    }, 100);
+  });
+}
 
 export async function recoverFromCapacityOverflow(args: {
   dispatch: AppThunkDispatch;
   getState: () => RootState;
   extra: ThunkExtrasType;
+  message?: string;
 }): Promise<CapacityRecovery> {
-  const { dispatch, getState, extra } = args;
+  const { dispatch, getState, extra, message } = args;
   const state = getState();
   const model = selectSelectedChatModel(state);
-  const positions = conversationTokens(state);
+  const positions = capacityFailureTokens(state, message);
   const failure: CapacityFailureSizes = {
     ...(positions !== undefined && { positions }),
     ...(model?.contextLength !== undefined && {
@@ -97,9 +174,58 @@ export async function recoverFromCapacityOverflow(args: {
     return { kind: "show", detail, failure: { ...failure, recovery } };
   };
 
-  // 1. Remember the size, so compaction plans for it from now on
+  const configured =
+    model?.uncappedContextLength ?? model?.contextLength ?? undefined;
   let window = model?.contextLength;
-  if (model && positions !== undefined) {
+  if (positions !== undefined) {
+    window = Math.min(window ?? Infinity, Math.floor(positions * 0.9));
+  }
+  const size =
+    positions !== undefined ? ` at about ${fmt(positions)} tokens` : "";
+  const plannedText =
+    window !== undefined && Number.isFinite(window) ? fmt(window) : undefined;
+  const configuredText =
+    configured !== undefined ? fmt(configured) : "the configured window";
+
+  if (!model) return show("compaction-failed", `No model is selected.`);
+
+  // 1. One retry per turn: a second failure is shown, not asked again
+  const key = turnKey(state);
+  if (retriedTurns.has(key)) {
+    const limit =
+      plannedText !== undefined
+        ? ` Compaction now plans for ${plannedText} tokens for this model; clear it with \`continuous facts --model ${model.model} --clear-capacity\`.`
+        : "";
+    return show(
+      "already-retried",
+      `The server had no room for the conversation${size}. It was already compacted and sent again once in this turn, so it was not tried again.${limit}`,
+    );
+  }
+
+  const agreed = await askToLowerWindow({
+    dispatch,
+    getState,
+    configured,
+    text: plannedText
+      ? `The server had no room for this conversation${size}. Compact it and plan for ${plannedText} tokens for this model, instead of the configured ${configuredText}?`
+      : `The server had no room for this conversation${size}. Compact it and lower the window Continuous plans for, instead of keeping ${configuredText}?`,
+  });
+  if (!agreed) {
+    try {
+      await extra.ideMessenger.request("llm/clearCapacityLimit", {
+        title: model.title,
+      });
+    } catch {
+      // The configured window is kept even if the old measurement stays
+    }
+    return show(
+      "declined",
+      `The server had no room for the conversation${size}. The configured window of ${configuredText} tokens was kept.`,
+    );
+  }
+
+  // 2. Remember the size, so compaction plans for it from now on
+  if (positions !== undefined) {
     try {
       const recorded = await extra.ideMessenger.request(
         "llm/recordCapacityOverflow",
@@ -116,26 +242,13 @@ export async function recoverFromCapacityOverflow(args: {
     }
   }
   if (positions !== undefined) {
-    // Never above the size that failed, whatever core said
     window = Math.min(window ?? Infinity, Math.floor(positions * 0.9));
   }
-  const size =
-    positions !== undefined ? ` at about ${fmt(positions)} tokens` : "";
   const limit =
     window !== undefined && Number.isFinite(window)
-      ? ` Compaction now plans for ${fmt(window)} tokens for this model; clear it with \`continuous facts --model ${model?.model ?? "<model>"} --clear-capacity\`.`
+      ? ` Compaction now plans for ${fmt(window)} tokens for this model; clear it with \`continuous facts --model ${model.model} --clear-capacity\`.`
       : "";
 
-  if (!model) return show("compaction-failed", `No model is selected.`);
-
-  // 2. One retry per turn
-  const key = turnKey(state);
-  if (retriedTurns.has(key)) {
-    return show(
-      "already-retried",
-      `The server had no room for the conversation${size}. It was already compacted and sent again once in this turn, so it was not tried again.${limit}`,
-    );
-  }
   if (!plannedCompactionEnabled(model)) {
     return show(
       "compaction-off",

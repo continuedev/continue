@@ -213,14 +213,12 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
     if (!command || typeof command !== "string") {
       throw new Error("command arg is required and must be a non-empty string");
     }
-    const truncatedCmd =
-      command.length > 60 ? command.substring(0, 60) + "..." : command;
     return {
       args,
       preview: [
         {
           type: "text",
-          content: `Will run: ${truncatedCmd}`,
+          content: `Will run: ${command}`,
         },
       ],
     };
@@ -514,7 +512,11 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
 
         const finalOutput = limited(output);
         if (code === 0) {
-          resolve(finalOutput);
+          resolve(
+            finalOutput.trim() === ""
+              ? "The command completed and printed nothing."
+              : finalOutput,
+          );
           return;
         }
 

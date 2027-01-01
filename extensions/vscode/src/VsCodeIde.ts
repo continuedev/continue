@@ -20,11 +20,13 @@ import { VsCodeIdeUtils } from "./util/ideUtils";
 import {
   IGNORE_FILE_NAMES,
   ignoreFileArgs,
+  NO_MATCHES,
   ripgrepOutcome,
   searchableDirs,
 } from "./util/ripgrepArgs";
 import { getExtensionVersion, isExtensionPrerelease } from "./util/util";
 import { getExtensionUri, openEditorAndRevealRange } from "./util/vscode";
+import { typeCommandInTerminal } from "./terminal/typeCommand";
 import { VsCodeWebviewProtocol } from "./webviewProtocol";
 
 import type {
@@ -357,22 +359,7 @@ class VsCodeIde implements IDE {
     command: string,
     options: TerminalOptions = { reuseTerminal: true },
   ): Promise<void> {
-    let terminal: vscode.Terminal | undefined;
-    if (vscode.window.terminals.length && options.reuseTerminal) {
-      if (options.terminalName) {
-        terminal = vscode.window.terminals.find(
-          (t) => t?.name === options.terminalName,
-        );
-      } else {
-        terminal = vscode.window.activeTerminal ?? vscode.window.terminals[0];
-      }
-    }
-
-    if (!terminal) {
-      terminal = vscode.window.createTerminal(options?.terminalName);
-    }
-    terminal.show();
-    terminal.sendText(command, false);
+    await typeCommandInTerminal(command, options ?? { reuseTerminal: true });
   }
 
   async saveFile(fileUri: string): Promise<void> {
@@ -617,10 +604,17 @@ class VsCodeIde implements IDE {
           ...(maxResults ? ["--max-count", String(maxResults)] : []),
         ]);
 
-        results.push(dirResults);
+        // Exit 1 is no files. The shared ripgrep helper reports that as the
+        // grep no-matches sentence, which is not a filename.
+        if (dirResults.trim() && dirResults.trim() !== NO_MATCHES) {
+          results.push(dirResults);
+        }
       }
 
-      const allResults = results.join("\n").split("\n");
+      const allResults = results
+        .join("\n")
+        .split("\n")
+        .filter((line) => line.trim() && line.trim() !== NO_MATCHES);
       if (maxResults) {
         // In the case of multiple workspaces, maxResults will be applied to each workspace
         // And then the combined results will also be truncated
@@ -653,7 +647,10 @@ class VsCodeIde implements IDE {
         ".", // Directory to search in
       ]);
 
-      results.push(dirResults);
+      // Exit 1 is no matches. Keep that sentence out of another folder's hits.
+      if (dirResults.trim() && dirResults.trim() !== NO_MATCHES) {
+        results.push(dirResults);
+      }
     }
 
     const allResults = results.join("\n");

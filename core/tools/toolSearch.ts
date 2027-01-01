@@ -278,7 +278,7 @@ export function formatSearchResult(
   query: string,
 ): string {
   if (matches.length === 0) {
-    return `${ACTIVATED_PREFIX} none\nNo tool matches "${query}". Try other keywords, or one of the names listed in this tool's description.`;
+    return `${ACTIVATED_PREFIX} none\nsearch_tools finished. Query: ${JSON.stringify(query)}\nNo tool matches.\nThis is not an error: the search ran.`;
   }
   return [
     `${ACTIVATED_PREFIX} ${matches.map((m) => m.name).join(", ")}`,

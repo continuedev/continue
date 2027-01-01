@@ -71,6 +71,55 @@ export function PendingActionSummary({
   // the fields. A short list is scrolled to it (PendingToolCallToolbar).
   const what = `pending-action-what-${testId}`;
   const whatIs = block ? "block" : paths.length > 0 ? "paths" : "fields";
+  // A terminal command is what the person is approving; cwd, background and
+  // the interpreter stay under it, labeled.
+  const commandFirst = block?.label === "Command";
+
+  const fieldList =
+    fields.length > 0 ? (
+      <dl
+        className="m-0 flex min-w-0 flex-col gap-0.5"
+        data-testid={whatIs === "fields" ? what : undefined}
+      >
+        {fields.map((f) => (
+          <div key={f.label} className="flex min-w-0 flex-wrap gap-x-1">
+            <dt className="text-description">{f.label}:</dt>
+            <dd className="m-0 min-w-0 font-mono break-all whitespace-pre-wrap text-foreground">
+              {f.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    ) : null;
+
+  const commandBlock = block ? (
+    <div className="flex min-w-0 flex-col gap-0.5" data-testid={what}>
+      <span className="text-description">{block.label}:</span>
+      <pre
+        id={blockId}
+        tabIndex={0}
+        aria-label={`${summary.kind}: ${block.label}`}
+        data-testid={`pending-action-block-${testId}`}
+        className={`m-0 min-w-0 overflow-x-hidden overflow-y-auto rounded-sm border border-solid border-command-border bg-editor p-1 font-mono text-xs break-words whitespace-pre-wrap text-foreground ${
+          open ? "max-h-[60vh]" : "max-h-24"
+        }`}
+      >
+        {block.text}
+      </pre>
+      {isLong && (
+        <button
+          type="button"
+          className="min-h-6 min-w-6 cursor-pointer self-start border-none bg-transparent px-1 py-0 text-2xs text-description underline"
+          aria-expanded={open}
+          aria-controls={blockId}
+          onClick={() => setOpen(!open)}
+          data-testid={`pending-action-toggle-${testId}`}
+        >
+          {open ? `Show less ${noun}` : `Show full ${noun}`}
+        </button>
+      )}
+    </div>
+  ) : null;
 
   return (
     <div
@@ -85,50 +134,8 @@ export function PendingActionSummary({
         {summary.kind}
       </span>
 
-      {fields.length > 0 && (
-        <dl
-          className="m-0 flex min-w-0 flex-col gap-0.5"
-          data-testid={whatIs === "fields" ? what : undefined}
-        >
-          {fields.map((f) => (
-            <div key={f.label} className="flex min-w-0 flex-wrap gap-x-1">
-              <dt className="text-description">{f.label}:</dt>
-              <dd className="m-0 min-w-0 font-mono break-all whitespace-pre-wrap text-foreground">
-                {f.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-
-      {block && (
-        <div className="flex min-w-0 flex-col gap-0.5" data-testid={what}>
-          <span className="text-description">{block.label}:</span>
-          <pre
-            id={blockId}
-            tabIndex={0}
-            aria-label={`${summary.kind}: ${block.label}`}
-            data-testid={`pending-action-block-${testId}`}
-            className={`m-0 min-w-0 overflow-x-hidden overflow-y-auto rounded-sm border border-solid border-command-border bg-editor p-1 font-mono text-xs break-words whitespace-pre-wrap text-foreground ${
-              open ? "max-h-[60vh]" : "max-h-24"
-            }`}
-          >
-            {block.text}
-          </pre>
-          {isLong && (
-            <button
-              type="button"
-              className="min-h-6 min-w-6 cursor-pointer self-start border-none bg-transparent px-1 py-0 text-2xs text-description underline"
-              aria-expanded={open}
-              aria-controls={blockId}
-              onClick={() => setOpen(!open)}
-              data-testid={`pending-action-toggle-${testId}`}
-            >
-              {open ? `Show less ${noun}` : `Show full ${noun}`}
-            </button>
-          )}
-        </div>
-      )}
+      {commandFirst ? commandBlock : fieldList}
+      {commandFirst ? fieldList : commandBlock}
 
       {paths.length > 0 && (
         <div

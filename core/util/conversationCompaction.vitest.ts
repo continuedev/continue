@@ -47,6 +47,30 @@ describe("compactConversation", () => {
     expect(saved.sessionId).toBe("s1");
   });
 
+  it("stops when the compact request is aborted", async () => {
+    const session = sessionWithCache();
+    const historyManager = { load: () => session, save: vi.fn() } as any;
+    const controller = new AbortController();
+    const chat = vi.fn(
+      (_m: unknown, signal: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    const pending = compactConversation({
+      sessionId: "s1",
+      index: 1,
+      historyManager,
+      currentModel: { chat } as any,
+      signal: controller.signal,
+    });
+    controller.abort();
+    await expect(pending).rejects.toThrow("aborted");
+    expect(historyManager.save).not.toHaveBeenCalled();
+  });
+
   it("does not change the session it was given", async () => {
     const session = sessionWithCache();
     const historyManager = { load: () => session, save: vi.fn() } as any;

@@ -12,7 +12,7 @@
     "turn.plan@full": "1ddaf76d6251"
   },
   "ide-agent-qwen-prompted": {
-    "turn.agent@tailored": "318c4dd200eb",
+    "turn.agent@tailored": "9e53ea3649b6",
     "format.agent": "009641f40263"
   },
   "ide-agent-nova": {

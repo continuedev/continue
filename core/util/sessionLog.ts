@@ -57,6 +57,11 @@ import {
 } from "./sessionBlobs.js";
 import { slimItem } from "./slimHistory.js";
 
+/** True when a save asked for the whole session instead of applying a delta. */
+export function saveNeedsFull(result: SessionSaveResult): boolean {
+  return "needFull" in result && result.needFull === true;
+}
+
 export const SESSION_LOG_FORMAT = "continuous-session";
 export const SESSION_LOG_VERSION = 1;
 /** Compact when the log is this many times the size of a snapshot. */

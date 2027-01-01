@@ -208,7 +208,13 @@ async function postFull(
   };
   const result = await messenger.request("history/save", payload);
   if (result.status === "error") throw new Error(result.error);
-  const rev = (result.content as SessionSaveResult | undefined)?.rev;
+  const saved = result.content as SessionSaveResult | undefined;
+  if (saved && "refused" in saved && saved.refused) {
+    throw new Error(
+      "This session could not be saved: its file is from a newer version of Continuous, or this copy is read-only. Nothing in this chat was written.",
+    );
+  }
+  const rev = saved?.rev;
   coreHasLog = !!rev;
   remember(session, rev, options);
   return {
@@ -229,6 +235,16 @@ async function save(
   const delta = buildSessionDelta(session, options);
   if (delta) {
     const result = await messenger.request("history/saveDelta", delta);
+    if (
+      result.status === "success" &&
+      result.content &&
+      "refused" in result.content &&
+      result.content.refused
+    ) {
+      throw new Error(
+        "This session could not be saved: its file is from a newer version of Continuous, or this copy is read-only. Nothing in this chat was written.",
+      );
+    }
     if (result.status === "success" && result.content?.rev) {
       remember(session, result.content.rev, options);
       return {

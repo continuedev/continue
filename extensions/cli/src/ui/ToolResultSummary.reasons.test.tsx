@@ -97,3 +97,17 @@ describe("reasons are shown whole", () => {
     expect(flat(lastFrame())).toContain(LONG_REASON);
   });
 });
+
+describe("a terminal result names the command id when the run was backgrounded", () => {
+  it("shows the job id from the Bash output", () => {
+    const { lastFrame } = render(
+      <ToolResultSummary
+        toolName="Bash"
+        content={
+          'Command moved to background. Job ID: bg-1-99\nOutput so far:\nready\nUse CheckBackgroundJob("bg-1-99") to check status.'
+        }
+      />,
+    );
+    expect(lastFrame()).toContain("bg-1-99");
+  });
+});

@@ -436,7 +436,9 @@ describe("grepPage", () => {
     expect(g.shown).toBe(MAX_GREP_MATCHES);
     expect(g.matchCount).toBe(500);
     expect(g.more).toBe(true);
-    expect(g.footer).toContain("[more than 200 matches; narrow the pattern]");
+    expect(g.footer).toContain(
+      "[more than 200 matches; the rest were left out]",
+    );
     expect(g.header).toBe('500 lines match "x" (of 500)');
   });
 
@@ -463,7 +465,9 @@ describe("grepPage", () => {
 
   it("no match says so", () => {
     const g = grepPage(page, "zebra", count);
-    expect(g.ok && g.footer).toBe("[no line matches]");
+    expect(g.ok && g.footer).toBe(
+      "[no line matches. The read ran; this is not an error.]",
+    );
     expect(g.ok && g.header).toBe('0 lines match "zebra" (of 8)');
   });
 

@@ -16,9 +16,8 @@ import {
  * Phase 0 of the OS sandbox plan: every command the IDE's terminal tool
  * starts goes through `executor.spawn`, with what the old direct
  * `child_process.spawn` was given (the workspace as cwd, the scrubbed
- * environment with colours, no open standard input or the detached
- * background form), and the same results. The executor is replaced here, so
- * these tests read the boundary itself.
+ * environment with colours, no open standard input), and the same results.
+ * The executor is replaced here, so these tests read the boundary itself.
  */
 
 const { nodeSpawn, executorBox } = vi.hoisted(() => ({
@@ -243,7 +242,7 @@ describe("the IDE terminal tool starts commands through the executor", () => {
     ]);
   });
 
-  it("without streaming, in the background: detached, no streams, unref'd", async () => {
+  it("without streaming, in the background: pipes stay open so later polls can read output", async () => {
     const child = fakeChild();
     const { executor, calls } = fakeExecutor(child);
     executorBox.current = executor;
@@ -252,14 +251,14 @@ describe("the IDE terminal tool starts commands through the executor", () => {
       extras({ onPartialOutput: undefined }),
     );
     expect(result[0].status).toBe("Command is running in the background...");
-    const options = calls[0].options!;
-    expect(options.cwd).toBe(workspace);
-    expect(options.detached).toBe(true);
-    expect(options.stdio).toBe("ignore");
-    expect(
-      (options.env as Record<string, string>).GITHUB_TOKEN,
-    ).toBeUndefined();
-    expect(child.unref).toHaveBeenCalled();
+    foregroundOptions(calls[0].options);
+    expect(child.unref).not.toHaveBeenCalled();
+    child.stdout.emit("data", Buffer.from("ready on :3000\n"));
+    child.emit("close", 0);
+    const record = findCommand("executor-call");
+    expect(record?.background).toBe(true);
+    expect(record?.exitCode).toBe(0);
+    expect(fullText(record!.capture)).toContain("ready on :3000");
   });
 
   it("asks PowerShell for the real exit code, and leaves bash's command as written", async () => {

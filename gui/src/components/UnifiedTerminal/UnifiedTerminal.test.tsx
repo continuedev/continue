@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import { ToolCallState } from "core";
+import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { renderWithProviders } from "../../util/test/render";
 import { UnifiedTerminalCommand } from "./UnifiedTerminal";
 
@@ -49,7 +50,9 @@ describe("UnifiedTerminalCommand", () => {
     );
 
     // Should show the command
-    expect(screen.getByText(MOCK_COMMAND)).toBeInTheDocument();
+    expect(screen.getByTestId("terminal-command").textContent).toContain(
+      MOCK_COMMAND,
+    );
 
     // Should show terminal header
     expect(screen.getByText("Terminal")).toBeInTheDocument();
@@ -69,7 +72,9 @@ describe("UnifiedTerminalCommand", () => {
     );
 
     // Should show the command and output
-    expect(screen.getByText(MOCK_COMMAND)).toBeInTheDocument();
+    expect(screen.getByTestId("terminal-command").textContent).toContain(
+      MOCK_COMMAND,
+    );
 
     // Check that the output content exists in the container
     expect(container.textContent).toMatch(/Test 1 passed/);
@@ -128,10 +133,13 @@ describe("UnifiedTerminalCommand", () => {
     if (chevron) {
       await user.click(chevron);
 
-      // After collapsing, output should not be visible
+      // After collapsing, output should not be visible, and the command stays in the header
       await waitFor(() => {
         expect(container.textContent).not.toMatch(/Test 1 passed/);
       });
+      expect(screen.getByTestId("terminal-command-header").textContent).toBe(
+        MOCK_COMMAND,
+      );
     }
   });
 
@@ -263,6 +271,178 @@ describe("UnifiedTerminalCommand", () => {
     expect(mockDispatch).toHaveBeenCalled();
   });
 
+  test("shows Stop after the command is moved to background", async () => {
+    const ideMessenger = new MockIdeMessenger();
+    ideMessenger.responses["process/isBackgrounded"] = true;
+    await renderWithProviders(
+      <UnifiedTerminalCommand
+        command={MOCK_COMMAND}
+        output={MOCK_OUTPUT}
+        status="background"
+        statusMessage="Command moved to background"
+        toolCallId={MOCK_TOOL_CALL_ID}
+        toolCallState={{
+          status: "done",
+          toolCallId: MOCK_TOOL_CALL_ID,
+          toolCall: {
+            id: MOCK_TOOL_CALL_ID,
+            type: "function",
+            function: {
+              name: "terminal",
+              arguments: "{}",
+            },
+          },
+          parsedArgs: {},
+        }}
+      />,
+      { mockIdeMessenger: ideMessenger },
+    );
+
+    const stop = await screen.findByTestId("terminal-stop-background");
+    expect(stop).toBeInTheDocument();
+    expect(stop.tagName).toBe("BUTTON");
+    expect(stop.textContent).toBe("Stop");
+    expect(screen.queryByText("Move to background")).not.toBeInTheDocument();
+  });
+
+  test("hides Stop after the backgrounded process has exited", async () => {
+    const ideMessenger = new MockIdeMessenger();
+    ideMessenger.responses["process/isBackgrounded"] = false;
+    await renderWithProviders(
+      <UnifiedTerminalCommand
+        command={MOCK_COMMAND}
+        output={MOCK_OUTPUT}
+        status="background"
+        statusMessage="Command is running in the background..."
+        toolCallId={MOCK_TOOL_CALL_ID}
+        toolCallState={{
+          status: "done",
+          toolCallId: MOCK_TOOL_CALL_ID,
+          toolCall: {
+            id: MOCK_TOOL_CALL_ID,
+            type: "function",
+            function: {
+              name: "terminal",
+              arguments: "{}",
+            },
+          },
+          parsedArgs: {},
+          output: [
+            {
+              name: "Terminal",
+              description: "Terminal command output",
+              content: MOCK_OUTPUT,
+              status: "Command is running in the background...",
+            },
+          ],
+        }}
+      />,
+      { mockIdeMessenger: ideMessenger },
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("terminal-stop-background"),
+      ).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Command finished")).toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByText("Command is running in the background..."),
+    ).not.toBeInTheDocument();
+  });
+
+  test("hides Stop when the poll fails and the tool result already says the command finished", async () => {
+    const ideMessenger = new MockIdeMessenger();
+    ideMessenger.responseHandlers["process/isBackgrounded"] = async () => {
+      throw new Error("host did not answer");
+    };
+    await renderWithProviders(
+      <UnifiedTerminalCommand
+        command={MOCK_COMMAND}
+        output={MOCK_OUTPUT}
+        status="background"
+        statusMessage="Command moved to background"
+        toolCallId={MOCK_TOOL_CALL_ID}
+        toolCallState={{
+          status: "done",
+          toolCallId: MOCK_TOOL_CALL_ID,
+          toolCall: {
+            id: MOCK_TOOL_CALL_ID,
+            type: "function",
+            function: {
+              name: "terminal",
+              arguments: "{}",
+            },
+          },
+          parsedArgs: {},
+          output: [
+            {
+              name: "Terminal",
+              description: "Terminal command output",
+              content: MOCK_OUTPUT,
+              status: "Command completed",
+            },
+          ],
+        }}
+      />,
+      { mockIdeMessenger: ideMessenger },
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("terminal-stop-background"),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  test("Stop on a backgrounded command kills the process", async () => {
+    const ideMessenger = new MockIdeMessenger();
+    ideMessenger.responses["process/isBackgrounded"] = true;
+    const { user } = await renderWithProviders(
+      <UnifiedTerminalCommand
+        command={MOCK_COMMAND}
+        output={MOCK_OUTPUT}
+        status="background"
+        statusMessage="Command moved to background"
+        toolCallId={MOCK_TOOL_CALL_ID}
+        toolCallState={{
+          status: "done",
+          toolCallId: MOCK_TOOL_CALL_ID,
+          toolCall: {
+            id: MOCK_TOOL_CALL_ID,
+            type: "function",
+            function: {
+              name: "terminal",
+              arguments: "{}",
+            },
+          },
+          parsedArgs: {},
+          output: [
+            {
+              name: "Terminal",
+              description: "Terminal command output",
+              content: MOCK_OUTPUT,
+              status: "Command moved to background",
+            },
+          ],
+        }}
+      />,
+      { mockIdeMessenger: ideMessenger },
+    );
+
+    const request = vi.spyOn(ideMessenger, "request");
+    await user.click(screen.getByTestId("terminal-stop-background"));
+    expect(request).toHaveBeenCalledWith("process/killTerminalProcess", {
+      toolCallId: MOCK_TOOL_CALL_ID,
+    });
+    expect(mockDispatch).toHaveBeenCalled();
+    expect(
+      screen.queryByTestId("terminal-stop-background"),
+    ).not.toBeInTheDocument();
+  });
+
   test("shows different status types correctly", async () => {
     // Test completed status
     const { rerender, container } = await renderWithProviders(
@@ -298,6 +478,70 @@ describe("UnifiedTerminalCommand", () => {
     expect(container.textContent).toMatch(/Command moved to background/);
   });
 
+  test("shows the command id, folder, and background flag", async () => {
+    await renderWithProviders(
+      <UnifiedTerminalCommand
+        command={MOCK_COMMAND}
+        status="completed"
+        cwd="packages/gui"
+        background
+        commandOutput={{
+          id: "cmd-3",
+          bytes: 12,
+          lines: 1,
+          bytesPerSecond: 0,
+        }}
+      />,
+    );
+    const meta = screen.getByTestId("terminal-command-meta");
+    expect(meta.textContent).toContain("Command id:");
+    expect(meta.textContent).toContain("cmd-3");
+    expect(meta.textContent).toContain("Working directory:");
+    expect(meta.textContent).toContain("packages/gui");
+    expect(meta.textContent).toContain("Runs:");
+    expect(meta.textContent).toContain("in the background");
+  });
+
+  test("keeps a long command whole and wrapped, including &&, |, and newlines", async () => {
+    const command =
+      "git log --oneline -n 20 && npm test | tee out.txt\necho done";
+    await renderWithProviders(
+      <UnifiedTerminalCommand command={command} status="completed" />,
+    );
+    const body = screen.getByTestId("terminal-command");
+    expect(body.textContent).toContain(command);
+    expect(body.className).toContain("whitespace-pre-wrap");
+    expect(body.className).not.toContain("truncate");
+  });
+
+  test("collapsed header keeps the command and the labeled folder", async () => {
+    const command = "npm test && npm run lint";
+    const { user, container } = await renderWithProviders(
+      <UnifiedTerminalCommand
+        command={command}
+        output={MOCK_OUTPUT}
+        status="completed"
+        cwd="packages/gui"
+      />,
+    );
+    const chevron = container.querySelector(
+      'svg[class*="cursor-pointer"], .cursor-pointer svg',
+    );
+    expect(chevron).toBeInTheDocument();
+    if (chevron) {
+      await user.click(chevron);
+      await waitFor(() => {
+        expect(container.textContent).not.toMatch(/Test 1 passed/);
+      });
+      const header = screen.getByTestId("terminal-command-header");
+      expect(header.textContent).toBe(command);
+      expect(header.className).not.toContain("truncate");
+      expect(screen.getByTestId("terminal-command-meta").textContent).toContain(
+        "Working directory:",
+      );
+    }
+  });
+
   test("handles empty output gracefully", async () => {
     const { container } = await renderWithProviders(
       <UnifiedTerminalCommand
@@ -308,7 +552,9 @@ describe("UnifiedTerminalCommand", () => {
     );
 
     // Should show command but no output section
-    expect(screen.getByText(MOCK_COMMAND)).toBeInTheDocument();
+    expect(screen.getByTestId("terminal-command").textContent).toContain(
+      MOCK_COMMAND,
+    );
 
     // Should not show any output content
     const outputElements = container.querySelectorAll(

@@ -10,12 +10,14 @@
  * other requests (capacityOverflow.ts). Compaction planned against the
  * configured window (70% and 85% of it) never came before that.
  *
- * So the size at the failure is remembered, less a margin, and the window
- * compaction plans for becomes the smaller of the configured one and that.
- * It only ever lowers a window: a later failure at a larger size keeps the
- * smaller limit, and nothing here raises one. An entry expires after
- * CAPACITY_TTL_DAYS (the server may be restarted with more memory, or run
- * alone), and `continuous facts --clear-capacity` or the model settings
+ * So the size at the failure is remembered, less a margin. The window
+ * compaction plans for becomes the smaller of the configured one and that
+ * only after the person accepts the lower cap. An entry that was recorded
+ * without that acceptance is kept for display and does not lower the
+ * window. It only ever lowers a window: a later failure at a larger size
+ * keeps the smaller limit, and nothing here raises one. An entry expires
+ * after CAPACITY_TTL_DAYS (the server may be restarted with more memory, or
+ * run alone), and `continuous facts --clear-capacity` or the model settings
  * clear it at once. Another server or another model is another entry.
  *
  * Privacy: as the probe entries, provider, host NAME (no port, scheme or
@@ -56,6 +58,11 @@ export interface CapacityEntry {
   readOn: string;
   /** YYYY-MM-DD after which the entry is dropped. */
   expires: string;
+  /**
+   * True after the person agreed to plan for the lower window. An older
+   * entry without this flag is not applied.
+   */
+  accepted?: boolean;
 }
 
 export interface CapacityQuery {
@@ -154,12 +161,24 @@ export function findCapacityLimit(
   return entry;
 }
 
-/** The window to plan for: the configured one, lowered to the limit when there is one. */
+/** True when the person accepted planning for this remembered limit. */
+export function capacityAccepted(
+  entry: Pick<CapacityEntry, "accepted"> | undefined,
+): boolean {
+  return entry?.accepted === true;
+}
+
+/**
+ * The window to plan for: the configured one, lowered to the limit only
+ * after the person accepted it.
+ */
 export function effectiveContextLength(
   configured: number,
-  entry: Pick<CapacityEntry, "limit"> | undefined,
+  entry: Pick<CapacityEntry, "limit" | "accepted"> | undefined,
 ): number {
-  return entry ? Math.min(configured, entry.limit) : configured;
+  return capacityAccepted(entry) && entry
+    ? Math.min(configured, entry.limit)
+    : configured;
 }
 
 /**
@@ -171,6 +190,7 @@ export function withCapacityFailure(
   key: Pick<CapacityEntry, "provider" | "host" | "model">,
   failedAt: number,
   now: string,
+  accepted = false,
 ): CapacityEntry {
   const live = prev && prev.expires >= now ? prev : undefined;
   const limit = capacityLimitOf(failedAt);
@@ -183,6 +203,7 @@ export function withCapacityFailure(
     firstSeen: live?.firstSeen ?? now,
     readOn: now,
     expires: addDays(now, CAPACITY_TTL_DAYS),
+    ...(accepted || live?.accepted ? { accepted: true } : {}),
   };
 }
 
@@ -212,7 +233,7 @@ function writeEntries(file: string, entries: CapacityEntry[]): boolean {
  * key it by or the size is not a positive number. Never throws.
  */
 export function recordCapacityFailure(
-  q: CapacityQuery & { failedAt: number },
+  q: CapacityQuery & { failedAt: number; accepted?: boolean },
   now = today(),
   file = measuredFactsPath(),
   configFile?: string,
@@ -224,7 +245,13 @@ export function recordCapacityFailure(
     const entries = readCapacityEntries(file);
     const prev =
       unsaved.get(keyOf(key)) ?? entries.find((e) => sameKey(e, key));
-    const entry = withCapacityFailure(prev, key, Math.round(q.failedAt), now);
+    const entry = withCapacityFailure(
+      prev,
+      key,
+      Math.round(q.failedAt),
+      now,
+      q.accepted === true,
+    );
     const saved =
       recordingEnabled(
         configFile ?? path.join(path.dirname(file), "config.yaml"),
@@ -236,6 +263,33 @@ export function recordCapacityFailure(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Accept a remembered limit so compaction, the meter and prune plan for it.
+ * Returns the entry afterwards, or undefined when there is none.
+ */
+export function acceptCapacityLimit(
+  q: CapacityQuery,
+  file = measuredFactsPath(),
+): CapacityEntry | undefined {
+  const host = keyFor(q);
+  if (!host) return undefined;
+  const key = { provider: q.provider, host, model: q.model };
+  const prev =
+    unsaved.get(keyOf(key)) ??
+    readCapacityEntries(file).find((e) => sameKey(e, key));
+  if (!prev) return undefined;
+  const entry = { ...prev, accepted: true };
+  const saved =
+    recordingEnabled(path.join(path.dirname(file), "config.yaml")) &&
+    writeEntries(file, [
+      ...readCapacityEntries(file).filter((e) => !sameKey(e, key)),
+      entry,
+    ]);
+  if (saved) unsaved.delete(keyOf(key));
+  else unsaved.set(keyOf(key), entry);
+  return entry;
 }
 
 /** Forget the limit for a model on a server. True when there was one. */
@@ -255,7 +309,11 @@ export function clearCapacityLimit(
 
 /** One line for the person: what failed, what is planned for, until when. */
 export function describeCapacityLimit(entry: CapacityEntry): string {
-  return `the server had no room at ${entry.failedAt.toLocaleString("en-US")} positions (read ${entry.readOn}); compaction plans for ${entry.limit.toLocaleString("en-US")} until ${entry.expires}`;
+  const size = `the server had no room at ${entry.failedAt.toLocaleString("en-US")} positions (read ${entry.readOn})`;
+  if (entry.accepted !== true) {
+    return `${size}; the configured window is still in use until the lower cap is accepted (${entry.limit.toLocaleString("en-US")} until ${entry.expires})`;
+  }
+  return `${size}; compaction plans for ${entry.limit.toLocaleString("en-US")} until ${entry.expires}`;
 }
 
 /** For tests. */

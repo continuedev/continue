@@ -12,6 +12,7 @@ A line is read as a command only when `/` is its first character. If the word af
 | ---------------- | --------------------------------------------------------------------------------------------------------------- |
 | `/help`          | Show the keyboard shortcuts                                                                                     |
 | `/info`          | Show the version, the config file and model in use, the session's title and id, and its token usage and cost    |
+| `/btw <question>` | Ask a side question about this conversation ([more](#side-question))                                          |
 | `/clear`         | Clear the chat history                                                                                          |
 | `/compact`       | Summarise the older turns to free context; the recent turns are kept word for word ([more](#compaction))       |
 | `/thinking <mode>` | How the model's reasoning shows: `fold`, `expanded` or `hide`. With no argument, prints the current mode       |
@@ -24,6 +25,10 @@ While the model thinks, its reasoning streams dimmed above the status line, newe
 The spinner row above it says what the turn is doing: waiting for the model, thinking, writing a reply or writing a tool call, with that step's time, how many characters have arrived and the reply's rate, or that tools are running (the line above the prompt names the tool). After 15 seconds without data it adds a hint such as "no data for 20 s, the server may be stalled". While a prompt waits for you it reads "Waiting for your approval" with the tool's name and the turn timer stops, so your wait is not counted as agent time.
 
 The status line shows the model the next request goes to and its reasoning effort, as `• Claude Opus (high)`. When that changes without `/model` (a mode's or a Loop turn's `modeModels` entry, a Loop item's own `model:`), a line in the transcript says which model and effort now run and why, including when a model asked for is not configured and another runs instead. A subagent's output starts with the model it runs on. With `-p --format stream-json` the same changes are `model` lines ([headless output](/cli/headless-output)).
+
+## Side question
+
+Type `/btw` and the question, then Enter. The answer appears above the input; Esc dismisses it. It is not added to the history, and the next turn does not see it. The command works while the chat is idle and while the agent is working. A message typed while the agent works is queued; `/btw` is not. The running turn is left alone. The side request does not offer tools. Empty `/btw` says to type a question.
 
 ## Compaction
 

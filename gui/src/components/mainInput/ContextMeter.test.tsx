@@ -241,6 +241,43 @@ describe("ContextMeter details", () => {
     expect(screen.queryByTestId("context-window-unknown")).toBeNull();
   });
 
+  it("shows the configured window and the capacity limit, with Apply", async () => {
+    const { user } = await setup({
+      model: {
+        ...sonnet,
+        contextLength: 327_152,
+        uncappedContextLength: 1_000_000,
+        capacityLimit: {
+          provider: "openai",
+          host: "127.0.0.1",
+          model: "local-model",
+          failedAt: 363_503,
+          limit: 327_152,
+          count: 3,
+          firstSeen: "2026-12-31",
+          readOn: "2027-01-01",
+          expires: "2027-01-08",
+          accepted: true,
+        },
+      },
+      reported: 218_000,
+    });
+    await user.click(screen.getByTestId("context-meter"));
+    const panel = await screen.findByTestId("context-panel");
+    expect(panel.textContent).toContain("of 327k tokens");
+    expect(panel.textContent).toContain("configured window 1.0M");
+    expect(screen.getByTestId("context-window-value")).toHaveTextContent(
+      "1M tokens",
+    );
+    expect(screen.getByTestId("context-window-in-use").textContent).toContain(
+      "327.2K",
+    );
+    expect(screen.getByTestId("capacity-limit-note").textContent).toContain(
+      "plans for",
+    );
+    expect(screen.getByTestId("context-window-apply")).not.toBeDisabled();
+  });
+
   it("open with a click and close with Escape", async () => {
     const { user } = await setup({ reported: 86_000 });
     await user.click(screen.getByTestId("context-meter"));

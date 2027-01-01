@@ -37,6 +37,7 @@ export function terminalStatusType(
   if (exitCodeOf(statusMessage) !== undefined) return "exited";
   if (statusMessage?.includes("failed")) return "failed";
   if (/timed out|^Command stopped/.test(statusMessage ?? "")) return "failed";
+  if (/^Command finished/.test(statusMessage ?? "")) return "completed";
   if (statusMessage?.includes("background")) return "background";
   return fallback;
 }

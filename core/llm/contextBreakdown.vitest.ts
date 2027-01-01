@@ -255,7 +255,7 @@ describe("computeContextBreakdown", () => {
     expect(b.reservedTokens).toBe(1000 + 8192);
     // A block is dropped past 90% of the window on a hosted provider...
     expect(b.pruneAtTokens).toBe(180_000);
-    // ...and past 85% on a local server
+    // ...and past 85% of the window, less the 5% local headroom
     expect(
       computeContextBreakdown({
         segments,
@@ -264,7 +264,7 @@ describe("computeContextBreakdown", () => {
         maxTokens: 8192,
         contextClass: "local",
       }).pruneAtTokens,
-    ).toBe(170_000);
+    ).toBe(Math.floor((200_000 * 0.85) / 1.05));
     expect(b.freeTokens).toBe(200_000 - 9192 - b.usedTokens);
     expect(b.fraction).toBeCloseTo(b.usedTokens / 200_000);
     const shares =

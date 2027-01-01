@@ -8,6 +8,7 @@ import MockLLM from "../llm/llms/Mock";
 import {
   CAPACITY_MARGIN,
   CAPACITY_TTL_DAYS,
+  acceptCapacityLimit,
   capacityLimitOf,
   clearCapacityLimit,
   effectiveContextLength,
@@ -47,10 +48,11 @@ afterEach(() => {
 describe("the remembered capacity limit", () => {
   it("plans for the failed size less the margin, and only lowers a window", () => {
     expect(capacityLimitOf(625000)).toBe(Math.floor(625000 * CAPACITY_MARGIN));
-    const entry = { limit: 562500 };
+    const entry = { limit: 562500, accepted: true };
     expect(effectiveContextLength(1048576, entry)).toBe(562500);
     expect(effectiveContextLength(262144, entry)).toBe(262144);
     expect(effectiveContextLength(1048576, undefined)).toBe(1048576);
+    expect(effectiveContextLength(1048576, { limit: 562500 })).toBe(1048576);
   });
 
   it("keeps the smaller limit when a later failure is larger", () => {
@@ -179,16 +181,36 @@ describe("a model object reads the limit", () => {
     const real = measuredFactsPath();
     const before = llm.contextLength;
     expect(before).toBe(1048576);
-    const entry = recordCapacityFailure({
+    const unaccepted = recordCapacityFailure({
       provider: llm.providerName,
       apiBase: MODEL.apiBase,
       model: MODEL.model,
       failedAt: 625000,
     });
+    expect(unaccepted?.limit).toBe(562500);
+    expect(llm.capacityLimit?.failedAt).toBe(625000);
+    expect(llm.contextLength).toBe(1048576);
+    expect(llm.planningContextLength).toBe(1048576);
+    const acceptedNow = acceptCapacityLimit({
+      provider: llm.providerName,
+      apiBase: MODEL.apiBase,
+      model: MODEL.model,
+    });
+    expect(acceptedNow?.accepted).toBe(true);
+    expect(llm.contextLength).toBe(562500);
+    const entry = recordCapacityFailure({
+      provider: llm.providerName,
+      apiBase: MODEL.apiBase,
+      model: MODEL.model,
+      failedAt: 625000,
+      accepted: true,
+    });
     try {
       expect(entry?.limit).toBe(562500);
+      expect(entry?.accepted).toBe(true);
       expect(llm.capacityLimit?.failedAt).toBe(625000);
       expect(llm.contextLength).toBe(562500);
+      expect(llm.planningContextLength).toBe(562500);
       expect(llm.uncappedContextLength).toBe(1048576);
       // A window already smaller than the limit is left alone
       const small = new MockLLM({

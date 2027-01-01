@@ -2,7 +2,7 @@
 title: "Stuck notes"
 ---
 
-When the terminal agent (`cn`) repeats itself without getting anywhere, it adds one short note to the result of its last tool call. The note tells the agent what the pattern is and asks it to change what it does. Nothing is stopped and nothing is asked of you.
+When the agent in the editor or the terminal (`cn`) repeats itself without getting anywhere, it adds one short note to the result of its last tool call. The note names the pattern and tells the agent not to send that call or a small rewrite of it again, and to tell you if the work cannot continue. Nothing is stopped and nothing is asked of you.
 
 The notes come from signals computed locally from the tool-call history. No model is called and nothing is stored.
 
@@ -19,7 +19,7 @@ The notes come from signals computed locally from the tool-call history. No mode
 | `repeated-block`     | Calls are refused or held for you with the same answer, again and again |
 | `persistent-failure` | The same command fails the same way, even across edits                  |
 
-Two more signals, an identical repeated call (`repeat-call`) and a restated plan with no tool call (`monologue`), are counted but get no note: the first is refused by the repeat guard itself, and the second has no tool result to write on.
+Two more signals, an identical repeated call (`repeat-call`) and a restated plan with no tool call (`monologue`), are counted but get no stuck note: the first is already written on by the repeat guard, and the second has no tool result to write on.
 
 ## When a note is added
 
@@ -40,7 +40,7 @@ Each signal has two levels, `note` and `stuck`, reached at the counts below. A n
 | `persistent-failure` | 4      | 6       |
 {/* stuck-thresholds:end */}
 
-The counts are in different units: calls, cycles of two calls, reverts or steps, depending on the signal. In the terminal agent the signals read only what happened since your last message, so a command that was refused or kept failing in an earlier turn does not add to a note in a later turn you have moved on to.
+The counts are in different units: calls, cycles of two calls, reverts or steps, depending on the signal. The signals read only what happened since your last message, so a command that was refused or kept failing in an earlier turn does not add to a note in a later turn you have moved on to.
 
 ## Where the note goes
 
@@ -56,4 +56,4 @@ A call whose arguments arrived incomplete is not run. The result says how to bui
 
 ## Turning the notes off
 
-Notes are on by default. Set `CONTINUE_CLI_DISABLE_STUCK_NOTES=1` to turn them off. See [environment variables](/reference/environment-variables).
+Notes are on by default in the editor and in the terminal. Set `CONTINUE_CLI_DISABLE_STUCK_NOTES=1` to turn them off. See [environment variables](/reference/environment-variables).

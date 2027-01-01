@@ -34,7 +34,13 @@ export function useContextBreakdown() {
       segments,
       history,
       previousMarks: undo?.previous,
-      contextLength: contextLength ?? model?.contextLength,
+      contextLength:
+        contextLength ??
+        model?.planningContextLength ??
+        (model?.capacityLimit && model.capacityLimit.accepted !== true
+          ? model.uncappedContextLength
+          : undefined) ??
+        model?.contextLength,
       maxTokens: model?.completionOptions?.maxTokens,
       contextClass: contextClassFor(model?.apiBase),
       reportedTokens: last ? last.inputTokens + last.outputTokens : undefined,

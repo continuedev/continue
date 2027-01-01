@@ -32,6 +32,7 @@ import { BottomStatusBar } from "./components/BottomStatusBar.js";
 import { CurrentActionLine } from "./components/CurrentActionLine.js";
 import { ResourceDebugBar } from "./components/ResourceDebugBar.js";
 import { ScreenContent } from "./components/ScreenContent.js";
+import { SideQuestionNotice } from "./components/SideQuestionNotice.js";
 import { StaticChatContent } from "./components/StaticChatContent.js";
 import { LiveThinking } from "./components/ThinkingBlock.js";
 import { ToolArgumentsPanel } from "./components/ToolArgumentsPanel.js";
@@ -239,6 +240,8 @@ const TUIChat: React.FC<TUIChatProps> = ({
     queueSteerRequested,
     queueSelectedId,
     pendingMessage,
+    sideQuestion,
+    dismissSideQuestion,
     handleUserMessage,
     handleInterrupt,
     handleSteerNow,
@@ -533,6 +536,8 @@ const TUIChat: React.FC<TUIChatProps> = ({
           loadingColor="grey"
         />
 
+        <SideQuestionNotice side={sideQuestion} />
+
         {/* Temporary status message */}
         {statusMessage && (
           <Box paddingX={1} paddingY={0}>
@@ -581,6 +586,8 @@ const TUIChat: React.FC<TUIChatProps> = ({
             setStaticRefreshTrigger((prev) => prev + 1);
           }}
           onRewindDone={handleShowStatusMessage}
+          sideQuestionVisible={!!sideQuestion}
+          onDismissSideQuestion={dismissSideQuestion}
         />
 
         {/* Resource debug bar - only in verbose mode */}

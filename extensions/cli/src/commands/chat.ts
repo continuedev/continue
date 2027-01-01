@@ -32,6 +32,7 @@ import {
   setSessionPersistence,
   updateSessionHistory,
 } from "../session.js";
+import { answerHeadlessSideQuestion } from "../sideQuestion.js";
 import { fromCheckpoint } from "../stream/checkpoint.js";
 import { streamChatResponse } from "../stream/streamChatResponse.js";
 import { telemetryService } from "../telemetry/telemetryService.js";
@@ -292,6 +293,25 @@ async function processMessage(
     firstAssistantResponse = false,
   } = options;
   let userInput = typedInput;
+  // `/btw` is a side question: print the answer, do not write history or
+  // start a turn.
+  try {
+    const sideText = await answerHeadlessSideQuestion({
+      userInput,
+      model,
+      llmApi,
+    });
+    if (sideText !== undefined) {
+      processAndOutputResponse(sideText, isHeadless, silent, format);
+      return;
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (isHeadless) throw error;
+    logger.error(chalk.red(`Error: ${message}`));
+    return;
+  }
+
   // Check for slash commands in headless mode
   if (userInput.trim() === "/compact") {
     return handleManualCompaction(chatHistory, model, llmApi, isHeadless);

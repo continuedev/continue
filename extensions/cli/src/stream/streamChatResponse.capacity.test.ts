@@ -148,6 +148,7 @@ describe("a capacity failure in cn", () => {
       }),
     ]);
     expect(recorded[0].failedAt).toBeGreaterThan(0);
+    expect(recorded[0].accepted).toBeUndefined();
     expect(statuses.some((s) => s.includes("compacting it"))).toBe(true);
     expect(session.current.requestFailures).toEqual([
       expect.objectContaining({

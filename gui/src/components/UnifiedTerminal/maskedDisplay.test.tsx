@@ -57,8 +57,9 @@ describe("what an approval card shows of a command", () => {
       <UnifiedTerminalCommand command={COMMAND} status="completed" />,
       { mockIdeMessenger: ideMessenger },
     );
-    await user.click(screen.getByText("Run"));
+    await user.click(screen.getByRole("button", { name: "Run" }));
     expect(post).toHaveBeenCalledWith("runCommand", { command: COMMAND });
+    expect(post).not.toHaveBeenCalledWith("applyToFile", expect.anything());
     expect(container.innerHTML).not.toContain(FAKE);
   });
 
@@ -85,6 +86,19 @@ describe("what an approval card shows of a command", () => {
       <UnifiedTerminalCommand command="NODE_ENV=test npm test" />,
     );
     expect(screen.getByText("NODE_ENV=test npm test")).toBeInTheDocument();
+  });
+
+  test("a secret in the working directory is hidden", async () => {
+    const { container } = await renderWithProviders(
+      <UnifiedTerminalCommand
+        command="npm test"
+        cwd={`API_KEY=${FAKE}`}
+        status="completed"
+      />,
+    );
+    expect(container.textContent).toContain("Working directory:");
+    expect(container.textContent).toContain("API_KEY=");
+    expect(container.innerHTML).not.toContain(FAKE);
   });
 });
 

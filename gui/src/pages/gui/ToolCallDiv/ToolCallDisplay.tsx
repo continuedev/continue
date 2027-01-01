@@ -2,7 +2,8 @@ import { Tool, ToolCallState } from "core";
 import { useContext, useMemo } from "react";
 import { openContextItem } from "../../../components/mainInput/belowMainInput/ContextItemsPeek";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
-import { ToolCallStatusMessage } from "./ToolCallStatusMessage";
+import { ToolArgSummary } from "./ToolArgSummary";
+import { ToolCallStatusMessage, toolCallTitle } from "./ToolCallStatusMessage";
 import { toolCallStateToContextItems } from "./utils";
 import { ToolTruncateHistoryIcon } from "./ToolTruncateHistoryIcon";
 
@@ -68,6 +69,12 @@ export function ToolCallDisplay({
           )}
         </div>
       </div>
+      <ToolArgSummary
+        args={toolCallState.parsedArgs}
+        alreadyShown={toolCallTitle(tool, toolCallState)}
+        functionName={toolCallState.toolCall.function?.name}
+        status={toolCallState.status}
+      />
       <div>{children}</div>
     </div>
   );

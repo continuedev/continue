@@ -350,7 +350,17 @@ export const updateSession = createAsyncThunk<void, Session, ThunkApiType>(
       }),
     ); // optimistic session metadata update
     // Only what changed since the last save crosses to the extension
-    await saveSessionToCore(extra.ideMessenger, session);
+    try {
+      await saveSessionToCore(extra.ideMessenger, session);
+    } catch (e) {
+      extra.ideMessenger.post("showToast", [
+        "error",
+        e instanceof Error
+          ? e.message
+          : "This session could not be saved. Nothing in this chat was written.",
+      ]);
+      throw e;
+    }
     await dispatch(refreshSessionMetadata({}));
   },
 );
@@ -809,15 +819,45 @@ function sessionToSave(
 }
 
 /**
+ * Writes the open session now, unmarked. Compact now and tool-round compact
+ * read the span from disk, so a skipped or failed checkpoint would summarise
+ * an older copy. Throws if the save fails.
+ */
+export async function saveSessionNow(
+  getState: () => RootState,
+  ideMessenger: IIdeMessenger,
+): Promise<void> {
+  const state = getState();
+  const session = state.session;
+  if (session.history.length === 0) return;
+  const known = session.allSessionMetadata.find(
+    (m) => m.sessionId === session.id,
+  );
+  const title =
+    session.title !== NEW_SESSION_TITLE
+      ? session.title
+      : (known?.title ?? NEW_SESSION_TITLE);
+  await saveSessionToCore(
+    ideMessenger,
+    sessionToSave(
+      session,
+      title || NEW_SESSION_TITLE,
+      selectSelectedChatModel(state)?.title ?? null,
+    ),
+  );
+}
+
+/**
  * Saves the open session in the middle of a turn: when the person's message
  * is added, at each tool result, and every few seconds while an answer
  * streams. The newest item is saved marked as cut off ("reloaded"), so a
  * window that dies before the turn ends reopens with Resume on it; the save
- * at the turn's end writes it again unmarked. Only the change is sent, and
- * nothing at all when the extension keeps sessions as one JSON file (each
- * save would rewrite the whole file). No title is generated. A plain
- * function, not a thunk: it changes nothing in the store, so it dispatches
- * nothing.
+ * at the turn's end writes it again unmarked. Load still marks a cut-off
+ * turn (`markTurnCutOffOnLoad`) when the saved reply is empty or a tool is
+ * still running. Only the change is sent, and nothing at all when the
+ * extension keeps sessions as one JSON file (each save would rewrite the
+ * whole file). No title is generated. A plain function, not a thunk: it
+ * changes nothing in the store, so it dispatches nothing.
  */
 export async function checkpointSession(
   getState: () => RootState,
@@ -846,6 +886,12 @@ export async function checkpointSession(
   } catch (e) {
     // The turn's own save at its end still runs
     console.warn("Session checkpoint not saved", e);
+    ideMessenger.post("showToast", [
+      "error",
+      e instanceof Error
+        ? e.message
+        : "This session could not be saved. Nothing in this chat was written.",
+    ]);
   }
 }
 

@@ -23,6 +23,8 @@ import {
   setLoadingSessionId,
   takeQueuedMessages,
 } from "../slices/sessionSlice";
+import { isSideQuestion, parseSideQuestion } from "../../util/sideQuestion";
+import { askSideQuestion } from "./askSideQuestion";
 import { keepReplacedTurns } from "./editCopy";
 import { streamEditThunk } from "./edit";
 import { streamResponseThunk } from "./streamResponse";
@@ -92,14 +94,32 @@ export function sendSessionInput(
     const isCurrentlyInEdit = stateSnapshot.session.isInEdit;
     const codeToEditSnapshot = stateSnapshot.editModeState.codeToEdit;
 
+    // `/btw` is a side question: answer it now and do not write history.
+    if (
+      index === undefined &&
+      !isCurrentlyInEdit &&
+      isSideQuestion(editorState)
+    ) {
+      const parsed = parseSideQuestion(editorState);
+      void scope.dispatch(
+        askSideQuestion({
+          question: parsed.kind === "question" ? parsed.question : "",
+        }),
+      );
+      return "ignored";
+    }
+
     // Typed while the agent works: queue it for when the turn ends, and
-    // leave the running turn alone. An approved tool that is running is
-    // work too, though nothing streams then: sending would start a second
-    // request alongside the turn that is waiting for the tool's result.
-    const isToolRunning = selectCurrentToolCalls(stateSnapshot).some(
-      (tc) => tc.status === "calling",
+    // leave the running turn alone. A tool waiting for approval or already
+    // running is work too, though nothing streams then: sending would
+    // cancel the pending calls or start a second request beside the turn.
+    const isToolBusy = selectCurrentToolCalls(stateSnapshot).some(
+      (tc) =>
+        tc.status === "calling" ||
+        tc.status === "generated" ||
+        tc.status === "generating",
     );
-    if (selectTurnBusy(stateSnapshot) || isToolRunning) {
+    if (selectTurnBusy(stateSnapshot) || isToolBusy) {
       if (index === undefined && !isCurrentlyInEdit) {
         scope.dispatch(enqueueMessage({ editorState, modifiers }));
         return "queued";

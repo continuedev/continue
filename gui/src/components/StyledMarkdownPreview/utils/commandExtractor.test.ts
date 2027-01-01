@@ -69,6 +69,46 @@ describe("extractCommand", () => {
     expect(extractCommand("/* multi\nline\ncomment */")).toBe("");
   });
 
+  it("keeps a PowerShell #Requires directive", () => {
+    expect(extractCommand("#Requires -Version 5.1")).toBe(
+      "#Requires -Version 5.1",
+    );
+    expect(extractCommand("#requires -Version 5.1")).toBe(
+      "#requires -Version 5.1",
+    );
+    expect(extractCommand("#Requires -Modules ActiveDirectory")).toBe(
+      "#Requires -Modules ActiveDirectory",
+    );
+  });
+
+  it("keeps #Requires and still drops ordinary comments", () => {
+    expect(
+      extractCommand("#Requires -Version 5.1\n# a comment\nGet-ChildItem"),
+    ).toBe(`#Requires -Version 5.1${COMMAND_SEPARATOR}Get-ChildItem`);
+    expect(extractCommand("#RequiresFoo -Version 5.1")).toBe("");
+  });
+
+  it("drops a shebang-only block, which is a comment in an existing terminal", () => {
+    expect(extractCommand("#!/bin/sh")).toBe("");
+  });
+
+  it("runs a shebang block through the named interpreter instead of joining with ;", () => {
+    expect(extractCommand("#!/usr/bin/env bash\nnpm test")).toBe(
+      "bash -c 'npm test'",
+    );
+    expect(extractCommand("#!/bin/sh\necho hello\necho world")).toBe(
+      "sh -c 'echo hello; echo world'",
+    );
+    expect(extractCommand("#!/usr/bin/env node\nconsole.log(1)")).toBe(
+      "node -e 'console.log(1)'",
+    );
+    // `#` starts a comment, so a shebang joined onto the same line would hide
+    // the body
+    expect(extractCommand("#!/usr/bin/env bash\nnpm test")).not.toContain(
+      `${COMMAND_SEPARATOR}npm test`,
+    );
+  });
+
   // Test inline comments
   it("should handle inline comments correctly according to implementation", () => {
     // But removes multiline comments even when inline
@@ -201,6 +241,8 @@ describe("the Run button's command is one the editor will type", () => {
     ["a pipe across lines", "cat a.txt |\n  grep x"],
     ["tabs between words", "ls\t-la\t/tmp"],
     ["PowerShell", "PS C:\\Users\\me> Get-ChildItem `\n  -Recurse"],
+    ["a PowerShell #Requires directive", "#Requires -Version 5.1"],
+    ["a shebang script", "#!/usr/bin/env bash\nnpm test"],
   ])("%s", (_name, block) => {
     const command = extractCommand(block);
     expect(command).not.toBe("");

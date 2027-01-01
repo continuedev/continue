@@ -313,7 +313,7 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
 
   return (
     <Box {...defaultBoxStyles("magenta")}>
-      <Text color="magenta" bold>
+      <Text color="magenta" bold wrap="wrap">
         <ToolCallTitle toolName={toolName} args={toolArgs} />
       </Text>
 
@@ -326,7 +326,7 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
         />
       </Box>
 
-      <ToolArgsDetail toolArgs={toolArgs} />
+      <ToolArgsDetail toolName={toolName} toolArgs={toolArgs} />
 
       <Box marginTop={1} flexDirection="column">
         {why && (
@@ -383,6 +383,7 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
               <Text
                 color={isSelected ? option.color : "white"}
                 bold={isSelected}
+                wrap="wrap"
               >
                 {isSelected ? "> " : "  "}
                 {option.name}

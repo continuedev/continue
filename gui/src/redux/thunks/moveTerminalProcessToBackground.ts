@@ -1,21 +1,16 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { ContextItem } from "core";
-import {
-  abortStream,
-  acceptToolCall,
-  updateToolCallOutput,
-} from "../slices/sessionSlice";
+import { acceptToolCall, updateToolCallOutput } from "../slices/sessionSlice";
 import { ThunkApiType } from "../store";
 import { findToolCallById } from "../util";
-import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
 
 /**
  * This thunk is used to move a terminal command to the background
  * when the user clicks the "Move to background" link in the UI
  *
- * It preserves all existing terminal output, marks the command as
- * visually complete, and stops listening to further output from
- * the already running process
+ * Core resolves the waiting runTerminalCommand call at once, so the
+ * original tools/call waiter finishes and the existing turn continues.
+ * The process keeps running.
  */
 export const moveTerminalProcessToBackground = createAsyncThunk<
   void,
@@ -33,6 +28,11 @@ export const moveTerminalProcessToBackground = createAsyncThunk<
       return;
     }
 
+    // The command already finished: leave its real result alone
+    if (toolCall.status !== "calling") {
+      return;
+    }
+
     // Find existing terminal output to preserve it
     const existingOutput = toolCall.output?.find(
       (item) => item.name === "Terminal",
@@ -42,9 +42,8 @@ export const moveTerminalProcessToBackground = createAsyncThunk<
 
     // The command keeps running and its output is kept (bounded, and in a
     // file once it is long): the model reads it with read_command_output
-    const status = commandId
-      ? `Command moved to background (id ${commandId}). It keeps running; read its output with read_command_output and end it with stop_command.`
-      : "Command moved to background. Further output will be ignored.";
+    const id = commandId ? ` (id ${commandId})` : "";
+    const status = `Command moved to background${id}. It keeps running. Output is still captured; read it with read_command_output and end it with stop_command.`;
 
     const contextItems: ContextItem[] = [
       {
@@ -52,11 +51,11 @@ export const moveTerminalProcessToBackground = createAsyncThunk<
         description: "Terminal command output",
         content: existingContent,
         status: status,
+        ...(existingOutput?.commandOutput
+          ? { commandOutput: existingOutput.commandOutput }
+          : {}),
       },
     ];
-
-    // Abort any existing stream for this tool call
-    dispatch(abortStream());
 
     // Update the tool call output
     dispatch(
@@ -66,7 +65,7 @@ export const moveTerminalProcessToBackground = createAsyncThunk<
       }),
     );
 
-    // Mark the process as backgrounded so we ignore future events
+    // Resolve the waiting tools/call; the original turn continues from there
     await extra.ideMessenger.request("process/markAsBackgrounded", {
       toolCallId,
     });
@@ -74,13 +73,5 @@ export const moveTerminalProcessToBackground = createAsyncThunk<
     // Mark the tool call as "done" in the UI
     // This will set isRunning to false in RunTerminalCommand.tsx
     dispatch(acceptToolCall({ toolCallId }));
-
-    // Trigger an LLM response about the command being moved to background
-    dispatch(updateToolCallOutput({ toolCallId, contextItems }));
-    dispatch(
-      streamResponseAfterToolCall({
-        toolCallId,
-      }),
-    );
   },
 );

@@ -386,7 +386,13 @@ describe("the prompt at 80 columns", () => {
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(80);
     // The command being approved: the title is still the first line in the box
     expect(lines[2]).toContain("npm publish --registry");
-    expect(lines.length).toBeLessThanOrEqual(24);
+    // The whole command is on the prompt, wrapping rather than cut at 60
+    expect(frame.replace(/[│╭╮╰╯─\s]/g, "")).toContain(
+      "npmpublish--registryhttps://registry.internal.example.com/a/long/path/to/a/private/registry/pkg",
+    );
+    expect(frame).not.toContain(
+      "npm publish --registry https://registry.internal.example.com/a/long/p...",
+    );
 
     // The long rule and path are cut in the middle, on one line
     const from = lines.filter((l) => l.includes("From:"));
@@ -399,5 +405,20 @@ describe("the prompt at 80 columns", () => {
       /Why: Your rule Bash\(npm.*….*asks before running this\./,
     );
     expect(lines.indexOf(from[0]) - lines.indexOf(whyLine)).toBe(1);
+  });
+
+  it("shows a long command in full, wrapping inside the terminal", async () => {
+    const tail = "END-OF-THE-APPROVED-COMMAND";
+    const command = `npm publish --registry https://registry.internal.example.com/${"a".repeat(40)}/${tail}`;
+    const call = bash(command);
+    state.columns = 80;
+    const frame = frameOf(call, undefined, 80);
+    expect(flat(frame)).toContain(tail);
+    expect(frame).not.toContain(`${command.substring(0, 60)}...`);
+    expect(flat(frame)).toContain("always allow");
+    expect(flat(frame)).toContain(tail);
+    for (const line of frame.split("\n")) {
+      expect(line.length).toBeLessThanOrEqual(80);
+    }
   });
 });

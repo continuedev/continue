@@ -20,12 +20,13 @@ import type { StreamCallbacks } from "./streamChatResponse.types.js";
 /**
  * The server had no room for the conversation to grow (a capacity overflow,
  * core/llm/capacityOverflow.ts), as `cn` handles it: the size is remembered
- * (getModelContextLimit plans for it, less a margin, from then on), the
- * conversation is compacted whatever the threshold says, and the request is
- * sent again, once per turn. The reply that was cut off never reached the
- * history (it is added only once a reply ends), so nothing is repeated and
- * no tool call is left unanswered. Anything else, or a second capacity
- * failure in the turn, is thrown, with a sentence saying what was tried.
+ * without lowering the window, the conversation is compacted whatever the
+ * threshold says, and the request is sent again, once per turn. The lower
+ * cap is used only after `cn facts --accept-capacity`. The reply that was
+ * cut off never reached the history (it is added only once a reply ends),
+ * so nothing is repeated and no tool call is left unanswered. Anything
+ * else, or a second capacity failure in the turn, is thrown, with a
+ * sentence saying what was tried.
  */
 
 export interface CapacityRetryState {
@@ -116,7 +117,7 @@ export async function recoverFromCapacityOverflow(
       : undefined;
   const size = positions ? ` at about ${fmt(positions)} tokens` : "";
   const limit = entry
-    ? ` Compaction now plans for ${fmt(entry.limit)} tokens for this model; clear it with \`cn facts --model ${model.model} --clear-capacity\`.`
+    ? ` The configured window is still in use. Accept the lower cap of ${fmt(entry.limit)} tokens with \`cn facts --model ${model.model} --accept-capacity\`, or forget it with \`cn facts --model ${model.model} --clear-capacity\`.`
     : "";
   const base = {
     provider: model.provider ?? "",

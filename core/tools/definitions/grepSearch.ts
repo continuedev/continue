@@ -13,7 +13,7 @@ export const grepSearchTool: Tool = {
   function: {
     name: BuiltInToolNames.GrepSearch,
     description:
-      "Performs a regular expression (regex) search over the repository using ripgrep. Will not include results for many build, cache, secrets dirs/files. Output may be truncated, so use targeted queries",
+      "Performs a regular expression (regex) search over the repository using ripgrep. Ignored paths, including many build, cache, and secrets dirs/files, are omitted. Output may be truncated.",
     parameters: {
       type: "object",
       required: ["query"],

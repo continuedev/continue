@@ -1,4 +1,3 @@
-import { BuiltInToolNames } from "core/tools/builtIn";
 import { pinToShown } from "../../../../redux/thunks/sendSessionInput";
 import { useEffect } from "react";
 import { useAppDispatch, useAppSelector } from "../../../../redux/hooks";
@@ -11,6 +10,10 @@ import { callToolById } from "../../../../redux/thunks/callToolById";
 import { askToStopResponse } from "../../../../redux/thunks/interruptConfirm";
 import { stopResponseThunk } from "../../../../redux/thunks/paletteCommands";
 import { selectTurnBusy } from "../../../../redux/thunks/turnWaits";
+import {
+  isTerminalToolCall,
+  useLiveBackgroundedTerminalIds,
+} from "../../../../util/backgroundedTerminals";
 import { BlockSettingsTopToolbar } from "./BlockSettingsTopToolbar";
 import { EditOutcomeToolbar } from "./EditOutcomeToolbar";
 import { EditToolbar } from "./EditToolbar";
@@ -24,14 +27,6 @@ import { TtsActiveToolbar } from "./TtsActiveToolbar";
 const isExecuteToolCallShortcut = (event: KeyboardEvent) => {
   const metaKey = event.metaKey || event.ctrlKey;
   return metaKey && event.key === "Enter";
-};
-
-// Check if a tool call is a terminal command
-const isTerminalCommand = (toolCallState: any) => {
-  return (
-    toolCallState?.toolCall?.function?.name ===
-    BuiltInToolNames.RunTerminalCommand
-  );
 };
 
 export type LumpToolbarKind =
@@ -65,11 +60,14 @@ export function useLumpToolbarKind(): LumpToolbarKind {
   const applyStates = useAppSelector(
     (state) => state.session.codeBlockApplyStates.states,
   );
-  const hasRunningTerminalCommand = useAppSelector(
+  const callingTerminalCount = useAppSelector(
     (state) =>
-      selectToolCallsByStatus(state, "calling").filter(isTerminalCommand)
-        .length > 0,
+      selectToolCallsByStatus(state, "calling").filter(isTerminalToolCall)
+        .length,
   );
+  const liveBackgroundedIds = useLiveBackgroundedTerminalIds();
+  const hasRunningTerminalCommand =
+    callingTerminalCount > 0 || liveBackgroundedIds.length > 0;
 
   if (applyStates.some((state) => state.status === "streaming")) {
     return "applying";
@@ -105,8 +103,11 @@ export function LumpToolbar() {
   const runningToolCalls = useAppSelector((state) =>
     selectToolCallsByStatus(state, "calling"),
   );
-  const runningTerminalCalls = runningToolCalls.filter(isTerminalCommand);
-  const hasRunningTerminalCommand = runningTerminalCalls.length > 0;
+  const runningTerminalCalls = runningToolCalls.filter(isTerminalToolCall);
+  const liveBackgroundedIds = useLiveBackgroundedTerminalIds();
+  const stoppableTerminalCount =
+    runningTerminalCalls.length + liveBackgroundedIds.length;
+  const hasRunningTerminalCommand = stoppableTerminalCount > 0;
 
   // The same Stop as the Command Palette's "Stop Response": running tools
   // are ended and the reply is cancelled. From the keyboard it asks first
@@ -117,7 +118,9 @@ export function LumpToolbar() {
     // after a switch
     void dispatch(
       pinToShown(
-        fromKeyboard || runningToolCalls.length > 0
+        fromKeyboard ||
+          runningToolCalls.length > 0 ||
+          liveBackgroundedIds.length > 0
           ? askToStopResponse()
           : stopResponseThunk(),
       ),
@@ -158,7 +161,7 @@ export function LumpToolbar() {
     case "tts":
       return <TtsActiveToolbar />;
     case "terminal": {
-      const count = runningTerminalCalls.length;
+      const count = stoppableTerminalCount;
       const stopText = `Stop Terminal${count > 1 ? ` (${count})` : ""}`;
       return (
         <StreamingToolbar onStop={handleStopAction} displayText={stopText} />

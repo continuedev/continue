@@ -191,7 +191,7 @@ export const readCommandOutputImpl: ToolImpl = async (args, extras) => {
     if (fileReadable) {
       const { matches, more } = await grepFile(file, pattern, limit);
       lines = matches.map(plain);
-      if (more) note = `\n[more than ${limit} matches; narrow the pattern]`;
+      if (more) note = `\n[more than ${limit} matches; the rest were left out]`;
     } else {
       const source = kept ?? record.capture.tail;
       lines = source
@@ -201,7 +201,8 @@ export const readCommandOutputImpl: ToolImpl = async (args, extras) => {
         .slice(0, limit)
         .map(({ line, i }) => `${i + 1}: ${line}`);
     }
-    if (!lines.length) note = "\n[no line matches]";
+    if (!lines.length)
+      note = "\n[no line matches. The read ran; this is not an error.]";
   } else {
     const count = clampLines(args?.lines, DEFAULT_TAIL_LINES);
     if (fileReadable) {

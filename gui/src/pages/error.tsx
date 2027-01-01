@@ -1,9 +1,11 @@
 import { ArrowPathIcon } from "@heroicons/react/24/outline";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useDispatch } from "react-redux";
 import { useNavigate, useRouteError } from "react-router-dom";
 import { Button } from "../components";
+import { IdeMessengerContext } from "../context/IdeMessenger";
 import { newSession } from "../redux/slices/sessionSlice";
+import { postAbortAll } from "../util/abortOnReload";
 
 /** The one line worth showing: a route error's status text, else its message. */
 function errorLine(error: unknown): string {
@@ -40,6 +42,7 @@ const ErrorPage: React.FC = () => {
   console.error(error);
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const ideMessenger = useContext(IdeMessengerContext);
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
 
   return (
@@ -62,7 +65,10 @@ const ErrorPage: React.FC = () => {
       <Button
         className="mb-3 flex flex-row items-center gap-2"
         data-testid="error-page-reload"
-        onClick={() => window.location.reload()}
+        onClick={() => {
+          postAbortAll(ideMessenger);
+          window.location.reload();
+        }}
       >
         <ArrowPathIcon className="h-5 w-5" aria-hidden="true" />
         Reload this panel

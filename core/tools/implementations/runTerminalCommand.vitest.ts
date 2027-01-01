@@ -14,6 +14,8 @@ import {
   onTestFinished,
 } from "vitest";
 import { IDE, ToolExtras } from "../..";
+import { fullText } from "../../util/commandOutputBuffer";
+import { findCommand } from "../../util/commandOutputStore";
 import * as processTerminalStates from "../../util/processTerminalStates";
 import { setTerminalEnvironmentSettings } from "../../util/terminalEnvironment";
 import { runTerminalCommandTool } from "../definitions/runTerminalCommand";
@@ -143,6 +145,18 @@ describe("runTerminalCommandImpl", () => {
     expect(result[0].content).toContain("real test output");
     // Verify status field indicates successful completion
     expect(result[0].status).toBe("Command completed");
+  });
+
+  it("says so when a successful command printed nothing", async () => {
+    const command = `node -e "process.exit(0)"`;
+    const result = await runTerminalCommandImpl(
+      { command, waitForCompletion: true },
+      createMockExtras(),
+    );
+    expect(result[0].status).toBe("Command completed");
+    expect(result[0].content).toContain(
+      "The command completed and printed nothing.",
+    );
   });
 
   it("does not pass the host's secrets to a command, unless passEnv names them", async () => {
@@ -487,6 +501,19 @@ describe("runTerminalCommandImpl", () => {
     // Verify both content and status fields for background commands
     expect(result[0].content).toBe("Command is running in the background...");
     expect(result[0].status).toBe("Command is running in the background...");
+    // Stop and process/isBackgrounded look at this map
+    expect(processTerminalStates.isProcessBackgrounded("test-tool-call")).toBe(
+      true,
+    );
+    await vi.waitFor(
+      () => {
+        const record = findCommand("test-tool-call");
+        expect(record).toBeDefined();
+        expect(fullText(record!.capture)).toContain("done");
+      },
+      { timeout: 5_000 },
+    );
+    await processTerminalStates.killTerminalProcess("test-tool-call");
   });
 
   it("should handle missing workspace directory gracefully", async () => {

@@ -8,6 +8,7 @@ import { getToolDisplayName } from "src/tools/index.js";
 
 import { ColoredDiff } from "./ColoredDiff.js";
 import { ChecklistDisplay } from "./components/ChecklistDisplay.js";
+import { commandIdFromResult } from "./toolCallDisplay.js";
 
 const MAX_BASH_OUTPUT_LINES = 4;
 
@@ -86,6 +87,7 @@ const ToolResultBody: React.FC<ToolResultSummaryProps> = ({
     const isStderr = content.startsWith("Stderr:");
     const actualOutput = isStderr ? content.slice(7).trim() : content;
     const outputLines = actualOutput.split("\n");
+    const commandId = commandIdFromResult(content);
 
     if (outputLines.length <= MAX_BASH_OUTPUT_LINES) {
       // Show actual output for MAX_BASH_OUTPUT_LINES lines or fewer
@@ -93,10 +95,14 @@ const ToolResultBody: React.FC<ToolResultSummaryProps> = ({
         <Box flexDirection="column">
           <Box>
             <Text color="dim">⎿ </Text>
-            <Text color="dim"> Terminal output:</Text>
+            <Text color="dim" wrap="wrap">
+              {" "}
+              Terminal output:
+              {commandId ? ` id ${commandId}` : ""}
+            </Text>
           </Box>
           <Box paddingLeft={2}>
-            <Text color={isStderr ? "red" : "white"}>
+            <Text color={isStderr ? "red" : "white"} wrap="wrap">
               {actualOutput.trimEnd()}
             </Text>
           </Box>
@@ -109,15 +115,19 @@ const ToolResultBody: React.FC<ToolResultSummaryProps> = ({
         <Box flexDirection="column">
           <Box>
             <Text color="dim">⎿ </Text>
-            <Text color="dim"> Terminal output:</Text>
+            <Text color="dim" wrap="wrap">
+              {" "}
+              Terminal output:
+              {commandId ? ` id ${commandId}` : ""}
+            </Text>
           </Box>
           <Box paddingLeft={2}>
-            <Text color={isStderr ? "red" : "white"}>
+            <Text color={isStderr ? "red" : "white"} wrap="wrap">
               {firstLines.trimEnd()}
             </Text>
           </Box>
           <Box paddingLeft={2}>
-            <Text color="dim">
+            <Text color="dim" wrap="wrap">
               ... +{outputLines.length - MAX_BASH_OUTPUT_LINES} lines
             </Text>
           </Box>
@@ -246,7 +256,10 @@ const ToolResultBody: React.FC<ToolResultSummaryProps> = ({
   return (
     <Box>
       <Text color="dim">⎿ </Text>
-      <Text color="dim"> {getSummary()}</Text>
+      <Text color="dim" wrap="wrap">
+        {" "}
+        {getSummary()}
+      </Text>
     </Box>
   );
 };
@@ -276,7 +289,9 @@ const ToolResultSummary: React.FC<ToolResultSummaryProps> = (props) => {
       <ToolResultBody {...props} />
       {flags.map((flag, i) => (
         <Box key={i} paddingLeft={2}>
-          <Text color="yellow">{flag}</Text>
+          <Text color="yellow" wrap="wrap">
+            {flag}
+          </Text>
         </Box>
       ))}
     </Box>

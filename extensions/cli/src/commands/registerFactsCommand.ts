@@ -20,6 +20,10 @@ export function registerFactsCommand(program: Command): void {
       "Ask each local server's status endpoints again first (GET /v1/models, /props, /v1/status; nothing is generated)",
     )
     .option(
+      "--accept-capacity",
+      "Plan for the size the model's server ran out of room at (needs --model)",
+    )
+    .option(
       "--clear-capacity",
       "Forget the size the model's server ran out of room at (needs --model), so compaction plans for the configured window again",
     )

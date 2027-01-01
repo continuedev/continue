@@ -120,10 +120,10 @@ describe("search over the session's own history", () => {
     expect(answer).not.toMatch(/try again|retry/i);
   });
 
-  it("a query with no words asks for words, with an example of what works", () => {
+  it("a query with no words says so and does not ask for a rewrite", () => {
     const answer = searchHistoryAnswer(history, { query: "?? !" }, names);
     expect(answer).toContain("no words to search for");
-    expect(answer).toContain("function name");
+    expect(answer).not.toMatch(/try |refine|Give two to five/i);
   });
 
   it("marks a stale result and leaves out removed ones and the search's own answers", () => {

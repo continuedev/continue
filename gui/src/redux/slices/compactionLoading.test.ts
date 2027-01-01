@@ -33,6 +33,22 @@ describe("compactionLoading", () => {
     expect("spanTokens" in s.compactionLoading[3]).toBe(false);
   });
 
+  it("stores the request Stop aborts", () => {
+    const s = reducer(
+      empty,
+      setCompactionLoading({
+        index: 3,
+        loading: true,
+        startedAt: 5,
+        requestId: "req-1",
+      }),
+    );
+    expect(s.compactionLoading[3]).toEqual({
+      startedAt: 5,
+      requestId: "req-1",
+    });
+  });
+
   it("removes the entry when it ends", () => {
     const started = reducer(
       empty,

@@ -22,17 +22,26 @@ export function ToolCallStreamProgress({
   const p = toolCallProgress(toolCallState);
   const size = formatToolCallSize(p);
   const what = p.target ? `${p.target}, ${size}` : size;
+  const terminal =
+    toolCallState.toolCall.function?.name === "run_terminal_command";
+  const line = terminal
+    ? p.complete
+      ? `Command complete: ${what}`
+      : p.chars === 0 && !p.target
+        ? "Waiting for the command"
+        : `Command so far: ${what}`
+    : p.complete
+      ? `Arguments complete: ${what}`
+      : p.chars === 0 && !p.target
+        ? "Waiting for the arguments"
+        : `Arguments so far: ${what}`;
   return (
     <div
-      className="truncate px-4 text-xs text-description-muted"
+      className={`${terminal ? "break-words whitespace-pre-wrap" : "truncate"} px-4 text-xs text-description-muted`}
       data-testid="tool-call-progress"
       title={p.target}
     >
-      {p.complete
-        ? `Arguments complete: ${what}`
-        : p.chars === 0 && !p.target
-          ? "Waiting for the arguments"
-          : `Arguments so far: ${what}`}
+      {line}
     </div>
   );
 }

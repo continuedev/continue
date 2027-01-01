@@ -1,5 +1,8 @@
 import { act, fireEvent, waitFor } from "@testing-library/react";
-import { newSession } from "../../../redux/slices/sessionSlice";
+import {
+  newSession,
+  requestQueuedMessagesSend,
+} from "../../../redux/slices/sessionSlice";
 import { cancelStream } from "../../../redux/thunks/cancelStream";
 import { addAndSelectMockLlm } from "../../../util/test/config";
 import { renderWithProviders } from "../../../util/test/render";
@@ -354,5 +357,53 @@ describe("Queued messages", () => {
         .querySelector("[data-testid=queued-message]")!
         .getAttribute("draggable"),
     ).toBe("false");
+  });
+
+  test("A paused queue is not auto-sent even if a send was requested", async () => {
+    const { ideMessenger, store, release } = await setup();
+
+    await sendInputWithMockedResponse(ideMessenger, "first", SLOW_REPLY);
+    await waitFor(() =>
+      expect(store.getState().session.isStreaming).toBe(true),
+    );
+    await typeAndPressEnter("stay queued");
+
+    await act(async () => {
+      await store.dispatch(cancelStream());
+    });
+    expect(store.getState().session.isQueuePaused).toBe(true);
+
+    release();
+    await act(async () => {
+      store.dispatch(requestQueuedMessagesSend());
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(store.getState().session.isQueueSendRequested).toBe(false);
+    expect(store.getState().session.queuedMessages).toHaveLength(1);
+    expect(userMessages(store)).toEqual(["first"]);
+  });
+
+  test("A refused send keeps the queued chips", async () => {
+    const { ideMessenger, store, release } = await setup();
+
+    await sendInputWithMockedResponse(ideMessenger, "first", SLOW_REPLY);
+    await waitFor(() =>
+      expect(store.getState().session.isStreaming).toBe(true),
+    );
+    await typeAndPressEnter("do not lose me");
+
+    ideMessenger.responses["llm/sessionBusy"] = true;
+    release();
+    await waitFor(() =>
+      expect(store.getState().session.isStreaming).toBe(false),
+    );
+    await waitFor(() =>
+      expect(store.getState().session.isQueuePaused).toBe(true),
+    );
+    expect(store.getState().session.queuedMessages).toHaveLength(1);
+    expect(userMessages(store)).toEqual(["first"]);
+    const bar = await getElementByTestId("queued-messages");
+    expect(bar.textContent).toContain("do not lose me");
+    expect(bar.textContent).toContain("paused");
   });
 });

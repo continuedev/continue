@@ -231,6 +231,18 @@ describe("saveSessionToCore", () => {
       expect(posted).toHaveLength(1);
     });
 
+    it("throws when core refuses the save", async () => {
+      const messenger = {
+        request: async () => ({
+          status: "success",
+          content: { rev: null, refused: true },
+        }),
+      } as unknown as IIdeMessenger;
+      await expect(
+        saveSessionToCore(messenger, session([item("user", "q")])),
+      ).rejects.toThrow("could not be saved");
+    });
+
     it("run one at a time, in order", async () => {
       const { messenger, posted } = fakeCore();
       const q = item("user", "q");

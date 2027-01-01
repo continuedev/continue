@@ -1,0 +1,9 @@
+---
+title: "Side question"
+---
+
+`/btw` asks one question about the conversation so far. The answer appears above the chat input. Dismiss it when you are done. It is not added to the history, and the next turn does not see it.
+
+Type `/btw` and the question, then Enter. The command works while the chat is idle and while the agent is working. A message typed while the agent works is queued; `/btw` is not. The running turn is left alone.
+
+The side request uses the current conversation as context and does not offer tools. On a local server that already has a request in flight, the side question waits for that request to finish, the same as any other chat-sized request.

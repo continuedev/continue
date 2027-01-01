@@ -103,14 +103,15 @@ describe("an edit identical to the one that just failed", () => {
     expect(outputs[0]).not.toContain("identical");
   });
 
-  it("the 2nd says it already failed, quotes how, and gives a different step", async () => {
+  it("the 2nd says it already failed, quotes how, and does not coach a rewrite", async () => {
     const history = [assistant(failed("t1", `${FIRST}\nmore`))];
     const { outputs } = await preprocess(history, notFound);
     expect(outputs[0]).toContain(
       `this call is identical to the one just before it, which failed: "${FIRST}".`,
     );
     expect(outputs[0]).toContain("so this call fails the same way");
-    expect(outputs[0]).toContain("Read the part of src/a.ts you mean");
+    expect(outputs[0]).toContain("Do not send this call again");
+    expect(outputs[0]).not.toContain("Read the part of src/a.ts you mean");
   });
 
   it("the 3rd says to stop and tell the person", async () => {
@@ -127,7 +128,8 @@ describe("an edit identical to the one that just failed", () => {
     expect(outputs[0]).toContain(
       "this is the 3rd identical single_find_and_replace call in a row",
     );
-    expect(outputs[0]).toContain("Stop sending this edit. Tell the person");
+    expect(outputs[0]).toContain("Stop sending this edit.");
+    expect(outputs[0]).toContain("Do not send this call again");
   });
 
   it("a read in between does not reset it; a command or the person does", async () => {
@@ -193,7 +195,8 @@ describe("an edit identical to the one that just failed", () => {
     });
     expect(same.ran).toBe(false);
     expect(same.outputs[0]).toContain("this call is identical");
-    expect(same.outputs[0]).toContain(
+    expect(same.outputs[0]).toContain("Do not send this call again");
+    expect(same.outputs[0]).not.toContain(
       "create_new_file and overwrite set to true",
     );
     // The file changed since: the call meets other text, and runs

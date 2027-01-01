@@ -89,7 +89,7 @@ export async function retrieveContextItemsFromEmbeddings(
       return [
         {
           ...INSTRUCTIONS_BASE_ITEM,
-          content: "No results were found. Try using other tools.",
+          content: `Codebase search finished. Query: ${JSON.stringify(extras.fullInput)}\nNo results.\nThis is not an error: the search ran.`,
         },
       ];
     }

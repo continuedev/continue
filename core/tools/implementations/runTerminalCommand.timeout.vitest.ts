@@ -1,8 +1,14 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDE, ToolExtras } from "../..";
-import { findCommand } from "../../util/commandOutputStore";
-import { markProcessAsBackgrounded } from "../../util/processTerminalStates";
+import {
+  clearCommandsForTests,
+  findCommand,
+} from "../../util/commandOutputStore";
+import {
+  clearAllBackgroundProcesses,
+  markProcessAsBackgrounded,
+} from "../../util/processTerminalStates";
 import { runTerminalCommandImpl } from "./runTerminalCommand";
 
 // Hoist mock function so it can be referenced in vi.mock factory
@@ -27,11 +33,15 @@ describe("runTerminalCommand timeout functionality", () => {
   let setTimeoutSpy: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let clearTimeoutSpy: any;
+  let toolCallSeq = 0;
 
   beforeEach(() => {
     vi.resetAllMocks();
     vi.clearAllTimers();
     vi.useFakeTimers();
+    toolCallSeq += 1;
+    clearAllBackgroundProcesses();
+    clearCommandsForTests();
 
     // Spy on setTimeout and clearTimeout
     setTimeoutSpy = vi.spyOn(global, "setTimeout");
@@ -69,6 +79,19 @@ describe("runTerminalCommand timeout functionality", () => {
   });
 
   afterEach(() => {
+    // Background starts and "move to background" leave the mock child running.
+    // Finish it so its close handler drops the tracking maps, then clear
+    // anything still keyed by this test's toolCallId.
+    if (
+      mockChildProc &&
+      mockChildProc.exitCode === null &&
+      mockChildProc.signalCode === null
+    ) {
+      mockChildProc.exitCode = 0;
+      mockChildProc.emit("close", 0);
+    }
+    clearAllBackgroundProcesses();
+    clearCommandsForTests();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -113,7 +136,7 @@ describe("runTerminalCommand timeout functionality", () => {
       tool: {} as any,
       config: {} as any,
       onPartialOutput: mockOnPartialOutput as any,
-      toolCallId: "test-tool-call-id",
+      toolCallId: `test-tool-call-id-${toolCallSeq}`,
       ...overrides,
     };
   };
@@ -157,13 +180,15 @@ describe("runTerminalCommand timeout functionality", () => {
   });
 
   it("does not kill a command the person moved to the background", async () => {
-    const extras = createMockExtras({ toolCallId: "moved-call" });
+    const extras = createMockExtras({
+      toolCallId: `moved-call-${toolCallSeq}`,
+    });
     const args = { command: "npm run dev", waitForCompletion: true };
     void runTerminalCommandImpl(args, extras);
     await vi.advanceTimersByTimeAsync(0);
     // What the editor's "move to background" does (core.ts process/markAsBackgrounded)
-    markProcessAsBackgrounded("moved-call");
-    const record = findCommand("moved-call");
+    markProcessAsBackgrounded(`moved-call-${toolCallSeq}`);
+    const record = findCommand(`moved-call-${toolCallSeq}`);
     expect(record).toBeDefined();
     await vi.advanceTimersByTimeAsync(130_000);
     expect(mockChildProc.kill).not.toHaveBeenCalled();

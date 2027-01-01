@@ -25,7 +25,7 @@ import { CreateFileButton } from "./CreateFileButton";
 import { FileInfo } from "./FileInfo";
 import { InsertButton } from "./InsertButton";
 import { OpenInEditorButton } from "./OpenInEditorButton";
-import { RunInTerminalButton } from "./RunInTerminalButton";
+import { postRunCommand, RunInTerminalButton } from "./RunInTerminalButton";
 
 export interface StepContainerPreToolbarProps {
   showToolCallStatusIcon?: boolean;
@@ -143,12 +143,28 @@ export function StepContainerPreToolbar({
   // so we don't want to dispaly it twice here
   const displayFilepath = relativeFilepath ?? appliedFileUri;
 
+  function runInTerminal() {
+    postRunCommand(ideMessenger, codeBlockContent);
+  }
+
+  // A named file is a file, even when its fence is a shell language (.sh,
+  // .ps1). Only an unnamed shell block is a command to run.
+  const isCommandBlock =
+    !relativeFilepath && isTerminalCodeBlock(language, codeBlockContent);
+
   // TODO: This logic should be moved to a thunk
-  // Handle apply keyboard shortcut
+  // Handle apply keyboard shortcut. A shell block is a command to run, not
+  // a file to apply.
   useWebviewListener(
     "applyCodeFromChat",
-    async () => onClickApply(),
-    [isNextCodeBlock, codeBlockContent],
+    async () => {
+      if (isCommandBlock) {
+        runInTerminal();
+        return;
+      }
+      await onClickApply();
+    },
+    [isNextCodeBlock, codeBlockContent, language, relativeFilepath],
     !isNextCodeBlock,
   );
 
@@ -270,7 +286,7 @@ export function StepContainerPreToolbar({
       }
     }
 
-    if (isTerminalCodeBlock(language, codeBlockContent)) {
+    if (isCommandBlock) {
       return <RunInTerminalButton command={codeBlockContent} />;
     }
 

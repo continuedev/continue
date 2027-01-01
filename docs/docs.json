@@ -57,7 +57,8 @@
                   "ide-extensions/agent/waiting-notifications",
                   "ide-extensions/agent/accessibility",
                   "ide-extensions/agent/how-to-customize",
-                  "ide-extensions/agent/context-selection"
+                  "ide-extensions/agent/context-selection",
+                  "ide-extensions/agent/side-question"
                 ]
               },
               {

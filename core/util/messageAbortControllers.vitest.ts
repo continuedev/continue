@@ -65,6 +65,16 @@ describe("MessageAbortControllers", () => {
     expect(registry.size).toBe(0);
   });
 
+  it("aborts every in-flight request", () => {
+    const registry = new MessageAbortControllers();
+    const first = registry.add("m1");
+    const second = registry.add("m2");
+    registry.abortAll();
+    expect(first.signal.aborted).toBe(true);
+    expect(second.signal.aborted).toBe(true);
+    expect(registry.size).toBe(0);
+  });
+
   it("still aborts by id, and forgets the aborted request", () => {
     const registry = new MessageAbortControllers();
     const controller = registry.add("m1");
@@ -85,6 +95,23 @@ describe("MessageAbortControllers", () => {
     registry.abort("m1");
     expect(newer.signal.aborted).toBe(true);
     expect(old.signal.aborted).toBe(false);
+  });
+
+  it("reports busy only for the named session, unless a request has no session", () => {
+    const registry = new MessageAbortControllers();
+    registry.add("a", "s1");
+    expect(registry.busyFor("s1")).toBe(true);
+    expect(registry.busyFor("s2")).toBe(false);
+    registry.add("b");
+    expect(registry.busyFor("s2")).toBe(true);
+  });
+
+  it("does not treat a background request as busy", () => {
+    const registry = new MessageAbortControllers();
+    registry.add("bg", "s1", false);
+    expect(registry.busyFor("s1")).toBe(false);
+    registry.add("chat", "s1");
+    expect(registry.busyFor("s1")).toBe(true);
   });
 
   it("stays empty over many finished requests", async () => {

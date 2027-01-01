@@ -123,7 +123,7 @@ export const fetchUrlContentImpl = async (
         description: "",
         // The warning is outside the markers, so it names the address asked
         // for, not the one a redirect chose
-        content: `The content from ${mark ? url : truncatedUrls.join(", ")} was truncated because it exceeded the ${DEFAULT_FETCH_URL_CHAR_LIMIT} character limit. If you need more content, consider fetching specific sections or using a more targeted approach.`,
+        content: `The content from ${mark ? url : truncatedUrls.join(", ")} was truncated because it exceeded the ${DEFAULT_FETCH_URL_CHAR_LIMIT} character limit. The rest of the page was left out.`,
       }),
     );
   }

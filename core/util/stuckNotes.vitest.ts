@@ -41,6 +41,8 @@ describe("stuckNote (L1)", () => {
     expect(note).toBeDefined();
     expect(note!.startsWith(STUCK_NOTE_MARK)).toBe(true);
     expect(note).toContain("same error");
+    expect(note).toContain("Do not send that call or a small rewrite");
+    expect(note).not.toContain("smallest experiment");
   });
 
   it("notes an edit that is reverted", () => {
@@ -62,7 +64,8 @@ describe("stuckNote (L1)", () => {
       ["ls /a", "ls /b", "cat /c"].map((c) => step(bash(c, held))),
     );
     expect(note).toContain("refused or held");
-    expect(note).toContain("Do not retry");
+    expect(note).toContain("Do not send those calls or a small rewrite");
+    expect(note).toContain("Tell the person if the work cannot continue");
   });
 
   it("notes the same failure surviving edits", () => {
@@ -81,7 +84,8 @@ describe("stuckNote (L1)", () => {
     }
     const note = noteOf(steps);
     expect(note).toContain("across your edits");
-    expect(note).toContain("change your approach");
+    expect(note).toContain("Do not send that command or a small rewrite");
+    expect(note).not.toContain("change your approach");
   });
 
   it("leaves repeat-call to the repeat guard", () => {

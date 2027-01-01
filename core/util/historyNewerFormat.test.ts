@@ -24,13 +24,15 @@ describe("a session file from a newer build is left alone (UJ32)", () => {
     expect(notice).toContain(file);
 
     // A save from this chat changes nothing on disk
-    historyManager.save({
-      ...result.session,
-      title: "typed here",
-      history: [
-        { message: { role: "user", content: "hello" }, contextItems: [] },
-      ],
-    });
+    expect(
+      historyManager.save({
+        ...result.session,
+        title: "typed here",
+        history: [
+          { message: { role: "user", content: "hello" }, contextItems: [] },
+        ],
+      }),
+    ).toEqual({ rev: null, refused: true });
     expect(
       historyManager.saveDelta({
         sessionId: id,
@@ -38,7 +40,7 @@ describe("a session file from a newer build is left alone (UJ32)", () => {
         meta: { title: "typed here" },
         items: [],
       } as never),
-    ).toEqual({ rev: null });
+    ).toEqual({ rev: null, refused: true });
     expect(fs.readFileSync(file, "utf8")).toBe(bytes);
     // and nothing was moved aside
     expect(

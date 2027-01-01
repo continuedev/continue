@@ -143,7 +143,7 @@ export function formatSymbols(
   dirs: string[],
 ): string {
   if (symbols.length === 0) {
-    return `No symbols match "${query}". Try a shorter or differently cased name, or grep_search.`;
+    return `code_navigation finished. Query: ${JSON.stringify(query)}\nNo symbols match.\nThis is not an error: the search ran.`;
   }
   // Exact name matches first, then the rest in the language server's order
   const exact = symbols.filter((s) => s.name === query);
@@ -156,7 +156,7 @@ export function formatSymbols(
   });
   const more =
     symbols.length > shown.length
-      ? `\n(${symbols.length - shown.length} more; narrow the query)`
+      ? `\n(${symbols.length - shown.length} more symbols were left out)`
       : "";
   return `Symbols matching "${query}":\n${lines.join("\n")}${more}`;
 }
@@ -281,7 +281,7 @@ async function resolveFile(ide: IDE, filepath: string) {
   if (!resolved || !(await ide.fileExists(resolved.uri))) {
     throw new ContinueError(
       ContinueErrorReason.FileNotFound,
-      `File "${filepath}" does not exist. Check the path, relative to the workspace root.`,
+      `File "${filepath}" does not exist.`,
     );
   }
   return resolved;
@@ -339,7 +339,7 @@ export const codeNavigationImpl: ToolImpl = async (args, extras) => {
   if (!position) {
     throw new ContinueError(
       ContinueErrorReason.Unspecified,
-      `"${symbol}" does not appear in ${file.displayPath}${line ? ` near line ${line}` : ""}. Give a name that is written in that file.`,
+      `"${symbol}" does not appear in ${file.displayPath}${line ? ` near line ${line}` : ""}.`,
     );
   }
   const location = { filepath: file.uri, position };
@@ -360,7 +360,7 @@ export const codeNavigationImpl: ToolImpl = async (args, extras) => {
   if (found.length === 0) {
     return item(
       `${label}: ${symbol}`,
-      `No ${label.toLowerCase()} found for ${symbol} at ${file.displayPath}:${position.line + 1}. The language server may not know this symbol (a built-in, or a dynamic name); try grep_search.`,
+      `code_navigation finished. No ${label.toLowerCase()} found for ${symbol} at ${file.displayPath}:${position.line + 1}. This is not an error: the search ran. The language server may not know this symbol (a built-in, or a dynamic name).`,
     );
   }
   return item(

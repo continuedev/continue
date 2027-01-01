@@ -12,12 +12,25 @@ vi.mock("../../../components/UnifiedTerminal/UnifiedTerminal", () => ({
     statusMessage,
     toolCallState,
     toolCallId,
+    cwd,
+    background,
+    extraArgs,
   }: any) => (
     <div data-testid="unified-terminal">
       <div data-testid="command">{command}</div>
       <div data-testid="output">{output}</div>
       <div data-testid="status">{status}</div>
       <div data-testid="status-message">{statusMessage}</div>
+      <div data-testid="cwd">{cwd ?? ""}</div>
+      <div data-testid="background">{background ? "yes" : "no"}</div>
+      <div data-testid="extra-args">
+        {(extraArgs ?? [])
+          .map(
+            (row: { label: string; value: string }) =>
+              `${row.label}=${row.value}`,
+          )
+          .join(",")}
+      </div>
     </div>
   ),
 }));
@@ -272,5 +285,66 @@ describe("RunTerminalCommand", () => {
     // Status should be failed for errored state
     const statusElement = screen.getByTestId("status");
     expect(statusElement.textContent).toBe("failed");
+  });
+
+  it("forwards the folder, background flag, and leftover arguments", () => {
+    const state: ToolCallState = {
+      toolCallId: "test-id",
+      toolCall: {
+        id: "test-id",
+        type: "function",
+        function: {
+          name: "runTerminalCommand",
+          arguments: "{}",
+        },
+      },
+      status: "done",
+      parsedArgs: {
+        command: "npm test",
+        cwd: "packages/gui",
+        waitForCompletion: false,
+        timeout: 30,
+      },
+      output: [],
+    };
+
+    render(
+      <RunTerminalCommand
+        command="npm test"
+        toolCallState={state}
+        toolCallId="test-id"
+      />,
+    );
+
+    expect(screen.getByTestId("cwd").textContent).toBe("packages/gui");
+    expect(screen.getByTestId("background").textContent).toBe("yes");
+    expect(screen.getByTestId("extra-args").textContent).toBe("timeout=30");
+  });
+
+  it("treats waitForCompletion sent as the string false as background", () => {
+    const state: ToolCallState = {
+      toolCallId: "test-id",
+      toolCall: {
+        id: "test-id",
+        type: "function",
+        function: {
+          name: "runTerminalCommand",
+          arguments: "{}",
+        },
+      },
+      status: "calling",
+      parsedArgs: { command: "npm run dev", waitForCompletion: "false" },
+      output: [],
+    };
+
+    render(
+      <RunTerminalCommand
+        command="npm run dev"
+        toolCallState={state}
+        toolCallId="test-id"
+      />,
+    );
+
+    expect(screen.getByTestId("background").textContent).toBe("yes");
   });
 });

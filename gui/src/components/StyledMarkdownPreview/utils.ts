@@ -1,6 +1,55 @@
 import { RangeInFileWithContents, SymbolWithRange } from "core";
 
-const terminalLanguages = ["bash", "sh"];
+const terminalLanguages = [
+  "bash",
+  "sh",
+  "shell",
+  "shell-session",
+  "shellsession",
+  "zsh",
+  "fish",
+  "console",
+  "terminal",
+  "powershell",
+  "pwsh",
+  "ps1",
+  "ps",
+  "cmd",
+  "bat",
+  "batch",
+];
+
+const HLJS_LANGUAGE_CLASSNAME_PREFIX = "language-";
+
+function classNameTokens(className: unknown): string[] {
+  if (!className) {
+    return [];
+  }
+  if (Array.isArray(className)) {
+    return className.flatMap((part) => classNameTokens(part));
+  }
+  if (typeof className !== "string") {
+    return [];
+  }
+  return className.split(/\s+/).filter(Boolean);
+}
+
+/**
+ * The fence language from a highlight.js class list. The token after
+ * `language-` is kept whole, so `language-shell-session` stays
+ * `shell-session` rather than being cut at the first hyphen.
+ */
+export function getLanguageFromClassName(className: unknown): string | null {
+  const token = classNameTokens(className).find((word) =>
+    word.startsWith(HLJS_LANGUAGE_CLASSNAME_PREFIX),
+  );
+  if (!token) {
+    return null;
+  }
+  const language = token.slice(HLJS_LANGUAGE_CLASSNAME_PREFIX.length);
+  return language || null;
+}
+
 const commonTerminalCommands = [
   "npm",
   "pnpm",
@@ -21,17 +70,24 @@ const commonTerminalCommands = [
   "gem",
   "ruby",
   "bundle",
+  "Get-",
+  "Set-",
+  "Write-",
+  "Start-",
+  "Stop-",
 ];
 
 export function isTerminalCodeBlock(
   language: string | undefined | null,
   text: string,
 ) {
+  const lang = language?.trim().toLowerCase() ?? "";
+  if (lang && terminalLanguages.includes(lang)) return true;
+  if (lang) return false;
+  const trimmed = text.trim();
   return (
-    (language && terminalLanguages.includes(language)) ||
-    ((!language || language?.length === 0) &&
-      (text.trim().split("\n").length === 1 ||
-        commonTerminalCommands.some((c) => text.trim().startsWith(c))))
+    trimmed.split("\n").length === 1 ||
+    commonTerminalCommands.some((c) => trimmed.startsWith(c))
   );
 }
 

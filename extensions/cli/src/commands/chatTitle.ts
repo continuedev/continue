@@ -1,5 +1,6 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
+import { withLocalRequestGate } from "core/llm/localRequestGate.js";
 import { ChatDescriber } from "core/util/chatDescriber.js";
 
 import { updateSessionTitle } from "../session.js";
@@ -14,10 +15,11 @@ export async function handleTitleGeneration(
   try {
     if (!assistantResponse) return;
 
-    const generatedTitle = await ChatDescriber.describeWithBaseLlmApi(
-      llmApi,
-      model,
-      assistantResponse,
+    const generatedTitle = await withLocalRequestGate(
+      model.apiBase,
+      undefined,
+      () =>
+        ChatDescriber.describeWithBaseLlmApi(llmApi, model, assistantResponse),
     );
 
     if (generatedTitle) {

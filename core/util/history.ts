@@ -568,6 +568,8 @@ export class HistoryManager {
    * are put back from here, so a `.json` save does not drop them.
    */
   private readonly runFields = new Map<string, SessionRunFields>();
+  /** Set while a deliberate summary delete is written. */
+  private skipKeepSummaries = false;
   /**
    * What a window said of a session that is not listed yet, for its first save
    * to write: a chat can work, and go off screen, before it is saved.
@@ -1350,6 +1352,118 @@ export class HistoryManager {
   }
 
   /**
+   * The session as the file holds it, without adopting the log or marking
+   * it open. `load` would take over a write another window just appended,
+   * and the next delta would then ask for the whole session instead of
+   * saving this window's turns as a copy.
+   */
+  private readSavedSession(sessionId: string): Session | undefined {
+    const logFile = getSessionLogFilePath(sessionId);
+    const overlay = this.log.overlay(this.log.resolve(sessionId));
+    const useLogFile = !!overlay || fs.existsSync(logFile);
+    const sessionFile = useLogFile ? logFile : getSessionFilePath(sessionId);
+    let read: ReturnType<typeof readSessionFile>;
+    try {
+      if (overlay && !fs.existsSync(logFile)) {
+        const parsed = parseSessionLog("", logFile, overlay);
+        read = "session" in parsed ? parsed : undefined;
+      } else {
+        read = readSessionFile(sessionFile, overlay);
+      }
+    } catch {
+      return undefined;
+    }
+    if (!read || !("session" in read)) return undefined;
+    read.session.sessionId = sessionId;
+    read.session.history = slimHistory(read.session.history);
+    return read.session;
+  }
+
+  /**
+   * A stale client save must not strip a summary the file already holds for
+   * the same item, when the client history is at least as long.
+   */
+  private keepDiskSummaries(session: Session): Session {
+    const disk = this.readSavedSession(session.sessionId);
+    if (!disk) return session;
+    if (
+      !disk?.history?.length ||
+      session.history.length < disk.history.length
+    ) {
+      return session;
+    }
+    let changed = false;
+    const history = session.history.map((item, i) => {
+      const held = disk.history[i];
+      if (held?.conversationSummary && !item.conversationSummary) {
+        changed = true;
+        return {
+          ...item,
+          conversationSummary: held.conversationSummary,
+          ...(held.conversationSummaryHistoryLength !== undefined && {
+            conversationSummaryHistoryLength:
+              held.conversationSummaryHistoryLength,
+          }),
+        };
+      }
+      return item;
+    });
+    return changed ? { ...session, history } : session;
+  }
+
+  private keepDiskSummariesOnDelta(delta: SessionDelta): SessionDelta {
+    const disk = this.readSavedSession(delta.sessionId);
+    if (!disk) return delta;
+    if (!disk?.history?.length || delta.length < disk.history.length) {
+      return delta;
+    }
+    let changed = false;
+    const items = delta.items.map(({ index, item }) => {
+      const held = disk.history[index];
+      if (held?.conversationSummary && !item.conversationSummary) {
+        changed = true;
+        return {
+          index,
+          item: {
+            ...item,
+            conversationSummary: held.conversationSummary,
+            ...(held.conversationSummaryHistoryLength !== undefined && {
+              conversationSummaryHistoryLength:
+                held.conversationSummaryHistoryLength,
+            }),
+          },
+        };
+      }
+      return { index, item };
+    });
+    return changed ? { ...delta, items } : delta;
+  }
+
+  /**
+   * Removes a saved summary so the next client save is not given it back.
+   */
+  deleteConversationSummary(sessionId: string, index: number): void {
+    const session = this.load(sessionId);
+    const item = session.history[index];
+    if (!item?.conversationSummary) return;
+    const history = session.history.map((entry, i) => {
+      if (i !== index) return entry;
+      const {
+        conversationSummary: _summary,
+        conversationSummaryHistoryLength: _length,
+        ...rest
+      } = entry;
+      return rest;
+    });
+    this.skipKeepSummaries = true;
+    try {
+      this.save({ ...session, history });
+    } finally {
+      this.skipKeepSummaries = false;
+    }
+  }
+
+  /**
    * Saves the whole session. With the session log on, only what changed
    * since the last save in this process is appended (a `.json` is migrated
    * on its first save); with it off, the `.json` is rewritten (and a `.jsonl`
@@ -1357,7 +1471,10 @@ export class HistoryManager {
    * `saveDelta` can continue from, or null when deltas cannot be used.
    */
   save(full: Session): SessionSaveResult & { fileBytes?: number } {
-    if (this.readOnlySessions.has(full.sessionId)) return { rev: null };
+    if (this.readOnlySessions.has(full.sessionId)) {
+      return { rev: null, refused: true };
+    }
+    if (!this.skipKeepSummaries) full = this.keepDiskSummaries(full);
     // The run fields the client sent; those it left out are kept as they
     // were (SessionRunFields), not removed
     const sent = runFieldsOf(full);
@@ -1421,10 +1538,13 @@ export class HistoryManager {
    * the webview then sends the whole session with `save`.
    */
   saveDelta(delta: SessionDelta): SessionSaveResult & { fileBytes?: number } {
-    if (this.readOnlySessions.has(delta.sessionId)) return { rev: null };
+    if (this.readOnlySessions.has(delta.sessionId)) {
+      return { rev: null, refused: true };
+    }
     if (!this.useLog && !this.log.has(this.log.resolve(delta.sessionId))) {
       return { rev: null, needFull: true };
     }
+    if (!this.skipKeepSummaries) delta = this.keepDiskSummariesOnDelta(delta);
     const started = Date.now();
     const result = this.log.saveDelta({
       ...delta,
@@ -1433,7 +1553,7 @@ export class HistoryManager {
         item: slimItem(withoutPrompts([item])[0]),
       })),
     });
-    if (result.needFull) return result;
+    if ("needFull" in result && result.needFull) return result;
     const savedAs = this.log.resolve(delta.sessionId);
     const before = this.log.listEntry(savedAs);
     const fileBytes = this.afterLogSave(savedAs, started);

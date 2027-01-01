@@ -643,9 +643,10 @@ export function llmToSerializedModelDescription(llm: ILLM): ModelDescription {
     contextLength: llm.contextLength,
     contextLengthSource: llm.contextLengthSource,
     detectedContextLength: llm.detectedContextLength,
+    uncappedContextLength: llm.uncappedContextLength,
+    planningContextLength: llm.planningContextLength,
     ...(llm.capacityLimit && {
       capacityLimit: llm.capacityLimit,
-      uncappedContextLength: llm.uncappedContextLength,
     }),
     maxTokensSource: llm.maxTokensSource,
     ...(llm.serverFacts && { serverFacts: llm.serverFacts }),

@@ -3,7 +3,10 @@
  * message validity audit, and valid ones every provider accepts.
  */
 import type { ChatMessage } from "../index.js";
-import { CANCELLED_TOOL_CALL_MESSAGE } from "../tools/constants.js";
+import {
+  CANCELLED_TOOL_CALL_MESSAGE,
+  NO_TOOL_CALL_OUTPUT_MESSAGE,
+} from "../tools/constants.js";
 import type { TurnRepair } from "./normalizeTurns.js";
 
 export const call = (
@@ -209,7 +212,9 @@ export const turnCases: TurnCase[] = [
     input: [user("hi"), tool("x", "  ")],
     expected: [
       user("hi"),
-      user("Tool call output for Tool Call ID x:\n\nNo tool output"),
+      user(
+        `Tool call output for Tool Call ID x:\n\n${NO_TOOL_CALL_OUTPUT_MESSAGE}`,
+      ),
     ],
     repairs: ["orphan-tool-result-to-text"],
   },

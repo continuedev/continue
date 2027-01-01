@@ -35,6 +35,7 @@ import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.LightVirtualFile
 import kotlinx.coroutines.*
+import com.intellij.terminal.ui.TerminalWidget
 import org.jetbrains.plugins.terminal.ShellTerminalWidget
 import org.jetbrains.plugins.terminal.TerminalToolWindowManager
 import java.awt.Toolkit
@@ -103,7 +104,8 @@ class IntelliJIDE(
         "*.eot", "*.cur", "*.avi", "*.mpg", "*.mpeg", "*.mov", "*.mp3",
         "*.mkv", "*.webm", "*.jar", "*.onnx", "*.parquet", "*.pqt",
         "*.wav", "*.webp", "*.wasm", "*.plist", "*.profraw", "*.gcda",
-        "*.gcno", "go.sum", "*.gitignore", "*.gitkeep", "*.continueignore",
+        "*.gcno", "go.sum", "*.gitignore", "*.gitkeep", "*.continuousignore",
+        "*.continueignore",
         "*.csv", "*.uasset", "*.pdb", "*.bin", "*.pag", "*.swp", "*.jsonl"
     )
     
@@ -301,54 +303,60 @@ class IntelliJIDE(
 
         ApplicationManager.getApplication().invokeLater {
             try {
+                val terminalManager = TerminalToolWindowManager.getInstance(project)
                 val toolWindow = ToolWindowManager.getInstance(project).getToolWindow("Terminal")
-                toolWindow?.activate({
-                    try {
-                        val terminalManager = TerminalToolWindowManager.getInstance(project)
-                        var widget: ShellTerminalWidget? = null
 
-                        // 1. Handle reuseTerminal option
-                        if (terminalOptions.reuseTerminal == true && terminalManager.getWidgets().isNotEmpty()) {
-                            // 2. Find by terminalName if provided
-                            if (terminalOptions.terminalName != null) {
-                                widget = terminalManager.getWidgets().filterIsInstance<ShellTerminalWidget>()
-                                    .firstOrNull {
-                                        toolWindow.contentManager.getContent(it).tabName == terminalOptions.terminalName
-                                                && !it.hasRunningCommands()
-                                    }
-                            } else {
-                                // 3. Find active terminal, or fall back to the first one
-                                widget = terminalManager.getWidgets().filterIsInstance<ShellTerminalWidget>()
-                                    .firstOrNull { toolWindow.contentManager.getContent(it).isSelected }
-                                    ?: terminalManager.getWidgets().filterIsInstance<ShellTerminalWidget>().firstOrNull {
-                                        !it.hasRunningCommands()
-                                    }
-                            }
-                        }
+                fun widgetTitle(widget: TerminalWidget): String =
+                    widget.terminalTitle.buildTitle()
 
-                        // 4. Create a new terminal if needed
-                        if (widget == null) {
-                            widget = terminalManager.createLocalShellWidget(
-                                project.basePath,
-                                terminalOptions.terminalName,
-                                true
-                            )
+                fun pickOrCreate(): TerminalWidget {
+                    val widgets = terminalManager.terminalWidgets
+                    if (terminalOptions.reuseTerminal == true && widgets.isNotEmpty()) {
+                        if (terminalOptions.terminalName != null) {
+                            widgets.firstOrNull { widgetTitle(it) == terminalOptions.terminalName }?.let { return it }
                         } else {
-                            // Ensure the found widget is visible
-                            val content = toolWindow.contentManager.getContent(widget)
-                            if (content != null) {
-                                toolWindow.contentManager.setSelectedContent(content, true)
+                            val selected = toolWindow?.contentManager?.selectedContent?.let {
+                                TerminalToolWindowManager.findWidgetByContent(it)
                             }
+                            if (selected != null) return selected
+                            widgets.firstOrNull()?.let { return it }
                         }
+                    }
+                    // deferSessionStartUntilUiShown = false so the shell is starting
+                    // while we wait for the TTY; Enter is still left to the person
+                    return terminalManager.createShellWidget(
+                        project.basePath,
+                        terminalOptions.terminalName,
+                        true,
+                        false
+                    )
+                }
 
-                        // 5. Show and send text
-                        widget.ttyConnector?.write(command)
+                fun typeWhenReady(widget: TerminalWidget) {
+                    widget.ttyConnectorAccessor.executeWithTtyConnector { connector ->
+                        connector.write(command)
+                    }
+                }
 
+                val work = {
+                    try {
+                        val widget = pickOrCreate()
+                        val content = toolWindow?.contentManager?.getContent(widget.component)
+                        if (content != null) {
+                            toolWindow.contentManager.setSelectedContent(content, true)
+                        }
+                        typeWhenReady(widget)
                     } catch (e: Exception) {
                         println("Error during terminal widget handling: ${e.message}")
                         e.printStackTrace()
                     }
-                }, true)
+                }
+
+                if (toolWindow != null) {
+                    toolWindow.activate(work, true)
+                } else {
+                    work()
+                }
             } catch (e: Exception) {
                 println("Error activating terminal tool window: ${e.message}")
                 e.printStackTrace()
@@ -474,34 +482,57 @@ class IntelliJIDE(
         if (ideInfo.remoteName == "local") {
             try {
                 val defaultIgnorePattern = DEFAULT_IGNORES.joinToString(",") { it }
-                val args = FileSearch.fileArgs(ripgrep, pattern, defaultIgnorePattern)
-                val roots = FileSearch.directories(
-                    workspaceDirectories().toList(),
-                    project.basePath,
+                val roots = FileSearch.searchableDirs(
+                    FileSearch.directories(
+                        workspaceDirectories().toList(),
+                        project.basePath,
+                    ),
                 )
                 val collected = mutableListOf<String>()
-                var failed: Exception? = null
+                val failures = mutableListOf<String>()
+                var anyFolderSucceeded = false
                 for (root in roots) {
                     if (maxResults != null && collected.size >= maxResults) break
                     try {
+                        val args = FileSearch.fileArgs(
+                            ripgrep,
+                            pattern,
+                            defaultIgnorePattern,
+                            FileSearch.ignoreFileArgs(root),
+                        )
                         val command = GeneralCommandLine(args)
                         command.setWorkDirectory(root)
-                        val stdout = ExecUtil.execAndGetOutput(command).stdout
-                        for (line in FileSearch.lines(stdout)) {
+                        val output = ExecUtil.execAndGetOutput(command)
+                        if (FileSearch.ripgrepFailed(output.exitCode, output.stdout)) {
+                            throw Exception(
+                                FileSearch.ripgrepFailureMessage(output.exitCode, output.stderr),
+                            )
+                        }
+                        anyFolderSucceeded = true
+                        for (line in FileSearch.lines(output.stdout)) {
                             collected.add(FileSearch.displayPath(root, line))
                         }
                     } catch (exception: Exception) {
-                        failed = exception
+                        failures.add(
+                            FileSearch.folderSearchFailure(root, exception.message),
+                        )
                     }
                 }
-                if (collected.isEmpty() && failed != null) {
-                    throw failed
+                if (failures.isNotEmpty() && collected.isNotEmpty()) {
+                    showToast(
+                        ToastType.WARNING,
+                        failures.joinToString("\n"),
+                    )
                 }
-                return FileSearch.cap(collected, maxResults)
+                return FileSearch.finishMultiFolderGlob(
+                    FileSearch.cap(collected, maxResults),
+                    failures,
+                    anyFolderSucceeded,
+                )
             } catch (exception: Exception) {
                 val message = "Error executing ripgrep: ${exception.message}"
                 showToast(ToastType.ERROR, message)
-                return emptyList()
+                throw exception
             }
         } else {
             throw NotImplementedError("Ripgrep not supported, this workspace is remote")
@@ -514,40 +545,52 @@ class IntelliJIDE(
             try {
                 // Create a single combined ignore pattern for ripgrep
                 val defaultIgnorePattern = DEFAULT_IGNORES.joinToString(",") { it }
-                
-                val commandArgs = mutableListOf(
-                    ripgrep,
-                    "-i",
-                    "--ignore-file",
-                    ".continueignore",
-                    "--ignore-file",
-                    ".gitignore",
-                    "-C",
-                    "2",
-                    "--heading",
-                    "--glob",
-                    "!{${defaultIgnorePattern}}" // Exclude all default ignores using brace expansion
+
+                val roots = FileSearch.searchableDirs(
+                    FileSearch.directories(
+                        workspaceDirectories().toList(),
+                        project.basePath,
+                    ),
                 )
-
-                // Conditionally add maxResults flag
-                if (maxResults != null) {
-                    commandArgs.add("-m")
-                    commandArgs.add(maxResults.toString())
+                val collected = mutableListOf<String>()
+                val failures = mutableListOf<String>()
+                var anyFolderSucceeded = false
+                for (root in roots) {
+                    try {
+                        val commandArgs = FileSearch.searchArgs(
+                            ripgrep,
+                            query,
+                            defaultIgnorePattern,
+                            maxResults,
+                            FileSearch.ignoreFileArgs(root),
+                        )
+                        val command = GeneralCommandLine(commandArgs)
+                        command.setWorkDirectory(root)
+                        val output = ExecUtil.execAndGetOutput(command)
+                        if (FileSearch.ripgrepFailed(output.exitCode, output.stdout)) {
+                            throw Exception(
+                                FileSearch.ripgrepFailureMessage(output.exitCode, output.stderr),
+                            )
+                        }
+                        anyFolderSucceeded = true
+                        if (output.stdout.isNotBlank()) {
+                            collected.add(output.stdout)
+                        }
+                    } catch (exception: Exception) {
+                        failures.add(
+                            FileSearch.folderSearchFailure(root, exception.message),
+                        )
+                    }
                 }
-
-                // Add the search query and path
-                commandArgs.add("-e")
-                commandArgs.add(query)
-                commandArgs.add(".")
-
-                val command = GeneralCommandLine(commandArgs)
-
-                command.setWorkDirectory(project.basePath)
-                return ExecUtil.execAndGetOutput(command).stdout
+                return FileSearch.finishMultiFolderSearch(
+                    collected,
+                    failures,
+                    anyFolderSucceeded,
+                ).joinToString("\n")
             } catch (exception: Exception) {
                 val message = "Error executing ripgrep: ${exception.message}"
                 showToast(ToastType.ERROR, message)
-                return "Error: Unable to execute ripgrep command."
+                throw exception
             }
         } else {
             throw NotImplementedError("Ripgrep not supported, this workspace is remote")

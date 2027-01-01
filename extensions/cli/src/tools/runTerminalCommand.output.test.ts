@@ -28,6 +28,14 @@ describe("Bash output has no terminal escape sequences", () => {
     expect(out).not.toContain("[31m");
   });
 
+  it("says so when a successful command printed nothing", async () => {
+    const out = await runTerminalCommandTool.run(
+      { command: `node -e "process.exit(0)"` },
+      ctx("empty-1"),
+    );
+    expect(out).toBe("The command completed and printed nothing.");
+  });
+
   it("leaves plain output exactly as it was", async () => {
     const out = await runTerminalCommandTool.run(
       { command: `node -e "console.log('plain text')"` },

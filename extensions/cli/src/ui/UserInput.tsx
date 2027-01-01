@@ -11,6 +11,7 @@ import {
 import { useServices } from "../hooks/useService.js";
 import { cycleModeEntry } from "../loop/loopSession.js";
 import type { FileIndexServiceState } from "../services/FileIndexService.js";
+import { isSideQuestion } from "../sideQuestion.js";
 import { messageQueue, renamePlaceholders } from "../stream/messageQueue.js";
 import { escapeEvents } from "../util/cli.js";
 import { InputHistory } from "../util/inputHistory.js";
@@ -121,6 +122,9 @@ interface UserInputProps {
   onShowEditSelector?: () => void;
   /** While a loop is on: the prompt box takes its state colour, icon and word */
   loopFrame?: LoopFrameInfo;
+  /** A `/btw` answer is on screen and Esc dismisses it */
+  sideQuestionVisible?: boolean;
+  onDismissSideQuestion?: () => void;
 }
 
 const UserInput: React.FC<UserInputProps> = ({
@@ -140,6 +144,8 @@ const UserInput: React.FC<UserInputProps> = ({
   onImageInClipboardChange,
   onShowEditSelector,
   loopFrame,
+  sideQuestionVisible = false,
+  onDismissSideQuestion,
 }) => {
   const [textBuffer] = useState(() => new TextBuffer());
   const [inputHistory] = useState(() => new InputHistory());
@@ -485,8 +491,12 @@ const UserInput: React.FC<UserInputProps> = ({
           const commandText = "/" + commandName;
           inputHistory.addEntry(commandText);
 
-          // queue up when responding/generating
-          if (!isRemoteMode && (isWaitingForResponse || isCompacting)) {
+          // `/btw` is answered now, even while the agent works; it is not queued
+          if (
+            !isSideQuestion(commandText) &&
+            !isRemoteMode &&
+            (isWaitingForResponse || isCompacting)
+          ) {
             void messageQueue.enqueueMessage(commandText);
           } else {
             onSubmit(commandText);
@@ -729,7 +739,12 @@ const UserInput: React.FC<UserInputProps> = ({
         takenBackRef.current = false;
 
         // We don't queue, we just send in remote mode because the server handles queueing
-        if (!isRemoteMode && (isWaitingForResponse || isCompacting)) {
+        // `/btw` is answered now, even while the agent works; it is not queued
+        if (
+          !isSideQuestion(submittedText) &&
+          !isRemoteMode &&
+          (isWaitingForResponse || isCompacting)
+        ) {
           // Process message later when LLM has responded or compaction is complete
           void messageQueue.enqueueMessage(submittedText, imageMap);
         } else {
@@ -766,6 +781,17 @@ const UserInput: React.FC<UserInputProps> = ({
 
   const handleEscapeKey = (key: any): boolean => {
     if (!key.escape) return false;
+
+    // A side question is dismissed first, without stopping the running turn
+    if (
+      sideQuestionVisible &&
+      onDismissSideQuestion &&
+      !showSlashCommands &&
+      !showFileSearch
+    ) {
+      onDismissSideQuestion();
+      return true;
+    }
 
     // If only "!" is present, clear shell mode
     if (inputMode && showBashMode && inputText.trim() === "!") {

@@ -9,9 +9,11 @@ import ConversationSummary from "./ConversationSummary";
 const item = { message: { role: "user", content: "x" }, contextItems: [] };
 
 function storeWith(
-  progress: { startedAt: number; spanTokens?: number } | undefined,
+  progress:
+    { startedAt: number; spanTokens?: number; requestId?: string } | undefined,
+  ideMessenger = new MockIdeMessenger(),
 ) {
-  const store = setupStore({ ideMessenger: new MockIdeMessenger() });
+  const store = setupStore({ ideMessenger });
   if (progress) {
     store.dispatch(
       setCompactionLoading({ index: 0, loading: true, ...progress }),
@@ -60,5 +62,27 @@ describe("ConversationSummary while compacting", () => {
       { store: storeWith(undefined) },
     );
     expect(view.queryByTestId("compaction-status")).toBeNull();
+  });
+
+  it("Stop posts abort with the request in flight", async () => {
+    const ideMessenger = new MockIdeMessenger();
+    const posts: [string, unknown, string | undefined][] = [];
+    const realPost = ideMessenger.post.bind(ideMessenger);
+    ideMessenger.post = ((type: string, data: unknown, id?: string) => {
+      posts.push([type, data, id]);
+      return realPost(type as any, data as any, id);
+    }) as typeof ideMessenger.post;
+    const store = storeWith(
+      { startedAt: Date.now(), requestId: "req-stop" },
+      ideMessenger,
+    );
+    const view = await renderWithProviders(
+      <ConversationSummary item={item as any} index={0} />,
+      { store, mockIdeMessenger: ideMessenger },
+    );
+    await act(async () => {
+      view.getByTestId("compaction-stop").click();
+    });
+    expect(posts).toContainEqual(["abort", undefined, "req-stop"]);
   });
 });
