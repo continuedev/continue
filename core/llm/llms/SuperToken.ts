@@ -6,7 +6,7 @@ class SuperToken extends OpenAI {
   static providerName = "supertoken";
   static defaultOptions: Partial<LLMOptions> = {
     apiBase: "https://api.supertoken.id/v1/",
-    model: "st/GLM-5.3-Flash",
+    model: "supertoken/glm-5.3-flash",
     useLegacyCompletionsEndpoint: false,
   };
 }

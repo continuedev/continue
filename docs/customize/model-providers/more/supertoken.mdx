@@ -9,7 +9,7 @@ You can get an API key by signing in at [supertoken.id](https://supertoken.id), 
 
 ## Available Models
 
-Available models can be found on the [SuperToken models page](https://supertoken.id/models). Model IDs keep SuperToken's `st/` prefix exactly as the API expects them, and availability depends on your package.
+Available models can be found on the [SuperToken models page](https://supertoken.id/models). Model IDs use the `supertoken/` prefix exactly as the API expects them, and availability depends on your package.
 
 ## Chat Model
 
@@ -23,7 +23,7 @@ Available models can be found on the [SuperToken models page](https://supertoken
   models:
     - name: GLM-5.3-Flash
       provider: supertoken
-      model: st/GLM-5.3-Flash
+      model: supertoken/glm-5.3-flash
       apiKey: <YOUR_SUPERTOKEN_API_KEY>
   ```
   </Tab>
@@ -34,7 +34,7 @@ Available models can be found on the [SuperToken models page](https://supertoken
       {
         "title": "GLM-5.3-Flash",
         "provider": "supertoken",
-        "model": "st/GLM-5.3-Flash",
+        "model": "supertoken/glm-5.3-flash",
         "apiKey": "<YOUR_SUPERTOKEN_API_KEY>"
       }
     ]
@@ -43,4 +43,4 @@ Available models can be found on the [SuperToken models page](https://supertoken
   </Tab>
 </Tabs>
 
-Other models available on every paid plan include `st/deepseek-v4.1-flash`, `st/MiniMaxAI/MiniMax-M2.7`, `st/qwen/qwen-3.8-27b`, and `st/gpt-6-luna`.
+Other models available on every paid plan include `supertoken/deepseek-v4.1-flash-1017`, `supertoken/deepseek-v4.1-flash-1214`, and `supertoken/gpt-6-luna`.
