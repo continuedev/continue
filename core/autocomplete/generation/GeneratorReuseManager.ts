@@ -65,7 +65,7 @@ export class GeneratorReuseManager {
 
       // Ignore already typed characters in the completion
       while (chunk.length && typedSinceLastGenerator.length) {
-        if (chunk[0] === typedSinceLastGenerator[0]) {
+        if (chunk.startsWith(typedSinceLastGenerator.charAt(0))) {
           typedSinceLastGenerator = typedSinceLastGenerator.slice(1);
           chunk = chunk.slice(1);
         } else {

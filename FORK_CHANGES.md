@@ -784,6 +784,7 @@ extensions/cli/src/util/loadMarkdownSkills.test.ts
 extensions/cli/src/util/loadMarkdownSkills.ts
 extensions/cli/src/util/logger.ts
 extensions/cli/src/util/prompt.test.ts
+extensions/cli/src/util/stdin.ts
 extensions/cli/src/util/tokenizer.contextValidation.test.ts
 extensions/cli/src/util/tokenizer.test.ts
 extensions/cli/src/util/tokenizer.ts

@@ -49,7 +49,9 @@ export function ApplyActions(props: ApplyActionsProps) {
       return (
         <div className="bg-badge flex items-center rounded select-none sm:gap-1 md:px-1.5">
           <span className="text-lightgray flex items-center text-center max-md:hidden">
-            {`${props.applyState?.numDiffs === 1 ? "差分1つ" : `差分${props.applyState?.numDiffs}つ`}`}
+            {props.applyState?.numDiffs === 1
+              ? "差分1つ"
+              : `差分${props.applyState?.numDiffs}つ`}
           </span>
 
           <div className="flex items-center">

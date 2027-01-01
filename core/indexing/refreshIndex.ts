@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 import { IndexResultType } from "./types.js";
 
-export type DatabaseConnection = Database<sqlite3.Database>;
+export type DatabaseConnection = Database;
 
 export class SqliteDb {
   static db: DatabaseConnection | null = null;

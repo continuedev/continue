@@ -591,7 +591,7 @@ class MCPConnection {
     }
 
     // Return cwd if cwd is an absolute path.
-    if (cwd.charAt(0) === "/") {
+    if (cwd.startsWith("/")) {
       return cwd;
     }
 

@@ -27,7 +27,7 @@ export function contextSnippetsBlock(contextSnippets: string) {
           acc.length > 0 &&
           acc[acc.length - 1].startsWith(INSTINCT_CONTEXT_FILE_TOKEN) // if header was added just before
         ) {
-          acc.push(`${INSTINCT_SNIPPET_TOKEN}`);
+          acc.push(INSTINCT_SNIPPET_TOKEN);
         }
         acc.push(line);
       }

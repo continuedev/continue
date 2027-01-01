@@ -4,7 +4,7 @@ import { getUriPathBasename } from "core/util/uri";
 
 export function getEditFilenameAndRangeText(code: SetCodeToEditPayload) {
   const fileName = getUriPathBasename(code.filepath);
-  let title = `${fileName}`;
+  let title = fileName;
 
   if ("range" in code) {
     const start = code.range.start.line + 1;

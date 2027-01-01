@@ -187,7 +187,7 @@ export function createCertificate(
     dnsNames = [],
     ipAddresses = [],
     certificateAuthority = false,
-    issuer = undefined,
+    issuer,
     validityDays = 30,
   } = request;
 

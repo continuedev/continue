@@ -67,7 +67,7 @@ export const generateToolsSystemMessage = (
 
   instructions.push("\n" + framework.systemMessageSuffix);
 
-  instructions.push(`${closeTag(TOOL_INSTRUCTIONS_TAG)}`);
+  instructions.push(closeTag(TOOL_INSTRUCTIONS_TAG));
   return instructions.join("\n");
 };
 

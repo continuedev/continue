@@ -23,7 +23,7 @@ interface ModelCardProps {
   refUrl?: string;
   icon?: string;
   onClick?: (
-    e: React.MouseEvent<HTMLDivElement, MouseEvent>,
+    e: React.MouseEvent<HTMLDivElement>,
     dimensionChoices?: string[],
     selectedProvider?: string,
   ) => void;

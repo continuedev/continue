@@ -171,7 +171,7 @@ async function rerankJump(ctx: {
   query: string;
   filepath: string;
   reranker: ILLM;
-  chunkSize: number;
+  chunkSize?: number;
 }): Promise<RangeInFile[] | null> {
   try {
     const { fileContent, query, filepath, reranker, chunkSize = 5 } = ctx;

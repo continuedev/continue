@@ -81,7 +81,7 @@ function autodetectTemplateType(model: string): TemplateType | undefined {
 function autodetectTemplateFunction(
   _model: string,
   provider: string,
-  explicitTemplate: TemplateType | undefined = undefined,
+  explicitTemplate?: TemplateType,
 ) {
   if (
     explicitTemplate === undefined &&

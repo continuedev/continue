@@ -236,7 +236,7 @@ const mercuryMultifileFimTemplate: AutocompleteTemplate = {
           suffix,
         ];
       }
-      return [`${prefix}`, suffix];
+      return [prefix, suffix];
     }
 
     const relativePaths = getShortestUniqueRelativeUriPaths(

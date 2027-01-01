@@ -41,7 +41,7 @@ export const runTerminalCommandTool: Tool = {
   group: BUILT_IN_GROUP_NAME,
   function: {
     name: BuiltInToolNames.RunTerminalCommand,
-    description: `${RUN_COMMAND_NOTES}`,
+    description: RUN_COMMAND_NOTES,
     parameters: {
       type: "object",
       required: ["command"],

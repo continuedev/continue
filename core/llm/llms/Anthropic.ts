@@ -432,7 +432,7 @@ class Anthropic extends BaseLLM {
     }
 
     const systemMessage = stripImages(
-      messages.filter((m) => m.role === "system")[0]?.content ?? "",
+      messages.find((m) => m.role === "system")?.content ?? "",
     );
     const shouldCacheSystemMessage = !!(
       this.cacheBehavior?.cacheSystemMessage && systemMessage

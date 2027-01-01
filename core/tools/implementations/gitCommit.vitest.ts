@@ -46,7 +46,7 @@ test("gitCommitImpl stages only the requested paths and commits", async () => {
   );
 
   const commands = gitCommands(calls);
-  expect(commands.some((c) => c.includes(`add -- ${"src/a.ts"}`))).toBe(true);
+  expect(commands.some((c) => c.includes(`add -- src/a.ts`))).toBe(true);
   expect(commands.some((c) => c.includes("commit -F"))).toBe(true);
   expect(writes[0].contents).toBe("feat: add the thing\n");
   expect(result[0].content).toContain("abc1234 feat: add the thing");

@@ -20,7 +20,7 @@ import { AssistantOptions } from "./AssistantOptions";
 import { SelectedAssistantButton } from "./SelectedAssistantButton";
 
 export interface AssistantAndOrgListboxProps {
-  variant: "lump" | "sidebar";
+  variant?: "lump" | "sidebar";
 }
 
 export function AssistantAndOrgListbox({

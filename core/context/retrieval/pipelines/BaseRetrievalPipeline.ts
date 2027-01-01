@@ -139,7 +139,7 @@ ${AVAILABLE_TOOLS.map((tool) => {
 }`;
 
     // 可変のユーザー入力はユーザーロールへ置く
-    const userPrompt = `${input}`;
+    const userPrompt = input;
 
     let toolCalls: { name: string; args: Record<string, unknown> }[];
     // catch のログでも使えるよう、宣言を try の外へ出す

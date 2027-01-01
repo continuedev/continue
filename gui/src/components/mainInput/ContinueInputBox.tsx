@@ -110,7 +110,7 @@ function ContinueInputBox(props: ContinueInputBoxProps) {
 
   return (
     <div
-      className={`${props.hidden ? "hidden" : ""}`}
+      className={props.hidden ? "hidden" : ""}
       data-testid={`continue-input-box-${props.inputId}`}
       // e2e テストが編集モードの確定信号として使う（言語に依存しない）
       data-in-edit={isInEdit ? "true" : "false"}

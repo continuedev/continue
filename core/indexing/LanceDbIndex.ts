@@ -284,7 +284,7 @@ export class LanceDbIndex implements CodebaseIndex {
     const lanceDb = await lance.connect(getLanceDbPath());
     const existingLanceTables = await lanceDb.tableNames();
 
-    let lanceTable: LanceType.Table<number[]> | undefined = undefined;
+    let lanceTable: LanceType.Table | undefined = undefined;
     let needToCreateLanceTable = !existingLanceTables.includes(lanceTableName);
 
     const addComputedLanceDbRows = async (

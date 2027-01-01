@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import * as fs from "fs";
 
 import { hasSuppliedPrompt, isHeadlessMode } from "./cli.js";
@@ -26,7 +27,7 @@ export function readStdinSync(): string | null {
     }
 
     // Special handling for CI environments - allow reading if stdin is clearly not a TTY
-    if (process.env.CI === "true" && process.stdin.isTTY === true) {
+    if (process.env.CI === "true" && process.stdin.isTTY) {
       return null;
     }
 
@@ -38,30 +39,17 @@ export function readStdinSync(): string | null {
     }
 
     // Check if stdin is a TTY (interactive terminal)
-    if (process.stdin.isTTY === true) {
+    if (process.stdin.isTTY) {
       // Definitely a TTY, don't read
       return null;
     }
 
-    // If isTTY is false, we likely have piped input
-    if (process.stdin.isTTY === false) {
-      // Try to read stdin with a fallback
-      try {
-        const stdinData = fs.readFileSync(0, "utf8");
-        return stdinData.trim();
-      } catch {
-        return null;
-      }
-    }
-
-    // If isTTY is undefined, be cautious and check if we can read non-blockingly
-    // This handles cases where TTY detection is unreliable
+    // isTTY が false / undefined の場合はパイプ入力の可能性が高い。
+    // 読めない場合（EAGAIN, EWOULDBLOCK など）は入力なしとして扱う。
     try {
-      // Use readFileSync with fd 0 but wrap in timeout logic
       const stdinData = fs.readFileSync(0, "utf8");
       return stdinData.trim();
     } catch {
-      // If we can't read (EAGAIN, EWOULDBLOCK, etc.), assume no piped input
       return null;
     }
   } catch {

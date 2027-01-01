@@ -110,7 +110,7 @@ function ThinkingBlockPeek({
             : redactedThinking
               ? "検閲された推論"
               : "推論" +
-                (elapsedTime ? `${elapsedTime}` : "") +
+                (elapsedTime ? elapsedTime : "") +
                 (tokens ? `(${tokens}トークン)` : "")}
         </span>
         <ChevronRightIcon
