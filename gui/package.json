@@ -102,7 +102,9 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "katex": "^0.19.1"
+    "katex": "^0.19.1",
+    "minimatch": "^11.0.33",
+    "@isaacs/nonrecursive-glob-match": "^1.1.15"
   },
   "engine-strict": true,
   "engines": {

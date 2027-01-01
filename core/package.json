@@ -1,6 +1,6 @@
 {
   "name": "@continuedev/core",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "The Continue Core contains functionality that can be shared across web, VS Code, or Node.js",
   "scripts": {
     "test": "vitest run",
@@ -99,14 +99,18 @@
     "node": ">=26.15.1"
   },
   "overrides": {
-    "tar": "^8.1.7",
-    "ws": "^8.23.0",
+    "tar": "^8.2.4",
+    "ws": "^8.23.4",
+    "engine.io-client": "^6.6.9",
+    "minimatch": "^11.0.33",
+    "@isaacs/nonrecursive-glob-match": "^1.1.15",
+    "js-yaml": "^4.3.3",
     "domutils": "^4.1.2",
     "sqlite3": "^6.0.1",
     "mssql": "^12.8.5",
     "css-what": "^8.1.0",
     "adf-to-md": {
-      "glob": "^15.0.5"
+      "glob": "^15.0.21"
     },
     "parse5": "^8.1.1",
     "parse5-htmlparser2-tree-adapter": "^8.0.2",
