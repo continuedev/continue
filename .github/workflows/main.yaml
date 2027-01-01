@@ -1,12 +1,14 @@
 name: CI & Release
 
 # PR チェックとリリースを単一ワークフローで管理する。
+# 変更は Branch_main にため、リリースは週1回の定期便にまとめる。
 # - pull_request: Branch_main 向けの PR で全チェックを実行（マージ前提条件）
-# - push(Branch_main): マージ後に全チェック → 成功した場合のみ
-#   extensions/vscode/package.json の patch を自動 bump し、
+# - push(Branch_main): 全チェックのみ。リリースはしない
+# - schedule: 毎週金曜 21:00 JST に全チェック → 前回リリースから変更が
+#   あれば extensions/vscode/package.json の patch を自動 bump し、
 #   v<M.m.<patch>-vscode タグを push して build → release まで自動実行
-# - workflow_dispatch: チェック + ビルドのみ（version bump・タグ push・
-#   リリース作成は行わないデバッグ用実行）
+# - workflow_dispatch: release 入力が true のときだけ緊急リリース。
+#   false ならチェックのみのデバッグ用実行
 on:
   pull_request:
     branches:
@@ -16,7 +18,16 @@ on:
     branches:
       - Branch_main
 
+  schedule:
+    # 金曜 21:00 JST = 金曜 12:00 UTC
+    - cron: "0 12 * * 5"
+
   workflow_dispatch:
+    inputs:
+      release:
+        description: "緊急リリースする（前回リリースから変更がある場合のみ）"
+        type: boolean
+        default: false
 
 # 連続マージでの version 二重 bump（bump リース競合）を避けるため ref 単位で直列化
 concurrency:
@@ -352,7 +363,7 @@ jobs:
         with:
           jobs: ${{ toJSON(needs) }}
 
-  # versionCheck.js の不変条件（stable リリースで minor は偶数）を push 時に検証。
+  # versionCheck.js の不変条件（stable リリースで minor は偶数）を リリース前に検証。
   # 奇数 minor が Branch_main に入っていた場合、このジョブが失敗して
   # bump-and-tag 以降が走らない。
   check-version:
@@ -365,12 +376,45 @@ jobs:
           cd extensions/vscode
           node scripts/versionCheck.js
 
+  # 定期便・緊急リリースのときだけ、前回リリースタグ以降に変更があるか見る。
+  # 変更がなければ bump 以降をすべてスキップする。
+  check-release-changes:
+    needs: [require-all-checks-to-pass]
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.release)
+    runs-on: ubuntu-latest
+    outputs:
+      has_changes: ${{ steps.changes.outputs.has_changes }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check for changes since the last release tag
+        id: changes
+        run: |
+          set -euo pipefail
+          LAST_TAG="$(git describe --tags --match 'v*-vscode' --abbrev=0 2>/dev/null || true)"
+          if [ -z "$LAST_TAG" ]; then
+            echo "リリースタグが見つからないため、変更ありとして扱います"
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          COUNT="$(git rev-list --count "${LAST_TAG}..HEAD")"
+          echo "前回リリース ${LAST_TAG} 以降のコミット数: ${COUNT}"
+          if [ "$COUNT" -gt 0 ]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # 全チェック成功後、extensions/vscode/package.json の patch を 1 つ進め、
   # bump コミットへ v<M.m.<patch>-vscode タグを付けて Branch_main へ push する。
   # commit message の [skip ci] により、この push がワークフローを再起動しない。
   bump-and-tag:
-    needs: [check-version]
-    if: github.event_name == 'push'
+    needs: [check-version, check-release-changes]
+    if: needs.check-release-changes.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.bump.outputs.version }}
@@ -429,9 +473,7 @@ jobs:
 
   build:
     needs: [bump-and-tag, require-all-checks-to-pass]
-    # bump-and-tag は push イベントのみで成功するため、これは
-    # 「push イベントで全チェックが通り bump も成功した」を意味する。
-    if: github.event_name == 'push'
+    # bump-and-tag が成功したときだけ走る（needs の既定条件）。
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -500,7 +542,6 @@ jobs:
     needs:
       - build
       - bump-and-tag
-    if: github.event_name == 'push'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
