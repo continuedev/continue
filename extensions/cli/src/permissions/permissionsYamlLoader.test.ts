@@ -139,7 +139,7 @@ describe("permissionsYamlLoader", () => {
           expected: {
             tool: "List",
             permission: "allow",
-            argumentMatches: { dirPath: "/home/user" },
+            argumentMatches: { dirpath: "/home/user" },
           },
         },
         {

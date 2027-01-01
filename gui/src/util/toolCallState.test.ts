@@ -578,7 +578,7 @@ test("mergeToolCallDeltasは新しいidのdeltaでtool callを追加する", () 
       type: "function",
       function: { name: "ls", arguments: "{" },
     },
-    { function: { arguments: '"dirPath":"src"}' } },
+    { function: { arguments: '"dirpath":"src"}' } },
   ];
 
   const merged = mergeToolCallDeltas(existing, incoming);
@@ -587,7 +587,7 @@ test("mergeToolCallDeltasは新しいidのdeltaでtool callを追加する", () 
   expect(merged[1]).toEqual({
     id: "call_2",
     type: "function",
-    function: { name: "ls", arguments: '{"dirPath":"src"}' },
+    function: { name: "ls", arguments: '{"dirpath":"src"}' },
   });
 });
 

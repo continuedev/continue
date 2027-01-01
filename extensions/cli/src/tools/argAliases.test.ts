@@ -27,9 +27,9 @@ describe("normalizeLegacyToolArgs", () => {
     ).toEqual({ filepath: "a.ts", edits: [] });
   });
 
-  it("List の旧名 dirpath を dirPath へ正規化する", () => {
-    expect(normalizeLegacyToolArgs("List", { dirpath: "src" })).toEqual({
-      dirPath: "src",
+  it("List の旧名 dirPath を dirpath へ正規化する", () => {
+    expect(normalizeLegacyToolArgs("List", { dirPath: "src" })).toEqual({
+      dirpath: "src",
     });
   });
 
@@ -84,10 +84,10 @@ describe("公開パラメータは core 定義準拠の正式名のみ露出す�
     expect(multiEditTool.parameters.properties.file_path).toBeUndefined();
   });
 
-  it("List は dirPath を要求する", () => {
-    expect(listFilesTool.parameters.required).toEqual(["dirPath"]);
-    expect(listFilesTool.parameters.properties.dirPath).toBeDefined();
-    expect(listFilesTool.parameters.properties.dirpath).toBeUndefined();
+  it("List は dirpath を要求する（全小連結、ADR 118）", () => {
+    expect(listFilesTool.parameters.required).toEqual(["dirpath"]);
+    expect(listFilesTool.parameters.properties.dirpath).toBeDefined();
+    expect(listFilesTool.parameters.properties.dirPath).toBeUndefined();
   });
 
   it("AskQuestion は question のみ必須（options は任意）", () => {

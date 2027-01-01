@@ -3,10 +3,12 @@
 /**
  * CLI 公開パラメータのレガシー引数名エイリアス。
  *
- * 公開引数名は core 定義と同一命名を正とする（例: `Write.contents`、`Edit.filepath`、
- * `List.dirPath`、`Skills.skillName`）。既存セッションの履歴やモデルの旧式出力との
- * 互換のため、旧名は「受理するが新規生成には使わない」レガシーエイリアスとして扱う
- * （`Bash`→`Terminal` の前例に従う）。
+ * 公開引数名は core 定義と同一命名を正とし、パス系の綴りは全小連結とする
+ * （例: `Write.contents`、`Edit.filepath`、`List.dirpath`、`Skills.skillName`、ADR 118）。
+ * 既存セッションの履歴やモデルの旧式出力との互換のため、旧名は
+ * 「受理するが新規生成には使わない」レガシーエイリアスとして扱う
+ * （`Bash`→`Terminal` の前例に従う。レガシー受理は移行期の暫定処置であり、
+ * いずれ撤去する前提）。
  *
  * 正規化は `preprocessStreamedToolCalls` で必須引数検査の前に適用するため、
  * 各ツールの `preprocess` は原則として新名のみ受け取ればよい。
@@ -17,7 +19,7 @@ export const LEGACY_ARG_ALIASES: Record<string, Record<string, string[]>> = {
   Write: { contents: ["content"] },
   Edit: { filepath: ["file_path"] },
   MultiEdit: { filepath: ["file_path"] },
-  List: { dirPath: ["dirpath"] },
+  List: { dirpath: ["dirPath"] },
   Skills: { skillName: ["skill_name"] },
 };
 

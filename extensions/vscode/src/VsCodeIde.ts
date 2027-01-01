@@ -482,7 +482,7 @@ class VsCodeIde implements IDE {
       !fs.statSync(relativeDir).isDirectory()
     ) {
       throw new Error(
-        `dirPath は存在するディレクトリである必要があります: ${relativeDir}`,
+        `dirpath は存在するディレクトリである必要があります: ${relativeDir}`,
       );
     }
     const arch = process.env.npm_config_arch || process.arch;
@@ -557,7 +557,7 @@ class VsCodeIde implements IDE {
     if (vscode.env.remoteName) {
       if (dirUri) {
         throw new Error(
-          "リモートワークスペースでの glob 検索では dirPath はサポートされていません",
+          "リモートワークスペースでの glob 検索では dirpath はサポートされていません",
         );
       }
       // TODO better tests for this remote search implementation

@@ -18,8 +18,8 @@ export function buildGlobTool(ide?: CliIde): Tool {
     impl: fileGlobSearchImpl,
     name: "Glob",
     preview: (args) => {
-      const dirPath = typeof args.dirPath === "string" ? args.dirPath : "";
-      const scope = dirPath ? ` in ${dirPath}` : "";
+      const dirpath = typeof args.dirpath === "string" ? args.dirpath : "";
+      const scope = dirpath ? ` in ${dirpath}` : "";
       return `ファイル検索予定: ${String(args.pattern)}${scope}`;
     },
     ide,

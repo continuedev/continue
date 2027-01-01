@@ -25,7 +25,7 @@ export const globSearchTool: Tool = {
           type: "string",
           description: "検索するGlobパターン。",
         },
-        dirPath: {
+        dirpath: {
           type: "string",
           description:
             "検索対象を絞るディレクトリのパス。プロジェクトルートからの相対パス、絶対パス、チルダパス(~/...)、またはfile://URIが指定できます。省略した場合はワークスペース全体が対象です。",

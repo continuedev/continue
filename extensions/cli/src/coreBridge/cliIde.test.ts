@@ -120,7 +120,7 @@ describe("CliIde", () => {
     it("rejects a missing search directory before spawning ripgrep", async () => {
       const missing = pathToFileURL(path.join(workspaceDir, "nope")).href;
       await expect(ide.getSearchResults("needle", 10, missing)).rejects.toThrow(
-        /dirPath/,
+        /dirpath/,
       );
     });
   });

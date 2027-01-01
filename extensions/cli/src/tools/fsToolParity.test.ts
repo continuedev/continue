@@ -89,12 +89,12 @@ describe("Read/Write/List の core 基準化", () => {
       fs.mkdirSync(path.join(workspace, "sub"));
       fs.writeFileSync(path.join(workspace, "sub", "under.txt"), "b");
 
-      const flat = await listFilesTool.run({ dirPath: workspace });
+      const flat = await listFilesTool.run({ dirpath: workspace });
       expect(flat).toContain("top.txt");
       expect(flat).not.toContain("under.txt");
 
       const deep = await listFilesTool.run({
-        dirPath: workspace,
+        dirpath: workspace,
         recursive: true,
       });
       expect(deep).toContain("under.txt");
@@ -102,7 +102,7 @@ describe("Read/Write/List の core 基準化", () => {
 
     it("解決できないディレクトリは preprocess で拒否される", async () => {
       await expect(
-        listFilesTool.preprocess!({ dirPath: path.join(workspace, "nope") }),
+        listFilesTool.preprocess!({ dirpath: path.join(workspace, "nope") }),
       ).rejects.toThrow(/解決/);
     });
   });

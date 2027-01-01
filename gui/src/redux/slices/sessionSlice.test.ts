@@ -152,7 +152,7 @@ describe("sessionSlice streamUpdate", () => {
                 type: "function" as const,
                 function: {
                   name: "builtin_ls",
-                  arguments: '{"dirPath":".","recursive":false}',
+                  arguments: '{"dirpath":".","recursive":false}',
                 },
               },
             ],
@@ -223,7 +223,7 @@ describe("sessionSlice streamUpdate", () => {
                 type: "function" as const,
                 function: {
                   name: "builtin_ls",
-                  arguments: '{"dirPath":".","recursive":false}',
+                  arguments: '{"dirpath":".","recursive":false}',
                 },
               },
             ],

@@ -16,12 +16,14 @@ export function resolveLsToolDirPath(dirPath: string | undefined) {
 const MAX_LS_TOOL_LINES = 200;
 
 export const lsToolImpl: ToolImpl = async (args, extras) => {
-  const dirPath = resolveLsToolDirPath(args?.dirPath);
+  // 旧名 dirPath は移行期の暫定受理（ADR 118）
+  const requested = (args?.dirpath ?? args?.dirPath) as string | undefined;
+  const dirPath = resolveLsToolDirPath(requested);
   const resolvedPath = await resolveInputPath(extras.ide, dirPath);
   if (!resolvedPath) {
     throw new ContinueError(
       ContinueErrorReason.DirectoryNotFound,
-      `ディレクトリ「${args.dirPath}」が見つからないか、アクセスできません。絶対パス、相対パス、または~で始まるパスを使用できます。`,
+      `ディレクトリ「${requested}」が見つからないか、アクセスできません。絶対パス、相対パス、または~で始まるパスを使用できます。`,
     );
   }
 

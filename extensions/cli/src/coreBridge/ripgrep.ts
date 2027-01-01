@@ -39,7 +39,7 @@ export async function runRipgrep(
   // spawn ENOENT として誤解を招くエラーになる。先に判定する。
   if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) {
     throw new Error(
-      `dirPath は存在するディレクトリである必要があります: ${dirPath}`,
+      `dirpath は存在するディレクトリである必要があります: ${dirPath}`,
     );
   }
 

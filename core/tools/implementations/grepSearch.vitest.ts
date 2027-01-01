@@ -28,19 +28,19 @@ function makeExtras(
   return { extras, getSearchResults };
 }
 
-test("grepSearchImpl passes the resolved dirPath through to the IDE", async () => {
+test("grepSearchImpl passes the resolved dirpath through to the IDE", async () => {
   const { extras, getSearchResults } = makeExtras(async (uri) =>
     uri.endsWith("/sub"),
   );
 
-  await grepSearchImpl({ query: "foo", dirPath: "sub" }, extras);
+  await grepSearchImpl({ query: "foo", dirpath: "sub" }, extras);
 
   const [, maxResults, dirUri] = getSearchResults.mock.calls[0];
   expect(dirUri).toEqual(expect.stringContaining("/sub"));
   expect(maxResults).toBeGreaterThan(0);
 });
 
-test("grepSearchImpl leaves dirUri undefined when dirPath is omitted", async () => {
+test("grepSearchImpl leaves dirUri undefined when dirpath is omitted", async () => {
   const { extras, getSearchResults } = makeExtras(async () => true);
 
   await grepSearchImpl({ query: "foo" }, extras);
@@ -49,20 +49,20 @@ test("grepSearchImpl leaves dirUri undefined when dirPath is omitted", async () 
   expect(call[call.length - 1]).toBeUndefined();
 });
 
-test("grepSearchImpl fails for an unresolvable dirPath", async () => {
+test("grepSearchImpl fails for an unresolvable dirpath", async () => {
   const { extras, getSearchResults } = makeExtras(async () => false);
 
   await expect(
-    grepSearchImpl({ query: "foo", dirPath: "missing" }, extras),
+    grepSearchImpl({ query: "foo", dirpath: "missing" }, extras),
   ).rejects.toMatchObject({ reason: ContinueErrorReason.DirectoryNotFound });
   expect(getSearchResults).not.toHaveBeenCalled();
 });
 
-test("grepSearchImpl fails for an absolute dirPath that does not exist", async () => {
+test("grepSearchImpl fails for an absolute dirpath that does not exist", async () => {
   const { extras, getSearchResults } = makeExtras(async () => false);
 
   await expect(
-    grepSearchImpl({ query: "foo", dirPath: "~/missing" }, extras),
+    grepSearchImpl({ query: "foo", dirpath: "~/missing" }, extras),
   ).rejects.toMatchObject({ reason: ContinueErrorReason.DirectoryNotFound });
   expect(getSearchResults).not.toHaveBeenCalled();
 });
@@ -125,6 +125,6 @@ test("grepSearchImpl reports no matches without any truncation warning", async (
   // タイムアウト機構の廃止により、部分打ち切りの警告は存在しない。
   expect(results).toHaveLength(1);
   expect(results[0].content).toContain("一致する項目が見つかりませんでした");
-  // 検索範囲外（.gitignore・隠し・機密）と dirPath 回避を案内する。
-  expect(results[0].content).toContain("dirPath");
+  // 検索範囲外（.gitignore・隠し・機密）と dirpath 回避を案内する。
+  expect(results[0].content).toContain("dirpath");
 });

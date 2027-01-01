@@ -103,7 +103,7 @@ export function parseToolPattern(
         Edit: "filepath",
         MultiEdit: "filepath",
         Read: "filepath",
-        List: "dirPath",
+        List: "dirpath",
         Search: "query",
         Terminal: "command",
         Bash: "command",

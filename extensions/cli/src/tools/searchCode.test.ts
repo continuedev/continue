@@ -20,7 +20,7 @@ describe("searchCodeTool", () => {
       required: ["query"],
       properties: {
         query: expect.any(Object),
-        dirPath: expect.any(Object),
+        dirpath: expect.any(Object),
       },
     });
   });
@@ -30,7 +30,7 @@ describe("searchCodeTool", () => {
     async () => {
       const result = await searchCodeTool.run({
         query: "searchCodeTool",
-        dirPath: "src/tools",
+        dirpath: "src/tools",
       });
 
       expect(result).toContain("検索結果");
@@ -42,16 +42,16 @@ describe("searchCodeTool", () => {
     await expect(
       searchCodeTool.run({
         query: "searchCodeTool",
-        dirPath: "src/tools",
+        dirpath: "src/tools",
       }),
     ).rejects.toThrow(/ripgrep/);
   });
 
-  it("fails with a core directory-not-found reason for an unknown dirPath", async () => {
+  it("fails with a core directory-not-found reason for an unknown dirpath", async () => {
     const error = await searchCodeTool
       .run({
         query: "needle",
-        dirPath: "src/definitely-not-a-real-search-dir",
+        dirpath: "src/definitely-not-a-real-search-dir",
       })
       .catch((e) => e);
 

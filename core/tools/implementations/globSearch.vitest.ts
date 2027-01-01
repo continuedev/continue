@@ -22,19 +22,19 @@ function makeExtras(
   return { extras, getFileResults };
 }
 
-test("fileGlobSearchImpl passes the resolved dirPath through to the IDE", async () => {
+test("fileGlobSearchImpl passes the resolved dirpath through to the IDE", async () => {
   const { extras, getFileResults } = makeExtras(async (uri) =>
     uri.endsWith("/sub"),
   );
 
-  await fileGlobSearchImpl({ pattern: "*.ts", dirPath: "sub" }, extras);
+  await fileGlobSearchImpl({ pattern: "*.ts", dirpath: "sub" }, extras);
 
   const [, maxResults, dirUri] = getFileResults.mock.calls[0];
   expect(maxResults).toBeGreaterThan(0);
   expect(dirUri).toEqual(expect.stringContaining("/sub"));
 });
 
-test("fileGlobSearchImpl leaves dirUri undefined when dirPath is omitted", async () => {
+test("fileGlobSearchImpl leaves dirUri undefined when dirpath is omitted", async () => {
   const { extras, getFileResults } = makeExtras(async () => true);
 
   await fileGlobSearchImpl({ pattern: "*.ts" }, extras);
@@ -43,11 +43,11 @@ test("fileGlobSearchImpl leaves dirUri undefined when dirPath is omitted", async
   expect(call[call.length - 1]).toBeUndefined();
 });
 
-test("fileGlobSearchImpl fails for an unresolvable dirPath", async () => {
+test("fileGlobSearchImpl fails for an unresolvable dirpath", async () => {
   const { extras, getFileResults } = makeExtras(async () => false);
 
   await expect(
-    fileGlobSearchImpl({ pattern: "*.ts", dirPath: "missing" }, extras),
+    fileGlobSearchImpl({ pattern: "*.ts", dirpath: "missing" }, extras),
   ).rejects.toMatchObject({ reason: ContinueErrorReason.DirectoryNotFound });
   expect(getFileResults).not.toHaveBeenCalled();
 });
@@ -59,6 +59,6 @@ test("fileGlobSearchImpl explains the search scope when nothing is found", async
 
   expect(results).toHaveLength(1);
   expect(results[0].content).toContain("ファイルが見つかりませんでした");
-  // 検索範囲外（.gitignore・隠し・機密）と dirPath 回避を案内する。
-  expect(results[0].content).toContain("dirPath");
+  // 検索範囲外（.gitignore・隠し・機密）と dirpath 回避を案内する。
+  expect(results[0].content).toContain("dirpath");
 });

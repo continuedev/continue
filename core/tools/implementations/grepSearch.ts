@@ -37,7 +37,8 @@ export const grepSearchImpl: ToolImpl = async (args, extras) => {
   const rawQuery = getStringArg(args, "query");
 
   let dirUri: string | undefined;
-  const dirPath = args?.dirPath as string | undefined;
+  // 旧名 dirPath は移行期の暫定受理（ADR 118）
+  const dirPath = (args?.dirpath ?? args?.dirPath) as string | undefined;
   if (dirPath) {
     const resolved = await resolveInputPath(extras.ide, dirPath);
     // resolveInputPath skips the existence check for absolute/tilde/file:// paths,

@@ -58,7 +58,7 @@ test("lsToolImpl truncates output when entries exceed MAX_LS_TOOL_LINES", async 
   vi.spyOn(walkDirModule, "walkDir").mockResolvedValue(mockEntries);
 
   const result = await lsToolImpl(
-    { dirPath: "testDir", recursive: true },
+    { dirpath: "testDir", recursive: true },
     mockExtras,
   );
 
@@ -86,7 +86,7 @@ test("lsToolImpl shows truncation message without suggestion for non-recursive s
   vi.spyOn(walkDirModule, "walkDir").mockResolvedValue(mockEntries);
 
   const result = await lsToolImpl(
-    { dirPath: "testDir", recursive: false },
+    { dirpath: "testDir", recursive: false },
     mockExtras,
   );
 
@@ -98,11 +98,22 @@ test("lsToolImpl shows truncation message without suggestion for non-recursive s
   expect(result[1].content).not.toContain("非再帰的な検索を試してください");
 });
 
+test("lsToolImpl accepts legacy dirPath arg (transitional, ADR 118)", async () => {
+  vi.spyOn(walkDirModule, "walkDir").mockResolvedValue([]);
+
+  const result = await lsToolImpl({ dirPath: "legacyDir" }, mockExtras);
+
+  expect(result.length).toBe(1);
+  expect(result[0].content).toBe(
+    "「legacyDir」にファイルやフォルダは見つかりませんでした",
+  );
+});
+
 test("lsToolImpl shows message when no files are found", async () => {
   // Mock walkDir to return empty array
   vi.spyOn(walkDirModule, "walkDir").mockResolvedValue([]);
 
-  const result = await lsToolImpl({ dirPath: "emptyDir" }, mockExtras);
+  const result = await lsToolImpl({ dirpath: "emptyDir" }, mockExtras);
 
   // Check that the result contains the "no files found" message
   expect(result.length).toBe(1);
