@@ -1,16 +1,64 @@
 import { useContext } from "react";
 import { useStore } from "react-redux";
-import { IdeMessengerContext } from "../context/IdeMessenger";
+import { v4 as uuidv4 } from "uuid";
+import {
+  IdeMessengerContext,
+  type IIdeMessenger,
+} from "../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../redux/hooks";
+import { selectSelectedChatModel } from "../redux/slices/configSlice";
 import {
   applyPreparedSummary,
   deleteCompaction,
   setCompactionLoading,
 } from "../redux/slices/sessionSlice";
 import type { RootState } from "../redux/store";
-import { usablePreparedCompaction } from "../redux/thunks/prepareCompaction";
-import { loadSession, saveCurrentSession } from "../redux/thunks/session";
-import { compactionPrefix } from "./compactionPrefix";
+import {
+  isLocalModel,
+  summaryPrefix,
+  usablePreparedCompaction,
+} from "../redux/thunks/prepareCompaction";
+import {
+  checkpointSession,
+  getSession,
+  saveCurrentSession,
+} from "../redux/thunks/session";
+import { summaryIndexOf } from "../redux/util/constructMessages";
+import { compactionPrefix, type CompactionPrefix } from "./compactionPrefix";
+
+/** Compact now requests in flight, and those the person asked to stop. */
+const compactNowIds = new Set<string>();
+const cancelledCompactIds = new Set<string>();
+
+/** Stop the in-flight Compact now (or tool-round) summary request. */
+export function abortCompactionRequest(
+  ideMessenger: IIdeMessenger,
+  requestId: string,
+): void {
+  if (compactNowIds.has(requestId)) {
+    cancelledCompactIds.add(requestId);
+  }
+  ideMessenger.post("abort", undefined, requestId);
+}
+
+/**
+ * The prefix Compact now sends with the summary request. A local server
+ * caches any prefix, so it is the conversation's own request, as prepare
+ * sends it. A cloud provider keeps the cache-warm rules of compactionPrefix.
+ */
+export function compactNowPrefix(
+  state: RootState,
+  index: number,
+): CompactionPrefix | undefined {
+  const model = selectSelectedChatModel(state);
+  if (model && isLocalModel(model)) {
+    // A prefix of the whole conversation only matches a compact of the last
+    // item. A compact of an earlier message keeps the plain summary request.
+    if (index !== state.session.history.length - 1) return undefined;
+    return summaryPrefix(state, model);
+  }
+  return compactionPrefix(state, index, Date.now());
+}
 
 export const useCompactConversation = () => {
   const dispatch = useAppDispatch();
@@ -34,10 +82,16 @@ export const useCompactConversation = () => {
       await dispatch(
         saveCurrentSession({ openNewSession: false, generateTitle: false }),
       );
-      return true;
+      return summaryIndexOf(store.getState().session.history) >= 0;
     }
     const index = requestedIndex;
+    const running = store.getState().session.preparedCompaction;
+    if (running?.status === "running" && running.requestId) {
+      ideMessenger.post("abort", undefined, running.requestId);
+    }
 
+    const requestId = uuidv4();
+    compactNowIds.add(requestId);
     try {
       // Set loading state
       // The size is known only when the current plan ends at this item
@@ -47,21 +101,34 @@ export const useCompactConversation = () => {
           index,
           loading: true,
           startedAt: Date.now(),
+          requestId,
           ...(plan &&
             plan.spanEnd - 1 === index && { spanTokens: plan.tokens.span }),
         }),
       );
 
-      // While the prompt cache is warm, the summary request is the conversation
-      // plus the summary prompt, so it reads the cache. Otherwise it is sent
-      // as it always was.
-      const prefix = compactionPrefix(store.getState(), index, Date.now());
+      // Core reads the span from the saved session
+      await checkpointSession(() => store.getState(), ideMessenger);
+      if (cancelledCompactIds.has(requestId)) {
+        return false;
+      }
+
+      const prefix = compactNowPrefix(store.getState(), index);
 
       const result = await ideMessenger.request("conversation/compact", {
         index,
         sessionId: currentSessionId,
+        requestId,
         ...(prefix && { prefix }),
       });
+      if (cancelledCompactIds.has(requestId)) {
+        // Core may already have written the summary before the abort landed
+        await ideMessenger.request("history/deleteCompaction", {
+          sessionId: currentSessionId,
+          index,
+        });
+        return false;
+      }
       // request() does not throw: a failure comes back as status "error".
       // Unchecked, a failed compaction reloaded the unchanged session and
       // looked like the button did nothing.
@@ -73,16 +140,39 @@ export const useCompactConversation = () => {
         return false;
       }
 
-      // Reload the current session to refresh the conversation state. Awaited,
-      // so a message sent next (the forced-path hold) goes on the summary
-      await dispatch(
-        loadSession({
+      // Apply the summary core saved, so the next send shrinks even if a
+      // session reload would be dropped.
+      const saved = await getSession(ideMessenger, currentSessionId);
+      if (cancelledCompactIds.has(requestId)) {
+        await ideMessenger.request("history/deleteCompaction", {
           sessionId: currentSessionId,
-          saveCurrentSession: false,
-        }),
+          index,
+        });
+        return false;
+      }
+      const at = summaryIndexOf(saved.history);
+      const summary =
+        at >= 0 ? saved.history[at].conversationSummary : undefined;
+      if (at < 0 || !summary) {
+        ideMessenger.post("showToast", [
+          "error",
+          "Compacting failed, so the conversation was not changed: the summary was not saved.",
+        ]);
+        return false;
+      }
+      dispatch(applyPreparedSummary({ index: at, summary }));
+      await dispatch(
+        saveCurrentSession({ openNewSession: false, generateTitle: false }),
       );
-      return true;
+      return summaryIndexOf(store.getState().session.history) >= 0;
     } catch (error) {
+      if (cancelledCompactIds.has(requestId)) {
+        await ideMessenger.request("history/deleteCompaction", {
+          sessionId: currentSessionId,
+          index,
+        });
+        return false;
+      }
       console.error("Error compacting conversation:", error);
       ideMessenger.post("showToast", [
         "error",
@@ -90,6 +180,8 @@ export const useCompactConversation = () => {
       ]);
       return false;
     } finally {
+      cancelledCompactIds.delete(requestId);
+      compactNowIds.delete(requestId);
       // Clear loading state
       dispatch(setCompactionLoading({ index, loading: false }));
     }
@@ -98,9 +190,15 @@ export const useCompactConversation = () => {
 
 export const useDeleteCompaction = () => {
   const dispatch = useAppDispatch();
+  const ideMessenger = useContext(IdeMessengerContext);
+  const currentSessionId = useAppSelector((state) => state.session.id);
 
   return (index: number) => {
-    // Update local state and save to persistence
+    // Disk first: a later save would otherwise put the summary back
+    void ideMessenger.request("history/deleteCompaction", {
+      sessionId: currentSessionId,
+      index,
+    });
     dispatch(deleteCompaction(index));
     dispatch(
       saveCurrentSession({

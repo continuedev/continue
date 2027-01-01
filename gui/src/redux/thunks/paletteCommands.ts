@@ -5,9 +5,17 @@ import {
   selectPendingToolCalls,
   selectToolCallsByStatus,
 } from "../selectors/selectToolCalls";
-import { cancelToolCall } from "../slices/sessionSlice";
+import {
+  cancelToolCall,
+  pauseQueuedMessages,
+  updateToolCallOutput,
+} from "../slices/sessionSlice";
 import { ThunkApiType } from "../store";
 import { logToolUsage } from "../util";
+import {
+  findBackgroundedTerminalCalls,
+  stoppedBackgroundOutput,
+} from "../../util/backgroundedTerminals";
 import { cancelStream } from "./cancelStream";
 import { chooseLoopMode, resumeLoopThunk, stopLoopThunk } from "./loop";
 import { resumeTurn } from "./resumeTurn";
@@ -39,6 +47,9 @@ export const stopResponseThunk = createAsyncThunk<
       call.toolCall?.function?.name === BuiltInToolNames.RunTerminalCommand,
   );
   const others = running.filter((call) => !terminals.includes(call));
+  const backgrounded = leaveRunning
+    ? []
+    : findBackgroundedTerminalCalls(state.session.history);
   await Promise.all(
     others.map(async (call) => {
       // The call is over as far as the chat goes; the tool may still finish
@@ -69,9 +80,39 @@ export const stopResponseThunk = createAsyncThunk<
       }
     }),
   );
+  await Promise.all(
+    backgrounded.map(async (call) => {
+      try {
+        await extra.ideMessenger.request("process/killTerminalProcess", {
+          toolCallId: call.toolCallId,
+        });
+        dispatch(
+          updateToolCallOutput({
+            toolCallId: call.toolCallId,
+            contextItems: stoppedBackgroundOutput(call),
+          }),
+        );
+      } catch (error) {
+        console.error(
+          `Failed to stop backgrounded terminal command ${call.toolCallId}:`,
+          error,
+        );
+      }
+    }),
+  );
   const streaming = getState().session.isStreaming;
   if (streaming) await dispatch(cancelStream());
-  return terminals.length > 0 || others.length > 0 || streaming;
+  // After approval wait, isStreaming is already false while a tool is
+  // calling. Stop still ends the person's turn, so a waiting queue pauses.
+  if (getState().session.queuedMessages.length) {
+    dispatch(pauseQueuedMessages());
+  }
+  return (
+    terminals.length > 0 ||
+    others.length > 0 ||
+    backgrounded.length > 0 ||
+    streaming
+  );
 });
 
 /** Resume under a stopped, failed or interrupted turn (ResumeResponse). */

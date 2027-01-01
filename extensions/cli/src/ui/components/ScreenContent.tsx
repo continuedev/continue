@@ -60,6 +60,8 @@ interface ScreenContentProps {
   onRewindHistory?: (history: ChatHistoryItem[]) => void;
   /** `/rewind` finished; the summary to show */
   onRewindDone?: (summary: string) => void;
+  sideQuestionVisible?: boolean;
+  onDismissSideQuestion?: () => void;
 }
 
 /**
@@ -103,6 +105,8 @@ export const ScreenContent: React.FC<ScreenContentProps> = ({
   onShowEditSelector,
   onRewindHistory,
   onRewindDone,
+  sideQuestionVisible,
+  onDismissSideQuestion,
 }) => {
   if (hideScreenContent(services.update)) {
     return null;
@@ -231,6 +235,8 @@ export const ScreenContent: React.FC<ScreenContentProps> = ({
         isRemoteMode={isRemoteMode}
         onImageInClipboardChange={onImageInClipboardChange}
         onShowEditSelector={onShowEditSelector}
+        sideQuestionVisible={sideQuestionVisible}
+        onDismissSideQuestion={onDismissSideQuestion}
       />
     );
   }

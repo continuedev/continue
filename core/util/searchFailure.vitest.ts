@@ -37,6 +37,7 @@ describe("searchFailureText", () => {
     expect(bad).toContain("not a valid regex");
     expect(bad).toContain("Query: a(");
     expect(bad).toContain("unclosed group");
+    expect(bad).not.toMatch(/try |refine|simpler literal|Escape literal/i);
   });
   it("says the pattern is probably fine for another error, with ripgrep's reason", () => {
     const other = searchFailureText(

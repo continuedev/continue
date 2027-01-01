@@ -79,11 +79,14 @@ class MessageTypes {
         // core/protocol/passThrough.ts
         val PASS_THROUGH_TO_CORE = listOf(
             "abort",
+            "abortAll",
+            "llm/sessionBusy",
             "history/list",
             "history/delete",
             "history/load",
             "history/save",
             "history/saveDelta",
+            "history/deleteCompaction",
             "history/archive",
             "history/open",
             "history/close",
@@ -218,6 +221,7 @@ class MessageTypes {
             "llm/prewarm",
             "llm/strataMetrics",
             "llm/recordCapacityOverflow",
+            "llm/acceptCapacityLimit",
             "llm/clearCapacityLimit",
             "stats/getTokensPerDay",
             "stats/getTokensPerModel",

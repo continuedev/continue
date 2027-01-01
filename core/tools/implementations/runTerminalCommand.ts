@@ -7,6 +7,7 @@ import {
   spawnAgentCommand,
 } from "../../util/commandSpawn";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
+import { EMPTY_COMMAND_OUTPUT } from "../emptySearch";
 import { signingFailureNote } from "./signingFailureNote";
 import { resolveRequestedCwd } from "./terminalCwd";
 
@@ -80,6 +81,7 @@ import {
   isProcessBackgrounded,
   killCommandsOnExit,
   markProcessAsRunning,
+  markProcessStartedInBackground,
   removeBackgroundedProcess,
   removeRunningProcess,
 } from "../../util/processTerminalStates";
@@ -279,7 +281,8 @@ function finalContent(
       : "";
   // A failed signature gets one line, so the model does not retry a locked key
   const note = failed ? signingFailureNote(text) : undefined;
-  return stopped + text + (note ? `\n${note}` : "");
+  const body = !failed && text.trim() === "" ? EMPTY_COMMAND_OUTPUT : text;
+  return stopped + body + (note ? `\n${note}` : "");
 }
 
 /**
@@ -398,14 +401,18 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           let timedOut = false;
           let finished = false;
 
-          // Track this process for foreground cancellation
+          // Track this process for foreground cancellation, and for a later
+          // "Move to background": that call resolves this promise at once
           if (toolCallId && waitForCompletion) {
             markProcessAsRunning(
               toolCallId,
               childProc,
               extras.onPartialOutput,
               "",
+              () => resolveAsBackgrounded(),
             );
+          } else if (toolCallId) {
+            markProcessStartedInBackground(toolCallId, childProc);
           }
 
           // Check if the child process is still running.
@@ -526,6 +533,42 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
             ]);
           }
 
+          const resolveAsBackgrounded = () => {
+            if (returned || finished) return;
+            returned = true;
+            record.background = true;
+            if (timeoutId) {
+              clearTimeout(timeoutId);
+              timeoutId = undefined;
+            }
+            if (viewTimeoutId) {
+              clearTimeout(viewTimeoutId);
+              viewTimeoutId = undefined;
+            }
+            const note = `Command moved to background (id ${record.id}). It keeps running; read its output with read_command_output and end it with stop_command.`;
+            const outputSoFar = modelText(record.capture, {
+              failed: false,
+              outputPath: record.outputPath,
+              commandId: record.id,
+              limits: record.limits,
+            });
+            const displaySoFar = modelText(record.capture, {
+              failed: false,
+              keepAnsi: true,
+              outputPath: record.outputPath,
+              commandId: record.id,
+              limits: record.limits,
+            });
+            resolve([
+              terminalItem(
+                outputSoFar ? `${outputSoFar}\n${note}` : note,
+                note,
+                record,
+                displaySoFar ? `${displaySoFar}\n${note}` : note,
+              ),
+            ]);
+          };
+
           const onDone = (code: number | null) => {
             if (finished) return;
             finished = true;
@@ -565,9 +608,11 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
 
           childProc.on("close", onDone);
           // The shell is gone but something it started may hold the pipes:
-          // finish shortly after the exit instead of waiting for them
+          // finish shortly after the exit instead of waiting for them.
+          // Background commands need this too: otherwise a child that keeps
+          // the pipes open leaves the call on the background map for ever.
           childProc.on("exit", (code) => {
-            if (!waitForCompletion || finished) return;
+            if (finished) return;
             exitTimeoutId = setTimeout(() => {
               releaseStreams(childProc);
               onDone(code);
@@ -619,143 +664,195 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           // Same start as the streaming version; a shell that cannot start
           // is reported below, as its "error" event was
           const childProc = await startCommand(command, spawnOptions(cwd));
-          const output = await new Promise<{ stdout: string; stderr: string }>(
-            (resolve, reject) => {
-              let timeoutId: ReturnType<typeof setTimeout> | undefined;
-              let sigkillTimeoutId: ReturnType<typeof setTimeout> | undefined;
-              let forceTimeoutId: ReturnType<typeof setTimeout> | undefined;
-              let exitTimeoutId: ReturnType<typeof setTimeout> | undefined;
-              let finished = false;
+          const output = await new Promise<{
+            stdout: string;
+            stderr: string;
+            backgrounded?: boolean;
+          }>((resolve, reject) => {
+            let timeoutId: ReturnType<typeof setTimeout> | undefined;
+            let sigkillTimeoutId: ReturnType<typeof setTimeout> | undefined;
+            let forceTimeoutId: ReturnType<typeof setTimeout> | undefined;
+            let exitTimeoutId: ReturnType<typeof setTimeout> | undefined;
+            let finished = false;
+            let resolved = false;
 
-              // Track this process for foreground cancellation
-              if (toolCallId) {
-                markProcessAsRunning(toolCallId, childProc, undefined, "");
-              }
+            // Track this process for foreground cancellation, and for a later
+            // "Move to background": that call resolves this promise at once
+            if (toolCallId) {
+              markProcessAsRunning(toolCallId, childProc, undefined, "", () =>
+                resolveAsBackgrounded(),
+              );
+            }
 
-              // Bounded, as in the streaming version
-              let stdout: CaptureState = newCapture(Date.now());
-              let stderr: CaptureState = newCapture(Date.now());
-              const add = (state: CaptureState, data: Buffer | string) =>
-                appendChunk(
-                  state,
-                  typeof data === "string" ? data : getDecodedOutput(data),
-                  typeof data === "string" ? 0 : data.length,
-                  Date.now(),
+            // Bounded, as in the streaming version
+            let stdout: CaptureState = newCapture(Date.now());
+            let stderr: CaptureState = newCapture(Date.now());
+            const add = (state: CaptureState, data: Buffer | string) =>
+              appendChunk(
+                state,
+                typeof data === "string" ? data : getDecodedOutput(data),
+                typeof data === "string" ? 0 : data.length,
+                Date.now(),
+              );
+
+            // Check if the child process is still running.
+            // `childProc.killed` only indicates that kill() was called,
+            // not that the process has actually exited.
+            const isRunning = () =>
+              childProc.exitCode === null && childProc.signalCode === null;
+
+            // Set up timeout
+            timeoutId = setTimeout(() => {
+              if (isRunning()) {
+                stderr = add(
+                  stderr,
+                  "\n[Timeout: process killed after 2 minutes]\n",
                 );
 
-              // Check if the child process is still running.
-              // `childProc.killed` only indicates that kill() was called,
-              // not that the process has actually exited.
-              const isRunning = () =>
-                childProc.exitCode === null && childProc.signalCode === null;
+                // Try graceful termination first
+                killProcessTree(childProc, "SIGTERM");
 
-              // Set up timeout
-              timeoutId = setTimeout(() => {
-                if (isRunning()) {
-                  stderr = add(
-                    stderr,
-                    "\n[Timeout: process killed after 2 minutes]\n",
-                  );
+                // Force kill after 5 seconds if still running
+                sigkillTimeoutId = setTimeout(() => {
+                  if (isRunning()) {
+                    killProcessTree(childProc, "SIGKILL");
+                  }
+                }, 5_000);
 
-                  // Try graceful termination first
-                  killProcessTree(childProc, "SIGTERM");
-
-                  // Force kill after 5 seconds if still running
-                  sigkillTimeoutId = setTimeout(() => {
-                    if (isRunning()) {
-                      killProcessTree(childProc, "SIGKILL");
-                    }
-                  }, 5_000);
-
-                  // A child holding the pipes open must not hold the call open
-                  forceTimeoutId = setTimeout(() => {
-                    releaseStreams(childProc);
-                    onDone(null);
-                  }, 5_000 + FORCE_FINISH_AFTER_KILL_MS);
-                }
-              }, DEFAULT_TOOL_TIMEOUT_MS);
-
-              childProc.stdout?.on("data", (data) => {
-                stdout = add(stdout, data);
-              });
-
-              childProc.stderr?.on("data", (data) => {
-                stderr = add(stderr, data);
-              });
-
-              const onDone = (code: number | null) => {
-                if (finished) return;
-                finished = true;
-                if (forceTimeoutId) clearTimeout(forceTimeoutId);
-                if (exitTimeoutId) clearTimeout(exitTimeoutId);
-                // Clear outer timeout
-                if (timeoutId) {
-                  clearTimeout(timeoutId);
-                }
-
-                // Clear inner SIGKILL timeout if process exits before grace period
-                if (sigkillTimeoutId) {
-                  clearTimeout(sigkillTimeoutId);
-                }
-
-                // Clean up process tracking
-                if (toolCallId) {
-                  removeRunningProcess(toolCallId);
-                }
-
-                if (code === 0) {
-                  resolve({
-                    stdout: modelText(stdout, { failed: false }),
-                    stderr: modelText(stderr, { failed: true }),
-                  });
-                } else {
-                  const error = new ContinueError(
-                    ContinueErrorReason.CommandExecutionFailed,
-                    `Command failed with exit code ${code}`,
-                  );
-                  (error as any).stderr = modelText(stderr, { failed: true });
-                  reject(error);
-                }
-              };
-
-              childProc.on("close", onDone);
-              childProc.on("exit", (code) => {
-                if (finished) return;
-                exitTimeoutId = setTimeout(() => {
+                // A child holding the pipes open must not hold the call open
+                forceTimeoutId = setTimeout(() => {
                   releaseStreams(childProc);
-                  onDone(code);
-                }, EXIT_GRACE_MS);
+                  onDone(null);
+                }, 5_000 + FORCE_FINISH_AFTER_KILL_MS);
+              }
+            }, DEFAULT_TOOL_TIMEOUT_MS);
+
+            childProc.stdout?.on("data", (data) => {
+              stdout = add(stdout, data);
+            });
+
+            childProc.stderr?.on("data", (data) => {
+              stderr = add(stderr, data);
+            });
+
+            const resolveAsBackgrounded = () => {
+              if (finished || resolved) return;
+              resolved = true;
+              if (timeoutId) {
+                clearTimeout(timeoutId);
+                timeoutId = undefined;
+              }
+              resolve({
+                stdout: modelText(stdout, { failed: false }),
+                stderr: modelText(stderr, { failed: true }),
+                backgrounded: true,
               });
+            };
 
-              childProc.on("error", (error) => {
-                finished = true;
-                if (forceTimeoutId) clearTimeout(forceTimeoutId);
-                if (exitTimeoutId) clearTimeout(exitTimeoutId);
-                // Clear timeout on error
-                if (timeoutId) {
-                  clearTimeout(timeoutId);
-                }
+            const onDone = (code: number | null) => {
+              if (finished) return;
+              finished = true;
+              if (forceTimeoutId) clearTimeout(forceTimeoutId);
+              if (exitTimeoutId) clearTimeout(exitTimeoutId);
+              // Clear outer timeout
+              if (timeoutId) {
+                clearTimeout(timeoutId);
+              }
 
-                // Clear SIGKILL timeout to prevent delayed kill after rejection
-                if (sigkillTimeoutId) {
-                  clearTimeout(sigkillTimeoutId);
-                }
+              // Clear inner SIGKILL timeout if process exits before grace period
+              if (sigkillTimeoutId) {
+                clearTimeout(sigkillTimeoutId);
+              }
 
-                // Clean up process tracking
-                if (toolCallId) {
+              // Clean up process tracking
+              if (toolCallId) {
+                if (isProcessBackgrounded(toolCallId)) {
+                  removeBackgroundedProcess(toolCallId);
+                } else {
                   removeRunningProcess(toolCallId);
                 }
+              }
+
+              // Already returned when the person moved it to the background
+              if (resolved) return;
+              resolved = true;
+
+              if (code === 0) {
+                resolve({
+                  stdout: modelText(stdout, { failed: false }),
+                  stderr: modelText(stderr, { failed: true }),
+                });
+              } else {
+                const error = new ContinueError(
+                  ContinueErrorReason.CommandExecutionFailed,
+                  `Command failed with exit code ${code}`,
+                );
+                (error as any).stderr = modelText(stderr, { failed: true });
                 reject(error);
-              });
-            },
-          );
+              }
+            };
+
+            childProc.on("close", onDone);
+            childProc.on("exit", (code) => {
+              if (finished) return;
+              exitTimeoutId = setTimeout(() => {
+                releaseStreams(childProc);
+                onDone(code);
+              }, EXIT_GRACE_MS);
+            });
+
+            childProc.on("error", (error) => {
+              finished = true;
+              if (forceTimeoutId) clearTimeout(forceTimeoutId);
+              if (exitTimeoutId) clearTimeout(exitTimeoutId);
+              // Clear timeout on error
+              if (timeoutId) {
+                clearTimeout(timeoutId);
+              }
+
+              // Clear SIGKILL timeout to prevent delayed kill after rejection
+              if (sigkillTimeoutId) {
+                clearTimeout(sigkillTimeoutId);
+              }
+
+              // Clean up process tracking
+              if (toolCallId) {
+                if (isProcessBackgrounded(toolCallId)) {
+                  removeBackgroundedProcess(toolCallId);
+                } else {
+                  removeRunningProcess(toolCallId);
+                }
+              }
+              if (resolved) return;
+              reject(error);
+            });
+          });
+
+          if (output.backgrounded) {
+            const note =
+              "Command moved to background. It keeps running; read its output with read_command_output and end it with stop_command.";
+            const soFar = [output.stdout, output.stderr]
+              .filter((part) => part)
+              .join("\n");
+            return [
+              {
+                name: "Terminal",
+                description: "Terminal command output",
+                content: soFar ? `${soFar}\n${note}` : note,
+                status: note,
+              },
+            ];
+          }
 
           const status = "Command completed";
           return [
             {
               name: "Terminal",
               description: "Terminal command output",
-              content: output.stdout ?? "",
+              content:
+                (output.stdout ?? "").trim() === ""
+                  ? EMPTY_COMMAND_OUTPUT
+                  : (output.stdout ?? ""),
               status: status,
             },
           ];
@@ -785,6 +882,10 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           });
 
           // Even for detached processes, add event handlers to clean up the background process map
+          if (toolCallId) {
+            markProcessStartedInBackground(toolCallId, childProc);
+          }
+
           childProc.on("close", () => {
             if (isProcessBackgrounded(toolCallId)) {
               removeBackgroundedProcess(toolCallId);

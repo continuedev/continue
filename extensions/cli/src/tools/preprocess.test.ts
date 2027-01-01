@@ -137,7 +137,7 @@ describe.skip("Tool preprocess functions", () => {
       });
     });
 
-    it("should truncate long commands", async () => {
+    it("keeps a long command in full", async () => {
       const longCommand = "a".repeat(100);
       const args = { command: longCommand };
       const result = await runTerminalCommandTool.preprocess!(args);
@@ -147,7 +147,7 @@ describe.skip("Tool preprocess functions", () => {
         preview: [
           {
             type: "text",
-            content: `Will run: ${"a".repeat(60)}...`,
+            content: `Will run: ${longCommand}`,
           },
         ],
       });

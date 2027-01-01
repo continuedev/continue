@@ -94,6 +94,46 @@ describe("Full session lifecycle", () => {
     ).toBeUndefined();
   });
 
+  test("A stale save does not strip a summary the file already holds", () => {
+    const id = uuidv4();
+    const withSummary: Session = {
+      sessionId: id,
+      title: `${id} title`,
+      workspaceDirectory: "workspaceDir",
+      history: [
+        {
+          message: { role: "user", content: "hello" },
+          contextItems: [],
+        },
+        {
+          message: { role: "assistant", content: "hi" },
+          contextItems: [],
+          conversationSummary: "The summary.",
+          conversationSummaryHistoryLength: 2,
+        },
+      ],
+    };
+    historyManager.save(withSummary);
+    historyManager.save({
+      ...withSummary,
+      history: withSummary.history.map((item) => {
+        const {
+          conversationSummary,
+          conversationSummaryHistoryLength,
+          ...rest
+        } = item;
+        return rest;
+      }),
+    });
+    const loaded = historyManager.load(id);
+    expect(loaded.history[1].conversationSummary).toBe("The summary.");
+    historyManager.deleteConversationSummary(id, 1);
+    expect(
+      historyManager.load(id).history[1].conversationSummary,
+    ).toBeUndefined();
+    historyManager.delete(id);
+  });
+
   test("The task list is saved and loaded with the session", () => {
     const taskPlan = {
       items: [

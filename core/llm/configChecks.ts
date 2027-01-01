@@ -76,7 +76,7 @@ export function configChecks(i: ConfigCheckInput): ConfigCheck[] {
     out.push({
       id: `window-above-capacity:${cfgWindow}:${i.capacity.limit}`,
       severity: "warning",
-      text: `contextLength is ${n(cfgWindow)} but this server ran out of room at ${n(i.capacity.failedAt)} on ${i.capacity.readOn}; Continuous plans for ${n(i.capacity.limit)} until ${i.capacity.expires}. Clear the measurement in model settings if the server now has more memory.`,
+      text: `contextLength is ${n(cfgWindow)} but this server ran out of room at ${n(i.capacity.failedAt)} on ${i.capacity.readOn}; Continuous plans for ${n(i.capacity.limit)} until ${i.capacity.expires}. Apply the configured window in the context meter, or Clear the measurement in model settings, if the server now has more memory.`,
     });
   }
 

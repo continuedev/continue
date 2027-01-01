@@ -6,9 +6,11 @@ import { ToolCallTitle } from "src/tools/ToolCallTitle.js";
 import type { ChatHistoryItem } from "../../../../../core/index.js";
 import { MarkdownRenderer } from "../MarkdownRenderer.js";
 import type { ThinkingDisplay } from "../thinkingDisplay.js";
+import { leftoverDisplayRows, titleArgText } from "../toolCallDisplay.js";
 import { ToolResultSummary } from "../ToolResultSummary.js";
 
 import { ThoughtLine } from "./ThinkingBlock.js";
+import { ToolArgRows } from "./ToolArgRows.js";
 
 /**
  * Formats message content for display, converting message parts array back to
@@ -122,6 +124,7 @@ export const MemoizedMessage = memo<MemoizedMessageProps>(
             const isCompleted = toolState.status === "done";
             const isErrored =
               toolState.status === "errored" || toolState.status === "canceled";
+            const titleShown = titleArgText(toolArgs);
 
             return (
               <Box
@@ -146,16 +149,27 @@ export const MemoizedMessage = memo<MemoizedMessageProps>(
                     </Text>
                   </Box>
                   <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                    <Text color="white">
+                    <Text color="white" wrap="wrap">
                       {" "}
                       <ToolCallTitle toolName={toolName} args={toolArgs} />
                     </Text>
                   </Box>
                 </Box>
 
+                {leftoverDisplayRows(toolName, toolArgs, titleShown).length >
+                  0 && (
+                  <Box marginLeft={2}>
+                    <ToolArgRows
+                      toolName={toolName}
+                      toolArgs={toolArgs}
+                      alreadyShown={titleShown}
+                    />
+                  </Box>
+                )}
+
                 {isErrored ? (
                   <Box marginLeft={2}>
-                    <Text color="red">
+                    <Text color="red" wrap="wrap">
                       {toolState.output?.[0].content ?? "Tool execution failed"}
                     </Text>
                   </Box>

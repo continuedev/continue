@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { emptyGrepResult } from "../emptySearch";
 import {
   callText,
   recordRefusal,
@@ -41,6 +42,42 @@ describe("calls that are the same", () => {
   it("a different tool is never the same call", () => {
     expect(sameCall("read_file", "{}", "{}", CMD)).toBe(false);
   });
+
+  it("identical short search args are the same call", () => {
+    const text = callText("grep_search", { query: "foo" });
+    expect(sameCall("grep_search", text, text)).toBe(true);
+  });
+
+  it("a grep query rewritten a little is the same call", () => {
+    expect(
+      sameCall(
+        "grep_search",
+        callText("grep_search", {
+          query:
+            "Find the authentication helper used by the login form in the session store",
+        }),
+        callText("grep_search", {
+          query:
+            "Find the authentication helper used by the login forms in the session store",
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("a clearly different grep query is a different call", () => {
+    expect(
+      sameCall(
+        "grep_search",
+        callText("grep_search", {
+          query:
+            "Find the authentication helper used by the login form in the session store",
+        }),
+        callText("grep_search", {
+          query: "List all network sockets opened at startup",
+        }),
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("a call that was refused and comes back", () => {
@@ -50,13 +87,13 @@ describe("a call that was refused and comes back", () => {
     ).toBeNull();
   });
 
-  it("names another way the second time, for a small rewrite too", () => {
+  it("tells the model not to send the call again the second time, for a small rewrite too", () => {
     recordRefusal("s", CMD, { command: long("1") }, "c1");
     const count = recordRefusal("s", CMD, { command: long("2") }, "c2");
     expect(count).toBe(REPEAT_REFUSAL_LIMIT);
     const note = refusalSteer(count)!;
     expect(note).toContain("2 times in a row");
-    expect(note).toContain("create_new_file");
+    expect(note).toContain("Do not send this call again");
     expect(note).toContain("refused the same way");
   });
 
@@ -106,7 +143,26 @@ describe("a call that ran with the same result again", () => {
     expect(note).toContain(
       `You just ran that same command ${REPEAT_RESULT_LIMIT} times`,
     );
-    expect(note).toContain("grep_search");
+    expect(note).toContain("Do not send this call again");
+    expect(note).not.toMatch(/change what you run|small rewrite of it, will/i);
+  });
+
+  it("treats a blank line and no output as the same empty result", () => {
+    recordResult(
+      "s",
+      CMD,
+      { command: "Get-ChildItem | Select-Object Name" },
+      "",
+      "c1",
+    );
+    const count = recordResult(
+      "s",
+      CMD,
+      { command: "Get-ChildItem | Select-Object Name" },
+      "\n",
+      "c2",
+    );
+    expect(count).toBe(2);
   });
 
   it("does not count a command that gave a different result each time", () => {
@@ -128,5 +184,89 @@ describe("a call that ran with the same result again", () => {
     expect(
       recordResult("s", CMD, { command: "pytest -q" }, "1 failed", "c3"),
     ).toBe(1);
+  });
+
+  it("counts grep queries rewritten a little with the same empty result", () => {
+    const empty = "No matches.";
+    recordResult(
+      "s",
+      "grep_search",
+      {
+        query:
+          "Find the authentication helper used by the login form in the session store",
+      },
+      empty,
+      "c1",
+    );
+    recordResult(
+      "s",
+      "grep_search",
+      {
+        query:
+          "Find the authentication helper used by the login forms in the session store",
+      },
+      empty,
+      "c2",
+    );
+    const count = recordResult(
+      "s",
+      "grep_search",
+      {
+        query:
+          "Find the authentication helper used by the login form in the session store",
+      },
+      empty,
+      "c3",
+    );
+    expect(count).toBe(REPEAT_RESULT_LIMIT);
+    const note = resultSteer(count)!;
+    expect(note).toContain(
+      `You just ran that same call ${REPEAT_RESULT_LIMIT} times`,
+    );
+    expect(note).toContain("Do not send this call again");
+  });
+
+  it("does not count clearly different grep queries as repeats", () => {
+    const empty = "No matches.";
+    recordResult(
+      "s",
+      "grep_search",
+      {
+        query:
+          "Find the authentication helper used by the login form in the session store",
+      },
+      empty,
+      "c1",
+    );
+    const count = recordResult(
+      "s",
+      "grep_search",
+      { query: "List all network sockets opened at startup" },
+      empty,
+      "c2",
+    );
+    expect(count).toBe(1);
+  });
+
+  it("counts rewritten empty grep results that name the new query", () => {
+    const first =
+      "Find the authentication helper used by the login form in the session store";
+    const second =
+      "Find the authentication helper used by the login forms in the session store";
+    recordResult(
+      "s",
+      "grep_search",
+      { query: first },
+      emptyGrepResult(first),
+      "c1",
+    );
+    const count = recordResult(
+      "s",
+      "grep_search",
+      { query: second },
+      emptyGrepResult(second),
+      "c2",
+    );
+    expect(count).toBe(2);
   });
 });

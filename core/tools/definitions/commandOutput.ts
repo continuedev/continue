@@ -22,9 +22,12 @@ const ID = {
 export const readCommandOutputTool: Tool = {
   type: "function",
   displayTitle: "Read Command Output",
-  wouldLikeTo: "read a command's output",
-  isCurrently: "reading a command's output",
-  hasAlready: "read a command's output",
+  wouldLikeTo:
+    "read output{{#id}} of {{{ id }}}{{/id}}{{#grep}} matching {{{ grep }}}{{/grep}}{{#waitSeconds}} and wait up to {{{ waitSeconds }}}s{{/waitSeconds}}",
+  isCurrently:
+    "reading output{{#id}} of {{{ id }}}{{/id}}{{#grep}} matching {{{ grep }}}{{/grep}}{{#waitSeconds}} and waiting up to {{{ waitSeconds }}}s{{/waitSeconds}}",
+  hasAlready:
+    "read output{{#id}} of {{{ id }}}{{/id}}{{#grep}} matching {{{ grep }}}{{/grep}}{{#waitSeconds}} after waiting up to {{{ waitSeconds }}}s{{/waitSeconds}}",
   readonly: true,
   isInstant: true,
   group: BUILT_IN_GROUP_NAME,
@@ -61,9 +64,9 @@ export const readCommandOutputTool: Tool = {
 export const stopCommandTool: Tool = {
   type: "function",
   displayTitle: "Stop Command",
-  wouldLikeTo: "stop a command",
-  isCurrently: "stopping a command",
-  hasAlready: "stopped a command",
+  wouldLikeTo: "stop{{#id}} {{{ id }}}{{/id}}{{^id}} a command{{/id}}",
+  isCurrently: "stopping{{#id}} {{{ id }}}{{/id}}{{^id}} a command{{/id}}",
+  hasAlready: "stopped{{#id}} {{{ id }}}{{/id}}{{^id}} a command{{/id}}",
   readonly: false,
   isInstant: true,
   group: BUILT_IN_GROUP_NAME,

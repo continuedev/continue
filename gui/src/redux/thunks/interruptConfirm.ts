@@ -2,6 +2,7 @@ import { createAsyncThunk } from "@reduxjs/toolkit";
 import { selectCurrentToolCalls } from "../selectors/selectToolCalls";
 import { setInterruptConfirm, type InterruptAction } from "../slices/uiSlice";
 import type { RootState, ThunkApiType } from "../store";
+import { findBackgroundedTerminalCalls } from "../../util/backgroundedTerminals";
 import { stopResponseThunk } from "./paletteCommands";
 
 /*
@@ -45,9 +46,13 @@ export function selectRunningToolCount(state: RootState): number {
     .length;
 }
 
-/** Whether Stop has something to act on: a reply or a running tool. */
+/** Whether Stop has something to act on: a reply, a running tool, or a backgrounded command. */
 export function selectCanStop(state: RootState): boolean {
-  return state.session.isStreaming || selectRunningToolCount(state) > 0;
+  return (
+    state.session.isStreaming ||
+    selectRunningToolCount(state) > 0 ||
+    findBackgroundedTerminalCalls(state.session.history).length > 0
+  );
 }
 
 /** Whether the question for `action` still has a reason to be open. */

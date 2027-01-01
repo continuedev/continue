@@ -4,10 +4,13 @@ import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
 import type { CompactionPlan } from "core/util/compactionPlan";
 import { selectSelectedChatModel } from "../redux/slices/configSlice";
 import type { RootState } from "../redux/store";
+import { coreWouldPrune } from "../redux/thunks/compactAtToolRound";
 import {
   currentCompactionPlan,
   forceAtTokens,
+  planningWindow,
   preparedAppliesAtTurn,
+  unscaledCompactionPlan,
   usablePreparedCompaction,
 } from "../redux/thunks/prepareCompaction";
 
@@ -79,21 +82,28 @@ export function compactionHoldFor(
   if (state.session.isStreaming) return undefined;
   const model = selectSelectedChatModel(state);
   if (!model) return undefined;
-  const plan = currentCompactionPlan(state);
+  const extra = Math.max(0, newTokens);
+  const prune = coreWouldPrune(state, model, extra);
+  const plan =
+    currentCompactionPlan(state) ??
+    (prune ? unscaledCompactionPlan(state) : undefined);
   if (!plan) return undefined;
   if (state.session.compactionHoldContinued === plan.id) return undefined;
   // A ready summary is applied at this turn instead (applyPreparedCompactionForTurn)
   if (preparedAppliesAtTurn(state)) return undefined;
   const forceAt = forceAtTokens(plan, model);
-  const totalTokens = plan.tokens.total + Math.max(0, newTokens);
+  const totalTokens = plan.tokens.total + extra;
   // Core already dropped the oldest block for the last request: the next
   // one is cut as well, whatever this estimate says (C117, decision D9)
   const pruned = !!state.session.isPruned;
-  if (totalTokens < forceAt && !pruned) return undefined;
-  const contextLength = model.contextLength ?? DEFAULT_CONTEXT_LENGTH;
+  // Hold when the scaled plan is past force, or when the unscaled count
+  // core prunes from is already past the same line.
+  if (totalTokens < forceAt && !pruned && !prune) return undefined;
+  const contextLength =
+    planningWindow(model) ?? model.contextLength ?? DEFAULT_CONTEXT_LENGTH;
   return {
     plan,
-    rereadTokens: plan.tokens.span + plan.tokens.tail + Math.max(0, newTokens),
+    rereadTokens: plan.tokens.span + plan.tokens.tail + extra,
     totalTokens,
     forceAtTokens: forceAt,
     prepared: !!usablePreparedCompaction(

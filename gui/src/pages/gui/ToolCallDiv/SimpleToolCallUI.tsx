@@ -7,7 +7,8 @@ import {
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useKeptOpenState } from "../../../hooks/useKeptOpenState";
 import { ToggleWithIcon } from "./ToggleWithIcon";
-import { ToolCallStatusMessage } from "./ToolCallStatusMessage";
+import { ToolArgSummary } from "./ToolArgSummary";
+import { ToolCallStatusMessage, toolCallTitle } from "./ToolCallStatusMessage";
 import { ToolTruncateHistoryIcon } from "./ToolTruncateHistoryIcon";
 import { toolCallStateToContextItems } from "./utils";
 
@@ -84,6 +85,13 @@ export function SimpleToolCallUI({
           <ToolTruncateHistoryIcon historyIndex={historyIndex} />
         )}
       </div>
+
+      <ToolArgSummary
+        args={toolCallState.parsedArgs}
+        alreadyShown={toolCallTitle(tool, toolCallState)}
+        functionName={toolCallState.toolCall.function?.name}
+        status={toolCallState.status}
+      />
 
       {isToggleable && (
         <div

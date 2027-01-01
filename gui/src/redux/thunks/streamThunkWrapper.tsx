@@ -64,7 +64,12 @@ export const streamThunkWrapper = createAsyncThunk<
       // sent again, once per turn (capacityRecovery.ts)
       const capacity =
         kind === "capacity" && !isCompileChatError(e)
-          ? await recoverFromCapacityOverflow({ dispatch, getState, extra })
+          ? await recoverFromCapacityOverflow({
+              dispatch,
+              getState,
+              extra,
+              message,
+            })
           : undefined;
       if (kind && selectedModel) {
         dispatch(

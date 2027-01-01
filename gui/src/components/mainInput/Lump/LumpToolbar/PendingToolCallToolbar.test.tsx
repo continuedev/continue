@@ -116,6 +116,38 @@ describe("PendingToolCallToolbar: why it is asking", () => {
     expect(screen.getByTestId("pending-action-a").textContent).toContain(
       "D:/work/app",
     );
+    expect(screen.getByTestId("pending-action-a").textContent).toContain(
+      "Working directory:",
+    );
+    const card = screen.getByTestId("pending-action-a").textContent ?? "";
+    expect(card.indexOf(command)).toBeLessThan(card.indexOf("D:/work/app"));
+  });
+
+  it("keeps a piped command whole and labels a background run", async () => {
+    const command = "npm test | tee out.txt && echo done";
+    await setup([
+      call("a", {
+        toolCall: {
+          id: "a",
+          type: "function",
+          function: { name: "run_terminal_command", arguments: "{}" },
+        },
+        parsedArgs: {
+          command,
+          cwd: "packages/gui",
+          waitForCompletion: false,
+        },
+      }),
+    ]);
+    expect(screen.getByTestId("pending-action-block-a").textContent).toBe(
+      command,
+    );
+    const text = screen.getByTestId("pending-action-a").textContent ?? "";
+    expect(text).toContain("Working directory:");
+    expect(text).toContain("packages/gui");
+    expect(text).toContain("Runs:");
+    expect(text).toContain("in the background");
+    expect(text.indexOf(command)).toBeLessThan(text.indexOf("packages/gui"));
   });
 
   it("never shows a secret in a command", async () => {
@@ -321,6 +353,16 @@ describe("PendingToolCallToolbar: why it is asking", () => {
       },
       parsedArgs: { command: "npm test" },
     });
+
+  it("offers Accept on a waiting command, not Apply", async () => {
+    await setup([terminal("a")]);
+    const accept = screen.getByTestId("accept-tool-call-button-a");
+    expect(accept.textContent).toContain("Accept");
+    expect(accept.title).toBe("Run this command once");
+    expect(screen.queryByTestId("codeblock-toolbar-apply")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+  });
 
   it("says command only when every waiting call is a terminal command", async () => {
     await setup([terminal("a"), terminal("b")]);

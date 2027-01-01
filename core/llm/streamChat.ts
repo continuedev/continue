@@ -5,6 +5,7 @@ import { FromCoreProtocol, ToCoreProtocol } from "../protocol";
 import { IMessenger, Message } from "../protocol/messenger";
 
 import { TTS } from "../util/tts";
+import { acquireLocalRequestSlot } from "./localRequestGate";
 
 export async function* llmStreamChat(
   configHandler: ConfigHandler,
@@ -43,6 +44,13 @@ export async function* llmStreamChat(
   if (!model) {
     throw new Error("No chat model selected");
   }
+
+  // One chat-sized generation at a time on a local server. Held until this
+  // generator finishes or is aborted, including while a waiter is queued.
+  const releaseLocalSlot = await acquireLocalRequestSlot(
+    model.apiBase,
+    abortController.signal,
+  );
 
   // Log to return in case of error
   const errorPromptLog = {
@@ -151,5 +159,7 @@ export async function* llmStreamChat(
   } catch (error) {
     // Moved error handling that was here to GUI, keeping try/catch for clean diff
     throw error;
+  } finally {
+    releaseLocalSlot();
   }
 }

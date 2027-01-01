@@ -32,7 +32,7 @@ Operations:
 - definition / type_definition: where a symbol used in a file is defined (or its type is), with the code. Needs filepath and symbol; line helps when the name appears more than once.
 - references: every use of a symbol across the workspace. Needs filepath and symbol (where it is declared or used); line helps.
 - problems: the errors and warnings the editor shows for a file. Needs filepath.
-Results depend on the language's extension being installed; if one comes back empty, fall back to grep_search or read_file.`,
+Results depend on the language's extension being installed. An empty result means the language server found nothing.`,
     parameters: {
       type: "object",
       required: ["operation"],

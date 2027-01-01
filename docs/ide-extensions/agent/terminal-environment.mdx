@@ -50,7 +50,7 @@ A command the agent starts has no terminal and nobody to answer it:
 
 - **Commands cannot answer prompts.** Standard input is closed and Windows PowerShell runs with `-NonInteractive`, so `Read-Host`, a confirmation such as `Remove-Item` on a folder, a cmdlet asking for a missing parameter (the `curl` alias asking for `-Uri`) and `read` in bash fail or read nothing at once instead of waiting for the timeout. Use the command's own non-interactive flag (`git commit -m`, `npm init -y`, `-Confirm:$false`, `-Force`).
 - **Pagers print and end.** `PAGER`, `GIT_PAGER` and `MANPAGER` are `cat`, and `LESS` is `FRX` when it is not set, so `git log` and `man` do not wait in a pager. A name you list in `terminal.passEnv` is left as you set it, and with `inherit` the host's values are kept.
-- **Exit codes are real.** The result names the exit code the program chose: a script that exits 3 is reported as 3, not as Windows PowerShell's 1. As in every shell, the last statement decides, so in `a; b` a failing `a` is not reported when `b` succeeds.
+- **Exit codes are real.** The result names the exit code the program chose: a script that exits 3 is reported as 3, not as Windows PowerShell's 1. As in every shell, the last statement decides, so in `a; b` a failing `a` is not reported when `b` succeeds. PowerShell still prints formatted objects, so `Get-ChildItem | Select-Object` and a recursive search keep their table instead of coming back as a blank line.
 - **Output is decoded in the machine's code page on Windows.** Output that is not UTF-8 is read in the system's OEM code page (437, 850, 936 and so on), not always as GBK.
 
 ## MCP servers

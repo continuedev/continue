@@ -13,7 +13,7 @@ export async function throwIfFileExceedsHalfOfContext(
     if (tokens > tokenLimit) {
       throw new ContinueError(
         ContinueErrorReason.FileTooLarge,
-        `File ${filepath} is too large (${tokens} tokens vs ${tokenLimit} token limit). Try another approach`,
+        `File ${filepath} is too large (${tokens} tokens vs ${tokenLimit} token limit). The file was not read.`,
       );
     }
   }

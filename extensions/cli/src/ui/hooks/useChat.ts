@@ -27,6 +27,12 @@ import {
   onLoopChange,
   updateSessionHistory,
 } from "../../session.js";
+import {
+  EMPTY_SIDE_QUESTION,
+  parseSideQuestion,
+  streamSideQuestion,
+  type SideQuestionState,
+} from "../../sideQuestion.js";
 import { handleSlashCommands } from "../../slashCommands.js";
 import {
   isQueuedCommand,
@@ -226,6 +232,10 @@ export function useChat({
 
   // Track interrupted state for resume functionality
   const [wasInterrupted, setWasInterrupted] = useState(false);
+  const [sideQuestion, setSideQuestion] = useState<SideQuestionState | null>(
+    null,
+  );
+  const sideAbortRef = useRef<AbortController | null>(null);
 
   // Queued messages are read from the queue itself, the single source of
   // truth: the display is never cleared or edited on its own.
@@ -619,6 +629,13 @@ export function useChat({
       return message;
     }
 
+    // `/btw` must not become a slash-command notice in history.
+    const side = parseSideQuestion(message);
+    if (side.kind !== "none") {
+      await runSideQuestion(side);
+      return null;
+    }
+
     const commandResult = await handleSlashCommands(message, assistant);
 
     if (!commandResult) {
@@ -706,6 +723,12 @@ export function useChat({
     // old chatHistory, so it reads the history as it is now.
     const currentHistory =
       baseHistory ?? (isQueuedMessage ? getLatestHistory() : chatHistory);
+    // A `/btw` that reached the queue still must not become a turn.
+    const queuedSide = parseSideQuestion(message);
+    if (queuedSide.kind !== "none") {
+      await runSideQuestion(queuedSide);
+      return;
+    }
     // Handle special commands
     const handled = await handleSpecialCommands({
       message,
@@ -879,10 +902,128 @@ export function useChat({
     await processMessage(message, imageMap, true);
   };
 
+  const abortSideQuestion = () => {
+    sideAbortRef.current?.abort();
+    sideAbortRef.current = null;
+  };
+
+  const dismissSideQuestion = () => {
+    abortSideQuestion();
+    setSideQuestion(null);
+  };
+
+  /**
+   * `/btw`: one answer from the current conversation. Does not write history,
+   * the queue, or the running turn.
+   */
+  const runSideQuestion = async (
+    parsed: ReturnType<typeof parseSideQuestion>,
+  ) => {
+    abortSideQuestion();
+    if (parsed.kind === "empty") {
+      setSideQuestion({
+        question: "",
+        answer: "",
+        status: "error",
+        error: EMPTY_SIDE_QUESTION,
+      });
+      return;
+    }
+    if (parsed.kind !== "question") return;
+
+    const question = parsed.question;
+    setSideQuestion({
+      question,
+      answer: "",
+      status: "loading",
+    });
+
+    const aborter = new AbortController();
+    sideAbortRef.current = aborter;
+    try {
+      let answer = "";
+      if (isRemoteMode && remoteUrl) {
+        const { handleRemoteSideQuestion } =
+          await import("./useChat.remote.helpers.js");
+        const remote = await handleRemoteSideQuestion({
+          remoteUrl,
+          question,
+          signal: aborter.signal,
+        });
+        if (aborter.signal.aborted) return;
+        if (remote.error) {
+          setSideQuestion({
+            question,
+            answer: "",
+            status: "error",
+            error: remote.error,
+          });
+          return;
+        }
+        answer = remote.answer ?? "";
+      } else {
+        const live = services.model?.getState?.();
+        const sideModel = live?.model ?? model;
+        const sideLlmApi = live?.llmApi ?? llmApi;
+        if (!sideModel || !sideLlmApi) {
+          setSideQuestion({
+            question,
+            answer: "",
+            status: "error",
+            error: "No chat model selected.",
+          });
+          return;
+        }
+        answer = await streamSideQuestion({
+          question,
+          chatHistory: getLatestHistory(),
+          model: sideModel,
+          llmApi: sideLlmApi,
+          abortSignal: aborter.signal,
+          onAnswer: (text) => {
+            if (aborter.signal.aborted) return;
+            setSideQuestion({
+              question,
+              answer: text,
+              status: "loading",
+            });
+          },
+        });
+      }
+      if (aborter.signal.aborted) return;
+      setSideQuestion({
+        question,
+        answer: answer || "No answer.",
+        status: "ready",
+      });
+    } catch (error) {
+      if (aborter.signal.aborted) return;
+      setSideQuestion({
+        question,
+        answer: "",
+        status: "error",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      if (sideAbortRef.current === aborter) {
+        sideAbortRef.current = null;
+      }
+    }
+  };
+
   const handleUserMessage = async (
     message: string,
     imageMap?: Map<string, Buffer>,
   ) => {
+    // `/btw` is a side question: answer it now, even while the agent works,
+    // and do not queue it or write it to the history. Remote mode asks the
+    // server's side channel rather than sending `/btw` as a turn.
+    const parsed = parseSideQuestion(message);
+    if (parsed.kind !== "none") {
+      await runSideQuestion(parsed);
+      return;
+    }
+
     // Check if this is a resume request (empty message after interruption)
     if (await handleResumeRequest(message)) {
       return;
@@ -1004,6 +1145,7 @@ export function useChat({
     // sends, edits or removes them
     messageQueue.pause();
     setPendingMessage(null);
+    dismissSideQuestion();
   };
 
   const handleEditMessage = async (
@@ -1179,6 +1321,8 @@ export function useChat({
     queueSteerRequested: queueView.steerRequested,
     queueSelectedId: queueView.selectedId,
     pendingMessage,
+    sideQuestion,
+    dismissSideQuestion,
     handleUserMessage,
     handleInterrupt,
     handleSteerNow,

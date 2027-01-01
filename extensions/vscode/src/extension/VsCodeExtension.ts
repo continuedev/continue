@@ -301,6 +301,9 @@ export class VsCodeExtension {
     this.core = new Core(inProcessMessenger, this.ide);
     this.configHandler = this.core.configHandler;
     resolveConfigHandler?.(this.configHandler);
+    this.sidebar.webviewProtocol.onWebviewReplaced = () => {
+      this.core.invoke("abortAll", undefined);
+    };
 
     void this.configHandler.loadConfig();
 

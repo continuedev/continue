@@ -11,6 +11,18 @@ import { Tool } from "./types.js";
 
 const execPromise = util.promisify(child_process.exec);
 
+function emptySearchMessage(pattern: string, filePattern?: string): string {
+  const where = filePattern
+    ? ` in files matching ${JSON.stringify(filePattern)}`
+    : "";
+  return [
+    `Search finished. Pattern: ${JSON.stringify(pattern)}${where}`,
+    "No matches.",
+    "This is not an error: the search ran.",
+    "A later search with a slightly different query is not needed to confirm this.",
+  ].join("\n");
+}
+
 async function getGitignorePatterns() {
   const gitIgnorePath = await findUp(".gitignore");
   if (!gitIgnorePath) return [];
@@ -178,9 +190,7 @@ export const searchCodeTool: Tool = {
       }
 
       if (!stdout.trim()) {
-        return `No matches found for pattern "${args.pattern}"${
-          args.file_pattern ? ` in files matching "${args.file_pattern}"` : ""
-        }.`;
+        return emptySearchMessage(args.pattern, args.file_pattern);
       }
 
       // Split the results into lines and limit the number of results
@@ -190,9 +200,7 @@ export const searchCodeTool: Tool = {
       const splitLines = stdout.split("\n");
       const lines = splitLines.filter((line) => line.length <= maxResultChars);
       if (lines.length === 0) {
-        return `No matches found for pattern "${args.pattern}"${
-          args.file_pattern ? ` in files matching "${args.file_pattern}"` : ""
-        }.`;
+        return emptySearchMessage(args.pattern, args.file_pattern);
       }
       const truncated = lines.length > maxResults;
       const limitedLines = lines.slice(0, maxResults);
@@ -210,9 +218,7 @@ export const searchCodeTool: Tool = {
         throw error;
       }
       if (error.code === 1) {
-        return `No matches found for pattern "${args.pattern}"${
-          args.file_pattern ? ` in files matching "${args.file_pattern}"` : ""
-        }.`;
+        return emptySearchMessage(args.pattern, args.file_pattern);
       }
       throw new Error(
         `Error executing search: ${

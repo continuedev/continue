@@ -85,7 +85,10 @@ describe("the repeat guard", () => {
     expect(third.refusal).toContain(
       "already failed 2 times with the same arguments",
     );
-    expect(third.refusal).toContain("Read it and change something");
+    expect(third.refusal).toContain("Do not send this call again");
+    expect(third.refusal).not.toMatch(
+      /change something|change the arguments|before calling again/i,
+    );
   });
 
   it("says the result is above when an earlier identical call succeeded", () => {
@@ -93,6 +96,8 @@ describe("the repeat guard", () => {
     round([read], false);
     const [third] = round([read]);
     expect(third.refusal).toContain("whose result is above");
+    expect(third.refusal).toContain("Do not send this call again");
+    expect(third.refusal).not.toMatch(/change the arguments/i);
   });
 
   it("a refused call keeps counting toward the end of the turn", () => {

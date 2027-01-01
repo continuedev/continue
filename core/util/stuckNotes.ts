@@ -15,31 +15,34 @@ import type {
 export const STUCK_NOTE_MARK = "\n\n[Stuck check] ";
 
 /**
- * Signals that never get a note here. `repeat-call` is the CLI's repeat guard,
- * which refuses the call itself; `monologue` has no tool result to write on.
+ * Signals that never get a note here. `repeat-call` is the repeat guard,
+ * which already writes on that result; `monologue` has no tool result to write on.
  */
 const NO_NOTE = new Set<StuckSignalKind>(["repeat-call", "monologue"]);
+
+const STOP =
+  "Do not send that call or a small rewrite of it again. Tell the person if the work cannot continue.";
 
 const WORDING: Record<
   Exclude<StuckSignalKind, "repeat-call" | "monologue">,
   (s: StuckSignal) => string
 > = {
   "near-repeat": (s) =>
-    `this is the ${ordinal(s.count)} call that differs from the others only in spacing, case, numbers or flag order. A variation of the same call will give the same result; change what you do, not how you write it.`,
+    `this is the ${ordinal(s.count)} call that differs from the others only in spacing, case, numbers or flag order. ${STOP}`,
   "repeat-error": (s) =>
-    `${s.count} different calls have failed with the same error. State what you expected and what you see, then try the smallest experiment that tells them apart.`,
+    `${s.count} different calls have failed with the same error. ${STOP}`,
   "ping-pong": (s) =>
-    `you have alternated between the same two calls for ${s.count} cycles. List the two approaches and what each breaks, then pick one.`,
+    `you have alternated between the same two calls for ${s.count} cycles. Do not send either call or a small rewrite of them again. Tell the person if the work cannot continue.`,
   "edit-revert": (s) =>
-    `a file has gone back to content it already had (${s.count} ${s.count === 1 ? "time" : "times"}). Decide on the approach before editing it again.`,
+    `a file has gone back to content it already had (${s.count} ${s.count === 1 ? "time" : "times"}). Do not send that edit or a small rewrite of it again. Tell the person if the work cannot continue.`,
   "no-progress": (s) =>
-    `${s.count} steps in a row have changed no file, read no new file and hit no new error. Restate the goal and take the next concrete step.`,
+    `${s.count} steps in a row have changed no file, read no new file and hit no new error. Do not send the same call or a small rewrite of it again. Tell the person if the work cannot continue.`,
   "retry-after-fail": (s) =>
-    `this is the ${ordinal(s.count)} failed attempt of the same command since the last file change. Reproduce the failure smaller, or find what differs from the passing case.`,
+    `this is the ${ordinal(s.count)} failed attempt of the same command since the last file change. Do not send that command or a small rewrite of it again. Tell the person if the work cannot continue.`,
   "repeated-block": (s) =>
-    `${s.count} calls have been refused or held for the person with the same answer. Do not retry them: use a different approach that needs no approval, or ask the person.`,
+    `${s.count} calls have been refused or held for the person with the same answer. Do not send those calls or a small rewrite of them again. Tell the person if the work cannot continue.`,
   "persistent-failure": (s) =>
-    `the same command has failed the same way ${s.count} times across your edits. Stop editing, read the error, and change your approach.`,
+    `the same command has failed the same way ${s.count} times across your edits. Do not send that command or a small rewrite of it again. Tell the person if the work cannot continue.`,
 };
 
 function ordinal(n: number): string {
@@ -106,7 +109,7 @@ export function stuckAgentNote(
   const pick = pickSignal(report);
   if (!pick) return undefined;
   const phrase = AGENT_PHRASE[pick.kind as keyof typeof AGENT_PHRASE];
-  return `${STUCK_NOTE_MARK}Agent ${who} (not the main agent) is ${phrase} (${pick.count}). Stop it or send it a different instruction.`;
+  return `${STUCK_NOTE_MARK}Agent ${who} (not the main agent) is ${phrase} (${pick.count}). Stop it, or tell the person if the work cannot continue.`;
 }
 
 /** A tool result without the note a host appended to it. */

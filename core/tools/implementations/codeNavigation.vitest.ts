@@ -271,7 +271,13 @@ describe("codeNavigationImpl", () => {
         { operation: "definition", filepath: "src/app.ts", symbol: "main" },
         ide,
       ),
-    ).toContain("try grep_search");
+    ).toContain("This is not an error: the search ran.");
+    expect(
+      await run(
+        { operation: "definition", filepath: "src/app.ts", symbol: "main" },
+        ide,
+      ),
+    ).not.toMatch(/try |refine/i);
   });
 
   it("rejects a missing file, an absent symbol and an unknown operation", async () => {
@@ -279,8 +285,14 @@ describe("codeNavigationImpl", () => {
       run({ operation: "outline", filepath: "src/nope.ts" }),
     ).rejects.toThrow(/does not exist/);
     await expect(
+      run({ operation: "outline", filepath: "src/nope.ts" }),
+    ).rejects.not.toThrow(/Check the path|try |refine/i);
+    await expect(
       run({ operation: "definition", filepath: "src/app.ts", symbol: "nope" }),
     ).rejects.toThrow(/does not appear/);
+    await expect(
+      run({ operation: "definition", filepath: "src/app.ts", symbol: "nope" }),
+    ).rejects.not.toThrow(/Give a name|try |refine/i);
     await expect(run({ operation: "rename" })).rejects.toThrow(
       /Unknown operation/,
     );

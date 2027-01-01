@@ -75,6 +75,7 @@ import {
   serverCapabilities,
   serverConcurrency,
 } from "./llm/localServers";
+import { withLocalRequestGate } from "./llm/localRequestGate";
 import {
   createOpenRouterRefresher,
   underTestRunner,
@@ -196,6 +197,7 @@ import {
 } from "./util/listedModelLimits";
 import { runAuditedLoopCheck } from "./util/loopCheckRun";
 import {
+  acceptCapacityLimit,
   clearCapacityLimit,
   recordCapacityFailure,
 } from "./util/measuredCapacity";
@@ -229,6 +231,10 @@ import {
 } from "./util/retirementStartup";
 import { SESSION_LOG_STORAGE_DEFAULT } from "./util/sessionLog";
 import { searchSessions, titlesOf } from "./util/sessionSearch";
+import {
+  appendStuckNoteToResult,
+  stuckNoteForIdeCall,
+} from "./util/stuckNoteHistory";
 import { executionShell, remoteNameOf } from "./util/shell";
 import {
   credentialUrlNames,
@@ -268,9 +274,11 @@ import {
   Position,
   RangeInFile,
   ToolCall,
+  type ChatMessage,
   type ContextItem,
   type IDE,
   type ILLM,
+  type LLMFullCompletionOptions,
   type RequestOptions,
 } from ".";
 import type { BaseLLM } from "./llm";
@@ -412,11 +420,72 @@ export class Core {
   private messageAbortControllers = new MessageAbortControllers();
   /** The running `tools/call`s, by tool call id, for `tools/cancel`. */
   private toolCallAborts = new MessageAbortControllers();
-  private addMessageAbortController(id: string): AbortController {
-    return this.messageAbortControllers.add(id);
+  private addMessageAbortController(
+    id: string,
+    sessionId?: string,
+    blocksBusy = true,
+  ): AbortController {
+    return this.messageAbortControllers.add(id, sessionId, blocksBusy);
   }
   private abortById(messageId: string) {
     this.messageAbortControllers.abort(messageId);
+  }
+
+  /** In-flight summarize/compact per session, so a second request joins. */
+  private sessionCompaction = new Map<
+    string,
+    { index: number; work: Promise<string> }
+  >();
+
+  abortAllInFlight(): void {
+    this.messageAbortControllers.abortAll();
+    this.toolCallAborts.abortAll();
+  }
+
+  /** One summary request per session and span; a second caller joins it. */
+  private summaryForSession(params: {
+    sessionId: string;
+    index: number;
+    historyManager: typeof historyManager;
+    currentModel: ILLM;
+    conversationPrefix?: {
+      messages: ChatMessage[];
+      options: LLMFullCompletionOptions;
+    };
+    signal: AbortSignal;
+  }): Promise<string> {
+    const existing = this.sessionCompaction.get(params.sessionId);
+    if (existing && existing.index === params.index) return existing.work;
+    const work = withLocalRequestGate(
+      params.currentModel.apiBase,
+      params.signal,
+      () =>
+        summarizeConversation({
+          sessionId: params.sessionId,
+          index: params.index,
+          historyManager: params.historyManager,
+          currentModel: params.currentModel,
+          conversationPrefix: params.conversationPrefix,
+          signal: params.signal,
+        }),
+    ).finally(() => {
+      const current = this.sessionCompaction.get(params.sessionId);
+      if (current?.work === work) {
+        this.sessionCompaction.delete(params.sessionId);
+      }
+    });
+    this.sessionCompaction.set(params.sessionId, {
+      index: params.index,
+      work,
+    });
+    return work;
+  }
+
+  sessionIsBusy(sessionId: string): boolean {
+    return (
+      this.messageAbortControllers.busyFor(sessionId) ||
+      this.toolCallAborts.busyFor(sessionId)
+    );
   }
 
   invoke<T extends keyof ToCoreProtocol>(
@@ -1448,21 +1517,39 @@ export class Core {
     const on = this.messenger.on.bind(this.messenger);
 
     on("conversation/compact", async (msg) => {
+      const id = msg.data.requestId ?? msg.messageId;
+      const abortController = this.addMessageAbortController(
+        id,
+        msg.data.sessionId,
+      );
       const currentModel = (await this.configHandler.loadConfig()).config
         ?.selectedModelByRole.chat;
 
       if (!currentModel) {
+        this.messageAbortControllers.release(id, abortController);
         throw new Error("No chat model selected");
       }
 
       try {
+        abortController.signal.throwIfAborted();
+        const summary =
+          msg.data.summary ??
+          (await this.summaryForSession({
+            sessionId: msg.data.sessionId,
+            index: msg.data.index,
+            historyManager,
+            currentModel,
+            conversationPrefix: msg.data.prefix,
+            signal: abortController.signal,
+          }));
         await compactConversation({
           sessionId: msg.data.sessionId,
           index: msg.data.index,
           historyManager,
           currentModel,
           conversationPrefix: msg.data.prefix,
-          summary: msg.data.summary,
+          summary,
+          signal: abortController.signal,
         });
         return undefined;
       } catch (error) {
@@ -1470,6 +1557,8 @@ export class Core {
         // Passed on, so the GUI can say why nothing changed. Returning
         // undefined here made a failed "Compact now" look like it did nothing.
         throw error;
+      } finally {
+        this.messageAbortControllers.release(id, abortController);
       }
     });
 
@@ -1478,13 +1567,17 @@ export class Core {
     on("conversation/summarize", async (msg) => {
       // Registered first, so an abort sent while the config loads still lands
       const id = msg.data.requestId ?? msg.messageId;
-      const abortController = this.addMessageAbortController(id);
+      const abortController = this.addMessageAbortController(
+        id,
+        msg.data.sessionId,
+        false,
+      );
       try {
         const currentModel = (await this.configHandler.loadConfig()).config
           ?.selectedModelByRole.chat;
         if (!currentModel) throw new Error("No chat model selected");
         abortController.signal.throwIfAborted();
-        const summary = await summarizeConversation({
+        const summary = await this.summaryForSession({
           sessionId: msg.data.sessionId,
           index: msg.data.index,
           historyManager,
@@ -1507,7 +1600,11 @@ export class Core {
     // token, so the local server reads it while the person is away
     on("llm/prewarm", async (msg) => {
       const id = msg.data.requestId;
-      const abortController = this.addMessageAbortController(id);
+      const abortController = this.addMessageAbortController(
+        id,
+        msg.data.sessionId,
+        false,
+      );
       try {
         const llm = (await this.configHandler.loadConfig()).config
           ?.selectedModelByRole.chat;
@@ -1518,14 +1615,19 @@ export class Core {
             detail: "No chat model selected",
           };
         }
-        return await localPrewarm({
-          llm,
-          messages: msg.data.messages,
-          options: msg.data.options,
-          promptTokens: msg.data.promptTokens,
-          liveTokens: msg.data.liveTokens,
-          signal: abortController.signal,
-        });
+        return await withLocalRequestGate(
+          llm.apiBase,
+          abortController.signal,
+          () =>
+            localPrewarm({
+              llm,
+              messages: msg.data.messages,
+              options: msg.data.options,
+              promptTokens: msg.data.promptTokens,
+              liveTokens: msg.data.liveTokens,
+              signal: abortController.signal,
+            }),
+        );
       } finally {
         this.messageAbortControllers.release(id, abortController);
       }
@@ -1549,6 +1651,7 @@ export class Core {
           apiBase: llm.apiBase,
           model: llm.model,
           failedAt: msg.data.positions,
+          accepted: true,
         });
         if (!entry) return {};
         const contextLength = Math.min(before, entry.limit);
@@ -1562,6 +1665,22 @@ export class Core {
       } catch {
         return {};
       }
+    });
+
+    on("llm/acceptCapacityLimit", async (msg) => {
+      const llm = await this.chatModelByTitle(msg.data.title);
+      if (!llm) return false;
+      const entry = acceptCapacityLimit({
+        provider: llm.providerName,
+        apiBase: llm.apiBase,
+        model: llm.model,
+      });
+      if (entry) {
+        void this.configHandler
+          .reloadConfig("Capacity limit accepted")
+          .catch(() => {});
+      }
+      return !!entry;
     });
 
     on("llm/clearCapacityLimit", async (msg) => {
@@ -1893,6 +2012,12 @@ export class Core {
       this.abortById(msg.data ?? msg.messageId);
     });
 
+    on("abortAll", () => {
+      this.abortAllInFlight();
+    });
+
+    on("llm/sessionBusy", (msg) => this.sessionIsBusy(msg.data.sessionId));
+
     on("ping", (msg) => {
       if (msg.data !== "ping") {
         throw new Error("ping message incorrect");
@@ -1937,6 +2062,13 @@ export class Core {
 
     on("history/saveDelta", (msg) => {
       return historyManager.saveDelta(msg.data);
+    });
+
+    on("history/deleteCompaction", (msg) => {
+      historyManager.deleteConversationSummary(
+        msg.data.sessionId,
+        msg.data.index,
+      );
     });
 
     on("history/share", async (msg) => {
@@ -2493,7 +2625,11 @@ export class Core {
     });
 
     on("llm/streamChat", (msg) => {
-      const abortController = this.addMessageAbortController(msg.messageId);
+      const abortController = this.addMessageAbortController(
+        msg.messageId,
+        msg.data.sessionId,
+        msg.data.blocksBusy !== false,
+      );
       return this.messageAbortControllers.releaseWhenDone(
         msg.messageId,
         abortController,
@@ -2513,13 +2649,22 @@ export class Core {
       if (!model) {
         throw new Error("No chat model selected");
       }
-      const abortController = this.addMessageAbortController(msg.messageId);
+      const abortController = this.addMessageAbortController(
+        msg.messageId,
+        undefined,
+        false,
+      );
 
       try {
-        return await model.complete(
-          msg.data.prompt,
+        return await withLocalRequestGate(
+          model.apiBase,
           abortController.signal,
-          msg.data.completionOptions,
+          () =>
+            model.complete(
+              msg.data.prompt,
+              abortController.signal,
+              msg.data.completionOptions,
+            ),
         );
       } finally {
         this.messageAbortControllers.release(msg.messageId, abortController);
@@ -2621,7 +2766,9 @@ export class Core {
         throw new Error("No chat model selected");
       }
 
-      return await ChatDescriber.describe(currentModel, {}, msg.data.text);
+      return await withLocalRequestGate(currentModel.apiBase, undefined, () =>
+        ChatDescriber.describe(currentModel, {}, msg.data.text),
+      );
     });
 
     // Autocomplete
@@ -3041,9 +3188,12 @@ export class Core {
         messageId,
       }) => {
         // The chat's stop button aborts this message id
-        const abortController = this.addMessageAbortController(messageId);
+        const abortController = this.addMessageAbortController(
+          messageId,
+          sessionId,
+        );
         // And "end it" on a running call aborts it by the call's id
-        const callAbort = this.toolCallAborts.add(toolCall.id);
+        const callAbort = this.toolCallAborts.add(toolCall.id, sessionId);
         callAbort.signal.addEventListener("abort", () =>
           abortController.abort(),
         );
@@ -3198,7 +3348,7 @@ export class Core {
           }),
         );
         // A refused call sent again, or rewritten a little and sent again: the
-        // refusal the model reads says so and names another way
+        // refusal the model reads says so and tells it not to send that call again
         if (
           result.policy === "disabled" &&
           sessionId &&
@@ -3284,6 +3434,7 @@ export class Core {
 
     // Process state handlers
     on("process/markAsBackgrounded", async ({ data: { toolCallId } }) => {
+      // Resolves the waiting runTerminalCommand call; the process keeps running
       markProcessAsBackgrounded(toolCallId);
     });
 
@@ -3416,8 +3567,9 @@ export class Core {
       output: result.contextItems?.map((c) => c.content).join("\n") ?? "",
     });
     // The same call, with the same result, again and again: the result says so
-    // and names another way. It is in the tool result, which is what the model
-    // reads (a note on the card alone would reach only the person).
+    // and tells the model not to send that call again. It is in the tool result,
+    // which is what the model reads (a note on the card alone would reach only
+    // the person).
     if (sessionId && !builtinSwitchOff("steer-repeated-calls")) {
       const text = [
         ...(result.contextItems ?? []).map((c) => c.content),
@@ -3436,7 +3588,7 @@ export class Core {
         text,
         toolCall.id,
       );
-      const note = resultSteer(count);
+      const note = resultSteer(count, toolCall.function.name);
       if (note) {
         result = {
           ...result,
@@ -3450,6 +3602,32 @@ export class Core {
             },
           ],
         };
+      }
+    }
+    // One stuck note on this result, unless the repeat guard already wrote
+    // one for the same repeat-call. Old notes are stripped before detecting.
+    const repeated = (result.contextItems ?? []).some(
+      (item) => item.name === "Repeated call",
+    );
+    if (sessionId && !repeated) {
+      try {
+        const text = [
+          ...(result.contextItems ?? []).map((c) => c.content),
+          result.errorMessage ?? "",
+        ].join("\n");
+        const note = stuckNoteForIdeCall(
+          sessionId,
+          historyManager.load(sessionId).history,
+          toolCall,
+          text,
+          !!result.errorMessage,
+          trail.enabled ? trail.dir : undefined,
+        );
+        if (note) {
+          result = appendStuckNoteToResult(result, note);
+        }
+      } catch {
+        // a stuck note must not fail the tool call
       }
     }
     return result;

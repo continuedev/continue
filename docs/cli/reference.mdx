@@ -271,12 +271,12 @@ It exits 0 when connected, 1 when the test failed and 2 on bad arguments.
 ### `facts`
 
 ```bash
-continuous facts [--model <name>] [--provider <name>] [--api-base <url>] [--json] [--clear-capacity] [--refresh]
+continuous facts [--model <name>] [--provider <name>] [--api-base <url>] [--json] [--accept-capacity] [--clear-capacity] [--refresh]
 ```
 
 Shows what is known about each model's provider, engine and API surface. Every fact is printed with its value, which layer answered it (your test, the provider, the model family), how sure it is, where it came from, when it was read, and whether it is out of date. A fact nothing knows says "unspecified". It sends no request. Without `--model` it shows every model in your `config.yaml`; `--provider` and `--api-base` look a model up by flags instead, and `--api-base` finds a local test result. `--json` prints machine-readable output.
 
-When a model's server ran out of room for a conversation, the report has a `capacity` line: the size it failed at, the window compaction now plans for (that size less 10%) and the date it expires. `--clear-capacity` with `--model` forgets it, the only thing `facts` writes. See [When the server runs out of room](/customize/model-providers/more/local-servers#when-the-server-runs-out-of-room).
+When a model's server ran out of room for a conversation, the report has a `capacity` line: the size it failed at, whether the lower cap is accepted, and the date it expires. Until it is accepted, compaction still plans for the configured window. `--accept-capacity` with `--model` plans for that size less 10%. `--clear-capacity` with `--model` forgets it. Those two flags are the only things `facts` writes. See [When the server runs out of room](/customize/model-providers/more/local-servers#when-the-server-runs-out-of-room).
 
 For a model on a local OpenAI-compatible server, the report ends with what that server last said (window, output limit, sampling defaults, tool calls, images, reasoning efforts, requests at once), each with the endpoint field it came from, and any setting in your config that disagrees, such as a `contextLength` larger than the server's. `--refresh` asks each local server again first, with GETs to `/v1/models`, `/props` and `/v1/status` only; it uses a key written in the entry, or `CONTINUOUS_LOCAL_API_KEY`. The same disagreements are printed on stderr once when a chat starts, and the active model's server is then asked again in the background with the same GETs, so the facts `cn` sizes requests with do not age out (values older than 7 days are not used). See [What the server says](/customize/model-providers/more/local-servers#what-the-server-says).
 

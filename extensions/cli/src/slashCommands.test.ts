@@ -105,6 +105,15 @@ describe("slashCommands", () => {
       expect(result).toEqual({ openRewindSelector: true });
     });
 
+    it("/btw is a side question, not an unknown command", async () => {
+      const result = await handleSlashCommands(
+        "/btw what did we change?",
+        mockAssistant,
+      );
+      expect(result?.output).toContain("side question");
+      expect(result?.output).not.toContain("Unknown command");
+    });
+
     it("should handle /help command", async () => {
       const result = await handleSlashCommands("/help", mockAssistant);
 

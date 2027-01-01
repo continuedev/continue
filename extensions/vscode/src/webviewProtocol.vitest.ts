@@ -87,6 +87,19 @@ describe("a subprocess message from the webview", () => {
     );
   });
 
+  it("aborts core work when an existing webview is replaced", () => {
+    const { protocol } = connected();
+    const replaced = vi.fn();
+    protocol.onWebviewReplaced = replaced;
+    protocol.webview = {
+      postMessage: () => {},
+      onDidReceiveMessage: () => ({ dispose: () => {} }),
+    } as any;
+    expect(replaced).toHaveBeenCalledTimes(1);
+    protocol.webview = protocol.webview!;
+    expect(replaced).toHaveBeenCalledTimes(1);
+  });
+
   it("another message still reaches its handler", async () => {
     const { protocol, posted, receive } = connected();
     protocol.on("getWorkspaceDirs", async () => ["file:///home/u/proj"]);

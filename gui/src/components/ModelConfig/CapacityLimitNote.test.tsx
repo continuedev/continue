@@ -34,9 +34,11 @@ describe("the context length with a capacity limit", () => {
     expect(note.textContent).toContain(
       `at ${(625000).toLocaleString()} tokens`,
     );
+    expect(note.textContent).toContain("configured window is still in use");
     expect(note.textContent).toContain(
-      `plans for ${(562500).toLocaleString()} until 2026-12-16`,
+      `plan for ${(562500).toLocaleString()} until 2026-12-16`,
     );
+    expect(screen.getByText("Accept")).toBeInTheDocument();
     // The default shown is the model's own window, not the lowered one
     expect(
       (screen.getByTestId("context-length-number") as HTMLInputElement)

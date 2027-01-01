@@ -36,6 +36,7 @@ import {
   promptCacheStatus,
   promptCacheTooltip,
 } from "../../util/promptCache";
+import { CapacityLimitNote } from "../ModelConfig/CapacityLimitNote";
 import { useModelConfigDialog } from "../ModelConfig/useModelConfigDialog";
 import { Popover, PopoverButton, PopoverPanel } from "../ui";
 import { ContextWindowSlider } from "./ContextWindowSlider";
@@ -312,7 +313,11 @@ function ContextPanel({
       <div className="flex flex-col gap-0.5">
         <span className="font-semibold" data-testid="context-panel-total">
           {breakdown.window
-            ? `Context: ${formatTokens(breakdown.usedTokens)} of ${formatTokens(breakdown.window)} tokens (${percent}%)`
+            ? `Context: ${formatTokens(breakdown.usedTokens)} of ${formatTokens(breakdown.window)} tokens (${percent}%)${
+                model?.capacityLimit && model.uncappedContextLength
+                  ? `; configured window ${formatTokens(model.uncappedContextLength)}`
+                  : ""
+              }`
             : `Context: about ${formatTokens(breakdown.usedTokens)} tokens; window unknown for this model`}
         </span>
         <span
@@ -335,9 +340,21 @@ function ContextPanel({
       {model && (
         <ContextWindowSlider
           title={model.title}
-          window={model.contextLength ?? DEFAULT_CONTEXT_LENGTH}
+          window={
+            model.uncappedContextLength ??
+            model.contextLength ??
+            DEFAULT_CONTEXT_LENGTH
+          }
           unknown={model.contextLengthSource === "unknown"}
+          capacity={!!model.capacityLimit}
+          inUse={
+            model.capacityLimit?.accepted ? model.contextLength : undefined
+          }
         />
+      )}
+
+      {model?.capacityLimit && (
+        <CapacityLimitNote entry={model.capacityLimit} title={model.title} />
       )}
 
       {model?.contextLengthSource === "unknown" && (
@@ -582,7 +599,13 @@ export function ContextMeter() {
   };
 
   const visible = tier === "wide" ? `Context ${percent}%` : `${percent}%`;
-  const name = `Context ${percent}% used${isPruned ? ", oldest messages left out" : ""}`;
+  const name = `Context ${percent}% used${isPruned ? ", oldest messages left out" : ""}${
+    model?.capacityLimit?.accepted &&
+    model.uncappedContextLength &&
+    model.contextLength
+      ? `, planning for ${formatTokens(model.contextLength)} of ${formatTokens(model.uncappedContextLength)}`
+      : ""
+  }`;
 
   return (
     <>
@@ -630,6 +653,11 @@ export function ContextMeter() {
                 aria-label="What the context holds"
                 onMouseEnter={onEnter}
                 onMouseLeave={onLeave}
+                onMouseDown={() => {
+                  // Using the slider or Apply must not let hover-close hide the panel
+                  hoverOpened.current = false;
+                  clearTimer();
+                }}
                 className="z-[200000] box-border max-w-[90vw] rounded border border-solid border-border bg-vsc-input-background p-2 text-xs text-foreground shadow-md"
               >
                 <ContextPanel

@@ -30,7 +30,7 @@ export function useLastRequestContext() {
       // A model with routes: the last request may have used another
       // route's id for it; the window is the model's
       (selected?.routes?.length ? selected : undefined);
-    return match?.contextLength;
+    return match?.planningContextLength ?? match?.contextLength;
   }, [last, chatModels, selected]);
   return { usage, contextLength, context: contextUsage(usage, contextLength) };
 }

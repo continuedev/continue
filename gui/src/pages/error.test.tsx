@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { IdeMessengerProvider } from "../context/IdeMessenger";
 import { MockIdeMessenger } from "../context/MockIdeMessenger";
 import { setupStore } from "../redux/store";
 import ErrorPage from "./error";
@@ -16,7 +17,8 @@ function Broken(): never {
 }
 
 function setup() {
-  const store = setupStore({ ideMessenger: new MockIdeMessenger() });
+  const ideMessenger = new MockIdeMessenger();
+  const store = setupStore({ ideMessenger });
   const router = createMemoryRouter(
     [
       { path: "/", element: <div data-testid="home">home</div> },
@@ -25,11 +27,13 @@ function setup() {
     { initialEntries: ["/broken"] },
   );
   render(
-    <Provider store={store}>
-      <RouterProvider router={router} />
-    </Provider>,
+    <IdeMessengerProvider messenger={ideMessenger}>
+      <Provider store={store}>
+        <RouterProvider router={router} />
+      </Provider>
+    </IdeMessengerProvider>,
   );
-  return { store, user: userEvent.setup() };
+  return { store, user: userEvent.setup(), ideMessenger };
 }
 
 describe("ErrorPage", () => {
@@ -74,8 +78,16 @@ describe("ErrorPage", () => {
     localStorage.setItem("inputHistory_chat", "[]");
     const reload = vi.fn();
     vi.stubGlobal("location", { ...window.location, reload });
-    const { user } = setup();
+    const { user, ideMessenger } = setup();
+    const order: string[] = [];
+    vi.spyOn(ideMessenger, "post").mockImplementation((type) => {
+      order.push(String(type));
+    });
+    reload.mockImplementation(() => {
+      order.push("reload");
+    });
     await user.click(await screen.findByTestId("error-page-reload"));
+    expect(order).toEqual(["abortAll", "reload"]);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("persist:root")).toBe("{}");
     expect(localStorage.getItem("inputHistory_chat")).toBe("[]");

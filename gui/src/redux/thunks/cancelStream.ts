@@ -3,9 +3,8 @@ import { noteStreamCancelled } from "../../util/chatDebugLog";
 import {
   abortStream,
   clearDanglingMessages,
+  pauseQueuedMessages,
   setInactive,
-  setQueuePaused,
-  setSteeredMessages,
 } from "../slices/sessionSlice";
 import { interruptLoop, stopLoop } from "core/util/loopMode";
 import { abortLoopWorkers } from "../../util/subagents/loopWorkers";
@@ -38,8 +37,7 @@ export const cancelStream = createAsyncThunk<
   dispatch(abortStream());
   // Whoever stopped the agent decides what to send next
   if (getState().session.queuedMessages?.length) {
-    dispatch(setQueuePaused(true));
-    dispatch(setSteeredMessages([]));
+    dispatch(pauseQueuedMessages());
   }
 
   // Stop during Loop mode stops the loop too; the item goes back to pending.

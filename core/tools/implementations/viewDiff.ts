@@ -42,7 +42,7 @@ export const viewDiffImpl: ToolImpl = async (args, extras) => {
     contextItems.push({
       name: "Truncation warning",
       description: "",
-      content: `The git diff was truncated because it exceeded ${DEFAULT_GIT_DIFF_LINE_LIMIT} lines. Consider viewing specific files or focusing on smaller changes.`,
+      content: `The git diff was truncated because it exceeded ${DEFAULT_GIT_DIFF_LINE_LIMIT} lines. The rest of the diff was left out.`,
     });
   }
 

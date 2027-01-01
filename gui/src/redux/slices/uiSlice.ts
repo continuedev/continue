@@ -78,6 +78,11 @@ type UIState = {
   interruptConfirm?: InterruptConfirmRequest;
   /** Model the user picked by hand per mode; wins over `modeModels` until reload. */
   modeModelOverrides: Partial<Record<MessageModes, string>>;
+  /**
+   * The `/btw` side question: shown above the input, never written to the
+   * session history. Not persisted.
+   */
+  sideQuestion?: SideQuestionState;
   ttsActive: boolean;
   /**
    * The level chosen for each policy area (plans/policy-areas.md). "automatic"
@@ -132,6 +137,13 @@ export type InterruptAction =
 export interface InterruptConfirmRequest {
   id: number;
   action: InterruptAction;
+}
+
+export interface SideQuestionState {
+  question: string;
+  answer: string;
+  status: "loading" | "ready" | "error";
+  error?: string;
 }
 
 export const DEFAULT_TOOL_SETTING: ToolPolicy = "allowedWithPermission";
@@ -402,6 +414,12 @@ export const uiSlice = createSlice({
     ) => {
       state.modeModelOverrides[action.payload.mode] = action.payload.title;
     },
+    setSideQuestion: (state, action: PayloadAction<SideQuestionState>) => {
+      state.sideQuestion = action.payload;
+    },
+    clearSideQuestion: (state) => {
+      state.sideQuestion = undefined;
+    },
   },
 });
 
@@ -435,6 +453,8 @@ export const {
   archiveSessions,
   restoreSessions,
   setModeModelOverride,
+  setSideQuestion,
+  clearSideQuestion,
 } = uiSlice.actions;
 
 export default uiSlice.reducer;

@@ -428,7 +428,7 @@ describe("configChecks", () => {
       },
     });
     expect(checks[0].text).toBe(
-      "contextLength is 1,048,576 but this server ran out of room at 625,000 on 2026-12-09; Continuous plans for 562,500 until 2026-12-16. Clear the measurement in model settings if the server now has more memory.",
+      "contextLength is 1,048,576 but this server ran out of room at 625,000 on 2026-12-09; Continuous plans for 562,500 until 2026-12-16. Apply the configured window in the context meter, or Clear the measurement in model settings, if the server now has more memory.",
     );
   });
 

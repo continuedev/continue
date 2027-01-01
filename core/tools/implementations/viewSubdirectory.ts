@@ -32,11 +32,21 @@ export const viewSubdirectoryImpl: ToolImpl = async (args: any, extras) => {
     includeSignatures: false,
   });
 
+  const content = repoMap.trim()
+    ? repoMap
+    : [
+        `view_subdirectory finished. Directory: ${JSON.stringify(
+          resolvedPath.displayPath,
+        )}`,
+        "The map is empty.",
+        "This is not an error: the listing ran.",
+      ].join("\n");
+
   return [
     {
       name: "Repo map",
       description: `Map of ${resolvedPath.displayPath}`,
-      content: repoMap,
+      content,
     },
   ];
 };

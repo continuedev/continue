@@ -37,6 +37,8 @@ interface ChatScreenContentProps {
   isRemoteMode: boolean;
   onImageInClipboardChange?: (hasImage: boolean) => void;
   onShowEditSelector?: () => void;
+  sideQuestionVisible?: boolean;
+  onDismissSideQuestion?: () => void;
 }
 
 export const ChatScreenContent: React.FC<ChatScreenContentProps> = ({
@@ -57,6 +59,8 @@ export const ChatScreenContent: React.FC<ChatScreenContentProps> = ({
   isRemoteMode,
   onImageInClipboardChange,
   onShowEditSelector,
+  sideQuestionVisible,
+  onDismissSideQuestion,
 }) => {
   const loop = useLoopState();
   if (activeQuizQuestion) {
@@ -101,6 +105,8 @@ export const ChatScreenContent: React.FC<ChatScreenContentProps> = ({
       onImageInClipboardChange={onImageInClipboardChange}
       onShowEditSelector={onShowEditSelector}
       loopFrame={loop ? loopFrameInfo(loop) : undefined}
+      sideQuestionVisible={sideQuestionVisible}
+      onDismissSideQuestion={onDismissSideQuestion}
     />
   );
 

@@ -104,6 +104,11 @@ export function printServeBanner(b: ServeBanner): void {
   );
   console.log(
     chalk.dim(
+      "  POST /btw        - Ask a side question (body: { question: string }); not written to history",
+    ),
+  );
+  console.log(
+    chalk.dim(
       "                     or answer the loop (body: { loopAnswer: { questionId?, itemId?, text, ... } }, loopAction?, loopAutonomy?)",
     ),
   );

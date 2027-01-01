@@ -13,7 +13,7 @@ export const globSearchTool: Tool = {
   function: {
     name: BuiltInToolNames.FileGlobSearch,
     description:
-      "Search for files recursively in the project using glob patterns. Supports ** for recursive directory search. Will not show many build, cache, secrets dirs/files (can use ls tool instead). Output may be truncated; use targeted patterns",
+      "Search for files recursively in the project using glob patterns. Supports ** for recursive directory search. Ignored paths, including many build, cache, and secrets dirs/files, are omitted. Output may be truncated.",
     parameters: {
       type: "object",
       required: ["pattern"],

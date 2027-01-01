@@ -353,7 +353,7 @@ describe("Tier 0: compliance expectations on the scripted model", () => {
     const third = llm.requests[3].messages
       .filter((m) => m.role === "tool")
       .at(-1)!;
-    expect(messageText(third)).toContain("do not repeat the call unchanged");
+    expect(messageText(third)).toContain("Do not send this call again");
   });
 
   it("replan-empty (current behaviour): a plan with no to-dos is rejected at the tool, not treated as done", async () => {

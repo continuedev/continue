@@ -47,6 +47,7 @@ import { TaskListPanel } from "../../components/mainInput/TaskListPanel";
 import { useLoopDriver } from "../../hooks/useLoopDriver";
 import { LargeMessageNotice } from "../../components/mainInput/LargeMessageNotice";
 import { PendingToolChangesNotice } from "../../components/mainInput/PendingToolChangesNotice";
+import { SideQuestionNotice } from "../../components/mainInput/SideQuestionNotice";
 import { QueuedMessages } from "../../components/mainInput/QueuedMessages";
 import { useMainEditor } from "../../components/mainInput/TipTapEditor";
 import {
@@ -72,11 +73,13 @@ import {
   clearQueuedMessagesSendRequest,
   enqueueMessage,
   newSession,
+  pauseQueuedMessages,
   QueuedMessage,
   moveQueuedMessage,
   removeQueuedMessage,
   setEditUndo,
   setLoadingSessionId,
+  setQueuePaused,
   steerQueuedMessages,
   takeQueuedMessages,
   updateToolCallOutput,
@@ -84,6 +87,8 @@ import {
 import { streamEditThunk } from "../../redux/thunks/edit";
 import { loadLastSession } from "../../redux/thunks/session";
 import { streamResponseThunk } from "../../redux/thunks/streamResponse";
+import { askSideQuestion } from "../../redux/thunks/askSideQuestion";
+import { isSideQuestion, parseSideQuestion } from "../../util/sideQuestion";
 import { keepReplacedTurns } from "../../redux/thunks/editCopy";
 import ResumeResponse from "../../components/StepContainer/ResumeResponse";
 import { ToolCallDiv } from "./ToolCallDiv";
@@ -98,7 +103,13 @@ import InlineErrorMessage from "../../components/mainInput/InlineErrorMessage";
 import { resolveEditorContent } from "../../components/mainInput/TipTapEditor/utils/resolveEditorContent";
 import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
 import { RootState } from "../../redux/store";
+import {
+  findChatHistoryItemByToolCallId,
+  findToolCallById,
+} from "../../redux/util";
+import { isTerminalToolCall } from "../../util/backgroundedTerminals";
 import { interruptStream } from "../../redux/thunks/cancelStream";
+import { moveTerminalProcessToBackground } from "../../redux/thunks/moveTerminalProcessToBackground";
 import { getLocalStorage, setLocalStorage } from "../../util/localStorage";
 import {
   currentWorkspaceDirs,
@@ -122,6 +133,88 @@ function findLatestSummaryIndex(history: ChatHistoryItem[]): number {
     }
   }
   return -1; // No summary found
+}
+
+/** Whether a send from the queue started a turn, parked, or was refused. */
+type SendInputOutcome = "queued" | "started" | "held" | "rejected";
+
+function agentIsWorking(state: RootState): boolean {
+  return (
+    state.session.isStreaming ||
+    selectCurrentToolCalls(state).some(
+      (tc) =>
+        tc.status === "calling" ||
+        tc.status === "generated" ||
+        tc.status === "generating",
+    )
+  );
+}
+
+/** Resolves true when `pred` holds, or false when `timeoutMs` passes first. */
+function waitForState(
+  store: {
+    getState: () => RootState;
+    subscribe: (listener: () => void) => () => void;
+  },
+  pred: (state: RootState) => boolean,
+  timeoutMs: number,
+): Promise<boolean> {
+  if (pred(store.getState())) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      unsub();
+      resolve(pred(store.getState()));
+    }, timeoutMs);
+    const unsub = store.subscribe(() => {
+      if (pred(store.getState())) {
+        clearTimeout(timer);
+        unsub();
+        resolve(true);
+      }
+    });
+  });
+}
+
+/**
+ * Resolves when streamResponseThunk has accepted the message (history grew
+ * or a stream started), parked it in the compaction hold, or returned
+ * without starting a turn. Does not wait for the reply to finish.
+ */
+function waitForSendOutcome(
+  store: {
+    getState: () => RootState;
+    subscribe: (listener: () => void) => () => void;
+  },
+  thunkPromise: Promise<unknown>,
+  historyLengthBefore: number,
+): Promise<SendInputOutcome> {
+  const read = (): SendInputOutcome | undefined => {
+    const session = store.getState().session;
+    if (session.compactionHold) return "held";
+    if (session.isStreaming || session.history.length > historyLengthBefore) {
+      return "started";
+    }
+    return undefined;
+  };
+  const immediate = read();
+  if (immediate) return Promise.resolve(immediate);
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (outcome: SendInputOutcome) => {
+      if (settled) return;
+      settled = true;
+      unsub();
+      resolve(outcome);
+    };
+    const unsub = store.subscribe(() => {
+      const outcome = read();
+      if (outcome) finish(outcome);
+    });
+    void thunkPromise.finally(() => {
+      finish(read() ?? "rejected");
+    });
+  });
 }
 
 const StepsDiv = styled.div`
@@ -228,12 +321,12 @@ export function Chat() {
   } = useFindWidget(stepsDivRef, tabsRef, isStreaming);
 
   const sendInput = useCallback(
-    (
+    async (
       editorState: JSONContent,
       modifiers: InputModifiers,
       index?: number,
       editorToClearOnSend?: Editor,
-    ) => {
+    ): Promise<SendInputOutcome> => {
       const stateSnapshot = reduxStore.getState();
       const latestPendingToolCalls = selectPendingToolCalls(stateSnapshot);
       const latestPendingApplyStates = selectDoneApplyStates(stateSnapshot);
@@ -243,19 +336,31 @@ export function Chat() {
         stateSnapshot.config.config.selectedModelByRole;
       const currentMode = stateSnapshot.session.mode;
 
+      // `/btw` is a side question: answer it now, even while the agent works,
+      // and do not queue it or write it to the history.
+      if (
+        index === undefined &&
+        !isCurrentlyInEdit &&
+        isSideQuestion(editorState)
+      ) {
+        const parsed = parseSideQuestion(editorState);
+        const question = parsed.kind === "question" ? parsed.question : "";
+        void dispatch(askSideQuestion({ question }));
+        editorToClearOnSend?.commands.clearContent(false);
+        return "started";
+      }
+
       // Typed while the agent works: queue it for when the turn ends, and
-      // leave the running turn alone. An approved tool that is running is
-      // work too, though nothing streams then: sending would start a second
-      // request alongside the turn that is waiting for the tool's result.
-      const isToolRunning = selectCurrentToolCalls(stateSnapshot).some(
-        (tc) => tc.status === "calling",
-      );
-      if (stateSnapshot.session.isStreaming || isToolRunning) {
+      // leave the running turn alone. A tool waiting for approval or already
+      // running is work too, though nothing streams then: sending would
+      // cancel the pending calls or start a second request beside the turn.
+      if (agentIsWorking(stateSnapshot)) {
         if (index === undefined && !isCurrentlyInEdit) {
           dispatch(enqueueMessage({ editorState, modifiers }));
           editorToClearOnSend?.commands.clearContent(false);
+          return "queued";
         }
-        return;
+        return "rejected";
       }
 
       // Sent while a saved session is still loading: the person has moved
@@ -293,13 +398,14 @@ export function Chat() {
       if (!model) {
         // The editor is left as it is, so the message is not lost
         setSentWithNoModel(true);
-        return;
+        return "rejected";
       }
 
       if (isCurrentlyInEdit && codeToEditSnapshot.length === 0) {
-        return;
+        return "rejected";
       }
 
+      let outcome: SendInputOutcome = "started";
       if (isCurrentlyInEdit) {
         void dispatch(
           streamEditThunk({
@@ -316,7 +422,9 @@ export function Chat() {
         } else if (stateSnapshot.session.editUndo) {
           dispatch(setEditUndo(undefined));
         }
-        void dispatch(
+        const historyLengthBefore =
+          reduxStore.getState().session.history.length;
+        const pending = dispatch(
           streamResponseThunk({
             editorState,
             modifiers,
@@ -325,8 +433,13 @@ export function Chat() {
             holdBeforeForcedReread: index === undefined,
           }),
         );
+        outcome = await waitForSendOutcome(
+          reduxStore,
+          pending,
+          historyLengthBefore,
+        );
 
-        if (editorToClearOnSend) {
+        if (editorToClearOnSend && outcome !== "rejected") {
           editorToClearOnSend.commands.clearContent(false);
         }
       }
@@ -342,6 +455,7 @@ export function Chat() {
       } else {
         setLocalStorage("mainTextEntryCounter", 1);
       }
+      return outcome;
     },
     [dispatch, ideMessenger, reduxStore],
   );
@@ -351,6 +465,12 @@ export function Chat() {
   const isQueueSendRequested = useAppSelector(
     (state) => state.session.isQueueSendRequested,
   );
+  const isQueuePaused = useAppSelector((state) => state.session.isQueuePaused);
+  const compactionHold = useAppSelector(
+    (state) => state.session.compactionHold,
+  );
+  // Queue chips kept while a compaction hold shows the same text
+  const heldQueueIdsRef = useRef<string[] | null>(null);
 
   const sendQueuedMessages = useCallback(
     async (ids?: string[]) => {
@@ -362,14 +482,24 @@ export function Chat() {
       const merged = mergeQueuedMessages(chosen);
       if (!merged) return;
 
-      if (chosen.length === all.length) {
-        dispatch(takeQueuedMessages());
-      } else {
-        chosen.forEach((m) => dispatch(removeQueuedMessage(m.id)));
-        // This request is answered; the end of the turn it starts asks again
-        dispatch(clearQueuedMessagesSendRequest());
+      const outcome = await sendInput(merged.editorState, merged.modifiers);
+      if (outcome === "started") {
+        if (chosen.length === all.length) {
+          dispatch(takeQueuedMessages());
+        } else {
+          chosen.forEach((m) => dispatch(removeQueuedMessage(m.id)));
+          // This request is answered; the end of the turn it starts asks again
+          dispatch(clearQueuedMessagesSendRequest());
+        }
+        return;
       }
-      sendInput(merged.editorState, merged.modifiers);
+      // Busy, no model, or a compaction hold: keep the chips. The hold also
+      // carries the text until Compact now or Continue anyway starts the turn.
+      dispatch(clearQueuedMessagesSendRequest());
+      dispatch(pauseQueuedMessages());
+      if (outcome === "held") {
+        heldQueueIdsRef.current = chosen.map((m) => m.id);
+      }
     },
     [dispatch, reduxStore, sendInput],
   );
@@ -400,28 +530,97 @@ export function Chat() {
   // "Steer now" while the model writes: end its reply where it is (what it
   // wrote stays, unfinished tool calls are cancelled) and send these at once,
   // instead of after the next tool round. Other queued messages keep waiting
-  // for the end of the new turn. A running tool is never cut short.
+  // for the end of the new turn. A non-terminal tool is never cut short. A
+  // running terminal command is moved to the background first, then the turn
+  // can take the queued message.
   const steerNow = useCallback(
     async (ids: string[]) => {
       const state = reduxStore.getState();
-      const isToolRunning = selectCurrentToolCalls(state).some(
+      const calling = selectCurrentToolCalls(state).filter(
         (tc) => tc.status === "calling",
       );
-      if (!state.session.isStreaming || isToolRunning) {
+      if (calling.some((tc) => !isTerminalToolCall(tc))) {
         sendNowOrSteer(ids);
         return;
       }
-      await dispatch(interruptStream());
+      const callingTerminals = calling.filter(isTerminalToolCall);
+      if (callingTerminals.length > 0) {
+        await Promise.all(
+          callingTerminals.map((tc) =>
+            dispatch(
+              moveTerminalProcessToBackground({ toolCallId: tc.toolCallId }),
+            ),
+          ),
+        );
+        const idsToWait = callingTerminals.map((tc) => tc.toolCallId);
+        const resultsWritten = await waitForState(
+          reduxStore,
+          (next) =>
+            idsToWait.every(
+              (toolCallId) =>
+                findToolCallById(next.session.history, toolCallId)?.status !==
+                  "calling" &&
+                !!findChatHistoryItemByToolCallId(
+                  next.session.history,
+                  toolCallId,
+                ),
+            ),
+          8000,
+        );
+        if (!resultsWritten) {
+          sendNowOrSteer(ids);
+          return;
+        }
+        // The continuation starts the next request once the tool result is
+        // in. Wait until that request is running, or until it has already
+        // finished, so interrupt ends that request rather than racing it.
+        const historyAfterResult = reduxStore.getState().session.history.length;
+        await waitForState(
+          reduxStore,
+          (next) =>
+            next.session.isStreaming ||
+            next.session.history.length > historyAfterResult,
+          8000,
+        );
+      } else if (!state.session.isStreaming) {
+        sendNowOrSteer(ids);
+        return;
+      }
+      if (reduxStore.getState().session.isStreaming) {
+        await dispatch(interruptStream());
+      }
       await sendQueuedMessages(ids);
     },
     [dispatch, reduxStore, sendNowOrSteer, sendQueuedMessages],
   );
 
   useEffect(() => {
-    if (isQueueSendRequested && !isStreaming) {
-      void sendQueuedMessages();
+    if (isQueuePaused || !isQueueSendRequested || isStreaming) return;
+    // Approval wait and a running tool are not a turn end: sending would
+    // cancel pending calls or start a second request
+    if (agentIsWorking(reduxStore.getState())) return;
+    void sendQueuedMessages();
+  }, [
+    isQueuePaused,
+    isQueueSendRequested,
+    isStreaming,
+    sendQueuedMessages,
+    reduxStore,
+  ]);
+
+  // Hold took the queued text; once Compact now or Continue anyway starts
+  // the turn, those chips can leave the queue
+  useEffect(() => {
+    const ids = heldQueueIdsRef.current;
+    if (!ids || compactionHold || !isStreaming) return;
+    ids.forEach((id) => dispatch(removeQueuedMessage(id)));
+    heldQueueIdsRef.current = null;
+    if (reduxStore.getState().session.queuedMessages.length === 0) {
+      dispatch(takeQueuedMessages());
+    } else {
+      dispatch(setQueuePaused(false));
     }
-  }, [isQueueSendRequested, isStreaming, sendQueuedMessages]);
+  }, [compactionHold, isStreaming, dispatch, reduxStore]);
 
   const editQueuedMessage = useCallback(
     (message: QueuedMessage) => {
@@ -679,6 +878,7 @@ export function Chat() {
           data-testid="input-stack-notices"
           className={givesWay("shrink-[9999]")}
         >
+          <SideQuestionNotice />
           <CompactionHoldNotice />
           <CompactionPreparedNotice />
           <IdgafNotice />

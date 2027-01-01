@@ -204,6 +204,7 @@ describe("streamResponseThunk", () => {
     // Verify no IDE messenger calls were made
     // Nothing reached the model; only the failed turn was saved
     expect(requestSpy.mock.calls.map(([type]) => type)).toEqual([
+      "llm/sessionBusy",
       "history/save",
       "history/list",
     ]);

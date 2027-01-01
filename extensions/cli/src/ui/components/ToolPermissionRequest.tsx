@@ -1,6 +1,7 @@
-import { maskCommandForDisplay } from "core/tools/permissions/displayMask.js";
 import { Box, Text, useInput } from "ink";
 import React, { useState } from "react";
+
+import { ToolArgRows } from "./ToolArgRows.js";
 
 interface ToolPermissionRequestProps {
   toolName: string;
@@ -33,17 +34,6 @@ export const ToolPermissionRequest: React.FC<ToolPermissionRequestProps> = ({
     return null; // Component will be replaced by updated message
   }
 
-  const formatArgs = (args: any) => {
-    if (!args || Object.keys(args).length === 0) return "";
-
-    const firstKey = Object.keys(args)[0];
-    const firstValue = args[firstKey];
-
-    // Masked first, so a cut can not leave the start of a secret on screen
-    const shown = maskCommandForDisplay(String(firstValue));
-    return shown.length > 50 ? `${shown.substring(0, 50)}...` : shown;
-  };
-
   return (
     <Box flexDirection="column" marginBottom={1}>
       <Box>
@@ -53,19 +43,15 @@ export const ToolPermissionRequest: React.FC<ToolPermissionRequestProps> = ({
         </Text>
       </Box>
       <Box marginLeft={2}>
-        <Text>
+        <Text wrap="wrap">
           Tool: <Text color="cyan">{toolName}</Text>
         </Text>
       </Box>
-      {formatArgs(toolArgs) && (
-        <Box marginLeft={2}>
-          <Text>
-            Args: <Text color="gray">{formatArgs(toolArgs)}</Text>
-          </Text>
-        </Box>
-      )}
+      <Box marginLeft={2} flexDirection="column">
+        <ToolArgRows toolName={toolName} toolArgs={toolArgs} all />
+      </Box>
       <Box marginLeft={2}>
-        <Text>
+        <Text wrap="wrap">
           Allow this tool call? (
           <Text color="green" bold>
             y

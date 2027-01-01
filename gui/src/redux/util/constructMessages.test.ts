@@ -441,7 +441,7 @@ describe("constructMessages", () => {
     expect(toolMessage.content).toBe(CANCELLED_TOOL_CALL_MESSAGE);
   });
 
-  test('should say what an unfinished tool call means, not "No tool output"', () => {
+  test("should say what an unfinished tool call means, not that it finished empty", () => {
     const assistantWithToolCall: AssistantChatMessage = {
       role: "assistant",
       content: "I will search for that",
@@ -487,7 +487,7 @@ describe("constructMessages", () => {
       {},
     );
 
-    // Should have system + assistant + tool message with "No tool output"
+    // Should have system + assistant + tool message saying the call was cut off
     expect(messages.length).toBe(3);
     expect(messages[2].role).toBe("tool");
     expect(messages[2].content).toBe(unfinishedToolCallOutput("generating"));
@@ -580,7 +580,7 @@ describe("constructMessages", () => {
     expect(toolMessage1.toolCallId).toBe("tool-call-1");
     expect(toolMessage1.content).toContain("Search result content");
 
-    // Second tool message should have "No tool output"
+    // Second tool message should say the finished call returned no output
     expect(toolMessage2.toolCallId).toBe("tool-call-2");
     expect(toolMessage2.content).toBe(NO_TOOL_CALL_OUTPUT_MESSAGE);
   });

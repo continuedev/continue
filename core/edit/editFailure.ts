@@ -348,28 +348,24 @@ export interface RepeatedEdit extends EditFailure {
 /**
  * The result of an edit call identical to the failed one just before it
  * (editRepeat.ts finds it). It was not applied: it says what failed the
- * first time, that nothing changed since, and a step that differs. From the
- * third in a row it says to stop and tell the person.
+ * first time and that nothing changed since. It does not tell the model to
+ * send a rewrite. From the third in a row it says to stop and tell the person.
  */
 export function repeatedEditResult(repeat: RepeatedEdit): string {
   const named = repeat.file?.trim();
   const file = named || "the file";
   const lead = `${repeat.tool} did not change ${file}`;
   const was = JSON.stringify(repeat.firstFailure);
+  const stop =
+    "Do not send this call again, or a small rewrite of it. Tell the person which change you were trying to make, and that the edit does not apply, if the work cannot continue.";
   if (repeat.count >= REPEATED_EDIT_STOP_AT) {
-    return `${lead}: this is the ${ordinal(repeat.count)} identical ${repeat.tool} call in a row, and each one failed the same way: ${was}. It was not applied. Stop sending this edit. Tell the person which change you were trying to make to ${file}, quote the text you meant to replace, and say that the edit does not apply; or make a different change.`;
+    return `${lead}: this is the ${ordinal(repeat.count)} identical ${repeat.tool} call in a row, and each one failed the same way: ${was}. It was not applied. Stop sending this edit. ${stop}`;
   }
-  const next = editNextStep(repeat.tool, repeat.cause, file, {
-    detail: repeat.detail,
-    notApplied: repeat.notApplied,
-    usage: repeat.usage,
-  });
   const lines = [
     `${lead}: this call is identical to the one just before it, which failed: ${was}.`,
     `${named ?? "The file"} is as it was then, so this call fails the same way, and it was not applied.`,
     sentence(repeat.detail),
-    next,
-    repeat.cause === "invalid-arguments" ? repeat.usage : undefined,
+    stop,
   ];
   return lines.filter((l): l is string => !!l).join("\n");
 }

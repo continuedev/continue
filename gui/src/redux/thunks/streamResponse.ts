@@ -6,6 +6,7 @@ import { noteAgentCut } from "../../util/chatDebugLog";
 import { compactionHoldFor, draftTokens } from "../../util/compactionHold";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import {
+  pauseQueuedMessages,
   setCompactionHold,
   setInactive,
   setInlineErrorMessage,
@@ -48,6 +49,20 @@ export const streamResponseThunk = createAsyncThunk<
   ) => {
     const atEnd =
       index === undefined || index >= getState().session.history.length;
+    try {
+      const busy = await extra.ideMessenger.request("llm/sessionBusy", {
+        sessionId: getState().session.id,
+      });
+      if (busy.status === "success" && busy.content) {
+        extra.ideMessenger.post("showToast", [
+          "warning",
+          "This chat is still finishing a request. Send again when that request has stopped.",
+        ]);
+        return;
+      }
+    } catch {
+      // Core did not answer: the send still goes ahead
+    }
     if (holdBeforeForcedReread && atEnd) {
       const hold = compactionHoldFor(getState(), draftTokens(editorState));
       if (hold) {
@@ -135,10 +150,13 @@ export const streamResponseThunk = createAsyncThunk<
                 }),
               );
             }
+            if (getState().session.queuedMessages.length) {
+              dispatch(pauseQueuedMessages());
+            }
             return;
           }
           if (compacted === "failed" || compacted === "none") {
-            explainCompactionBlocked(dispatch, compacted, need);
+            explainCompactionBlocked(dispatch, compacted, need, getState);
             return;
           }
         }

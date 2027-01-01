@@ -1,4 +1,8 @@
-import { CheckIcon, PlayIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import {
+  CheckIcon,
+  DocumentArrowDownIcon,
+  XMarkIcon,
+} from "@heroicons/react/24/outline";
 import { ApplyState } from "core";
 import { getMetaKeyLabel } from "../../../util";
 import Spinner from "../../gui/Spinner";
@@ -73,7 +77,7 @@ export function ApplyActions(props: ApplyActionsProps) {
               onClick={props.onClickApply}
             >
               <div className="flex items-center gap-1 text-lightgray">
-                <PlayIcon className="h-3.5 w-3.5" />
+                <DocumentArrowDownIcon className="h-3.5 w-3.5" />
                 <span className="hidden xs:inline">Apply</span>
               </div>
             </button>

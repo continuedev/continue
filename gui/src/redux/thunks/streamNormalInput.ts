@@ -63,6 +63,7 @@ import {
   noteStreamEnded,
   noteStreamSent,
   noteToolCheckStep,
+  pauseQueuedMessages,
   recordCacheMiss,
   recordCacheRequest,
   requestQueuedMessagesSend,
@@ -103,6 +104,7 @@ import { isLocalApiBase } from "core/llm/localServers";
 import { localOutputLimit } from "core/llm/outputLimit";
 import { noteSymptom, outputLimitSymptom } from "../../util/observedSymptoms";
 import { fitCompiledRequest, windowIsStandIn } from "core/llm/requestFit";
+import { noteCompiledPromptTokens } from "../../util/lastCompiledPrompt";
 import { allowOutsideWorkspaceOf } from "../../util/outsideEdits";
 import { withheldTools } from "../../util/toolListHold";
 import {
@@ -307,6 +309,10 @@ export const streamNormalInput = createAsyncThunk<
         );
         dispatch(setInactive());
         dispatch(dropTrailingEmptyAssistant());
+        // The turn ended on an error: chips wait until the person sends
+        if (getState().session.queuedMessages.length) {
+          dispatch(pauseQueuedMessages());
+        }
         return;
       } else {
         const compileError = new Error(precompiledRes.error);
@@ -368,6 +374,7 @@ export const streamNormalInput = createAsyncThunk<
           )
         : undefined;
     const promptTokens = compiledPromptTokens ?? 0;
+    noteCompiledPromptTokens(state.session.id, compiledPromptTokens);
     // Does not tokenize. The tokenizer module does not load in the webview:
     // importing it there left the chat with no input.
     const budget = fitCompiledRequest({
@@ -461,6 +468,7 @@ export const streamNormalInput = createAsyncThunk<
           completionOptions,
           title: selectedChatModel.title,
           messages: compiledChatMessages,
+          sessionId: state.session.id,
           legacySlashCommandData,
           messageOptions: { precompiled: true },
         },

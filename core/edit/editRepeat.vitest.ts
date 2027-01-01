@@ -148,14 +148,14 @@ describe("repeatedEditResult", () => {
       "single_find_and_replace did not change src/a.ts: the old text was not found in the file.",
   };
 
-  it("the 2nd quotes what failed, says nothing changed, and gives a different step", () => {
+  it("the 2nd quotes what failed, says nothing changed, and does not coach a rewrite", () => {
     const text = repeatedEditResult({ ...base, cause: "not-found", count: 2 });
     expect(text).toBe(
-      'single_find_and_replace did not change src/a.ts: this call is identical to the one just before it, which failed: "single_find_and_replace did not change src/a.ts: the old text was not found in the file.".\nsrc/a.ts is as it was then, so this call fails the same way, and it was not applied.\nRead the part of src/a.ts you mean with read_file and copy old_string from that output. If the text is not there, it may be in another file (grep_search for a distinctive word of it) or already changed.',
+      'single_find_and_replace did not change src/a.ts: this call is identical to the one just before it, which failed: "single_find_and_replace did not change src/a.ts: the old text was not found in the file.".\nsrc/a.ts is as it was then, so this call fails the same way, and it was not applied.\nDo not send this call again, or a small rewrite of it. Tell the person which change you were trying to make, and that the edit does not apply, if the work cannot continue.',
     );
   });
 
-  it("an apply failure's repeat names the tool to switch to", () => {
+  it("an apply failure's repeat does not name another tool", () => {
     const text = repeatedEditResult({
       ...base,
       tool: "edit_existing_file",
@@ -165,7 +165,8 @@ describe("repeatedEditResult", () => {
       firstFailure:
         "edit_existing_file did not change src/a.ts: the apply step failed.",
     });
-    expect(text).toContain("Make the change with single_find_and_replace");
+    expect(text).not.toContain("Make the change with single_find_and_replace");
+    expect(text).toContain("Do not send this call again");
   });
 
   it("from the 3rd it says to stop and tell the person", () => {
@@ -174,7 +175,8 @@ describe("repeatedEditResult", () => {
       expect(text).toContain(
         `this is the ${count === 3 ? "3rd" : "4th"} identical single_find_and_replace call in a row`,
       );
-      expect(text).toContain("Stop sending this edit. Tell the person");
+      expect(text).toContain("Stop sending this edit.");
+      expect(text).toContain("Do not send this call again");
     }
   });
 });

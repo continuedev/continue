@@ -7,8 +7,16 @@ import {
   killProcessTreeNow,
 } from "./killProcessTree";
 
-// Track which processes have been backgrounded
-const processTerminalBackgroundStates = new Map<string, boolean>();
+// Track which processes have been backgrounded, with the child so Stop can
+// still kill a command after its tool call has returned
+interface BackgroundedProcessInfo {
+  process: ChildProcess;
+}
+
+const processTerminalBackgroundStates = new Map<
+  string,
+  BackgroundedProcessInfo
+>();
 
 // Track which foreground processes are currently running
 interface RunningProcessInfo {
@@ -18,17 +26,67 @@ interface RunningProcessInfo {
     contextItems: any[];
   }) => void;
   currentOutput: string;
+  /** Resolves the waiting runTerminalCommand call when the person backgrounds it. */
+  onBackgrounded?: () => void;
 }
 
 const processTerminalForegroundStates = new Map<string, RunningProcessInfo>();
 
-// Background process functions (existing)
+/**
+ * Moves a running foreground command onto the backgrounded map and resolves
+ * the waiting tool call. A call that has already finished is a no-op.
+ */
+/**
+ * A command started with waitForCompletion false never sits on the
+ * foreground map. Put it on the backgrounded map so Stop and
+ * process/isBackgrounded can see it.
+ */
+export function markProcessStartedInBackground(
+  toolCallId: string,
+  process: ChildProcess,
+): void {
+  const stillRunning = process.exitCode == null && process.signalCode == null;
+  if (!stillRunning) {
+    return;
+  }
+  processTerminalBackgroundStates.set(toolCallId, { process });
+}
+
 export function markProcessAsBackgrounded(toolCallId: string): void {
-  processTerminalBackgroundStates.set(toolCallId, true);
+  if (processTerminalBackgroundStates.has(toolCallId)) {
+    return;
+  }
+  const running = processTerminalForegroundStates.get(toolCallId);
+  if (!running) {
+    return;
+  }
+  const stillRunning =
+    running.process.exitCode == null && running.process.signalCode == null;
+  if (!stillRunning) {
+    return;
+  }
+  processTerminalForegroundStates.delete(toolCallId);
+  processTerminalBackgroundStates.set(toolCallId, {
+    process: running.process,
+  });
+  running.onBackgrounded?.();
+}
+
+/** True while the child has neither an exit code nor a terminating signal. */
+function processStillAlive(child: ChildProcess): boolean {
+  return child.exitCode == null && child.signalCode == null;
 }
 
 export function isProcessBackgrounded(toolCallId: string): boolean {
-  return processTerminalBackgroundStates.has(toolCallId);
+  const info = processTerminalBackgroundStates.get(toolCallId);
+  if (!info) return false;
+  if (!processStillAlive(info.process)) {
+    // The child has already exited; Stop should not stay up waiting for
+    // the close handler to clear the map
+    processTerminalBackgroundStates.delete(toolCallId);
+    return false;
+  }
+  return true;
 }
 
 export function removeBackgroundedProcess(toolCallId: string): void {
@@ -44,11 +102,13 @@ export function markProcessAsRunning(
     contextItems: any[];
   }) => void,
   currentOutput: string = "",
+  onBackgrounded?: () => void,
 ): void {
   processTerminalForegroundStates.set(toolCallId, {
     process,
     onPartialOutput,
     currentOutput,
+    onBackgrounded,
   });
 }
 
@@ -74,25 +134,41 @@ export function removeRunningProcess(toolCallId: string): void {
   processTerminalForegroundStates.delete(toolCallId);
 }
 
+function endProcess(child: ChildProcess, signal: NodeJS.Signals): void {
+  // The whole tree: on Windows `kill` ends only the shell, and what it
+  // started keeps running and printing
+  if (isStartedProcess(child)) killProcessTree(child, signal);
+  else child.kill(signal);
+}
+
 export async function killTerminalProcess(toolCallId: string): Promise<void> {
   const processInfo = processTerminalForegroundStates.get(toolCallId);
-  if (processInfo && !processInfo.process.killed) {
-    const { process } = processInfo;
+  const backgrounded = processTerminalBackgroundStates.get(toolCallId);
+  const child = processInfo?.process ?? backgrounded?.process;
+  if (!child) {
+    return;
+  }
+  // `killed` is true after kill() is called, even when the process is still
+  // running. Stop has to look at whether it has actually ended.
+  if (processStillAlive(child)) {
+    endProcess(child, "SIGTERM");
 
-    // The whole tree: on Windows `kill` ends only the shell, and what it
-    // started keeps running and printing
-    if (isStartedProcess(process)) killProcessTree(process, "SIGTERM");
-    else process.kill("SIGTERM");
-
-    // Force kill after 5 seconds if still running
-    setTimeout(() => {
-      if (!process.killed) {
-        process.kill("SIGKILL");
+    // Force kill after 5 seconds if still running. Clear the timer when
+    // the child ends so a later process cannot be signalled by mistake.
+    const forceKill = setTimeout(() => {
+      if (processStillAlive(child)) {
+        endProcess(child, "SIGKILL");
       }
     }, 5000);
-
-    processTerminalForegroundStates.delete(toolCallId);
+    if (typeof child.once === "function") {
+      child.once("exit", () => {
+        clearTimeout(forceKill);
+      });
+    }
   }
+
+  processTerminalForegroundStates.delete(toolCallId);
+  processTerminalBackgroundStates.delete(toolCallId);
 }
 
 // Function to cancel multiple terminal commands at once
@@ -136,6 +212,9 @@ export function clearAllBackgroundProcesses(): void {
 export function killEveryCommandNow(): void {
   const seen = new Set<ChildProcess>();
   for (const { process } of processTerminalForegroundStates.values()) {
+    seen.add(process);
+  }
+  for (const { process } of processTerminalBackgroundStates.values()) {
     seen.add(process);
   }
   for (const record of listCommands()) {

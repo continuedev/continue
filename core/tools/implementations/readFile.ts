@@ -15,7 +15,7 @@ export const readFileImpl: ToolImpl = async (args, extras) => {
   if (!resolvedPath) {
     throw new ContinueError(
       ContinueErrorReason.FileNotFound,
-      `File "${filepath}" does not exist or is not accessible. Find the right path with ls or file_glob_search, and read that path.`,
+      `File "${filepath}" does not exist or is not accessible.`,
     );
   }
 

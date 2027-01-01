@@ -10,6 +10,7 @@ import { useRef, useState } from "react";
 import { useAppSelector } from "../../redux/hooks";
 import { selectCurrentToolCalls } from "../../redux/selectors/selectToolCalls";
 import { QueuedMessage } from "../../redux/slices/sessionSlice";
+import { isTerminalToolCall } from "../../util/backgroundedTerminals";
 import { queuedMessagePreview } from "./util/queuedMessages";
 
 interface QueuedMessagesProps {
@@ -20,7 +21,9 @@ interface QueuedMessagesProps {
   onSendNow: (ids: string[]) => void;
   /**
    * Steer now: end the model's reply where it is and send these at once.
-   * Offered only while the model writes; a running tool always finishes.
+   * Offered while the model writes, and while a terminal command runs (that
+   * command is moved to the background first). A non-terminal tool always
+   * finishes.
    */
   onSteerNow?: (ids: string[]) => void;
   /** Move the message back into the input for editing */
@@ -32,21 +35,38 @@ interface QueuedMessagesProps {
 
 /**
  * Messages typed while the agent was working, shown above the input in the
- * order they will be sent. They go as one message when the turn ends, or
+ * order they will be sent. They go one at a time when the turn ends, or
  * after the running tool calls with "Send now"; after Stop, an error or a new
- * session they wait until sent by hand.
+ * session they wait until sent by hand. Send all merges them into one message.
  */
 export function QueuedMessages(props: QueuedMessagesProps) {
   const queued = useAppSelector((s) => s.session.queuedMessages);
   const isPaused = useAppSelector((s) => s.session.isQueuePaused);
   const isStreaming = useAppSelector((s) => s.session.isStreaming);
-  // Nothing streams while an approved tool runs, but the agent is working
-  const isToolRunning = useAppSelector((s) =>
-    selectCurrentToolCalls(s).some((tc) => tc.status === "calling"),
+  // Nothing streams while a tool waits for approval or runs, but the agent
+  // is working: Send now steers, and Send all stays hidden until idle
+  const isToolBusy = useAppSelector((s) =>
+    selectCurrentToolCalls(s).some(
+      (tc) =>
+        tc.status === "calling" ||
+        tc.status === "generated" ||
+        tc.status === "generating",
+    ),
   );
-  const isWorking = isStreaming || isToolRunning;
-  // Only the model's own writing is cut short, never a running tool
-  const canSteerNow = !!props.onSteerNow && isStreaming && !isToolRunning;
+  const callingTools = useAppSelector((s) =>
+    selectCurrentToolCalls(s).filter((tc) => tc.status === "calling"),
+  );
+  const isWorking = isStreaming || isToolBusy;
+  // A file edit or other non-terminal tool is never cut short. A running
+  // terminal command can be moved to the background so Steer now can go.
+  const nonTerminalToolCalling = callingTools.some(
+    (tc) => !isTerminalToolCall(tc),
+  );
+  const terminalCommandCalling = callingTools.some(isTerminalToolCall);
+  const canSteerNow =
+    !!props.onSteerNow &&
+    !nonTerminalToolCalling &&
+    (isStreaming || terminalCommandCalling);
   // Drag to reorder: the message being dragged (a ref, so handlers of the
   // same gesture see it before React re-renders), and the row it is over
   const dragRef = useRef<string | null>(null);
@@ -167,7 +187,11 @@ export function QueuedMessages(props: QueuedMessagesProps) {
           {canSteerNow && (
             <QueueButton
               testId="queued-message-steer-now"
-              title="Steer now: stop the reply here and send this"
+              title={
+                terminalCommandCalling
+                  ? "Steer now: move the running command to the background and send this"
+                  : "Steer now: stop the reply here and send this"
+              }
               onClick={() => props.onSteerNow?.([message.id])}
             >
               <BoltIcon className="h-3.5 w-3.5" />

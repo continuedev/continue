@@ -145,6 +145,18 @@ describe("runTerminalCommandImpl", () => {
     expect(result[0].status).toBe("Command completed");
   });
 
+  it("says so when a successful command printed nothing", async () => {
+    const command = `node -e "process.exit(0)"`;
+    const result = await runTerminalCommandImpl(
+      { command, waitForCompletion: true },
+      createMockExtras(),
+    );
+    expect(result[0].status).toBe("Command completed");
+    expect(result[0].content).toContain(
+      "The command completed and printed nothing.",
+    );
+  });
+
   it("does not pass the host's secrets to a command, unless passEnv names them", async () => {
     vi.stubEnv("CANARY_API_KEY", "leak-me");
     vi.stubEnv("CANARY_OTHER_TOKEN", "pass-me");
@@ -487,6 +499,11 @@ describe("runTerminalCommandImpl", () => {
     // Verify both content and status fields for background commands
     expect(result[0].content).toBe("Command is running in the background...");
     expect(result[0].status).toBe("Command is running in the background...");
+    // Stop and process/isBackgrounded look at this map
+    expect(processTerminalStates.isProcessBackgrounded("test-tool-call")).toBe(
+      true,
+    );
+    await processTerminalStates.killTerminalProcess("test-tool-call");
   });
 
   it("should handle missing workspace directory gracefully", async () => {

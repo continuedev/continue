@@ -92,7 +92,7 @@ describe("the exit code is the program's own", () => {
     const text = args[args.length - 1];
     // Line 1 is the command, so "At line:1 char:5" in an error is unchanged
     expect(text.split("\n")[0]).toBe("npm test");
-    expect(text).toContain("exit $LASTEXITCODE");
+    expect(text).toContain("$host.SetShouldExit($__code)");
     expect(text).not.toContain("$global:LASTEXITCODE = $null");
     // Loop checks keep the reset: their verdict is the number itself
     expect(withRealExitCode("npm test", "powershell").split("\n")[0]).toBe(
@@ -160,6 +160,15 @@ describe("the exit code is the program's own", () => {
       // The same error text, "At line:1" included
       expect(b.err).toBe(a.err);
       expect(b.err).toMatch(/line:1 /);
+      // `exit` used to drop formatted objects, so this came back as a blank line
+      const table = "Get-ChildItem -Directory | Select-Object -First 1 Name";
+      const [plainTable, wrappedTable] = [
+        await run(table, false),
+        await run(table, true),
+      ];
+      expect(wrappedTable.code).toBe(0);
+      expect(wrappedTable.out).toBe(plainTable.out);
+      expect(wrappedTable.out).toMatch(/Name/);
     }
   }, 120_000);
 });

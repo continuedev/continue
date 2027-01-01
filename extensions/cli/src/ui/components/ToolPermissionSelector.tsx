@@ -104,7 +104,7 @@ const getPermissionOptions = (rule: string): PermissionOption[] => {
     { id: "approve", name: "Continue", color: "green", approved: true },
     {
       id: "approve_policy",
-      name: `Continue + always allow ${rule.length > 60 ? `${rule.slice(0, 59)}…` : rule}`,
+      name: `Continue + always allow ${maskCommandForDisplay(rule)}`,
       color: "cyan",
       approved: true,
       createPolicy: true,
@@ -298,7 +298,7 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
 
   return (
     <Box {...defaultBoxStyles("magenta")}>
-      <Text color="magenta" bold>
+      <Text color="magenta" bold wrap="wrap">
         <ToolCallTitle toolName={toolName} args={toolArgs} />
       </Text>
 
@@ -311,7 +311,7 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
         />
       </Box>
 
-      <ToolArgsDetail toolArgs={toolArgs} />
+      <ToolArgsDetail toolName={toolName} toolArgs={toolArgs} />
 
       <Box marginTop={1} flexDirection="column">
         {why && (
@@ -365,6 +365,7 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
               <Text
                 color={isSelected ? option.color : "white"}
                 bold={isSelected}
+                wrap="wrap"
               >
                 {isSelected ? "> " : "  "}
                 {option.name}

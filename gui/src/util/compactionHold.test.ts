@@ -7,7 +7,10 @@ import {
   setPreparedCompaction,
 } from "../redux/slices/sessionSlice";
 import type { RootState } from "../redux/store";
-import { currentCompactionPlan } from "../redux/thunks/prepareCompaction";
+import {
+  currentCompactionPlan,
+  forceAtTokens,
+} from "../redux/thunks/prepareCompaction";
 import { streamResponseThunk } from "../redux/thunks/streamResponse";
 import { compactionHoldFor, draftTokens } from "./compactionHold";
 import { createMockStore, getEmptyRootState } from "./test/mockStore";
@@ -157,6 +160,23 @@ describe("compactionHoldFor", () => {
     expect(compactionHoldFor(stateWith(12), 0)).toMatchObject({
       prepared: false,
     });
+  });
+
+  it("holds when the unscaled count is past force even if the scaled plan is under it", () => {
+    const state = stateWith(12);
+    const plan = currentCompactionPlan(state)!;
+    const force = forceAtTokens(plan, strata);
+    state.session.usage = {
+      lastRequest: {
+        provider: "openai",
+        model: "qwen3-coder",
+        inputTokens: Math.floor(plan.tokens.total * 0.55),
+        outputTokens: 0,
+      },
+    } as any;
+    const scaled = currentCompactionPlan(state);
+    expect(scaled?.tokens.total ?? 0).toBeLessThan(force);
+    expect(compactionHoldFor(state, 0)).toBeDefined();
   });
 
   it("does not hold again for a plan answered with Continue anyway", () => {

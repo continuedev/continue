@@ -99,6 +99,18 @@ function setup(opts: { model?: ModelDescription; firstRequest?: string } = {}) {
     compactCalls.push(data);
     return undefined;
   }) as any;
+  messenger.responseHandlers["history/load"] = (async () => {
+    const session = getState().session;
+    const last = session.history.length - 1;
+    return {
+      sessionId: session.id,
+      title: session.title,
+      workspaceDirectory: "",
+      history: session.history.map((item, i) =>
+        i === last ? { ...item, conversationSummary: "Disk summary." } : item,
+      ),
+    };
+  }) as any;
   const getState = () => store.getState() as RootState;
   const preparer = startCompactionPreparer({
     getState,
@@ -472,5 +484,69 @@ describe("planned compaction: Compact now", () => {
     expect(t.compactCalls).toHaveLength(1);
     expect(t.compactCalls[0]).toMatchObject({ index: last, sessionId: "s1" });
     expect(t.compactCalls[0].summary).toBeUndefined();
+    expect(
+      t.getState().session.history.some((h) => h.conversationSummary),
+    ).toBe(true);
+  });
+
+  it("fails when the saved session has no summary", async () => {
+    const t = setup({
+      model: { ...strata, contextManagement: { plannedCompaction: false } },
+    });
+    preparer = t.preparer;
+    t.messenger.responseHandlers["history/load"] = (async () => {
+      const session = t.getState().session;
+      return {
+        sessionId: session.id,
+        title: session.title,
+        workspaceDirectory: "",
+        history: session.history,
+      };
+    }) as any;
+    const compact = compactHook(t);
+    const last = t.getState().session.history.length - 1;
+    await expect(compact(last)).resolves.toBe(false);
+    expect(
+      t.getState().session.history.some((h) => h.conversationSummary),
+    ).toBe(false);
+  });
+});
+
+describe("planned compaction: a running agent loop", () => {
+  it("starts prepare at 70% without waiting 10 s of idle", async () => {
+    const state = stateWith();
+    state.session.mode = "agent";
+    state.session.isStreaming = true;
+    state.session.history = [
+      ...state.session.history,
+      {
+        message: {
+          id: "tool-loop",
+          role: "tool",
+          content: "ok",
+          toolCallId: "c0",
+        },
+        contextItems: [],
+      } as any,
+    ];
+    const messenger = new MockIdeMessenger();
+    const store = createMockStore(state, messenger);
+    const calls: any[] = [];
+    messenger.responseHandlers["conversation/summarize"] = (async (
+      data: any,
+    ) => {
+      calls.push(data);
+      return { summary: "The summary." };
+    }) as any;
+    preparer = startCompactionPreparer({
+      getState: () => store.getState() as RootState,
+      dispatch: store.dispatch as AppThunkDispatch,
+      subscribe: store.subscribe,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(
+      store.getState().session.history.some((h) => h.conversationSummary),
+    ).toBe(false);
   });
 });

@@ -237,6 +237,24 @@ describe("toolRoundCompactionNeed", () => {
     });
     expect(toolRoundCompactionNeed(state)).toBeUndefined();
   });
+
+  it("is due when core would prune even if the scaled plan is under force", () => {
+    // Enough rounds that the unscaled estimate is past core's 85% line
+    const state = loopState(26);
+    const plan = currentCompactionPlan(state)!;
+    const force = forceAtTokens(plan, strata);
+    state.session.usage = {
+      lastRequest: {
+        provider: "openai",
+        model: "qwen3-coder",
+        inputTokens: Math.floor(plan.tokens.total * 0.55),
+        outputTokens: 0,
+      },
+    } as any;
+    const scaled = currentCompactionPlan(state);
+    expect(scaled?.tokens.total ?? 0).toBeLessThan(force);
+    expect(toolRoundCompactionNeed(state)).toBeDefined();
+  });
 });
 
 describe("lastRequestPrefix", () => {
@@ -336,6 +354,26 @@ describe("compactAtToolRound", () => {
     const t = setup(loopState(21));
     t.answerWith(async () => ({ error: "server gone", aborted: false }));
     expect(await t.run()).toBe("failed");
+    expect(
+      t.getState().session.history.some((h) => h.conversationSummary),
+    ).toBe(false);
+  });
+
+  it("fails when the prepared summary is not on the item send will see", async () => {
+    const t = setup(loopState(21));
+    const plan = currentCompactionPlan(t.getState())!;
+    expect(
+      await compactAtToolRound({
+        need: {
+          plan,
+          model: strata,
+          prepared: { index: 999, summary: "Nowhere." },
+        },
+        dispatch: t.dispatch,
+        getState: t.getState,
+        extra: { ideMessenger: t.messenger } as any,
+      }),
+    ).toBe("failed");
     expect(
       t.getState().session.history.some((h) => h.conversationSummary),
     ).toBe(false);

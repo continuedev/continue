@@ -357,7 +357,7 @@ export function formatSearchAnswer(
 ): string {
   const query = (request.query ?? "").trim().slice(0, 80);
   if (!outcome.terms.length) {
-    return `The query has no words to search for. Give two to five words that the message or tool output you want would contain, for example a file name, a function name or part of an error message.`;
+    return `The query has no words to search for.`;
   }
   if (!outcome.hits.length) {
     const near = outcome.nearby.length

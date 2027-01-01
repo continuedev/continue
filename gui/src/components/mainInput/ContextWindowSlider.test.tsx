@@ -4,7 +4,7 @@ import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { renderWithProviders } from "../../util/test/render";
 import { ContextWindowSlider } from "./ContextWindowSlider";
 
-/** The messenger with the two requests the slider makes answered. */
+/** The messenger with the requests the slider makes answered. */
 function messenger(
   opts: {
     previewError?: string;
@@ -24,36 +24,42 @@ function messenger(
     errors: [],
     ...(opts.saveError ? { error: opts.saveError } : {}),
   }));
+  const clear = vi.fn(async (_req: unknown) => true);
   m.responseHandlers["config/previewModelEdit"] = preview;
   m.responseHandlers["config/saveModelEdit"] = save;
-  return { m, preview, save };
+  m.responseHandlers["llm/clearCapacityLimit"] = clear;
+  return { m, preview, save, clear };
 }
 
 async function setup(
   props: Partial<React.ComponentProps<typeof ContextWindowSlider>> = {},
   opts: Parameters<typeof messenger>[0] = {},
 ) {
-  const { m, preview, save } = messenger(opts);
+  const { m, preview, save, clear } = messenger(opts);
   await renderWithProviders(
     <ContextWindowSlider title="Sonnet" window={200_000} {...props} />,
     { mockIdeMessenger: m },
   );
   const slider = screen.getByRole("slider") as HTMLInputElement;
-  return { slider, preview, save };
+  return { slider, preview, save, clear };
 }
 
-/** Moves the slider to a notch and lets go. */
+/** Moves the slider to a notch. Apply is what saves. */
 function dragTo(slider: HTMLInputElement, index: number) {
   fireEvent.change(slider, { target: { value: String(index) } });
-  fireEvent.pointerUp(slider);
+}
+
+function apply() {
+  fireEvent.click(screen.getByTestId("context-window-apply"));
 }
 
 describe("ContextWindowSlider", () => {
-  it("shows the window in use, named the way models name it", async () => {
+  it("shows the configured window, named the way models name it", async () => {
     await setup();
     expect(screen.getByTestId("context-window-value")).toHaveTextContent(
       "200K tokens",
     );
+    expect(screen.getByTestId("context-window-apply")).toBeDisabled();
   });
 
   it("says when the window is a stand-in", async () => {
@@ -72,9 +78,11 @@ describe("ContextWindowSlider", () => {
     expect(slider.step).toBe("1");
   });
 
-  it("saves the notch it is let go on, through preview then save", async () => {
+  it("saves the notch Apply is pressed on, through preview then save", async () => {
     const { slider, preview, save } = await setup();
     dragTo(slider, Number(slider.max)); // the largest notch
+    expect(save).not.toHaveBeenCalled();
+    apply();
     await waitFor(() => expect(save).toHaveBeenCalled());
     const ops = [{ path: ["contextLength"], value: 2_000_000 }];
     expect((preview.mock.calls[0][0] as { ops: unknown }).ops).toEqual(ops);
@@ -85,12 +93,43 @@ describe("ContextWindowSlider", () => {
     });
   });
 
-  it("saves nothing when it is let go where it was", async () => {
-    const { slider, preview, save } = await setup();
+  it("saves nothing when the slider is moved and left where it was", async () => {
+    const { slider, preview, save, clear } = await setup();
     fireEvent.pointerUp(slider);
     await Promise.resolve();
     expect(preview).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(screen.getByTestId("context-window-apply")).toBeDisabled();
+  });
+
+  it("clears a capacity limit when Apply keeps the configured window", async () => {
+    const { preview, save, clear } = await setup({
+      capacity: true,
+      inUse: 180_000,
+    });
+    expect(screen.getByTestId("context-window-in-use").textContent).toContain(
+      "180K",
+    );
+    const applyButton = screen.getByTestId("context-window-apply");
+    expect(applyButton).not.toBeDisabled();
+    fireEvent.click(applyButton);
+    await waitFor(() => expect(clear).toHaveBeenCalled());
+    expect(clear.mock.calls[0][0]).toEqual({ title: "Sonnet" });
+    expect(preview).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("saves a new window and clears the capacity limit", async () => {
+    const { slider, save, clear } = await setup({ capacity: true });
+    dragTo(slider, Number(slider.max));
+    apply();
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    await waitFor(() => expect(clear).toHaveBeenCalled());
+    expect(save.mock.calls[0][0]).toMatchObject({
+      title: "Sonnet",
+      ops: [{ path: ["contextLength"], value: 2_000_000 }],
+    });
   });
 
   it("does not save a change the preview refuses, and says why", async () => {
@@ -99,11 +138,12 @@ describe("ContextWindowSlider", () => {
       { previewError: "This config has no models list." },
     );
     dragTo(slider, 0);
+    apply();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This config has no models list.",
     );
     expect(save).not.toHaveBeenCalled();
-    // The slider goes back to the window that is still in use
+    // The slider goes back to the window that is still configured
     expect(screen.getByTestId("context-window-value")).toHaveTextContent(
       "200K tokens",
     );
@@ -112,6 +152,7 @@ describe("ContextWindowSlider", () => {
   it("says when the save fails, and goes back", async () => {
     const { slider } = await setup({}, { saveError: "The file changed." });
     dragTo(slider, 0);
+    apply();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The file changed.",
     );

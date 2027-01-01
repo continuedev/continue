@@ -123,7 +123,9 @@ export function formatFactsReport(r: FactsReport): string[] {
   for (const f of r.facts) lines.push(`  ${describeFact(f)}`);
   if (r.capacity) {
     lines.push(
-      `  capacity: ${describeCapacityLimit(r.capacity)}. Clear it: continuous facts --model ${r.model} --clear-capacity`,
+      r.capacity.accepted === true
+        ? `  capacity: ${describeCapacityLimit(r.capacity)}. Clear it: continuous facts --model ${r.model} --clear-capacity`
+        : `  capacity: ${describeCapacityLimit(r.capacity)}. Accept it: continuous facts --model ${r.model} --accept-capacity. Clear it: continuous facts --model ${r.model} --clear-capacity`,
     );
   }
   lines.push(`What each level may change: ${FACTS_DOC}`);

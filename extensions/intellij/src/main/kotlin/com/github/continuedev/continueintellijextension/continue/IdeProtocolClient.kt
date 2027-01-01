@@ -325,7 +325,15 @@ class IdeProtocolClient(
                             dataElement.toString(),
                             RunCommandParams::class.java
                         )
-                        ide.runCommand(params.command, params.options)
+                        val command = params.command
+                        if (command.isNullOrBlank()) {
+                            ide.showToast(
+                                ToastType.ERROR,
+                                "The command was not typed into the terminal: there is no command."
+                            )
+                        } else {
+                            ide.runCommand(command, params.options)
+                        }
                         respond(null)
                     }
 
@@ -363,7 +371,14 @@ class IdeProtocolClient(
                             dataElement.toString(),
                             GetSearchResultsParams::class.java
                         )
-                        val results = ide.getSearchResults(params.query, params.maxResults)
+                        // Core waits for a reply. A throw used to toast and
+                        // never answer, so the search hung; answering with
+                        // the error text lets grep report a failure.
+                        val results = try {
+                            ide.getSearchResults(params.query, params.maxResults)
+                        } catch (e: Exception) {
+                            "Error: ${e.message ?: "Unable to execute ripgrep command."}"
+                        }
                         respond(results)
                     }
 
@@ -372,7 +387,11 @@ class IdeProtocolClient(
                             dataElement.toString(),
                             GetFileResultsParams::class.java
                         )
-                        val results = ide.getFileResults(params.pattern, params.maxResults)
+                        val results = try {
+                            ide.getFileResults(params.pattern, params.maxResults)
+                        } catch (e: Exception) {
+                            "Error: ${e.message ?: "Unable to execute ripgrep command."}"
+                        }
                         respond(results)
                     }
 

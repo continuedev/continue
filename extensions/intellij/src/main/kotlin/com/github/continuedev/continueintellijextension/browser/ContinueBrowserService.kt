@@ -1,5 +1,6 @@
 package com.github.continuedev.continueintellijextension.browser
 
+import com.github.continuedev.continueintellijextension.services.ContinuePluginService
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
@@ -41,6 +42,13 @@ class ContinueBrowserService(val project: Project): Disposable {
      * This method is intended for use when browser is frozen (unresponsive).
      */
     fun reload() {
+        // The new page does not have the old message ids, so abort every
+        // in-flight core request before the replacement loads.
+        project.service<ContinuePluginService>().coreMessenger?.request(
+            "abortAll",
+            null,
+            null,
+        ) {}
         // Store the old browser instance to be disposed later
         val oldBrowser = browser
         browser = null

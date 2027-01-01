@@ -2,6 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
 import { viewSubdirectoryImpl } from "./viewSubdirectory";
 
+vi.mock("../../util/generateRepoMap", () => ({
+  default: vi.fn(),
+}));
+
+import generateRepoMap from "../../util/generateRepoMap";
+
 describe("viewSubdirectoryImpl", () => {
   it("should throw DirectoryNotFound when resolveInputPath returns null", async () => {
     const mockExtras = {
@@ -47,5 +53,26 @@ describe("viewSubdirectoryImpl", () => {
         "does not exist or is not accessible",
       );
     }
+  });
+
+  it("a blank subdirectory map says the listing ran and found nothing", async () => {
+    vi.mocked(generateRepoMap).mockResolvedValue("");
+    const items = await viewSubdirectoryImpl(
+      { directory_path: "/workspace/empty" },
+      {
+        ide: {
+          fileExists: vi.fn().mockResolvedValue(true),
+          getWorkspaceDirs: vi.fn().mockResolvedValue(["file:///workspace"]),
+        },
+        llm: {},
+      } as any,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0].content).toContain("view_subdirectory finished.");
+    expect(items[0].content).toContain("The map is empty.");
+    expect(items[0].content).toContain(
+      "This is not an error: the listing ran.",
+    );
+    expect(items[0].content).not.toMatch(/try |refine/i);
   });
 });

@@ -50,6 +50,7 @@ import {
   setDocumentStylesFromTheme,
 } from "../styles/theme";
 import { isJetBrains } from "../util";
+import { listenForPageHideAbort, postAbortAll } from "../util/abortOnReload";
 import { setLocalStorage } from "../util/localStorage";
 import { mcpElicitationQueue } from "../util/mcpElicitationQueue";
 import { migrateLocalStorage } from "../util/migrateLocalStorage";
@@ -257,6 +258,10 @@ function ParallelListeners() {
   useEffect(() => {
     // Override persisted state
     void dispatch(cancelStream());
+    // After a same-webview reload Redux is empty, so cancelStream cannot
+    // name the old core message ids. abortAll stops leftover streams.
+    postAbortAll(ideMessenger);
+    const stopPageHideAbort = listenForPageHideAbort(ideMessenger);
 
     const jetbrains = isJetBrains();
     setDocumentStylesFromLocalStorage(jetbrains);
@@ -287,6 +292,8 @@ function ParallelListeners() {
           (window as any).vscMediaUrl = msg.vscMediaUrl;
         });
     }
+
+    return stopPageHideAbort;
   }, []);
 
   useWebviewListener(

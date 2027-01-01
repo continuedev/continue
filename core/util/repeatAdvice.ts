@@ -57,10 +57,6 @@ export const REPEAT_ADVICE_ALLOWED: readonly { text: RegExp; why: string }[] = [
     why: "expired: the stored copy was evicted, so a fetch returns content the session no longer has",
   },
   {
-    text: /change something \(the arguments, the tool, or the approach\) before calling again/,
-    why: "the CLI repeat guard's own refusal: it demands a change, and refuses the unchanged call",
-  },
-  {
     text: /Sending it again, or a small rewrite of it, will be refused the same way/,
     why: "core repeat guard: says a repeat is futile",
   },

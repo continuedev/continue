@@ -55,7 +55,7 @@
   },
   {
     "name": "file_glob_search",
-    "description": "Search for files recursively in the project using glob patterns. Supports ** for recursive directory search. Will not show many build, cache, secrets dirs/files (can use ls tool instead). Output may be truncated; use targeted patterns",
+    "description": "Search for files recursively in the project using glob patterns. Supports ** for recursive directory search. Ignored paths, including many build, cache, and secrets dirs/files, are omitted (can use ls tool instead). Output may be truncated.",
     "parameters": {
       "type": "object",
       "required": ["pattern"],
@@ -521,7 +521,7 @@
   },
   {
     "name": "grep_search",
-    "description": "Performs a regular expression (regex) search over the repository using ripgrep. Will not include results for many build, cache, secrets dirs/files. Output may be truncated, so use targeted queries",
+    "description": "Performs a regular expression (regex) search over the repository using ripgrep. Ignored paths, including many build, cache, and secrets dirs/files, are omitted. Output may be truncated.",
     "parameters": {
       "type": "object",
       "required": ["query"],

@@ -84,6 +84,18 @@ describe("a loop item's request", () => {
     ]);
   });
 
+  it("keeps the summary item when it sits before the item start", () => {
+    const state = stateWith();
+    state.session.history[1] = {
+      ...state.session.history[1],
+      conversationSummary: "Earlier work summarised.",
+    };
+    const request = texts(state).join("\n");
+    expect(request).toContain("Earlier work summarised.");
+    expect(request).toContain("item two prompt");
+    expect(request).not.toContain("item one prompt");
+  });
+
   it("is unchanged outside a run", () => {
     const state = stateWith();
     const idle = {

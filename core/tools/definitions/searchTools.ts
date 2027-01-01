@@ -9,9 +9,9 @@ export function makeSearchToolsTool(
   return {
     type: "function",
     displayTitle: "Search Tools",
-    wouldLikeTo: "look for a tool",
-    isCurrently: "looking for a tool",
-    hasAlready: "looked for a tool",
+    wouldLikeTo: 'look for a tool matching "{{{ query }}}"',
+    isCurrently: 'looking for a tool matching "{{{ query }}}"',
+    hasAlready: 'looked for a tool matching "{{{ query }}}"',
     readonly: true,
     isInstant: true,
     group: BUILT_IN_GROUP_NAME,

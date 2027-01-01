@@ -23,9 +23,11 @@ A stopped reply keeps:
 
 Stop also ends running terminal commands and stops a running loop; the loop's item goes back to pending.
 
+Messages typed while the agent worked stay in the queue above the input. Stop pauses that queue: nothing in it is sent until you choose **Send** or **Send all**. Those actions stay available while the queue is paused. **Send now** still delivers a chip after the running tool calls, and **Steer now** still ends the reply and sends that chip. An error, or compaction that cannot free room, pauses the queue the same way.
+
 ## Resume
 
-**Resume response**, under a stopped, failed or interrupted turn, asks the model to carry on from the partial reply. **Continuous: Resume Response** in the Command Palette does the same. Resume also appears on a session you reopen from History.
+**Resume response**, under a stopped, failed or interrupted turn, asks the model to carry on from the partial reply. **Continuous: Resume Response** in the Command Palette does the same. Resume also appears on a session you reopen from History. If core is still finishing a request for this chat, Resume and Send wait and say so.
 
 ## Start a new chat while the agent works
 
@@ -80,7 +82,7 @@ Editing an earlier message (`Esc` twice, then pick the message) saves the conver
 - **The conversation is too long for the context window.** `cn` leaves the newest tool calls and their results out of the request to make it fit, and says how many. When that is not enough, the request fails with a message that says to run `/compact` or lower `maxTokens`; your latest message is never dropped.
 - **The model answers a tool result with nothing.** `cn` asks the model once more. It does not ask again after an output limit or a content filter, and never twice in a row; Loop runs keep their own nudge. A turn that ended on an empty reply is reported with its stop reason.
 
-A session file saved by a newer version of Continuous is left exactly as it is: you are told which format it uses and that this version cannot open it, and nothing typed in that chat is written to it. A history call (loading, saving or listing sessions) that the extension never answers ends with an error after 60 seconds.
+A session file saved by a newer version of Continuous is left exactly as it is: you are told which format it uses and that this version cannot open it, and nothing typed in that chat is written to it. A save that core refuses shows an error; the chat does not treat that turn as saved. A history call (loading, saving or listing sessions) that the extension never answers ends with an error after 60 seconds.
 
 When a reply comes back empty because it was filtered, blocked by a guardrail or refused, the chat says so instead of only saying the model stopped, and an empty reply that a Bedrock guardrail or content filter held back is not asked for a second time. Gemini models (direct and through Vertex AI), Cohere, Ollama and WatsonX report why a reply stopped, so an output limit or a safety filter is named as such. Stop reasons are recognised whatever case the provider writes them in.
 

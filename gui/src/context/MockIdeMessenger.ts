@@ -115,6 +115,9 @@ const DEFAULT_MOCK_CORE_RESPONSES: MockResponses = {
   applyToFile: undefined,
   acceptDiff: undefined,
   readFile: "File contents",
+  "process/isBackgrounded": false,
+  "process/killTerminalProcess": undefined as never,
+  "process/markAsBackgrounded": undefined as never,
   "tools/call": {
     contextItems: [
       {
@@ -141,6 +144,8 @@ const DEFAULT_MOCK_CORE_RESPONSES: MockResponses = {
   },
   "llm/strataMetrics": undefined,
   "llm/recordCapacityOverflow": {},
+  "llm/sessionBusy": false,
+  "llm/acceptCapacityLimit": false,
   "llm/clearCapacityLimit": false,
   "context/getContextItems": [
     {

@@ -35,7 +35,11 @@ import { SecureImageComponent } from "./SecureImageComponent";
 import { StepContainerPreToolbar } from "./StepContainerPreToolbar";
 import SymbolLink from "./SymbolLink";
 import { SyntaxHighlightedPre } from "./SyntaxHighlightedPre";
-import { isSymbolNotRif, matchCodeToSymbolOrFile } from "./utils";
+import {
+  getLanguageFromClassName,
+  isSymbolNotRif,
+  matchCodeToSymbolOrFile,
+} from "./utils";
 import { safeMarkdownHref } from "./utils/safeMarkdownHref";
 import { fixDoubleDollarNewLineLatex } from "./utils/fixDoubleDollarLatex";
 import { convertParenMath, protectProseDollars } from "./utils/mathSource";
@@ -190,21 +194,6 @@ interface StyledMarkdownPreviewProps {
   collapsible?: boolean;
 }
 
-const HLJS_LANGUAGE_CLASSNAME_PREFIX = "language-";
-
-function getLanguageFromClassName(className: any): string | null {
-  if (!className || typeof className !== "string") {
-    return null;
-  }
-
-  const language = className
-    .split(" ")
-    .find((word) => word.startsWith(HLJS_LANGUAGE_CLASSNAME_PREFIX))
-    ?.split("-")[1];
-
-  return language ?? null;
-}
-
 /** The patches applied to the markdown source before it is parsed. */
 function patchSource(source: string | undefined, inlineMath: boolean): string {
   const patched = convertParenMath(
@@ -301,6 +290,11 @@ const StyledMarkdownPreview = memo(function StyledMarkdownPreview(
 
           node.data.hProperties["data-islastcodeblock"] = lastCodeNode === node;
           node.data.hProperties["data-codeblockcontent"] = node.value;
+          // Keep the fence language. Highlighting may rewrite the class
+          // (`shell` -> `bash`, `pwsh` -> `powershell`).
+          if (node.lang) {
+            node.data.hProperties["data-language"] = node.lang;
+          }
 
           if (node.meta) {
             let meta = node.meta.split(" ");
@@ -372,7 +366,11 @@ const StyledMarkdownPreview = memo(function StyledMarkdownPreview(
             return <SyntaxHighlightedPre {...preProps} />;
           }
 
-          const language = getLanguageFromClassName(className);
+          const fenceLanguage = preChildProps["data-language"];
+          const language =
+            typeof fenceLanguage === "string" && fenceLanguage
+              ? fenceLanguage
+              : getLanguageFromClassName(className);
 
           const isLastCodeblock = preChildProps["data-islastcodeblock"];
 

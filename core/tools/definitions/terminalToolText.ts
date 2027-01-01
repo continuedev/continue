@@ -20,17 +20,17 @@ export function outputFilterShellOf(
 }
 
 /** How long output is handled (plans/research/runaway-command-output.md). */
-function outputNote(filter: OutputFilterShell): string {
-  return `Output longer than about 30,000 characters is cut to its start and end; the full output is kept, and read_command_output reads more of it (the end, or the lines matching a pattern). A command that floods output or prints the same lines over and over is stopped. For a long log, filter it yourself (${filter === "powershell" ? "| Select-Object -Last 50" : "| tail -n 50"}).`;
+function outputNote(): string {
+  return `Output longer than about 30,000 characters is cut to its start and end; the full output is kept, and read_command_output reads more of it (the end, or the lines matching a pattern). A command that floods output or prints the same lines over and over is stopped. Do not pipe through head, tail, or sleep to limit or wait: start a long or watching command with waitForCompletion false, then read_command_output (lines, a pattern, or waitSeconds) and stop_command.`;
 }
 
 // Main's text ends this line with six spaces; kept, so the bytes are main's
 const TRAILING = "      ";
 
-function runCommandNotes(filter: OutputFilterShell): string {
+function runCommandNotes(): string {
   return `The shell is not stateful and will not remember any previous commands.\
       When a command is run in the background, end it with stop_command, or suggest shell commands to stop it; NEVER suggest using Ctrl+C.\
-      ${outputNote(filter)}\
+      ${outputNote()}\
       When suggesting subsequent shell commands ALWAYS format them in shell command blocks.\
       Do NOT perform actions requiring special/admin privileges.\
       IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed, awk, etc). A command that writes a file (redirection, Set-Content, node -e or python -c calling a write) counts as a file edit: use the edit tools for it, and if an edit was refused, the command is refused too.\
@@ -40,18 +40,18 @@ function runCommandNotes(filter: OutputFilterShell): string {
 /** The tool's description with a given shell sentence (empty: none). */
 export function terminalToolDescription(
   shellSentence: string,
-  filter: OutputFilterShell,
+  _filter: OutputFilterShell,
 ): string {
-  return `Run a terminal command in the current directory.\n${runCommandNotes(filter)}${shellSentence ? `      ${shellSentence}` : ""}`;
+  return `Run a terminal command in the current directory.\n${runCommandNotes()}${shellSentence ? `      ${shellSentence}` : ""}`;
 }
 
 /** The text-tools prefix (models without native tools) with a given shell sentence. */
 export function terminalToolSystemPrefix(
   shellSentence: string,
-  filter: OutputFilterShell,
+  _filter: OutputFilterShell,
 ): string {
   return `To run a terminal command, use the ${BuiltInToolNames.RunTerminalCommand} tool
-${runCommandNotes(filter)}${shellSentence ? `      ${shellSentence}` : ""}
+${runCommandNotes()}${shellSentence ? `      ${shellSentence}` : ""}
 You can also optionally include the waitForCompletion argument set to false to run the command in the background.${TRAILING}
 For example, to see the git log, you could respond with:`;
 }

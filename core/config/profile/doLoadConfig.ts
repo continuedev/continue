@@ -27,6 +27,7 @@ import {
   type McpTrustContext,
 } from "../../context/mcp/mcpTrust";
 import MCPContextProvider from "../../context/providers/MCPContextProvider";
+import { btwSlashCommand } from "../../promptFiles/btwPrompt";
 import { initSlashCommand } from "../../promptFiles/initPrompt";
 import { getConfigDependentToolDefinitions } from "../../tools";
 import { encodeMCPToolUri } from "../../tools/callTool";
@@ -232,6 +233,7 @@ export default async function doLoadConfig(options: {
   }
 
   newConfig.slashCommands.push(initSlashCommand);
+  newConfig.slashCommands.push(btwSlashCommand);
 
   // Show deprecation warnings for providers
   const globalContext = new GlobalContext();

@@ -1,10 +1,15 @@
 import { TrashIcon } from "@heroicons/react/24/outline";
 import { ChevronDownIcon, ChevronUpIcon } from "@heroicons/react/24/solid";
 import { ChatHistoryItem } from "core";
+import { useContext } from "react";
+import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useKeptOpenState } from "../../hooks/useKeptOpenState";
 import { useSecondTick } from "../../hooks/useSecondTick";
 import { useAppSelector } from "../../redux/hooks";
-import { useDeleteCompaction } from "../../util/compactConversation";
+import {
+  abortCompactionRequest,
+  useDeleteCompaction,
+} from "../../util/compactConversation";
 import { AnimatedEllipsis } from "../AnimatedEllipsis";
 import HeaderButtonWithToolTip from "../gui/HeaderButtonWithToolTip";
 import StyledMarkdownPreview from "../StyledMarkdownPreview";
@@ -23,6 +28,7 @@ export default function ConversationSummary(props: ConversationSummaryProps) {
   const isLoading = !!progress;
   const now = useSecondTick(isLoading);
   const deleteCompaction = useDeleteCompaction();
+  const ideMessenger = useContext(IdeMessengerContext);
 
   if (!props.item.conversationSummary && !isLoading) {
     return null;
@@ -38,6 +44,18 @@ export default function ConversationSummary(props: ConversationSummaryProps) {
               {compactionStatusText(progress, now)}
             </span>
             <AnimatedEllipsis />
+            {progress.requestId && (
+              <button
+                type="button"
+                data-testid="compaction-stop"
+                className="ml-auto cursor-pointer border-0 bg-transparent p-0 text-xs text-description hover:text-foreground"
+                onClick={() =>
+                  abortCompactionRequest(ideMessenger, progress.requestId!)
+                }
+              >
+                Stop
+              </button>
+            )}
           </div>
         </div>
       </div>

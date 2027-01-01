@@ -1,5 +1,6 @@
 /** The numbers run_terminal_command sends with a command's output (core ContextItem.commandOutput). */
 export interface CommandOutputStats {
+  id?: string;
   bytes: number;
   lines: number;
   bytesPerSecond: number;

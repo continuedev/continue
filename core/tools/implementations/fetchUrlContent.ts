@@ -89,7 +89,7 @@ export const fetchUrlContentImpl: ToolImpl = async (args, extras) => {
     processedItems.push({
       name: TRUNCATION_ITEM_NAME,
       description: "",
-      content: `The content from ${truncatedUrls.join(", ")} was truncated because it exceeded the ${DEFAULT_FETCH_URL_CHAR_LIMIT} character limit. If you need more content, consider fetching specific sections or using a more targeted approach.`,
+      content: `The content from ${truncatedUrls.join(", ")} was truncated because it exceeded the ${DEFAULT_FETCH_URL_CHAR_LIMIT} character limit. The rest of the page was left out.`,
     });
   }
 

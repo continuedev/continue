@@ -49,14 +49,18 @@ export class VsCodeWebviewProtocol implements IMessenger<
 
   _webview?: vscode.Webview;
   _webviewListener?: vscode.Disposable;
+  /** Called when an existing webview is replaced, so core can abort in-flight work. */
+  onWebviewReplaced?: () => void;
 
   get webview(): vscode.Webview | undefined {
     return this._webview;
   }
 
   set webview(webView: vscode.Webview) {
+    const replaced = !!this._webview && this._webview !== webView;
     this._webview = webView;
     this._webviewListener?.dispose();
+    if (replaced) this.onWebviewReplaced?.();
 
     const handleMessage = async (msg: Message): Promise<void> => {
       if (!("messageType" in msg) || !("messageId" in msg)) {

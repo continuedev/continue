@@ -1,6 +1,7 @@
 package com.github.continuedev.continueintellijextension.unit
 
 import com.github.continuedev.continueintellijextension.constants.WebviewIdeGate
+import com.google.gson.Gson
 import junit.framework.TestCase
 
 class WebviewIdeGateTest : TestCase() {
@@ -41,6 +42,9 @@ class WebviewIdeGateTest : TestCase() {
 
     fun `test runCommand text from the panel is one line of plain text`() {
         assertNull(WebviewIdeGate.typedCommandRefusal(mapOf("command" to "npm test")))
+        assertNull(WebviewIdeGate.typedCommandRefusal(mapOf("command" to "Get-ChildItem \$env:TEMP | Select-Object -First 3")))
+        assertNull(WebviewIdeGate.typedCommandRefusal(mapOf("command" to "git commit -m \"two  spaces\"")))
+        assertNull(WebviewIdeGate.typedCommandRefusal(mapOf("command" to "cd C:\\repo; npm test")))
         assertNull(WebviewIdeGate.typedCommandRefusal(mapOf("command" to "git commit -m \"caf\u00e9\" && git push")))
         assertNull(
             WebviewIdeGate.typedCommandRefusal(
@@ -74,6 +78,20 @@ class WebviewIdeGateTest : TestCase() {
                 mapOf("command" to "x".repeat(WebviewIdeGate.MAX_TYPED_COMMAND_CHARS + 1))
             )
         )
+    }
+
+    fun `test Gson panel payload with PowerShell and quotes is typed`() {
+        val gson = Gson()
+        val powershell = gson.fromJson(
+            """{"command":"Get-ChildItem ${'$'}env:TEMP | Select-Object -First 3"}""",
+            Any::class.java
+        )
+        assertNull(WebviewIdeGate.typedCommandRefusal(powershell))
+        val quoted = gson.fromJson(
+            """{"command":"git commit -m \"two  spaces\""}""",
+            Any::class.java
+        )
+        assertNull(WebviewIdeGate.typedCommandRefusal(quoted))
     }
 
     fun `test denied types are not also allowed`() {

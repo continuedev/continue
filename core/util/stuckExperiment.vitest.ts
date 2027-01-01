@@ -119,14 +119,17 @@ describe("the decoy history", () => {
 });
 
 describe("the check-in", () => {
-  it("carries the log, what repeated and one guidance line, and asks for a change", () => {
+  it("carries the log, what repeated and one guidance line, and says not to repeat", () => {
     const steps = decoyHistory(6);
     const text = buildCheckIn(steps, detectStuck(steps));
     expect(text).toContain("What has been tried:");
     expect(text).toContain("edit src/config.js");
     expect(text).toContain("across 5 edits");
     expect(text).toContain(CHECK_IN_GUIDANCE["persistent-failure"].line);
-    expect(text).toMatch(/Change your approach/);
+    expect(text).toMatch(/Do not send those calls or a small rewrite/);
+    expect(text).not.toMatch(
+      /Change your approach|smallest experiment|pick one/i,
+    );
   });
 
   it("is undefined when nothing is wrong", () => {

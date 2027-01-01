@@ -197,9 +197,9 @@ function recordRunOutcomes(
 
 /**
  * The same call, with the same result, again and again: say so at the end of
- * the result, with another way to go on (core's repeat guard, which the editor
- * uses too). The note is in the result the model reads. Off with the "Tell the
- * agent when it repeats a call" switch.
+ * the result, and tell the model not to send that call again (core's repeat
+ * guard, which the editor uses too). The note is in the result the model reads.
+ * Off with the "Tell the agent when it repeats a call" switch.
  */
 function noteRepeatedResults(
   chatHistoryEntries: {
@@ -228,6 +228,7 @@ function noteRepeatedResults(
         entry.content,
         call.id,
       ),
+      call.name,
     );
     if (!note) continue;
     const text = `${entry.content}\n\n${note}`;

@@ -34,7 +34,8 @@ export function getModelContextLimit(model: ModelConfig): number {
       : (written ?? server ?? DEFAULT_CONTEXT_LENGTH);
   // Lowered, never raised, to the size the model's server ran out of room
   // at, while it is remembered (core/util/measuredCapacity.ts)
-  return effectiveContextLength(configured, capacityLimitOf(model));
+  const entry = capacityLimitOf(model);
+  return effectiveContextLength(configured, entry);
 }
 
 /** The remembered capacity limit for a model's server, if any. */

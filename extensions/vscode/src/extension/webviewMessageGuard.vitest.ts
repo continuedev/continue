@@ -88,6 +88,20 @@ describe("runCommand from the webview", () => {
     };
   }
 
+  it("types PowerShell, quotes, and a command extractCommand would produce", () => {
+    for (const command of [
+      "Get-ChildItem $env:TEMP | Select-Object -First 3",
+      'git commit -m "two  spaces"',
+      "cd C:\\repo; npm test",
+      'Get-Content "C:\\Program Files\\a.txt"',
+    ]) {
+      expect(runCommandFromWebview({ command }, fakeTrail())).toEqual({
+        ok: true,
+        command,
+      });
+    }
+  });
+
   it("types one line of plain text, and writes that it was typed and not run", () => {
     const trail = fakeTrail();
     expect(
@@ -208,8 +222,35 @@ describe("runCommand from the webview", () => {
     );
     const start = ide.indexOf("async runCommand(");
     expect(ide.slice(start, ide.indexOf("async saveFile(", start))).toContain(
-      "terminal.sendText(command, false);",
+      "typeCommandInTerminal(command, options ?? { reuseTerminal: true })",
     );
+    const typer = readFileSync(
+      path.resolve(__dirname, "..", "terminal", "typeCommand.ts"),
+      "utf8",
+    );
+    expect(typer).toContain("terminal.sendText(command, false);");
+    expect(typer).toContain("vscode.window.createTerminal");
+  });
+
+  it("JetBrains types into a terminal that is ready, without running the command", () => {
+    const ide = readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../intellij/src/main/kotlin/com/github/continuedev/continueintellijextension/continue/IntelliJIde.kt",
+      ),
+      "utf8",
+    );
+    const start = ide.indexOf("override suspend fun runCommand(");
+    const body = ide.slice(
+      start,
+      ide.indexOf("override suspend fun saveFile(", start),
+    );
+    expect(body).toContain("createShellWidget");
+    expect(body).toContain("executeWithTtyConnector");
+    expect(body).toContain("connector.write(command)");
+    expect(body).not.toContain("sendCommandToExecute");
+    expect(body).not.toContain("createLocalShellWidget");
+    expect(body).not.toContain("ttyConnector?.write(command)");
   });
 });
 

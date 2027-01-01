@@ -5,6 +5,7 @@ import { mergeQueuedMessages } from "../../components/mainInput/util/queuedMessa
 import { noteAgentCut } from "../../util/chatDebugLog";
 import {
   ChatHistoryItemWithMessageId,
+  pauseQueuedMessages,
   removeQueuedMessage,
   requestQueuedMessagesSend,
   resetNextCodeBlockToApplyIndex,
@@ -219,10 +220,13 @@ export const streamResponseAfterToolCall = createAsyncThunk<
                   }),
                 );
               }
+              if (getState().session.queuedMessages.length) {
+                dispatch(pauseQueuedMessages());
+              }
               return;
             }
             if (compacted === "failed" || compacted === "none") {
-              explainCompactionBlocked(dispatch, compacted, need);
+              explainCompactionBlocked(dispatch, compacted, need, getState);
               return;
             }
           }

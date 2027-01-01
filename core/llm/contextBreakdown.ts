@@ -9,8 +9,10 @@ import {
   renderContextItems,
   renderContextItemsWithStatus,
 } from "../util/messageContent";
+import { CORRECTION_HEADROOM } from "./contextOverflow";
 import {
   type ContextClass,
+  CONTEXT_THRESHOLDS,
   contextLimits,
   countingSafetyBuffer,
   outputReserve,
@@ -383,11 +385,16 @@ export function computeContextBreakdown(
     const reservedTokens = reservedTokensFor(window, input.maxTokens);
     result.window = window;
     result.reservedTokens = reservedTokens;
-    result.pruneAtTokens = contextLimits(
-      window,
-      input.maxTokens,
-      input.contextClass ?? "cloud",
-    ).forceAt;
+    const cls = input.contextClass ?? "cloud";
+    const limits = contextLimits(window, input.maxTokens, cls);
+    // Local force matches GUI forceAtTokens: 85% of the window, less the
+    // 5% headroom core keeps for usage calibration.
+    result.pruneAtTokens =
+      cls === "local"
+        ? Math.floor(
+            (window * CONTEXT_THRESHOLDS.local.force) / CORRECTION_HEADROOM,
+          )
+        : limits.forceAt;
     result.freeTokens = Math.max(0, window - reservedTokens - usedTokens);
     result.fraction = usedTokens / window;
   }

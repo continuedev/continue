@@ -20,6 +20,10 @@ import { startWave } from "../loop/loopWave.js";
 import { services } from "../services/index.js";
 import { getCompleteStateSnapshot, type StateSnapshot } from "../session.js";
 import {
+  answerParsedSideQuestion,
+  parseSideQuestion,
+} from "../sideQuestion.js";
+import {
   isQueuedCommand,
   mergeQueuedMessages,
   MessageQueue,
@@ -193,7 +197,67 @@ export function logTurnTally(): void {
   if (cutOff) logger.info(chalk.yellow(cutOff));
 }
 
-/** GET /state, POST /message and POST /pause. */
+/**
+ * Answer `/btw` on this server. Does not write history, the queue, or
+ * `isProcessing`.
+ */
+async function runServeSideQuestion(
+  ctx: ServeMessageContext,
+  parsed: ReturnType<typeof parseSideQuestion>,
+): Promise<{ status: number; json: Record<string, unknown> }> {
+  const model = ctx.state.model;
+  const llmApi = ctx.llmApi;
+  if (!model || !llmApi) {
+    return {
+      status: 503,
+      json: { error: "No chat model selected.", sideQuestion: true },
+    };
+  }
+  try {
+    const history = (() => {
+      try {
+        return services.chatHistory.getHistory();
+      } catch {
+        return ctx.state.session.history;
+      }
+    })();
+    const result = await answerParsedSideQuestion({
+      parsed,
+      chatHistory: history,
+      model,
+      llmApi,
+      abortSignal: new AbortController().signal,
+    });
+    if (result.error) {
+      return {
+        status: 400,
+        json: {
+          sideQuestion: true,
+          question: result.question,
+          error: result.error,
+        },
+      };
+    }
+    return {
+      status: 200,
+      json: {
+        sideQuestion: true,
+        question: result.question,
+        answer: result.answer || "No answer.",
+      },
+    };
+  } catch (error) {
+    return {
+      status: 500,
+      json: {
+        sideQuestion: true,
+        error: error instanceof Error ? error.message : String(error),
+      },
+    };
+  }
+}
+
+/** GET /state, POST /message, POST /btw and POST /pause. */
 export function registerMessageRoutes(
   app: Express,
   ctx: ServeMessageContext,
@@ -241,6 +305,13 @@ export function registerMessageRoutes(
     if (typeof message !== "string" || !message.trim()) {
       return res.status(400).json({ error: "Message field is required" });
     }
+    // `/btw` is a side channel: answer it without queueing a turn or writing
+    // history, and without marking the session busy.
+    const postedSide = parseSideQuestion(message);
+    if (postedSide.kind !== "none") {
+      const result = await runServeSideQuestion(ctx, postedSide);
+      return res.status(result.status).json(result.json);
+    }
     if (typeof steer !== "undefined" && typeof steer !== "boolean") {
       return res.status(400).json({ error: "steer must be a boolean" });
     }
@@ -269,6 +340,19 @@ export function registerMessageRoutes(
     if (!state.isProcessing) {
       void processMessages(ctx);
     }
+  });
+
+  // POST /btw - Answer a side question. Does not write history or set busy.
+  app.post("/btw", async (req: Request, res: Response) => {
+    state.lastActivity = Date.now();
+    const parsed =
+      typeof req.body?.question === "string"
+        ? parseSideQuestion(`/btw ${req.body.question}`)
+        : typeof req.body?.message === "string"
+          ? parseSideQuestion(req.body.message)
+          : parseSideQuestion("/btw");
+    const result = await runServeSideQuestion(ctx, parsed);
+    res.status(result.status).json(result.json);
   });
 
   // POST /pause - Pause the current agent run (like pressing escape in TUI)
@@ -460,6 +544,13 @@ async function drainMessages(ctx: ServeMessageContext) {
     }
 
     const userMessage = queuedMessage.message;
+    const queuedSide = parseSideQuestion(userMessage);
+    if (queuedSide.kind !== "none") {
+      // A `/btw` that was queued before this intercept still must not become
+      // a turn or mark the session busy.
+      await runServeSideQuestion(ctx, queuedSide);
+      continue;
+    }
     state.isProcessing = true;
     state.lastActivity = Date.now();
     processedMessage = true;

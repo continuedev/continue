@@ -42,9 +42,7 @@ export const ArgsItems = ({ args, isShowing }: ArgsItemsProps) => {
       {args.map(([key, value]) => (
         <div key={key} className="flex flex-row items-center gap-2 py-0.5">
           <span className="text-lightgray">{key}:</span>
-          <code className="break-all">
-            {JSON.stringify(maskCommandForDisplay(value))}
-          </code>
+          <code className="break-all">{maskCommandForDisplay(value)}</code>
         </div>
       ))}
     </div>

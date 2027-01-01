@@ -68,6 +68,18 @@ test("searchWeb should truncate results exceeding character limit", async () => 
   expect(result[2].content).not.toContain("Result 2");
 });
 
+test("an empty web search says the search ran and found nothing", async () => {
+  (fetchSearchResults as any).mockResolvedValue([]);
+
+  const result = await searchWebImpl({ query: "no such page" }, mockExtras);
+
+  expect(result).toHaveLength(1);
+  expect(result[0].content).toContain('Query: "no such page"');
+  expect(result[0].content).toContain("No results.");
+  expect(result[0].content).toContain("This is not an error: the search ran.");
+  expect(result[0].content).not.toMatch(/try |refine/i);
+});
+
 test("searchWeb should include all truncated results in the warning", async () => {
   const DEFAULT_WEB_SEARCH_CHAR_LIMIT = 8000;
   // Create strings exceeding the character limit

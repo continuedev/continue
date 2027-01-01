@@ -57,6 +57,8 @@ import { describeChatRequest } from "../util/describeChatRequest";
  * with the existing compaction request ("conversation/summarize", the same
  * path as Compact) as a separate request: nothing in the chat changes. Typing,
  * sending or a tool call aborts it, and it is tried again at the next idle.
+ * An agent loop starts that summary at the prepare threshold without the
+ * idle wait, and does not apply it until force, prune, or Compact now.
  * The result is kept on the session (`preparedCompaction`) for its plan id,
  * and "Compact now" saves it at once (util/compactConversation.ts).
  *
@@ -77,6 +79,18 @@ const LOCAL_PROVIDERS = new Set([
 ]);
 
 /** A server on this machine or network (decision D3's "local"). */
+/** The window compaction plans against: configured until a cap is accepted. */
+export function planningWindow(model: ModelDescription): number | undefined {
+  if (model.capacityLimit && model.capacityLimit.accepted !== true) {
+    return (
+      model.uncappedContextLength ??
+      model.planningContextLength ??
+      model.contextLength
+    );
+  }
+  return model.planningContextLength ?? model.contextLength;
+}
+
 export function isLocalModel(model: ModelDescription): boolean {
   if (model.apiBase) return isLocalApiBase(model.apiBase);
   return LOCAL_PROVIDERS.has(model.provider);
@@ -143,10 +157,11 @@ export function compactionSizes(
  */
 function measuredConversation(
   state: RootState,
+  scaleToProvider = true,
 ): Omit<PlanCompactionInput, "previous"> | undefined {
   const model = selectSelectedChatModel(state);
   if (!model) return undefined;
-  const window = model.contextLength;
+  const window = planningWindow(model);
   if (!window || window <= 0) return undefined;
 
   const history = state.session.history;
@@ -170,9 +185,10 @@ function measuredConversation(
   // estimate to describe this conversation (after a compaction it does not).
   // A pruned request counted only what was left of the conversation, so its
   // ratio would make the whole conversation look smaller than it is.
-  const last = state.session.isPruned
-    ? undefined
-    : state.session.usage?.lastRequest;
+  const last =
+    !scaleToProvider || state.session.isPruned
+      ? undefined
+      : state.session.usage?.lastRequest;
   const estimated = head + estimates.reduce((a, b) => a + b, 0);
   const ratio =
     last && estimated > 0
@@ -233,6 +249,24 @@ export function currentCompactionPlan(
 }
 
 /**
+ * The plan from the unscaled estimate, for a prompt core would prune even
+ * when the provider-scaled total is still under the prepare threshold.
+ */
+export function unscaledCompactionPlan(
+  state: RootState,
+): CompactionPlan | undefined {
+  const model = selectSelectedChatModel(state);
+  if (!model || !plannedCompactionEnabled(model)) return undefined;
+  const input = measuredConversation(state, false);
+  if (!input) return undefined;
+  const result = planCompaction({
+    ...input,
+    previous: state.session.compactionPlan,
+  });
+  return isCompactionPlan(result) ? result : undefined;
+}
+
+/**
  * The prepared summary "Compact now" can save at once: ready, made for the
  * current plan, and asked for either as the whole conversation (Compact now)
  * or at the plan's own boundary. Returns where to store it.
@@ -260,7 +294,7 @@ export function usablePreparedCompaction(
  * local server caches any prefix; a cloud provider only while its cache is
  * warm, which compactionPrefix checks. Not sent after a pruned request.
  */
-function summaryPrefix(
+export function summaryPrefix(
   state: RootState,
   model: ModelDescription,
 ): CompactionPrefix | undefined {
@@ -407,6 +441,7 @@ export async function prewarmPreparedCompaction(args: {
         plan.tokens.head + summaryTokens(prepared.summary) + plan.tokens.tail,
       liveTokens: plan.tokens.total,
       requestId,
+      sessionId: state.session.id,
     });
     const now = current();
     if (!now || now.prewarm?.requestId !== requestId) return;
@@ -508,7 +543,7 @@ export const prepareCompaction = createAsyncThunk<
   ThunkApiType
 >("session/prepareCompaction", async (args, { dispatch, getState, extra }) => {
   const state = getState();
-  if (state.session.isStreaming) return "busy";
+  if (state.session.isStreaming && !agentLoopRunning(state)) return "busy";
   const model = selectSelectedChatModel(state);
   const plan = currentCompactionPlan(state);
   if (!model || !plan) return "no-plan";
@@ -621,11 +656,36 @@ export function chatIsBusy(state: RootState): boolean {
 }
 
 /**
+ * An agent loop is sending the next request itself: prepare at once, without
+ * the idle wait, and do not cancel a running summary when the next round
+ * starts. The summary is still applied only at force, prune, or Compact now.
+ */
+export function agentLoopRunning(state: RootState): boolean {
+  if (state.session.loop?.current) return true;
+  if (state.session.mode !== "agent") return false;
+  const history = state.session.history;
+  const last = history[history.length - 1];
+  if (last?.message.role === "tool") return true;
+  if (!chatIsBusy(state)) return false;
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].message.role === "user") return false;
+    if (
+      history[i].message.role === "tool" ||
+      history[i].toolCallStates?.length
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Watches the session: keeps the plan current while the chat is not busy, and
  * runs prepareCompaction after `idleMs` of quiet. Streaming, a running tool,
  * typing, or a change to the plan aborts a running summary; the next quiet
  * period tries again. A summary that failed is not retried until something
- * happens, so a server that is down is not asked every ten seconds.
+ * happens, so a server that is down is not asked every ten seconds. An agent
+ * loop starts prepare at once and leaves a running summary going.
  */
 export function startCompactionPreparer(
   store: CompactionPreparerStore,
@@ -660,7 +720,9 @@ export function startCompactionPreparer(
 
   const fire = async () => {
     timer = undefined;
-    if (running || chatIsBusy(store.getState())) return;
+    const state = store.getState();
+    if (running) return;
+    if (chatIsBusy(state) && !agentLoopRunning(state)) return;
     const mine = new AbortController();
     running = mine;
     try {
@@ -707,12 +769,18 @@ export function startCompactionPreparer(
       return;
     }
     seen = now;
-    if (now.busy) {
+    const looping = agentLoopRunning(state);
+    if (now.busy && !looping) {
       cancel();
       clearTimer();
       return;
     }
     refreshPlan();
+    if (looping) {
+      clearTimer();
+      void fire();
+      return;
+    }
     schedule();
   };
 
@@ -722,7 +790,9 @@ export function startCompactionPreparer(
   return {
     noteActivity() {
       cancel();
-      if (!chatIsBusy(store.getState())) schedule();
+      const state = store.getState();
+      if (agentLoopRunning(state)) void fire();
+      else if (!chatIsBusy(state)) schedule();
     },
     stop() {
       unsubscribe();

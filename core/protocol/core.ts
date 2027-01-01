@@ -241,7 +241,9 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   // Special
   ping: [string, string];
   abort: [undefined, void];
+  abortAll: [undefined, void];
   cancelApply: [undefined, void];
+  "llm/sessionBusy": [{ sessionId: string }, boolean];
 
   // History
   "history/list": [ListHistoryOptions, BaseSessionMetadata[]];
@@ -250,6 +252,7 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "history/load": [{ id: string }, Session];
   "history/save": [Session, SessionSaveResult | void];
   "history/saveDelta": [SessionDelta, SessionSaveResult];
+  "history/deleteCompaction": [{ sessionId: string; index: number }, void];
   /**
    * The session's environment (the snapshot and its three texts), gathered
    * once for a new session; a saved one is sent back to freeze the terminal
@@ -806,6 +809,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     { title?: string; positions: number },
     { limit?: number; contextLength?: number },
   ];
+  /** Accept the remembered capacity limit so compaction plans for it. True when there was one. */
+  "llm/acceptCapacityLimit": [{ title?: string }, boolean];
   /** Forget the selected (or named) chat model's capacity limit. True when there was one. */
   "llm/clearCapacityLimit": [{ title?: string }, boolean];
   /**
@@ -842,6 +847,13 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
       messages: ChatMessage[];
       completionOptions: LLMFullCompletionOptions;
       title: string;
+      /** The chat this request belongs to, so Resume waits only for that session. */
+      sessionId?: string;
+      /**
+       * When false, this request does not make the session busy for Send or
+       * Resume. Used by `/btw`, which must not hold up the running turn.
+       */
+      blocksBusy?: boolean;
       messageOptions?: MessageOption;
       legacySlashCommandData?: {
         command: SlashCommandDescWithSource;
@@ -882,6 +894,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
        * compaction): saved at `index` with no summary request.
        */
       summary?: string;
+      /** Aborted by an "abort" message whose message id is `requestId`. */
+      requestId?: string;
     },
     string | undefined,
   ];
@@ -1320,6 +1334,7 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
       promptTokens: number;
       liveTokens?: number;
       requestId: string;
+      sessionId?: string;
     },
     PrewarmResult,
   ];

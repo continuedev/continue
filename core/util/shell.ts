@@ -64,6 +64,13 @@ export function shellKindOf(executable: string | undefined): ShellKind {
  * `$LASTEXITCODE` null and exits 1. Other shells report the real code
  * already and get `command` back unchanged.
  *
+ * The tail ends with `$host.SetShouldExit`, not `exit`. `exit` stops the
+ * process before PowerShell formats objects, so `Get-ChildItem | Select-Object`
+ * came back as a blank line and a recursive search looked empty.
+ * `SetShouldExit` lets that formatting finish, then ends with the real code.
+ * Constrained Language Mode cannot call it, so there the tail still uses
+ * `exit` and keeps the code.
+ *
  * `resetFirst: false` leaves out the line that clears `$LASTEXITCODE`, so the
  * command stays on line 1 and PowerShell's own error text ("At line:1
  * char:5") is what it would be without the tail: the terminal tools use it,
@@ -83,9 +90,8 @@ export function withRealExitCode(
     ...(opts.resetFirst === false ? [] : ["$global:LASTEXITCODE = $null"]),
     command,
     "$__ok = $?",
-    "if ($__ok) { exit 0 }",
-    "if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
-    "exit 1",
+    "$__code = if ($__ok) { 0 } elseif ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { $LASTEXITCODE } else { 1 }",
+    "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') { $host.SetShouldExit($__code) } else { exit $__code }",
   ].join("\n");
 }
 

@@ -32,12 +32,7 @@ export const codebaseToolImpl: ToolImpl = async (args, extras) => {
         {
           name: "No Results",
           description: "Codebase search",
-          content: `No relevant code found for query: "${query}". This could mean:
-- The codebase hasn't been indexed yet
-- No code matches the search criteria
-- Embeddings provider is not configured
-
-Try re-indexing the codebase or using a more specific query.`,
+          content: `No relevant code found for query: "${query}". This is not an error: the search ran. The codebase may not be indexed, nothing may match, or embeddings may not be configured.`,
         },
       ];
     }

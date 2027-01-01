@@ -553,11 +553,12 @@ export function grepPage(
       `[${quoted} is not a valid regular expression, so it was matched as plain text]`,
     );
   }
-  if (!all.length) notes.push("[no line matches]");
-  if (more) notes.push(`[more than ${limit} matches; narrow the pattern]`);
+  if (!all.length)
+    notes.push("[no line matches. The read ran; this is not an error.]");
+  if (more) notes.push(`[more than ${limit} matches; the rest were left out]`);
   if (cutAtWindow) {
     notes.push(
-      `[${formatCount(all.length - shown)} more matches after line ${matchLines[shown - 1]} did not fit in one result; narrow the pattern or read on with offset]`,
+      `[${formatCount(all.length - shown)} more matches after line ${matchLines[shown - 1]} did not fit in one result. Read on with offset.]`,
     );
   }
   if (shown) {

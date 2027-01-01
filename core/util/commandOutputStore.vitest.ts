@@ -142,7 +142,9 @@ describe("read_command_output", () => {
     recordOutput(r, "a\nb\n", 4);
     finishCommand(r, 0);
     const [none] = await readCommandOutputImpl({ grep: "zzz" }, {} as never);
-    expect(none.content).toContain("[no line matches]");
+    expect(none.content).toContain(
+      "[no line matches. The read ran; this is not an error.]",
+    );
     const [bad] = await readCommandOutputImpl({ grep: "(" }, {} as never);
     expect(bad.status).toBe("Invalid pattern");
   });

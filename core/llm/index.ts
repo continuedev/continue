@@ -575,6 +575,14 @@ export abstract class BaseLLM implements ILLM {
     return this.withCapacityLimit(this.uncappedContextLength);
   }
 
+  /**
+   * The window compaction, the meter and prune plan against: the configured
+   * one until a remembered capacity limit is accepted, then the lowered one.
+   */
+  get planningContextLength(): number {
+    return this.contextLength;
+  }
+
   /** The window before the capacity limit: configured, reported or published. */
   get uncappedContextLength(): number {
     const window = this._contextLength ?? DEFAULT_CONTEXT_LENGTH;
@@ -653,7 +661,7 @@ export abstract class BaseLLM implements ILLM {
    */
   private replyTokens(maxTokens: number | undefined): number {
     if (maxTokens !== undefined) return maxTokens;
-    const window = this.contextLength;
+    const window = this.planningContextLength;
     return outputReserve(window, unsentOutputAllowance(window));
   }
 
@@ -1153,7 +1161,7 @@ export abstract class BaseLLM implements ILLM {
 
     let prompt = pruneRawPromptFromTop(
       completionOptions.model,
-      this.contextLength,
+      this.planningContextLength,
       _prompt,
       this.replyTokens(completionOptions.maxTokens),
     );
@@ -1287,7 +1295,7 @@ export abstract class BaseLLM implements ILLM {
 
     let prompt = pruneRawPromptFromTop(
       completionOptions.model,
-      this.contextLength,
+      this.planningContextLength,
       _prompt,
       this.replyTokens(completionOptions.maxTokens),
     );
@@ -1465,7 +1473,7 @@ export abstract class BaseLLM implements ILLM {
       // Smaller after the provider refused a prompt our estimate said
       // fitted; larger once a local server's usage shows we over-count
       knownContextLength: correctedContextLength(
-        this.contextLength,
+        this.planningContextLength,
         completionOptions.model,
       ),
       contextLengthUnknown: windowIsStandIn(
@@ -1811,7 +1819,7 @@ export abstract class BaseLLM implements ILLM {
         modelName: completionOptions.model,
         msgs: _messages,
         knownContextLength: correctedContextLength(
-          this.contextLength,
+          this.planningContextLength,
           completionOptions.model,
         ),
         contextLengthUnknown: windowIsStandIn(
@@ -1844,7 +1852,7 @@ export abstract class BaseLLM implements ILLM {
         // A local server's cap is its own, not a name match's
         modelMax: this.serverOwnsLimits ? undefined : info?.maxCompletionTokens,
         window: correctedContextLength(
-          this.contextLength,
+          this.planningContextLength,
           completionOptions.model,
         ),
         promptTokens: estimatePromptTokens(

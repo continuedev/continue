@@ -38,7 +38,7 @@ The VS Code extension and the terminal agent keep everything on your machine: on
 | `trusted-hooks.json`       | Projects whose hooks you trusted                                            | `continuous hooks revoke` in that project, or delete        |
 | `hook-notices.json`        | One-time hook notices already shown (`~/.claude` hooks are opt-in)          | delete, and the notice shows again                          |
 | `mcp-tool-pins.json`       | The MCP tool definitions you approved                                       | Delete; each tool asks again                                |
-| `measured-facts.json`      | What `test-connection` saw on your endpoints, and the size a model's server ran out of room at | Delete; or `continuous facts --model <name> --clear-capacity` for one model's size |
+| `measured-facts.json`      | What `test-connection` saw on your endpoints, and the size a model's server ran out of room at | Delete; or `continuous facts --model <name> --accept-capacity` / `--clear-capacity` for one model's size |
 | `server-facts.json`        | What each local server last reported about its model (window, output limit, sampling defaults, abilities), by address and model; no key | Delete; it is asked again at the next model switch |
 | `retirement-notices.json`  | Which model retirement notices were shown or dismissed                      | Delete                                                      |
 | `input_history.json`       | The terminal agent's input history                                          | Delete. `continuous clean` does not touch it                |
