@@ -11,6 +11,7 @@ import { isSecurityConcern } from "../../indexing/ignore";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
 import { resolveInputPath } from "../../util/pathResolver";
 import { findUriInDirs } from "../../util/uri";
+import { NO_REWRITE } from "../emptySearch";
 import { getNumberArg, getStringArg } from "../parseArgs";
 
 import { ToolImpl } from ".";
@@ -143,7 +144,7 @@ export function formatSymbols(
   dirs: string[],
 ): string {
   if (symbols.length === 0) {
-    return `code_navigation finished. Query: ${JSON.stringify(query)}\nNo symbols match.\nThis is not an error: the search ran.`;
+    return `code_navigation finished. Query: ${JSON.stringify(query)}\nNo symbols match.\nThis is not an error: the search ran.\n${NO_REWRITE}`;
   }
   // Exact name matches first, then the rest in the language server's order
   const exact = symbols.filter((s) => s.name === query);
@@ -360,7 +361,7 @@ export const codeNavigationImpl: ToolImpl = async (args, extras) => {
   if (found.length === 0) {
     return item(
       `${label}: ${symbol}`,
-      `code_navigation finished. No ${label.toLowerCase()} found for ${symbol} at ${file.displayPath}:${position.line + 1}. This is not an error: the search ran. The language server may not know this symbol (a built-in, or a dynamic name).`,
+      `code_navigation finished. No ${label.toLowerCase()} found for ${symbol} at ${file.displayPath}:${position.line + 1}. This is not an error: the search ran. The language server may not know this symbol (a built-in, or a dynamic name). ${NO_REWRITE}`,
     );
   }
   return item(

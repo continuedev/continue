@@ -23,8 +23,8 @@ import {
  * how many references to compacted results the list covers.
  */
 
-export const CHECKPOINT_MAX_ENTRIES = 24;
-export const CHECKPOINT_MAX_CHARS = 2000;
+export const CHECKPOINT_MAX_ENTRIES = 36;
+export const CHECKPOINT_MAX_CHARS = 3200;
 /** A result shorter than this is not worth a line: the summary carries it. */
 export const CHECKPOINT_MIN_RESULT_CHARS = 400;
 export const CHECKPOINT_LABEL_CHARS = 72;
@@ -43,19 +43,40 @@ export interface CheckpointCandidate {
   stale: boolean;
 }
 
+/** Whether a result is a failure the next turn still needs, even when short. */
+export function looksLikeFailedResult(text: string): boolean {
+  return (
+    /^\s*(?:error\b|command failed|exit code [1-9]|exited with (?:code )?[1-9]|traceback \(most recent)/i.test(
+      text,
+    ) ||
+    /\b(?:FAIL(?:ED)?|AssertionError)\b/.test(text) ||
+    /\b\d+ failed\b/i.test(text)
+  );
+}
+
 /**
- * The ordinals the index lists, oldest first: the newest results first when
- * there are too many, one per file read and one per identical call, and
- * never a result a later call replaced, a failed call or a short result.
+ * The ordinals the index lists, oldest first. Failed calls are listed first
+ * when the cap cuts, because the next turn needs the failing-test text; then
+ * the newest remaining results, one per file read and one per identical
+ * call. A result a later call replaced is left out, and so is a short
+ * successful result. A failed call is listed even when it is short, and a
+ * failed edit is listed too.
  */
 export function pickCheckpointEntries(
   candidates: readonly CheckpointCandidate[],
   maxEntries = CHECKPOINT_MAX_ENTRIES,
 ): number[] {
-  const seen = new Set<string>();
-  const picked: number[] = [];
+  const failed: number[] = [];
   for (let i = candidates.length - 1; i >= 0; i--) {
-    if (picked.length >= maxEntries) break;
+    const c = candidates[i];
+    if (c.stale || !c.error) continue;
+    failed.push(c.ordinal);
+    if (failed.length >= maxEntries) break;
+  }
+  const rest: number[] = [];
+  const seen = new Set<string>();
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    if (failed.length + rest.length >= maxEntries) break;
     const c = candidates[i];
     if (c.stale || c.error || c.chars < CHECKPOINT_MIN_RESULT_CHARS) continue;
     // What an edit returned is the edit's own confirmation, not content
@@ -70,9 +91,9 @@ export function pickCheckpointEntries(
       if (seen.has(key)) continue;
       seen.add(key);
     }
-    picked.push(c.ordinal);
+    rest.push(c.ordinal);
   }
-  return picked.reverse();
+  return [...failed, ...rest].sort((a, b) => a - b);
 }
 
 export interface CheckpointToolNames {
@@ -120,7 +141,7 @@ export function checkpointIndex(
         pathKey: r.pathKey,
         argKey: r.argKey,
         chars: r.text.length,
-        error: r.error,
+        error: r.error || looksLikeFailedResult(r.text),
         stale: stale.has(r.ordinal),
       })),
       options.maxEntries ?? CHECKPOINT_MAX_ENTRIES,
@@ -136,18 +157,31 @@ export function checkpointIndex(
   const maxChars = options.maxChars ?? CHECKPOINT_MAX_CHARS;
   const total = covered.length;
 
-  // Newest first when the cap cuts, then printed oldest first
+  // Failed results first when the cap cuts, then newest remaining, then
+  // printed oldest first
+  const listed = covered.filter((c) => picked.has(c.ordinal));
+  const failedFirst = [
+    ...listed.filter((r) => r.error || looksLikeFailedResult(r.text)).reverse(),
+    ...listed
+      .filter((r) => !(r.error || looksLikeFailedResult(r.text)))
+      .reverse(),
+  ];
   const lines: string[] = [];
   let used = head.length;
-  for (const r of covered.filter((c) => picked.has(c.ordinal)).reverse()) {
-    const line = `${resultId(r.ordinal)} ${clip(r.label, CHECKPOINT_LABEL_CHARS)}, ${size(r.text.length)}`;
+  for (const r of failedFirst) {
+    const failed = r.error || looksLikeFailedResult(r.text);
+    const line = `${resultId(r.ordinal)} ${clip(r.label, CHECKPOINT_LABEL_CHARS)}, ${size(r.text.length)}${failed ? " (failed)" : ""}`;
     const closing = tail(total - lines.length - 1);
     if (used + line.length + 1 + closing.length + 1 > maxChars) break;
     lines.push(line);
     used += line.length + 1;
   }
   if (!lines.length) return "";
-  return [head, ...lines.reverse(), tail(total - lines.length)]
+  const ordered = lines
+    .map((line) => ({ line, n: Number(/^r(\d+)/.exec(line)?.[1] ?? 0) }))
+    .sort((a, b) => a.n - b.n)
+    .map((x) => x.line);
+  return [head, ...ordered, tail(total - ordered.length)]
     .filter(Boolean)
     .join("\n");
 }

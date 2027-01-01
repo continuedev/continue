@@ -36,10 +36,15 @@ const text = (id: number, size: number) => {
   const tag = `#${id}|`;
   return tag + "x".repeat(Math.max(0, size - tag.length));
 };
-const idOf = (m: ChatMessage) => {
+const idOf = (m: ChatMessage, byCall?: ReadonlyMap<string, number>) => {
   const content = typeof m.content === "string" ? m.content : "";
   const match = /^#(\d+)\|/.exec(content);
-  return match ? Number(match[1]) : -1;
+  if (match) return Number(match[1]);
+  // A pre-summary clear replaces the body; the call id still names the message
+  if (m.role === "tool" && m.toolCallId && byCall?.has(m.toolCallId)) {
+    return byCall.get(m.toolCallId)!;
+  }
+  return -1;
 };
 
 interface Simulation {
@@ -101,6 +106,7 @@ function simulate(
     summaryKept: 0,
   };
   const sizes = new Map<number, number>();
+  const byCall = new Map<string, number>();
   let previous: number[] = [];
 
   const request = () => {
@@ -124,7 +130,7 @@ function simulate(
       idOf(compiledChatMessages[1] ?? { role: "user", content: "" }) === 1;
     const ids = compiledChatMessages
       .slice(hasSummary || firstCheckpoint ? 2 : 1)
-      .map(idOf);
+      .map((m) => idOf(m, byCall));
     // The first request is the head alone: nothing to measure a cut by
     if (ids.length === 0) return;
     const size = estimatePromptTokens(MODEL, compiledChatMessages);
@@ -167,11 +173,13 @@ function simulate(
         },
       ],
     });
+    const resultId = nextId;
     add({
       role: "tool",
       content: text(nextId++, between(100, 20_000)),
       toolCallId: callId,
     });
+    byCall.set(callId, resultId);
     request();
     add({ role: "assistant", content: text(nextId++, between(100, 2_000)) });
   }
@@ -194,8 +202,9 @@ describe("compileChatMessages drops whole blocks, never a few messages", () => {
         expect(sim.firstKept[i]).toBeGreaterThanOrEqual(sim.firstKept[i - 1]);
       }
 
-      // Between moves the prompt only grows at its end: every request is the
-      // one before plus new messages
+      // Between prune moves the kept message ids only grow at the end. A
+      // pre-summary clear rewrites an older tool result in place and is not
+      // a move of the cut.
       const moves = sim.firstKept.filter(
         (id, i) => i > 0 && id !== sim.firstKept[i - 1],
       ).length;
@@ -242,9 +251,15 @@ describe("compileChatMessages drops whole blocks, never a few messages", () => {
     for (const i of moves) {
       expect(Math.abs(sim.sent[i] - limits.dropTo)).toBeLessThan(25_000);
     }
-    // Between moves it grows on every request
+    // Between prune moves it grows, unless a pre-summary clear shrank it
     for (let i = 1; i < sim.sent.length; i++) {
       if (!moves.includes(i)) {
+        if (
+          sim.firstKept[i] === sim.firstKept[i - 1] &&
+          sim.sent[i] < sim.sent[i - 1]
+        ) {
+          continue;
+        }
         expect(sim.sent[i]).toBeGreaterThan(sim.sent[i - 1]);
       }
     }
@@ -294,7 +309,7 @@ describe("compileChatMessages drops whole blocks, never a few messages", () => {
     });
     expect(didPrune).toBe(true);
     expect(compiledChatMessages[1].content).toBe(summary);
-    const ids = compiledChatMessages.slice(2).map(idOf);
+    const ids = compiledChatMessages.slice(2).map((m) => idOf(m));
     expect(ids).not.toContain(1);
     expect(ids.at(-1)).toBe(99);
     // One block after the summary is gone: 131k tokens, the first nine messages

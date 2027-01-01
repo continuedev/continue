@@ -1,6 +1,7 @@
 import { ChildProcess } from "child_process";
 
-import { listCommands } from "./commandOutputStore";
+import { findCommand, listCommands } from "./commandOutputStore";
+import { commandVisibleTo } from "./web/contentStoreIds";
 import {
   isStartedProcess,
   killProcessTree,
@@ -141,7 +142,10 @@ function endProcess(child: ChildProcess, signal: NodeJS.Signals): void {
 export async function killTerminalProcess(toolCallId: string): Promise<void> {
   const processInfo = processTerminalForegroundStates.get(toolCallId);
   const backgrounded = processTerminalBackgroundStates.get(toolCallId);
-  const child = processInfo?.process ?? backgrounded?.process;
+  const child =
+    processInfo?.process ??
+    backgrounded?.process ??
+    findCommand(toolCallId)?.process;
   if (!child) {
     return;
   }
@@ -185,6 +189,28 @@ export async function killAllRunningTerminalProcesses(): Promise<string[]> {
     await killMultipleTerminalProcesses(runningIds);
   }
   return runningIds; // Return the IDs that were cancelled
+}
+
+/**
+ * Ends every command still running for `sessionId` or a subagent run of it.
+ * A waitForCompletion false command is no longer on a calling tool, and a
+ * subagent registers under the run's store id, so Stop and the end of a run
+ * both need this rather than the parent history's tool call ids.
+ */
+export async function killSessionCommands(
+  sessionId: string,
+): Promise<string[]> {
+  const ids = listCommands()
+    .filter(
+      (record) =>
+        record.endedAt === undefined &&
+        commandVisibleTo(sessionId, record.sessionId),
+    )
+    .map((record) => record.toolCallId);
+  if (ids.length > 0) {
+    await killMultipleTerminalProcesses(ids);
+  }
+  return ids;
 }
 
 // Utility functions

@@ -3,7 +3,6 @@ import path from "path";
 import type { ChatHistoryItem } from "core/index.js";
 import { maskNamedForDisplay } from "core/tools/permissions/displayMask.js";
 
-import type { StreamCallbacks } from "../stream/streamChatResponse.types.js";
 import { maskForSupervisor } from "../util/maskForSupervisor.js";
 
 import { JsonRpcPeer, RPC_CODES, RpcError } from "./rpc.js";
@@ -12,6 +11,11 @@ import {
   sessionListPage,
   type StoredSession,
 } from "./sessions.js";
+import {
+  clientAdvertisesNotices,
+  sideNoticeUpdate,
+  type AcpTurnCallbacks,
+} from "./sideNotice.js";
 
 /**
  * The ACP protocol version this agent speaks. A client that asks for a later
@@ -44,14 +48,14 @@ export interface AcpBackend {
     cwd: string,
   ): Promise<ChatHistoryItem[] | undefined>;
   /**
-   * Run one turn to its end. The callbacks are the CLI's `StreamCallbacks`,
-   * the same ones `cn serve` fills; `onToolPermissionRequest` is set, which
-   * is what lets the policy engine ask instead of refusing.
+   * Run one turn to its end. The callbacks are the CLI's stream callbacks
+   * plus `onSideNotice` for a `/btw` answer; `onToolPermissionRequest` is
+   * set, which is what lets the policy engine ask instead of refusing.
    */
   runTurn(
     sessionId: string,
     text: string,
-    callbacks: StreamCallbacks,
+    callbacks: AcpTurnCallbacks,
     signal: AbortSignal,
   ): Promise<void>;
   /** Answer a request the policy engine raised through the callback. */
@@ -164,6 +168,8 @@ function titleFor(name: string, rawArgs: unknown): string {
  */
 export class AcpAgent {
   private initialized = false;
+  /** The client advertised `session.notices` and may receive `notice` updates. */
+  private clientNotices = false;
   private sessionId: string | undefined;
   private turn: { abort: AbortController } | undefined;
   private readonly pendingPermissions = new Set<string>();
@@ -203,6 +209,7 @@ export class AcpAgent {
       );
     }
     this.initialized = true;
+    this.clientNotices = clientAdvertisesNotices(params.clientCapabilities);
     return {
       // The client's version if we speak it, else our latest; the client
       // closes the connection when it cannot use ours.
@@ -404,7 +411,7 @@ export class AcpAgent {
     this.peer.notify("session/update", { sessionId, update });
   }
 
-  private callbacks(sessionId: string, signal: AbortSignal): StreamCallbacks {
+  private callbacks(sessionId: string, signal: AbortSignal): AcpTurnCallbacks {
     const open: OpenCall[] = [];
     const startCall = (name: string, args: unknown, key?: string): OpenCall => {
       const call = { id: `call_${++this.toolSeq}`, name, key };
@@ -452,6 +459,15 @@ export class AcpAgent {
           sessionUpdate: "agent_message_chunk",
           content: { type: "text", text: content },
         });
+      },
+      // `/btw`: a side notice, not an assistant turn. ACP `notice` is the
+      // live, dismissable channel and is not session history; v1 allows it
+      // only when the client advertised `session.notices`. Without that,
+      // this agent has no dismissable notice channel (thought is reasoning,
+      // status is unmapped), so it sends a marked chunk the editor can tell
+      // apart from an unmarked turn. `/btw` is still not written to history.
+      onSideNotice: (notice) => {
+        this.update(sessionId, sideNoticeUpdate(notice, this.clientNotices));
       },
       onToolStart: (name, args, callId) => {
         startCall(name, args, callId);

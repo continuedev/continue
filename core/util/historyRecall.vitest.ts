@@ -42,6 +42,14 @@ describe("recall from the saved history", () => {
     expect(text).toContain("parser line 3 of the file");
   });
 
+  it("returns an omitted message and a failed result by id after compaction", () => {
+    const compacted = history.map((item, i) =>
+      i === 3 ? { ...item, conversationSummary: "summary" } : item,
+    );
+    expect(recall(compacted, "m0")).toContain("fix the parser");
+    expect(recall(compacted, "r2")).toContain("2 failed");
+  });
+
   it("the id still answers after a compaction and a reload", () => {
     const reloaded = JSON.parse(
       JSON.stringify(

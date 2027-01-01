@@ -331,6 +331,86 @@ describe("Steering with queued messages", () => {
     });
   });
 
+  test("Stop during Steer now wait keeps the queue paused and does not send", async () => {
+    const rendered = await renderWithProviders(<Chat />);
+    const { ideMessenger, store } = rendered;
+    await act(async () => {
+      addAndSelectMockLlm(store, ideMessenger);
+    });
+    ideMessenger.responses["context/getSymbolsForFiles"] = {};
+
+    let releaseTool: () => void = () => {};
+    const toolStarted = new Promise<void>((started) => {
+      ideMessenger.responseHandlers["tools/call"] = async () => {
+        started();
+        await new Promise<void>((release) => (releaseTool = release));
+        return {
+          contextItems: [
+            {
+              name: "Terminal",
+              description: "Terminal command output",
+              content: "ready on :3000\n",
+              status:
+                "Command moved to background. It keeps running. Output is still captured; read it with read_command_output and end it with stop_command.",
+            },
+          ],
+        };
+      };
+    });
+    let releaseBackground: () => void = () => {};
+    const backgroundAsked = new Promise<void>((asked) => {
+      ideMessenger.responseHandlers["process/markAsBackgrounded"] =
+        async () => {
+          asked();
+          await new Promise<void>((release) => (releaseBackground = release));
+          releaseTool();
+        };
+    });
+    ideMessenger.responses["process/isBackgrounded"] = true;
+
+    await sendInputWithMockedResponse(ideMessenger, "run it", TERMINAL_CALL);
+    await waitFor(() => expect(toolStatus(store)).toBe("generated"));
+    void store.dispatch(callToolById({ toolCallId: "tool-call-1" }));
+    await toolStarted;
+
+    await typeAndPressEnter("do not send me");
+    expect(store.getState().session.queuedMessages).toHaveLength(1);
+
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>("[data-testid=queued-message-steer-now]")!
+        .click();
+    });
+    await backgroundAsked;
+
+    await act(async () => {
+      await store.dispatch(stopResponseThunk());
+    });
+    expect(store.getState().session.isQueuePaused).toBe(true);
+
+    await act(async () => {
+      releaseBackground();
+      releaseTool();
+    });
+    await new Promise((r) => setTimeout(r, 300));
+
+    expect(store.getState().session.isQueuePaused).toBe(true);
+    expect(store.getState().session.queuedMessages).toHaveLength(1);
+    expect(
+      store
+        .getState()
+        .session.history.filter((h: any) => h.message.role === "user")
+        .map((h: any) => text(h.message)),
+    ).toEqual(["run it"]);
+    expect(
+      store
+        .getState()
+        .session.history.some((h: any) =>
+          text(h.message).includes("do not send me"),
+        ),
+    ).toBe(false);
+  });
+
   test("Steer now while a terminal command runs moves it to the background and sends the message", async () => {
     const { ideMessenger, store, streamChat, requests, release } =
       await startTurnWithRunningTerminal();

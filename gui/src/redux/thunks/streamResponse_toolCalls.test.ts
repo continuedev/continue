@@ -2033,6 +2033,10 @@ describe("streamResponseThunk - tool calls", () => {
         payload: undefined,
       },
       {
+        type: "session/setActive",
+        payload: undefined,
+      },
+      {
         type: "chat/streamWrapper/pending",
         meta: {
           arg: expect.any(Function),

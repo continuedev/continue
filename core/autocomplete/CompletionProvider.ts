@@ -11,7 +11,8 @@ import { BracketMatchingService } from "./filtering/BracketMatchingService.js";
 import { CompletionStreamer } from "./generation/CompletionStreamer.js";
 import { postprocessCompletion } from "./postprocessing/index.js";
 import { shouldPrefilter } from "./prefiltering/index.js";
-import { getAllSnippetsWithoutRace } from "./snippets/index.js";
+import { pickAutocompleteModel } from "./pickAutocompleteModel.js";
+import { getAllSnippets } from "./snippets/index.js";
 import { renderPromptWithTokenLimit } from "./templating/index.js";
 import { GetLspDefinitionsFunction } from "./types.js";
 import { AutocompleteDebouncer } from "./util/AutocompleteDebouncer.js";
@@ -72,7 +73,12 @@ export class CompletionProvider {
   }
 
   private async _prepareLlm(): Promise<ILLM | undefined> {
-    const llm = await this._injectedGetLlm();
+    const injected = await this._injectedGetLlm();
+    if (!injected) {
+      return undefined;
+    }
+    const { config } = await this.configHandler.loadConfig();
+    const llm = pickAutocompleteModel(injected, config ?? undefined);
 
     if (!llm) {
       return undefined;
@@ -124,6 +130,7 @@ export class CompletionProvider {
 
   public cancel() {
     this.loggingService.cancel();
+    this.completionStreamer.cancel();
   }
 
   public accept(completionId: string) {
@@ -178,6 +185,10 @@ export class CompletionProvider {
         return undefined;
       }
 
+      if (token.aborted) {
+        return undefined;
+      }
+
       if (isSecurityConcern(input.filepath)) {
         return undefined;
       }
@@ -193,6 +204,10 @@ export class CompletionProvider {
         }
       }
 
+      if (token.aborted) {
+        return undefined;
+      }
+
       if (llm.promptTemplates?.autocomplete) {
         options.template = llm.promptTemplates.autocomplete as string;
       }
@@ -204,12 +219,20 @@ export class CompletionProvider {
         this.ide,
       );
 
+      if (token.aborted) {
+        return undefined;
+      }
+
       if (await shouldPrefilter(helper, this.ide)) {
         return undefined;
       }
 
+      // Free a local server still generating a completion this keystroke
+      // will not reuse, before snippet gathering.
+      this.completionStreamer.cancelUnlessReusable(helper.prunedPrefix);
+
       const [snippetPayload, workspaceDirs] = await Promise.all([
-        getAllSnippetsWithoutRace({
+        getAllSnippets({
           helper,
           ide: this.ide,
           getDefinitionsFromLsp: this.getDefinitionsFromLsp,
@@ -217,6 +240,10 @@ export class CompletionProvider {
         }),
         this.ide.getWorkspaceDirs(),
       ]);
+
+      if (token.aborted) {
+        return undefined;
+      }
 
       const { prompt, prefix, suffix, completionOptions } =
         renderPromptWithTokenLimit({
@@ -243,9 +270,17 @@ export class CompletionProvider {
           return undefined;
         }
 
+        if (token.aborted) {
+          return undefined;
+        }
+
         // A local server whose slots are all busy with other work (an agent
         // turn) would answer long after Tab gives up: skip this one
         if (await serverBusyElsewhere(llm.apiBase, llm.apiKey)) {
+          return undefined;
+        }
+
+        if (token.aborted) {
           return undefined;
         }
 

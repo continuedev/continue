@@ -1,31 +1,56 @@
+import type { ChatHistoryItem } from "core/index.js";
 import { describe, expect, it } from "vitest";
 
 import { cannotFitMessage, prunedNotice, pruneToFit } from "./pruneToFit.js";
 
-type Item = { message: { role: string; toolCalls?: unknown[] }; size: number };
-
-const user = (size = 10): Item => ({ message: { role: "user" }, size });
-const reply = (size = 10): Item => ({ message: { role: "assistant" }, size });
-const calls = (size = 10): Item => ({
-  message: { role: "assistant", toolCalls: [{}] },
-  size,
+const user = (content: string): ChatHistoryItem => ({
+  message: { role: "user", content },
+  contextItems: [],
+});
+const reply = (content: string): ChatHistoryItem => ({
+  message: { role: "assistant", content },
+  contextItems: [],
+});
+const toolRound = (id: string, output: string): ChatHistoryItem => ({
+  message: {
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id,
+        type: "function",
+        function: { name: "Read", arguments: "{}" },
+      },
+    ],
+  },
+  contextItems: [],
+  toolCallStates: [
+    {
+      toolCallId: id,
+      toolCall: {
+        id,
+        type: "function",
+        function: { name: "Read", arguments: "{}" },
+      },
+      status: "done",
+      parsedArgs: {},
+      output: [{ name: "Read", description: "", content: output }],
+    },
+  ],
 });
 
-/** The same steps as pruneLastMessage in compaction.ts. */
-function prune(history: Item[]): Item[] {
-  if (history.length <= 1) return [];
-  const before = history[history.length - 2];
-  if (
-    (before.message.role === "assistant" && before.message.toolCalls?.length) ||
-    before.message.role === "user"
-  ) {
-    return history.slice(0, -2);
-  }
-  return history.slice(0, -1);
-}
+const sizeOf = (history: ChatHistoryItem[]) =>
+  history.reduce((n, item) => {
+    const text = String(item.message.content ?? "");
+    const tools = (item.toolCallStates ?? [])
+      .flatMap((s) => s.output ?? [])
+      .map((o) => o.content)
+      .join("");
+    return n + text.length + tools.length;
+  }, 0);
 
-const fits = (limit: number) => (history: Item[]) => {
-  const total = history.reduce((n, item) => n + item.size, 0);
+const fits = (limit: number) => (history: ChatHistoryItem[]) => {
+  const total = sizeOf(history);
   return total <= limit
     ? { isValid: true }
     : { isValid: false, error: `${total} > ${limit}` };
@@ -33,8 +58,8 @@ const fits = (limit: number) => (history: Item[]) => {
 
 describe("pruneToFit", () => {
   it("leaves a history that fits alone", () => {
-    const history = [user(), reply(), user()];
-    const result = pruneToFit(history, fits(100), prune);
+    const history = [user("hi"), reply("hello"), user("again")];
+    const result = pruneToFit(history, fits(1000));
     expect(result.history).toBe(history);
     expect(result.removed).toBe(0);
     expect(result.validation.isValid).toBe(true);
@@ -42,56 +67,66 @@ describe("pruneToFit", () => {
   });
 
   it("never removes the person's latest message", () => {
-    // before: [user1, reply1, user2] lost user2, and the model answered user1 again
-    const history = [user(40), reply(40), user(40)];
-    const result = pruneToFit(history, fits(100), prune);
-    expect(result.history).toEqual(history);
-    expect(result.removed).toBe(0);
-    expect(result.validation.isValid).toBe(false);
-    expect(result.stoppedAtPersonMessage).toBe(true);
-  });
-
-  it("removes the newest tool rounds after the person's message, and counts them", () => {
-    const history = [user(10), calls(10), calls(50), calls(50)];
-    const result = pruneToFit(history, fits(80), prune);
-    // a round goes with the one before it when that one made tool calls
-    expect(result.history).toEqual(history.slice(0, 2));
-    expect(result.removed).toBe(2);
-    expect(result.validation.isValid).toBe(true);
-    expect(result.stoppedAtPersonMessage).toBe(false);
-  });
-
-  it("stops at the person's message when the tool rounds were not enough", () => {
-    const history = [user(10), reply(10), user(90), calls(50), calls(50)];
-    const result = pruneToFit(history, fits(100), prune);
-    // the last step would take the person's message with it, so it is not taken
+    const history = [
+      user("a".repeat(40)),
+      reply("b".repeat(40)),
+      user("c".repeat(40)),
+    ];
+    const result = pruneToFit(history, fits(50));
     expect(result.history.map((i) => i.message.role)).toContain("user");
     expect(result.history[2]).toBe(history[2]);
     expect(result.validation.isValid).toBe(false);
     expect(result.stoppedAtPersonMessage).toBe(true);
   });
 
-  it("prunes as before when the history has no user message", () => {
-    const history = [reply(60), reply(60)];
-    const result = pruneToFit(history, fits(100), prune);
-    expect(result.history).toEqual([history[0]]);
-    expect(result.removed).toBe(1);
+  it("recalls the oldest post-summary tool results and keeps the newest turn", () => {
+    const history = [
+      user("start"),
+      toolRound("c1", "OLD-RESULT-" + "x".repeat(80)),
+      reply("mid"),
+      user("now"),
+      toolRound("c2", "NEW-RESULT-" + "y".repeat(20)),
+    ];
+    const result = pruneToFit(history, fits(130));
+    expect(result.removed).toBeGreaterThan(0);
     expect(result.validation.isValid).toBe(true);
+    const sent = JSON.stringify(result.history);
+    expect(sent).toContain("NEW-RESULT-");
+    expect(sent).not.toContain("OLD-RESULT-");
+    expect(sent).toContain("Recall");
+    expect(result.history[3]).toBe(history[3]);
+    expect(result.history[4]).toBe(history[4]);
   });
 
-  it("stops when pruning changes nothing", () => {
-    const history = [reply(60), reply(60)];
-    const result = pruneToFit(history, fits(10), (h) => h);
+  it("stops when recalling older results is not enough", () => {
+    const history = [
+      user("start"),
+      toolRound("c1", "OLD-" + "x".repeat(40)),
+      user("n".repeat(90)),
+      toolRound("c2", "NEW-" + "y".repeat(50)),
+    ];
+    const result = pruneToFit(history, fits(40));
+    expect(result.history.map((i) => i.message.role)).toContain("user");
+    expect(JSON.stringify(result.history)).toContain("NEW-");
+    expect(result.validation.isValid).toBe(false);
+    expect(result.stoppedAtPersonMessage).toBe(true);
+  });
+
+  it("leaves a history with no tool results unchanged when it does not fit", () => {
+    const history = [reply("a".repeat(60)), reply("b".repeat(60))];
+    const result = pruneToFit(history, fits(50));
+    expect(result.history).toEqual(history);
     expect(result.removed).toBe(0);
     expect(result.validation.isValid).toBe(false);
   });
 });
 
 describe("what the person is told", () => {
-  it("says how many items were left out", () => {
-    expect(prunedNotice(1)).toContain("newest 1 item ");
-    expect(prunedNotice(3)).toContain("newest 3 items ");
+  it("says how many tool results were left out", () => {
+    expect(prunedNotice(1)).toContain("oldest 1 tool result ");
+    expect(prunedNotice(3)).toContain("oldest 3 tool results ");
     expect(prunedNotice(3)).toContain("/compact");
+    expect(prunedNotice(3)).toContain("Recall");
   });
 
   it("the error says the latest message is kept and what to do", () => {
@@ -102,7 +137,7 @@ describe("what the person is told", () => {
     });
     expect(text).toContain("Context length validation failed");
     expect(text).toContain("Context length exceeded: x");
-    expect(text).toContain("newest 2 items left out");
+    expect(text).toContain("oldest 2 tool results left out");
     expect(text).toContain("/compact");
   });
 

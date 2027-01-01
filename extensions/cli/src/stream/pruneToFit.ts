@@ -1,20 +1,23 @@
+import type { ChatHistoryItem } from "core/index.js";
+
+import { recallOldestPostSummaryToolResults } from "../compactionCliPlan.js";
+
 /**
  * Fitting a request into the model's window when compaction has not made
- * room. Items are removed from the end of the history, the newest first,
- * until the request fits (`pruneLastMessage` in compaction.ts decides how
- * many go at a time so that a tool call is never left without its result).
+ * room. Oldest tool results after the newest summary are replaced with a
+ * Recall stub until the request fits. The newest turn stays: dropping it
+ * would remove the current step.
  *
- * Two rules the loop did not have before:
- *  - The person's latest message is never removed. Without it the model
- *    answers an older turn and the person is not told why. When only that
- *    message and what is before it are left and the request still does not
- *    fit, the request fails with a message that says what to do.
- *  - Whatever is removed is said, once per request.
+ * Two rules the loop keeps:
+ *  - The person's latest message is never removed.
+ *  - Whatever is left out is said, once per request.
  */
 
 /** One history item, as far as fitting needs to see it. */
 interface FitItem {
   message: { role: string };
+  conversationSummary?: string;
+  toolCallStates?: ChatHistoryItem["toolCallStates"];
 }
 
 /** What a validation says, as far as fitting needs to see it. */
@@ -28,45 +31,46 @@ export interface PruneToFitResult<T, V> {
   history: T[];
   /** The check of that history. */
   validation: V;
-  /** How many items were left out, from the end. */
+  /** How many tool results were recalled to make room. */
   removed: number;
-  /** Pruning stopped because the next step would remove the person's latest message. */
+  /** Fitting stopped with the person's latest message still in the request. */
   stoppedAtPersonMessage: boolean;
 }
 
 export function pruneToFit<T extends FitItem, V extends FitCheck>(
   history: T[],
   validate: (history: T[]) => V,
-  prune: (history: T[]) => T[],
+  _prune?: (history: T[]) => T[],
 ): PruneToFitResult<T, V> {
-  let current = history;
-  let validation = validate(current);
-  let stoppedAtPersonMessage = false;
-  const lastUser = history.map((item) => item.message.role).lastIndexOf("user");
-
-  while (current.length > 1 && !validation.isValid) {
-    const pruned = prune(current);
-    if (pruned.length === current.length) break;
-    if (lastUser >= 0 && pruned.length <= lastUser) {
-      stoppedAtPersonMessage = true;
-      break;
-    }
-    current = pruned;
-    validation = validate(current);
+  const validation = validate(history);
+  if (validation.isValid) {
+    return {
+      history,
+      validation,
+      removed: 0,
+      stoppedAtPersonMessage: false,
+    };
   }
 
+  const fitted = recallOldestPostSummaryToolResults(
+    history as unknown as ChatHistoryItem[],
+    (next) => validate(next as unknown as T[]).isValid,
+  );
+  const next = fitted.history as unknown as T[];
+  const after = validate(next);
+  const lastUser = history.map((item) => item.message.role).lastIndexOf("user");
   return {
-    history: current,
-    validation,
-    removed: history.length - current.length,
-    stoppedAtPersonMessage,
+    history: next,
+    validation: after,
+    removed: fitted.recalled,
+    stoppedAtPersonMessage: !after.isValid && lastUser >= 0,
   };
 }
 
 /** What the person is told when items were left out and the request went on. */
 export function prunedNotice(removed: number): string {
-  const items = removed === 1 ? "item" : "items";
-  return `The conversation no longer fits the model's context window, so the newest ${removed} ${items} (tool calls and their results) were left out of this request. Your message is kept. Run /compact to make room, or lower maxTokens if it reserves most of the window.`;
+  const items = removed === 1 ? "result" : "results";
+  return `The conversation no longer fits the model's context window, so the oldest ${removed} tool ${items} after the summary were left out of this request. Recall returns each one by id. Your latest message is kept. Run /compact to make room, or lower maxTokens if it reserves most of the window.`;
 }
 
 /** The error when the request cannot be made to fit. */
@@ -82,7 +86,7 @@ export function cannotFitMessage(
   }
   const tried =
     result.removed > 0
-      ? ` even with the newest ${result.removed} ${result.removed === 1 ? "item" : "items"} left out`
+      ? ` even with the oldest ${result.removed} tool ${result.removed === 1 ? "result" : "results"} left out`
       : "";
   return `Context length validation failed: ${detail}. The request does not fit${tried}, and your latest message is never left out to make room. Run /compact, or lower maxTokens if it reserves most of the window.`;
 }

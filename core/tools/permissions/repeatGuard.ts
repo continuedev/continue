@@ -33,6 +33,12 @@ const SEARCH_TOOLS = new Set([
   "codebase_tool",
   "Search",
   "List",
+  "search_web",
+  "code_navigation",
+  "search_tools",
+  "SearchTools",
+  "search_history",
+  "SearchHistory",
 ]);
 
 /** Argument names that carry the query, pattern or path of a search tool. */
@@ -43,6 +49,9 @@ const SEARCH_KEYS = [
   "dirPath",
   "dirpath",
   "file_pattern",
+  "symbol",
+  "filepath",
+  "operation",
 ] as const;
 
 interface Last {
@@ -118,7 +127,13 @@ function emptySearchOutcome(tool: string, text: string): string | undefined {
     /\bNo files matched\./.test(text) ||
     /has no files or folders/.test(text) ||
     /No relevant code found for query:/.test(text) ||
-    (/Codebase search finished\./.test(text) && /\bNo results\./.test(text))
+    (/Codebase search finished\./.test(text) && /\bNo results\./.test(text)) ||
+    (/search_web finished\./.test(text) && /\bNo results\./.test(text)) ||
+    /\bNo symbols match\./.test(text) ||
+    /No (?:definition|type definition) found for /.test(text) ||
+    /No references to .+ found\./.test(text) ||
+    /\bNo tool matches\./.test(text) ||
+    /Nothing in this conversation's \d+ messages/.test(text)
   ) {
     return "empty-search";
   }

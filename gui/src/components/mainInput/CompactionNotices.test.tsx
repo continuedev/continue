@@ -55,7 +55,7 @@ const historyOf = (exchanges: number) =>
       message: {
         id: `u${t}`,
         role: "user",
-        content: `${t} ${"q".repeat(14_400)}`,
+        content: `${t} ${"x".repeat(14_400)}`,
       },
       contextItems: [],
     },
@@ -279,10 +279,12 @@ describe("the forced-path hold", () => {
       async () => undefined,
     ) as any;
     t.ideMessenger.responseHandlers["history/load"] = (async () => {
+      const plan = currentCompactionPlan(t.getState())!;
+      const at = plan.spanEnd - 1;
       const history = t
         .getState()
         .session.history.map((item, i) =>
-          i === 0 ? { ...item, conversationSummary: "The summary." } : item,
+          i === at ? { ...item, conversationSummary: "The summary." } : item,
         );
       return {
         sessionId: "s1",

@@ -112,6 +112,8 @@ export const stopResponseThunk = createAsyncThunk<
       }
     }),
   );
+  // Includes the gap after a tool result: the continuation marks the turn
+  // busy before the next request starts, so Stop still cancels it.
   const streaming = selectTurnBusy(getState());
   if (streaming) await dispatch(cancelStream());
   // After approval wait, isStreaming is already false while a tool is

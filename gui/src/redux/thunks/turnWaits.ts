@@ -99,8 +99,9 @@ export const retryNow = createAsyncThunk<void, undefined, ThunkApiType>(
 
 /**
  * A turn is under way: a reply streams, the request is being prepared, or the
- * webview waits to send it again. Stop has something to act on, and a message
- * typed now is queued.
+ * webview waits to send it again. After a tool result the continuation sets
+ * streaming before the next request, so Stop still sees a busy turn in that
+ * gap. A message typed now is queued.
  */
 export function selectTurnBusy(state: RootState): boolean {
   const { isStreaming, preparing, retryNotice } = state.session;

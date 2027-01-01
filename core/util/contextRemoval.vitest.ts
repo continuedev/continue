@@ -5,7 +5,10 @@ import type {
   ChatMessage,
   ToolResultChatMessage,
 } from "..";
-import { computeContextBreakdown } from "../llm/contextBreakdown";
+import {
+  computeContextBreakdown,
+  countModelTokens,
+} from "../llm/contextBreakdown";
 import {
   AGEING_METADATA_KEY,
   isMaskedToolResult,
@@ -216,7 +219,7 @@ describe("computeContextBreakdown with removals", () => {
     const out = computeContextBreakdown({ segments: [], history: marked });
     const stub = removedToolResultStub("Read src/a.ts", 40_000);
     expect(base.estimatedTokens - out.estimatedTokens).toBe(
-      10_000 - Math.ceil(stub.length / 4),
+      countModelTokens("A".repeat(40_000)) - countModelTokens(stub),
     );
     expect(out.largest.map((l) => l.label)).not.toContain("Read src/a.ts");
   });

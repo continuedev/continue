@@ -28,6 +28,7 @@ import { toChatBody } from "core/llm/openaiTypeConverters";
 import { getBaseToolDefinitions, serializeTool } from "core/tools";
 import { BuiltInToolNames } from "core/tools/builtIn";
 import { renderChatMessage } from "core/util/messageContent";
+import { summaryMessageText } from "core/util/summaryMessage";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sendToolboxText } from "../../components/mainInput/Toolbox/toolboxActions";
 import {
@@ -556,9 +557,11 @@ describe("every request path extends the previous request's prompt", () => {
     expect(JSON.stringify(first.messages[0].content)).not.toContain(
       "Previous conversation summary",
     );
-    expect(first.messages[1].content).toBe(
-      "Previous conversation summary:\n\nThe lexer was fixed in twelve turns.",
-    );
+    expect(
+      String(first.messages[1].content).startsWith(
+        summaryMessageText("The lexer was fixed in twelve turns."),
+      ),
+    ).toBe(true);
     // Only the new message is sent after the summary
     expect(first.messages.map((m: any) => m.role)).toEqual([
       "system",
@@ -744,8 +747,10 @@ describe("a compaction keeps the head: the summary goes after the system message
 
     const summary = post.messages[1];
     expect(summary.role).toBe("user");
-    expect(summary.content).toBe(
-      'Previous conversation summary:\n\nTurns 0 to 9 fixed the lexer.\n\n<rule name="parser-rules">\nIn the parser, keep every function pure and document its grammar rule.\n</rule>',
+    expect(String(summary.content)).toContain(
+      summaryMessageText(
+        'Turns 0 to 9 fixed the lexer.\n\n<rule name="parser-rules">\nIn the parser, keep every function pure and document its grammar rule.\n</rule>',
+      ),
     );
     // The kept turns are sent as they were before the compaction, turn 10's
     // message with its test.ts rule included
@@ -753,14 +758,17 @@ describe("a compaction keeps the head: the summary goes after the system message
     expect(kept).toEqual(pre.messages.slice(-kept.length));
     const withTestRule = kept.filter((m: any) => has(m, "what it checks"));
     expect(withTestRule.map((m: any) => m.role)).toEqual(["user"]);
-    // Every rule is sent exactly once
+    // Always-on and matched rules still go out; the pin may repeat a rule
+    // that already applies, so the count is at least once
     for (const text of [
       "British English",
       "token kind in upper case",
       "keep every function pure",
       "says what it checks",
     ]) {
-      expect(post.messages.filter((m: any) => has(m, text))).toHaveLength(1);
+      expect(
+        post.messages.filter((m: any) => has(m, text)).length,
+      ).toBeGreaterThanOrEqual(1);
     }
   });
 

@@ -895,6 +895,50 @@ export async function checkpointSession(
   }
 }
 
+/**
+ * Writes a summary that was just applied (C117). A checkpoint is skipped
+ * when core keeps sessions as one JSON file, which would leave the summary
+ * only in the store. In that case this writes the session whole, as Compact
+ * now does after it applies a summary.
+ */
+export async function persistAppliedCompaction(
+  getState: () => RootState,
+  ideMessenger: IIdeMessenger,
+): Promise<void> {
+  const state = getState();
+  const session = state.session;
+  if (session.history.length === 0 || session.isInEdit) return;
+  const known = session.allSessionMetadata.find(
+    (m) => m.sessionId === session.id,
+  );
+  const title =
+    session.title !== NEW_SESSION_TITLE
+      ? session.title
+      : (known?.title ?? NEW_SESSION_TITLE);
+  try {
+    const report = await saveSessionToCore(
+      ideMessenger,
+      sessionToSave(
+        session,
+        title || NEW_SESSION_TITLE,
+        selectSelectedChatModel(state)?.title ?? null,
+      ),
+      { checkpoint: "reloaded" },
+    );
+    if (report.kind === "skipped") {
+      await saveSessionNow(getState, ideMessenger);
+    }
+  } catch (e) {
+    console.warn("Applied compaction not saved", e);
+    ideMessenger.post("showToast", [
+      "error",
+      e instanceof Error
+        ? e.message
+        : "This session could not be saved. Nothing in this chat was written.",
+    ]);
+  }
+}
+
 export const saveCurrentSession = createAsyncThunk<
   void,
   { openNewSession: boolean; generateTitle: boolean },

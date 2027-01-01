@@ -99,6 +99,17 @@ describe("waitForEnd", () => {
     expect(r.endedAt).toBe(1000);
     expect(await waitForEnd(r, 10)).toBe(true);
   });
+
+  it("resolves false as soon as the abort signal fires", async () => {
+    const r = registerCommand({ toolCallId: "t8", command: "x" });
+    const ac = new AbortController();
+    const started = Date.now();
+    const waiting = waitForEnd(r, 10_000, ac.signal);
+    setTimeout(() => ac.abort(), 30);
+    expect(await waiting).toBe(false);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(r.endedAt).toBeUndefined();
+  });
 });
 
 describe("clampWaitSeconds", () => {
@@ -208,6 +219,26 @@ describe("read_command_output with waitSeconds", () => {
     );
     expect(Date.now() - started).toBeLessThan(500);
     expect(text(out)).toMatch(/cmd-999|no command/i);
+  });
+
+  it("stops waiting when the call is aborted", async () => {
+    const r = registerCommand({
+      toolCallId: "w5",
+      command: "x",
+      background: true,
+    });
+    recordOutput(r, "working\n", 8);
+    const ac = new AbortController();
+    const started = Date.now();
+    const pending = readCommandOutputImpl({ id: r.id, waitSeconds: 30 }, {
+      abortSignal: ac.signal,
+    } as never);
+    setTimeout(() => ac.abort(), 40);
+    const out = await pending;
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(text(out)).toContain("the call was stopped");
+    expect(text(out)).toContain("working");
+    expect(r.endedAt).toBeUndefined();
   });
 });
 

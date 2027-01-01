@@ -168,12 +168,13 @@ export interface EditFailure {
  *  (a) build the next call from what this result attaches (the file's lines
  *      nearest old_string, the places it occurs, the tool's shape), which the
  *      failed call did not have;
- *  (c) change the approach only when that is new information (ls for a path,
- *      create_new_file when the editor cannot open the file);
+ *  (c) change the approach only when that is new information (ls for a path
+ *      that does not exist, create_new_file to make a new file);
  *  (d) stop and tell the person.
- * A file that changed (file-changed, an apply that stopped part-way) is the
- * one case where reading it again is new information. editRepeat.ts catches
- * the identical call anyway, and says so.
+ * A file that changed (file-changed) is the case where reading it again is
+ * new information. An apply that failed is not: another write of the same
+ * file is likely to fail the same way. editRepeat.ts catches the identical
+ * call anyway, and says so.
  */
 
 /** Whether the failing step attached the file's lines nearest old_string. */
@@ -228,10 +229,10 @@ export function editNextStep(
             : "Do not send this call again. Say that the edit could not be applied and why.";
         case EditNotAppliedReason.NoEditor:
         case EditNotAppliedReason.NoDiffView:
-          return `This does not depend on the edit's text: the editor could not open ${file} for it, so another edit of ${file} is likely to fail the same way. If you have read all of ${file}, write its full new contents with create_new_file and overwrite set to true, which does not go through the editor; otherwise tell the person that ${file} could not be opened for editing.`;
+          return `This does not depend on the edit's text: the editor could not open ${file} for it, so another write of ${file} is likely to fail the same way. Tell the person that ${file} could not be opened for editing.`;
         default:
           // An apply that threw may have stopped part-way
-          return `An apply that fails can stop part-way, so ${file} may hold part of this edit. Read ${file} with read_file, then make only what is still missing, as a new edit built from that output.`;
+          return `An apply that fails can stop part-way, so ${file} may hold part of this edit. Tell the person that the apply step failed.`;
       }
     default:
       return "";
@@ -239,10 +240,10 @@ export function editNextStep(
 }
 
 /** The step after a diff stopped with an error and left the file as it was. */
-function stoppedDiffNextStep(tool: string, file: string): string {
+function stoppedDiffNextStep(tool: string): string {
   return tool === "edit_existing_file"
     ? "Do not send this call again. Tell the person that the edit could not be applied."
-    : `If you have read all of ${file}, write its full new contents with create_new_file and overwrite set to true, which does not go through the diff; otherwise tell the person that the editor could not apply the edit.`;
+    : "Tell the person that the editor could not apply the edit.";
 }
 
 /** The IDE's reason named in a result this file wrote, if one is. */
@@ -331,14 +332,14 @@ export function editFailureResult(failure: EditFailure): string {
         return lines(
           `${lead}: the apply step failed${reason ? "." : " and gave no reason."}`,
           reason,
-          `${File} is as it was before this call. ${stoppedDiffNextStep(tool, file)}`,
+          `${File} is as it was before this call. ${stoppedDiffNextStep(tool)}`,
         );
       }
       if (failure.fileState === "partly-changed") {
         return lines(
           `${tool} did not finish editing ${file}: the apply step failed part-way${reason ? "." : " and gave no reason."}`,
           reason,
-          `${File} is not as it was before this call: it may hold part of this edit and be missing lines it had. Read ${file} with read_file, then restore what was lost and make what is still missing, as a new edit built from that output.`,
+          `${File} is not as it was before this call: it may hold part of this edit and be missing lines it had. Tell the person that the apply step failed part-way.`,
         );
       }
       return lines(

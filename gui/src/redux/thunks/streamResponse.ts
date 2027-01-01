@@ -75,7 +75,10 @@ export const streamResponseThunk = createAsyncThunk<
       // Core did not answer: the send still goes ahead
     }
     if (holdBeforeForcedReread && atEnd) {
-      const hold = compactionHoldFor(getState(), draftTokens(editorState));
+      const hold = compactionHoldFor(
+        getState(),
+        draftTokens(editorState, selectSelectedChatModel(getState())?.model),
+      );
       if (hold) {
         dispatch(
           setCompactionHold({

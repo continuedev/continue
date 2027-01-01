@@ -19,6 +19,7 @@ import {
   readCommandOutputImpl,
   stopCommandImpl,
 } from "../tools/implementations/commandOutputTools";
+import { subagentStoreId } from "./web/contentStoreIds";
 
 let folder: string;
 
@@ -246,6 +247,39 @@ describe("whose command it is", () => {
     expect(text(stop)).toContain("No command");
     expect(other.endedAt).toBeUndefined();
     expect(other.stoppedFor).toBeUndefined();
+  });
+
+  it("lets the parent read a subagent's command, and keeps a sibling run out", async () => {
+    const child = subagentStoreId("s1", "run-1");
+    const sibling = subagentStoreId("s1", "run-2");
+    const started = registerCommand({
+      toolCallId: "t-sub",
+      command: "sleep 600",
+      sessionId: child,
+      background: true,
+      now: 3,
+    });
+    registerCommand({
+      toolCallId: "t-sib",
+      command: "echo sibling",
+      sessionId: sibling,
+      now: 4,
+    });
+    const parentRead = await readCommandOutputImpl(
+      { id: started.id },
+      extras("s1"),
+    );
+    expect(text(parentRead)).toContain("sleep 600");
+    const siblingRead = await readCommandOutputImpl(
+      { id: started.id },
+      extras(sibling),
+    );
+    expect(text(siblingRead)).toContain("No command");
+    const childSeesParent = await readCommandOutputImpl(
+      { id: started.id },
+      extras(child),
+    );
+    expect(text(childSeesParent)).toContain("sleep 600");
   });
 
   it("ids carry a tag of the window, so another window's cmd-1 is not this one's", () => {

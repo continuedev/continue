@@ -1,6 +1,7 @@
 import { ToolImpl } from ".";
 import { RangeInFile } from "../..";
 import { retrieveContextItemsFromEmbeddings } from "../../context/retrieval/retrieval";
+import { NO_REWRITE } from "../emptySearch";
 import { getStringArg } from "../parseArgs";
 
 export const codebaseToolImpl: ToolImpl = async (args, extras) => {
@@ -32,7 +33,7 @@ export const codebaseToolImpl: ToolImpl = async (args, extras) => {
         {
           name: "No Results",
           description: "Codebase search",
-          content: `No relevant code found for query: "${query}". This is not an error: the search ran. The codebase may not be indexed, nothing may match, or embeddings may not be configured.`,
+          content: `No relevant code found for query: "${query}". This is not an error: the search ran. The codebase may not be indexed, nothing may match, or embeddings may not be configured. ${NO_REWRITE}`,
         },
       ];
     }

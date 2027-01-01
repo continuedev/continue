@@ -485,7 +485,7 @@ describe("handleApplyStateUpdate", () => {
         vi.mocked(updateToolCallOutput).mock.calls[0][0].contextItems[0]
           .content;
       expect(content).toBe(
-        "multi_edit did not change src/a.ts: the apply step failed and gave no reason.\nAn apply that fails can stop part-way, so src/a.ts may hold part of this edit. Read src/a.ts with read_file, then make only what is still missing, as a new edit built from that output.",
+        "multi_edit did not change src/a.ts: the apply step failed and gave no reason.\nAn apply that fails can stop part-way, so src/a.ts may hold part of this edit. Tell the person that the apply step failed.",
       );
       expect(content).not.toMatch(/Failed to edit/);
     });
@@ -721,7 +721,7 @@ describe("applyForEditTool", () => {
             name: "Apply Error",
             description: "Failed to apply changes",
             content:
-              "unused did not change test.txt: the apply step failed.\nRequest failed.\nAn apply that fails can stop part-way, so test.txt may hold part of this edit. Read test.txt with read_file, then make only what is still missing, as a new edit built from that output.",
+              "unused did not change test.txt: the apply step failed.\nRequest failed.\nAn apply that fails can stop part-way, so test.txt may hold part of this edit. Tell the person that the apply step failed.",
             hidden: false,
           },
         ],
@@ -809,7 +809,7 @@ describe("applyForEditTool", () => {
             name: "Apply Error",
             description: "Failed to apply changes",
             content:
-              "unused did not change test.txt: the apply step failed and gave no reason.\nAn apply that fails can stop part-way, so test.txt may hold part of this edit. Read test.txt with read_file, then make only what is still missing, as a new edit built from that output.",
+              "unused did not change test.txt: the apply step failed and gave no reason.\nAn apply that fails can stop part-way, so test.txt may hold part of this edit. Tell the person that the apply step failed.",
             hidden: false,
           },
         ],

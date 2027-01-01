@@ -181,6 +181,16 @@ describe("planCompaction: thresholds and shape", () => {
       expect(tailBudget({ window, thresholds })).toBe(budget);
     },
   );
+
+  it.each([16_384, 32_768])(
+    "a %s-token window keeps the 65,536-token tail cap from filling the window",
+    (window) => {
+      const budget = tailBudget({ window, thresholds: LOCAL });
+      expect(budget).toBeLessThan(window);
+      expect(budget).toBeLessThan(LOCAL.tailMaxTokens);
+      expect(budget).toBe(Math.floor(window * LOCAL.tailShare));
+    },
+  );
 });
 
 describe("planCompaction: boundaries", () => {

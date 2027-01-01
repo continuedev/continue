@@ -1,3 +1,4 @@
+import { encodingForModel as gptEncodingForModel } from "js-tiktoken";
 import type { ChatHistoryItem, MessagePart } from "..";
 import { BuiltInToolNames } from "../tools/builtIn";
 import { sendAttachmentsOnce } from "../util/contextReferences";
@@ -9,6 +10,8 @@ import {
   renderContextItems,
   renderContextItemsWithStatus,
 } from "../util/messageContent";
+import { autodetectTemplateType } from "./autodetect";
+import { countBounded, memoFor } from "./boundedTokenCount";
 import { CORRECTION_HEADROOM } from "./contextOverflow";
 import {
   type ContextClass,
@@ -17,6 +20,8 @@ import {
   countingSafetyBuffer,
   outputReserve,
 } from "./contextThresholds";
+import { getAdjustedTokenCountFromModel } from "./getAdjustedTokenCount";
+import llamaTokenizer from "./llamaTokenizer.js";
 import { chatMessageIsEmpty } from "./messages";
 import type { PromptSegment } from "./promptSegments";
 
@@ -28,11 +33,16 @@ import type { PromptSegment } from "./promptSegments";
  * split by `describeChatRequest`) and the session history the request is built
  * from, and changes nothing that is sent.
  *
- * Sizes are estimates at four characters per token, the repo's proxy
- * (core/llm/promptSegments.ts), and an image counts as core's flat 1,024
- * tokens (core/llm/countTokens.ts `countImageTokens`). When the provider has
- * reported a total, every category is scaled to it and the split is marked as
- * estimated. See plans/research/context-usage-breakdown.md.
+ * History sizes use the model tokenizer (the same encodings as
+ * core/llm/countTokens.ts), and an image counts as core's flat 1,024 tokens
+ * (`countImageTokens`). Four characters per token remains as a cheap
+ * pre-check (`cheap: true`) far below a threshold. Segment sizes are those
+ * the request manifest already carries. When the provider has reported a
+ * total, every category is scaled to it and the split is marked as estimated.
+ * See plans/research/context-usage-breakdown.md.
+ *
+ * The tokenizer is loaded here rather than through countTokens.ts: that file
+ * starts Node worker pools, and the GUI webview cannot.
  */
 
 export type ContextCategoryKey =
@@ -70,8 +80,16 @@ export const CONTEXT_CATEGORIES: ReadonlyArray<{
   { key: "other", label: "Not itemised" },
 ];
 
-/** Characters per token for the estimate (core/llm/promptSegments.ts). */
+/** Characters per token for the cheap pre-check (core/llm/promptSegments.ts). */
 export const CHARS_PER_TOKEN = 4;
+/**
+ * chars/4 can undercount a hash, JSON or a blob by this factor (about one
+ * token per character). A cheap total times this still under a threshold is
+ * far enough below that the tokenizer is not needed.
+ */
+export const CHEAP_UNDERCOUNT = 4;
+/** Default encoding when no model name is given (core/llm/countTokens.ts). */
+export const DEFAULT_COUNT_MODEL = "llama2";
 /** What core counts for one image (core/llm/countTokens.ts countImageTokens). */
 export const IMAGE_TOKENS = 1024;
 /**
@@ -105,7 +123,7 @@ export interface ContextBreakdown {
   categories: ContextCategory[];
   /** Tokens the context holds: the reported total when scaled, else the estimate. */
   usedTokens: number;
-  /** The four-characters-per-token estimate before any scaling. */
+  /** The tokenizer count before any scaling (chars/4 when `cheap`). */
   estimatedTokens: number;
   /**
    * True when the categories were scaled to a provider-reported total: the
@@ -143,10 +161,68 @@ export interface ContextBreakdownInput {
   contextClass?: ContextClass;
   /** The provider's count for this context, when one is known. */
   reportedTokens?: number;
+  /** Model id whose tokenizer counts the history. Default llama2. */
+  modelName?: string;
+  /**
+   * Count at four characters per token. Used only as a cheap pre-check far
+   * below a threshold; planning, hold, the meter and C117 count with the
+   * tokenizer.
+   */
+  cheap?: boolean;
 }
 
+/** Four characters per token: the cheap pre-check, not a planning count. */
 export function estimateTextTokens(text: string | undefined): number {
   return text ? Math.ceil(text.length / CHARS_PER_TOKEN) : 0;
+}
+
+/** True when even a worst-case tokenizer count of `cheapTokens` stays under `threshold`. */
+export function farBelowThreshold(
+  cheapTokens: number,
+  threshold: number,
+): boolean {
+  return cheapTokens * CHEAP_UNDERCOUNT < threshold;
+}
+
+let gptEncoding: {
+  encode: (text: string, allowed?: "all", disallowed?: []) => number[];
+} | null = null;
+
+function encodeLength(text: string, modelName: string): number {
+  const modelType = autodetectTemplateType(modelName);
+  if (!modelType || modelType === "none") {
+    if (!gptEncoding) gptEncoding = gptEncodingForModel("gpt-4");
+    return gptEncoding.encode(text, "all", []).length;
+  }
+  return llamaTokenizer.encode(text).length;
+}
+
+/**
+ * Tokens of `text` as core prune counts them: the model's tokenizer, bounded
+ * slices of a long unbroken run, and the Claude/Gemini/Mistral adjustment.
+ */
+export function countModelTokens(
+  text: string | undefined,
+  modelName = DEFAULT_COUNT_MODEL,
+): number {
+  if (!text) return 0;
+  const memo = memoFor(modelName);
+  const known = memo.get(text);
+  // Memo stores the tokenizer count; the model adjustment is applied after,
+  // as countTokens does, so a shared memo cannot apply it twice.
+  const base =
+    known ?? countBounded((piece) => encodeLength(piece, modelName), text);
+  if (known === undefined) memo.set(text, base);
+  return getAdjustedTokenCountFromModel(base, modelName);
+}
+
+function textTokens(
+  text: string | undefined,
+  input: Pick<ContextBreakdownInput, "cheap" | "modelName">,
+): number {
+  return input.cheap
+    ? estimateTextTokens(text)
+    : countModelTokens(text, input.modelName);
 }
 
 /**
@@ -190,12 +266,15 @@ function partsOf(content: unknown): MessagePart[] {
   return typeof content === "string" ? [{ type: "text", text: content }] : [];
 }
 
-function partTokens(parts: MessagePart[]): { text: number; images: number } {
+function partTokens(
+  parts: MessagePart[],
+  input: Pick<ContextBreakdownInput, "cheap" | "modelName">,
+): { text: number; images: number } {
   let text = 0;
   let images = 0;
   for (const part of parts) {
     if (part.type === "imageUrl") images += IMAGE_TOKENS;
-    else if (part.type === "text") text += estimateTextTokens(part.text);
+    else if (part.type === "text") text += textTokens(part.text, input);
   }
   return { text, images };
 }
@@ -282,36 +361,36 @@ export function computeContextBreakdown(
         if (!ctx.content?.trim()) return;
         add(
           "context",
-          estimateTextTokens(`${ctx.content}\n`),
+          textTokens(`${ctx.content}\n`, input),
           removedCtx.includes(i)
             ? undefined
             : shorten(ctx.description || ctx.name || "Attached context"),
         );
       });
-      const { text, images } = partTokens(partsOf(message.content));
+      const { text, images } = partTokens(partsOf(message.content), input);
       add("user", text, "Your message");
       add("images", images, "Image");
       continue;
     }
     if (message.role === "thinking") {
-      const { text } = partTokens(partsOf(message.content));
+      const { text } = partTokens(partsOf(message.content), input);
       add(
         "reasoning",
         text +
-          estimateTextTokens(message.redactedThinking) +
-          estimateTextTokens(message.signature),
+          textTokens(message.redactedThinking, input) +
+          textTokens(message.signature, input),
         "Reasoning",
       );
       continue;
     }
     if (message.role === "assistant") {
-      const { text, images } = partTokens(partsOf(message.content));
+      const { text, images } = partTokens(partsOf(message.content), input);
       add("assistant", text, "Reply");
       add("images", images);
       for (const call of message.toolCalls ?? []) {
         add(
           "toolCalls",
-          estimateTextTokens(JSON.stringify(call)),
+          textTokens(JSON.stringify(call), input),
           `Call ${describeToolCall(call.function?.name ?? "tool", call.function?.arguments)}`,
         );
       }
@@ -330,8 +409,9 @@ export function computeContextBreakdown(
         const removed = !!full && removedResults.includes(state.toolCallId);
         add(
           terminal ? "terminal" : "toolResults",
-          estimateTextTokens(
+          textTokens(
             removed ? removedToolResultStub(label, full.length) : full,
+            input,
           ),
           removed ? undefined : label,
         );

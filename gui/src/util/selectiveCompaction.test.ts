@@ -272,7 +272,7 @@ describe("keepTotals", () => {
       segments,
       history,
       contextLength: 200_000,
-      reportedTokens: estimate * 1.5,
+      reportedTokens: Math.round(estimate * 1.5),
     });
     const changes = marksFor(
       history,

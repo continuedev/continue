@@ -101,14 +101,21 @@ describe("the running commands control", () => {
     );
   });
 
-  it("lists only this session's commands", async () => {
-    const { user } = await setup([
-      row({}),
-      row({ id: "cmd-9", toolCallId: "elsewhere", command: "other session" }),
-    ]);
+  it("lists a command core gave this session, including a subagent's", async () => {
+    const { user } = await setup(
+      [
+        row({}),
+        row({
+          id: "cmd-9",
+          toolCallId: "subagent_bg",
+          command: "sleep 600",
+        }),
+      ],
+      ["call_1"],
+    );
     await user.click(screen.getByTestId(BUTTON));
     expect(await screen.findByTestId("command-row-cmd-1")).toBeTruthy();
-    expect(screen.queryByTestId("command-row-cmd-9")).toBeNull();
+    expect(screen.getByTestId("command-row-cmd-9")).toBeTruthy();
   });
 
   it("opens from the keyboard and shows state, running time and last line", async () => {

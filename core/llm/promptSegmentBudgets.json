@@ -20,7 +20,7 @@
       "maxTokens": 1426
     },
     "summary.compaction": {
-      "maxTokens": 18
+      "maxTokens": 160
     },
     "tail.turn": {
       "maxTokens": 21

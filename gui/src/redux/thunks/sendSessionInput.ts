@@ -4,7 +4,7 @@ import {
   mergeQueuedMessages,
   queuedMessagesToSend,
 } from "../../components/mainInput/util/queuedMessages";
-import { scopeFor, withSession } from "../sessions/scope";
+import { scopeFor, withSession, type SessionScope } from "../sessions/scope";
 import type { AppThunk } from "../sessions/thunkType";
 import type { RootState } from "../store";
 import {
@@ -15,13 +15,18 @@ import {
 import { selectSelectedChatModel } from "../slices/configSlice";
 import {
   cancelToolCall,
+  clearQueuedMessages,
   clearQueuedMessagesSendRequest,
   enqueueMessage,
   newSession,
+  pauseQueuedMessages,
   removeQueuedMessage,
+  setCompactionHold,
   setEditUndo,
   setLoadingSessionId,
+  setMainEditorContentTrigger,
   takeQueuedMessages,
+  type QueuedMessage,
 } from "../slices/sessionSlice";
 import { isSideQuestion, parseSideQuestion } from "../../util/sideQuestion";
 import { askSideQuestion } from "./askSideQuestion";
@@ -197,6 +202,100 @@ export function sendSessionInput(
   };
 }
 
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+function sameQueuedContent(
+  message: { editorState: JSONContent; modifiers: InputModifiers },
+  other: { editorState: JSONContent; modifiers: InputModifiers },
+) {
+  return (
+    JSON.stringify(message.editorState) === JSON.stringify(other.editorState) &&
+    JSON.stringify(message.modifiers) === JSON.stringify(other.modifiers)
+  );
+}
+
+/**
+ * Puts taken chips back in their original places. A refused send re-queues
+ * the merged text as one new chip; that chip is dropped so the originals
+ * stay separate and in order. Chips the person added after the take stay.
+ */
+function restoreTakenQueuedMessages(
+  scope: SessionScope,
+  original: QueuedMessage[],
+  takenIds: Set<string>,
+  merged: { editorState: JSONContent; modifiers: InputModifiers },
+  pause = true,
+) {
+  if (!scope.isLive()) return;
+  const current = scope.getState().session.queuedMessages;
+  const originalIds = new Set(original.map((m) => m.id));
+  const stillThere = new Map(
+    current.filter((m) => originalIds.has(m.id)).map((m) => [m.id, m]),
+  );
+  const newcomers = current.filter(
+    (m) => !originalIds.has(m.id) && !sameQueuedContent(m, merged),
+  );
+  const rebuilt: QueuedMessage[] = [];
+  for (const message of original) {
+    if (takenIds.has(message.id)) rebuilt.push(message);
+    else if (stillThere.has(message.id))
+      rebuilt.push(stillThere.get(message.id)!);
+  }
+  rebuilt.push(...newcomers);
+  scope.dispatch(clearQueuedMessages());
+  for (const message of rebuilt) {
+    scope.dispatch(
+      enqueueMessage({
+        editorState: message.editorState,
+        modifiers: message.modifiers,
+        steer: message.steer,
+        loopAnswerId: message.loopAnswerId,
+      }),
+    );
+  }
+  if (pause) scope.dispatch(pauseQueuedMessages());
+}
+
+/**
+ * `sendSessionInput` reports `sent` as soon as the stream thunk is started.
+ * The thunk can still refuse, hold for compaction, or put the text on the
+ * editor before the message is in history. Watch for those and put the
+ * original chips back.
+ */
+async function restoreQueuedSendIfBounced(
+  scope: SessionScope,
+  original: QueuedMessage[],
+  takenIds: Set<string>,
+  merged: { editorState: JSONContent; modifiers: InputModifiers },
+  historyBefore: number,
+) {
+  const originalIds = new Set(original.map((m) => m.id));
+  for (let i = 0; i < 400; i++) {
+    if (!scope.isLive()) return;
+    const session = scope.getState().session;
+    if (session.history.length > historyBefore) return;
+    if (session.compactionHold) {
+      restoreTakenQueuedMessages(scope, original, takenIds, merged);
+      scope.dispatch(setCompactionHold(undefined));
+      return;
+    }
+    if (session.mainEditorContentTrigger) {
+      restoreTakenQueuedMessages(scope, original, takenIds, merged);
+      scope.dispatch(setMainEditorContentTrigger(undefined));
+      return;
+    }
+    const requeued = session.queuedMessages.some((m) => !originalIds.has(m.id));
+    if (requeued && !session.isStreaming) {
+      restoreTakenQueuedMessages(scope, original, takenIds, merged);
+      return;
+    }
+    await delay(25);
+  }
+}
+
 /**
  * Sends what is queued in session `sessionId`: without `ids` one message goes
  * and the rest wait for the end of its turn; `ids` is "Send now". Loop answers are steered into the item's run, or
@@ -214,20 +313,21 @@ export function sendQueuedSessionMessages(
       extra,
     );
     if (!scope.isLive()) return undefined;
+    // Turn-end auto-send: Stop pauses the queue until the person sends
+    if (ids === undefined && scope.getState().session.isQueuePaused) {
+      return undefined;
+    }
     const all = scope.getState().session.queuedMessages;
     const chosen = queuedMessagesToSend(all, ids);
     const merged = mergeQueuedMessages(chosen);
     if (!merged) return undefined;
-    // No model, and nobody looking: the messages stay queued rather than
-    // being taken and lost. On screen the queue is taken as it always was,
-    // and the screen says that no model is selected.
-    if (
-      rootGetState().session.id !== sessionId &&
-      !modelForSend(scope.getState())
-    ) {
+    // No model: keep the chips. The screen says that no model is selected.
+    if (!modelForSend(scope.getState())) {
       return "no-model";
     }
 
+    const historyBefore = scope.getState().session.history.length;
+    const takenIds = new Set(chosen.map((m) => m.id));
     if (chosen.length === all.length) {
       scope.dispatch(takeQueuedMessages());
     } else {
@@ -235,10 +335,30 @@ export function sendQueuedSessionMessages(
       // This request is answered; the end of the turn it starts asks again
       scope.dispatch(clearQueuedMessagesSendRequest());
     }
-    return sendSessionInput(sessionId, merged)(
+    const outcome = sendSessionInput(sessionId, merged)(
       rootDispatch,
       rootGetState,
       extra,
     );
+    if (outcome !== "sent" && outcome !== "edit-sent") {
+      // Still working: put the chips back and leave the queue running so
+      // the turn end can send them. Any other refusal waits for the person.
+      restoreTakenQueuedMessages(
+        scope,
+        all,
+        takenIds,
+        merged,
+        outcome !== "queued",
+      );
+      return outcome;
+    }
+    void restoreQueuedSendIfBounced(
+      scope,
+      all,
+      takenIds,
+      merged,
+      historyBefore,
+    );
+    return outcome;
   };
 }

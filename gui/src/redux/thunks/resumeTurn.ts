@@ -47,8 +47,11 @@ export const resumeTurn = createAsyncThunk<void, undefined, ThunkApiType>(
       // Core did not answer: Resume still goes ahead
     }
 
-    const { compactAtToolRound, toolRoundCompactionNeed } =
-      await import("./compactAtToolRound");
+    const {
+      compactAtToolRound,
+      explainCompactionBlocked,
+      toolRoundCompactionNeed,
+    } = await import("./compactAtToolRound");
     const need = toolRoundCompactionNeed(getState());
     if (need) {
       const compacted = await compactAtToolRound({
@@ -57,7 +60,13 @@ export const resumeTurn = createAsyncThunk<void, undefined, ThunkApiType>(
         getState,
         extra,
       });
-      if (compacted === "aborted" || compacted === "failed") return;
+      if (compacted === "aborted") return;
+      // "none" is a cloud model with no prepared summary: sending would
+      // prune in silence, as the tool-round path already refuses to do
+      if (compacted === "failed" || compacted === "none") {
+        explainCompactionBlocked(dispatch, compacted, need, getState);
+        return;
+      }
     }
 
     if (plan.kind === "regenerate") {

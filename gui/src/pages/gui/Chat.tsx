@@ -377,6 +377,9 @@ export function Chat() {
         return;
       }
       const callingTerminals = calling.filter(isTerminalToolCall);
+      // Stop during the waits below pauses the queue. This path started
+      // before Stop, so it must not send after that pause.
+      const queuePaused = () => reduxStore.getState().session.isQueuePaused;
       if (callingTerminals.length > 0) {
         await Promise.all(
           callingTerminals.map((tc) =>
@@ -387,10 +390,12 @@ export function Chat() {
             ),
           ),
         );
+        if (queuePaused()) return;
         const idsToWait = callingTerminals.map((tc) => tc.toolCallId);
         const resultsWritten = await waitForState(
           reduxStore,
           (next) =>
+            next.session.isQueuePaused ||
             idsToWait.every(
               (toolCallId) =>
                 findToolCallById(next.session.history, toolCallId)?.status !==
@@ -402,6 +407,7 @@ export function Chat() {
             ),
           8000,
         );
+        if (queuePaused()) return;
         if (!resultsWritten) {
           sendNowOrSteer(ids);
           return;
@@ -413,17 +419,21 @@ export function Chat() {
         await waitForState(
           reduxStore,
           (next) =>
+            next.session.isQueuePaused ||
             next.session.isStreaming ||
             next.session.history.length > historyAfterResult,
           8000,
         );
+        if (queuePaused()) return;
       } else if (!state.session.isStreaming) {
         sendNowOrSteer(ids);
         return;
       }
+      if (queuePaused()) return;
       if (reduxStore.getState().session.isStreaming) {
         await dispatch(pinToShown(interruptStream()));
       }
+      if (queuePaused()) return;
       await sendQueuedMessages(ids);
     },
     [dispatch, reduxStore, sendNowOrSteer, sendQueuedMessages],
@@ -435,8 +445,8 @@ export function Chat() {
 
   const editQueuedMessage = useCallback(
     (message: QueuedMessage) => {
-      dispatch(removeQueuedMessage(message.id));
       if (!mainEditor) return;
+      dispatch(removeQueuedMessage(message.id));
       if (mainEditor.isEmpty) {
         mainEditor.chain().setContent(message.editorState).focus("end").run();
       } else {

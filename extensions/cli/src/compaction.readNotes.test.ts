@@ -93,7 +93,7 @@ describe("what a request sends counts a note as the text it is sent as", () => {
   });
 
   it("the first request after a compaction compacts again when the full text does not fit", () => {
-    // threshold 600 (contextManagement.test.ts): the note alone is ~15 tokens
+    // Cloud force is 90% of 1000: the expanded note is over that
     expect(
       shouldAutoCompact({ chatHistory: compacted(), model: model(1000) }),
     ).toBe(true);

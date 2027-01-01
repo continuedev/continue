@@ -1,4 +1,5 @@
 import type { ChatHistoryItem } from "../index.js";
+import { NO_REWRITE } from "../tools/emptySearch";
 import { indexResults, staleResults } from "./historyIndex";
 import { renderChatMessage } from "./messageContent";
 
@@ -366,7 +367,7 @@ export function formatSearchAnswer(
     const files = names.searchFiles
       ? ` The conversation is all this searches: ${names.searchFiles} searches the files.`
       : "";
-    return `Nothing in this conversation's ${outcome.entries} messages and tool results holds ${outcome.terms.length === 1 ? `"${outcome.terms[0]}"` : `any of: ${outcome.terms.join(", ")}`}.${near}${files}`;
+    return `Nothing in this conversation's ${outcome.entries} messages and tool results holds ${outcome.terms.length === 1 ? `"${outcome.terms[0]}"` : `any of: ${outcome.terms.join(", ")}`}.${near}${files} This is not an error: the search ran. ${NO_REWRITE}`;
   }
   const head = `${outcome.hits.length} of ${outcome.matchedEntries} matching messages and tool results for "${query}", best first:`;
   const tail = `A hit is what was said or returned at the time. For the whole passage, call ${names.recall} with the id and line shown, for example ${recallCall(names, outcome.hits[0])}.`;

@@ -1,6 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import type { ModelDescription } from "core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { summaryMessageText } from "core/util/summaryMessage";
 import { createMockStore, getEmptyRootState } from "../../util/test/mockStore";
 import { dismissPreparedCompaction } from "../slices/sessionSlice";
 import type { AppThunkDispatch, RootState } from "../store";
@@ -54,7 +55,7 @@ function stateWith(model: ModelDescription = strata): RootState {
       message: {
         id: `u${t}`,
         role: "user",
-        content: `${t} ${"q".repeat(14_400)}`,
+        content: `${t} ${"x".repeat(14_400)}`,
       },
       contextItems: [],
     },
@@ -173,7 +174,7 @@ describe("the pre-warm (C106)", () => {
     expect(warm.messages[0].role).toBe("system");
     expect(warm.messages[1]).toEqual({
       role: "user",
-      content: "Previous conversation summary:\n\nThe summary.",
+      content: summaryMessageText("The summary."),
     });
     expect(warm.liveTokens).toBe(plan.tokens.total);
     expect(warm.promptTokens).toBeLessThan(plan.tokens.total);

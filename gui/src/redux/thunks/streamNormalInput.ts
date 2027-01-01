@@ -183,8 +183,11 @@ export const streamNormalInput = createAsyncThunk<
       console.error(message, JSON.stringify(getState(), null, 2));
       throw new Error(message);
     }
-    // Stop, or a new session, while the request is being prepared
+    // Stop, or a new session, while the request is being prepared.
+    // Capture this controller: abortStream() installs a fresh one, so a
+    // later read of streamAborter would miss a Stop that already fired.
     const turnSignal = getState().session.streamAborter.signal;
+    if (turnSignal.aborted) return;
     // The session's environment, gathered once by core and frozen with the
     // session (the system line, the shell sentence and the first-message block)
     if (needsSessionEnvironment(getState())) {
@@ -199,6 +202,7 @@ export const streamNormalInput = createAsyncThunk<
     // message, before the person's message that is about to be sent
     if (commandCallIds(getState().session.history).size > 0) {
       await deliverBackgroundReports(getState, dispatch, extra.ideMessenger);
+      if (turnSignal.aborted) return;
     }
     // On a message the person typed: the editor's state and the running
     // commands, when they changed since they were last told
@@ -304,6 +308,8 @@ export const streamNormalInput = createAsyncThunk<
       }),
     );
 
+    // Stop during the prepare above must not start the request
+    if (turnSignal.aborted) return;
     dispatch(setActive());
     dispatch(setInlineErrorMessage(undefined));
     noteRequestSent({

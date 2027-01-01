@@ -9,6 +9,7 @@ import {
   removeQueuedMessage,
   requestQueuedMessagesSend,
   resetNextCodeBlockToApplyIndex,
+  setActive,
   setInactive,
   setInlineErrorMessage,
   streamUpdate,
@@ -20,7 +21,7 @@ import {
   ThunkApiType,
   ThunkExtrasType,
 } from "../store";
-import { findToolCallById } from "../util";
+import { findAllCurToolCalls, findToolCallById } from "../util";
 import { addUserInputToHistory } from "./addUserInputToHistory";
 import {
   compactAtToolRound,
@@ -31,6 +32,7 @@ import { addItemBudgetNote } from "./loopHolds";
 import { checkpointSession } from "./session";
 import { streamNormalInput } from "./streamNormalInput";
 import { streamThunkWrapper } from "./streamThunkWrapper";
+import { STOPPED } from "./turnWaits";
 
 /**
  * Determines if we should continue streaming based on tool call completion status.
@@ -107,75 +109,112 @@ export async function continueAfterTools({
   lastCallId: string | undefined;
   depth: number;
 }): Promise<void> {
-  // Pause: the tools are done and recorded; no request, not even the
-  // compaction's, starts. Resume runs this function again from here.
-  if (await holdAtBoundary({ dispatch, getState, extra }, "after-tools")) {
-    return;
-  }
+  // Capture the turn's signal now. Stop's abortStream() installs a fresh
+  // controller, so a later read of streamAborter would see a live signal
+  // and start the next request after Stop.
+  const turnSignal = getState().session.streamAborter.signal;
+  // Busy before the next request's own setActive(), so Stop in this gap
+  // calls cancelStream(). Resume already does this for the same reason.
+  // Auto-approved tools leave streaming on, so this is only for the gap
+  // after approval, when nothing streams.
+  if (!getState().session.isStreaming) dispatch(setActive());
+  try {
+    if (turnSignal.aborted) return;
 
-  // Steering: messages sent with "Send now" while the tools ran go in
-  // here, after the tool results and before the next request, so the
-  // model reads them in this turn. The providers merge the tool
-  // results and this text into one user turn.
-  const steered = (getState().session.queuedMessages ?? []).filter(
-    (m) => m.steer,
-  );
-  const merged = mergeQueuedMessages(steered);
-  if (merged) {
-    steered.forEach((m) => dispatch(removeQueuedMessage(m.id)));
-    await addUserInputToHistory({
-      ...merged,
-      index: getState().session.history.length,
-      dispatch,
-      getState,
-      ideMessenger: extra.ideMessenger,
-    });
-  }
-  // Loop mode: an item at 80% of a limit of its own is told, in the
-  // last tool result, so it can wrap up
-  if (lastCallId) {
-    addItemBudgetNote(dispatch, getState, lastCallId);
-  }
-  // Past the force threshold the next request would drop the oldest
-  // block: a summary is saved instead, with nobody asked (C117)
-  const need = toolRoundCompactionNeed(getState());
-  if (need) {
-    const compacted = await compactAtToolRound({
-      need,
-      dispatch,
-      getState,
-      extra,
-      signal: getState().session.streamAborter.signal,
-    });
-    if (compacted === "aborted") {
-      noteAgentCut(
-        "Compaction was aborted before the next request, so the agent did not continue.",
-      );
-      if (getState().session.isStreaming) {
-        dispatch(setInactive());
-        dispatch(
-          setInlineErrorMessage({
-            kind: "out-of-context",
-            detail:
-              "The agent stopped because compaction was aborted before the next request. Nothing was sent after that.",
-          }),
+    // Pause: the tools are done and recorded; no request, not even the
+    // compaction's, starts. Resume runs this function again from here.
+    if (await holdAtBoundary({ dispatch, getState, extra }, "after-tools")) {
+      return;
+    }
+    if (turnSignal.aborted) return;
+
+    // Steering: messages sent with "Send now" while the tools ran go in
+    // here, after the tool results and before the next request, so the
+    // model reads them in this turn. The providers merge the tool
+    // results and this text into one user turn.
+    const steered = (getState().session.queuedMessages ?? []).filter(
+      (m) => m.steer,
+    );
+    const merged = mergeQueuedMessages(steered);
+    if (merged) {
+      steered.forEach((m) => dispatch(removeQueuedMessage(m.id)));
+      const added = await addUserInputToHistory({
+        ...merged,
+        index: getState().session.history.length,
+        dispatch,
+        getState,
+        ideMessenger: extra.ideMessenger,
+        signal: turnSignal,
+      });
+      if (added === STOPPED || turnSignal.aborted) return;
+    }
+    if (turnSignal.aborted) return;
+    // Loop mode: an item at 80% of a limit of its own is told, in the
+    // last tool result, so it can wrap up
+    if (lastCallId) {
+      addItemBudgetNote(dispatch, getState, lastCallId);
+    }
+    // Past the force threshold the next request would drop the oldest
+    // block: a summary is saved instead, with nobody asked (C117)
+    const need = toolRoundCompactionNeed(getState());
+    if (need) {
+      const compacted = await compactAtToolRound({
+        need,
+        dispatch,
+        getState,
+        extra,
+        signal: turnSignal,
+      });
+      if (compacted === "aborted") {
+        noteAgentCut(
+          "Compaction was aborted before the next request, so the agent did not continue.",
         );
+        if (getState().session.isStreaming) {
+          dispatch(setInactive());
+          dispatch(
+            setInlineErrorMessage({
+              kind: "out-of-context",
+              detail:
+                "The agent stopped because compaction was aborted before the next request. Nothing was sent after that.",
+            }),
+          );
+        }
+        if (getState().session.queuedMessages.length) {
+          dispatch(pauseQueuedMessages());
+        }
+        return;
       }
-      if (getState().session.queuedMessages.length) {
-        dispatch(pauseQueuedMessages());
+      if (compacted === "failed" || compacted === "none") {
+        explainCompactionBlocked(dispatch, compacted, need, getState);
+        return;
       }
-      return;
     }
-    if (compacted === "failed" || compacted === "none") {
-      explainCompactionBlocked(dispatch, compacted, need, getState);
-      return;
+    if (turnSignal.aborted) return;
+    unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
+  } finally {
+    // Do not end a request that started after Stop: abortStream() installs a
+    // fresh controller, and that request owns the turn now.
+    if (
+      turnSignal.aborted &&
+      getState().session.isStreaming &&
+      getState().session.streamAborter.signal === turnSignal
+    ) {
+      dispatch(setInactive());
     }
   }
-  unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
 }
 
 /** Calls whose result is being written and sent on at this moment */
 const answering = new Set<string>();
+
+function toolsStillOut(state: RootState): boolean {
+  return findAllCurToolCalls(state.session.history).some(
+    (tc) =>
+      tc.status === "calling" ||
+      tc.status === "generated" ||
+      tc.status === "generating",
+  );
+}
 
 export const streamResponseAfterToolCall = createAsyncThunk<
   void,
@@ -194,6 +233,11 @@ export const streamResponseAfterToolCall = createAsyncThunk<
     );
     if (answered || answering.has(toolCallId)) return;
     answering.add(toolCallId);
+    // Busy from here until the next request starts or the turn ends: Stop
+    // in that gap must see selectTurnBusy and call cancelStream().
+    const turnSignal = getState().session.streamAborter.signal;
+    const sentAtAtStart = getState().session.streamActivity?.sentAt;
+    if (!getState().session.isStreaming) dispatch(setActive());
     const continuation = dispatch(
       streamThunkWrapper(async () => {
         const state = getState();
@@ -227,7 +271,8 @@ export const streamResponseAfterToolCall = createAsyncThunk<
         if (endTurn) {
           // The turn ends here (e.g. a plan awaiting Build): the queue goes
           // now, as at any other turn end
-          dispatch(requestQueuedMessagesSend());
+          if (!turnSignal.aborted) dispatch(requestQueuedMessagesSend());
+          dispatch(setInactive());
           return;
         }
 
@@ -264,6 +309,7 @@ export const streamResponseAfterToolCall = createAsyncThunk<
               );
             }
           }
+          if (turnSignal.aborted) return;
           await continueAfterTools({
             dispatch,
             getState,
@@ -280,8 +326,9 @@ export const streamResponseAfterToolCall = createAsyncThunk<
           )
         ) {
           // A rejected tool ends the turn without another request: the
-          // queue goes now, as at any other turn end
-          dispatch(requestQueuedMessagesSend());
+          // queue goes now, as at any other turn end. Stop keeps the chips.
+          if (!turnSignal.aborted) dispatch(requestQueuedMessagesSend());
+          dispatch(setInactive());
         }
       }),
     );
@@ -289,6 +336,22 @@ export const streamResponseAfterToolCall = createAsyncThunk<
       await continuation;
     } finally {
       answering.delete(toolCallId);
+      // Early returns (no call, result already written) must not leave the
+      // turn streaming. Approval wait still has generated calls, so it stays.
+      // A request started after Stop owns a fresh aborter and is left alone.
+      // The wrapper saves after the continuation returns: a Loop item can
+      // already be preparing or streaming by then, and ending that turn
+      // cuts its reply ("streaming was already off").
+      const now = getState().session;
+      if (
+        !toolsStillOut(getState()) &&
+        now.isStreaming &&
+        now.streamAborter.signal === turnSignal &&
+        !now.preparing &&
+        now.streamActivity?.sentAt === sentAtAtStart
+      ) {
+        dispatch(setInactive());
+      }
     }
   },
 );

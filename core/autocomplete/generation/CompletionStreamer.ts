@@ -36,6 +36,14 @@ export class CompletionStreamer {
     this.generatorReuseManager = new GeneratorReuseManager(onError);
   }
 
+  cancel() {
+    this.generatorReuseManager.cancel();
+  }
+
+  cancelUnlessReusable(prefix: string) {
+    this.generatorReuseManager.cancelUnlessReusable(prefix);
+  }
+
   async *streamCompletionWithFilters(
     token: AbortSignal,
     llm: ILLM,

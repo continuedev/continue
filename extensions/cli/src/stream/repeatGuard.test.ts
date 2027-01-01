@@ -143,4 +143,57 @@ describe("the repeat guard", () => {
       expect(recordInvalidCalls(true).refusal).toBeUndefined();
     });
   });
+
+  describe("a search rewritten a little", () => {
+    const first =
+      "Find the authentication helper used by the login form in the session store";
+    const second =
+      "Find the authentication helper used by the login forms in the session store";
+    const search = (pattern: string): Call => ({
+      name: "Search",
+      arguments: { pattern },
+    });
+
+    it("lets a rewritten Search run twice and refuses the third", () => {
+      expect(round([search(first)])[0]).toEqual({ endTurn: false });
+      expect(round([search(second)])[0]).toEqual({ endTurn: false });
+      const third = round([search(first)])[0];
+      expect(third.refusal).toContain("Search was not run");
+      expect(third.refusal).toContain("Do not send this call again");
+      expect(third.refusal).not.toMatch(/try again|refine|slightly different/i);
+    });
+
+    it("does not treat a clearly different Search as a repeat", () => {
+      round([search(first)]);
+      round([search(first)]);
+      expect(
+        round([search("List all network sockets opened at startup")])[0]
+          .refusal,
+      ).toBeUndefined();
+    });
+
+    it("counts a rewritten SearchTools query the same way", () => {
+      const tools = (query: string): Call => ({
+        name: "SearchTools",
+        arguments: { query },
+      });
+      round([tools(first)]);
+      round([tools(second)]);
+      expect(round([tools(first)])[0].refusal).toContain(
+        "SearchTools was not run",
+      );
+    });
+
+    it("counts a rewritten SearchHistory query the same way", () => {
+      const history = (query: string): Call => ({
+        name: "SearchHistory",
+        arguments: { query },
+      });
+      round([history(first)]);
+      round([history(second)]);
+      expect(round([history(first)])[0].refusal).toContain(
+        "SearchHistory was not run",
+      );
+    });
+  });
 });

@@ -33,7 +33,7 @@ describe("pickCheckpointEntries", () => {
       candidate(5, { kind: "write" }),
       candidate(6, { kind: "shell", pathKey: undefined }),
     ]);
-    expect(picked).toEqual([1, 6]);
+    expect(picked).toEqual([1, 3, 6]);
   });
 
   it("keeps one line per file read and per identical call: the newest", () => {
@@ -122,6 +122,24 @@ describe("checkpointIndex", () => {
     const once = withCheckpointIndex("Summary.\n", index);
     expect(once).toBe(`Summary.\n\n${index}`);
     expect(withCheckpointIndex(once, index)).toBe(once);
+  });
+
+  it("lists a failed call, including a short failing-test result", () => {
+    const failed = [
+      user("fix the parser"),
+      calls("", read("src/parser.ts", body("parser", 40))),
+      calls(
+        "",
+        shell(
+          "npm test",
+          "FAIL src/parser.test.ts\nAssertionError: expected 3\n1 failed",
+        ),
+      ),
+    ];
+    const index = checkpointIndex(failed, 2, CHECKPOINT_TOOL_NAMES);
+    expect(index).toContain("r1 ");
+    expect(index).toMatch(/r2 .*failed/);
+    expect(index).not.toMatch(/\/btw/i);
   });
 
   it("uses the CLI's tool names when given them", () => {

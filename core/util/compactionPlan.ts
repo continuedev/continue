@@ -1,6 +1,7 @@
 import type { ChatHistoryItem } from "..";
 import {
   CONTEXT_THRESHOLDS,
+  verbatimTailRoom,
   type ContextClass,
   type ContextThresholdShares,
 } from "../llm/contextThresholds";
@@ -205,13 +206,19 @@ export function planCompaction(
   };
 }
 
-/** The verbatim tail's budget: min(tailShare of the window, tailMaxTokens). */
+/**
+ * The verbatim tail's budget: min(tailShare of the window, tailMaxTokens,
+ * and the room left after the summary reply and the output reserve). The
+ * 65,536-token cap is larger than a 16K–32K window, so the room cap is what
+ * keeps the summary, the tail and the reply inside a small planning window.
+ */
 export function tailBudget(
   input: Pick<PlanCompactionInput, "window" | "thresholds">,
 ): number {
   return Math.min(
     Math.floor(input.window * input.thresholds.tailShare),
     input.thresholds.tailMaxTokens,
+    verbatimTailRoom(input.window),
   );
 }
 
