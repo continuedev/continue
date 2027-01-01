@@ -544,10 +544,12 @@ export async function chat(prompt?: string, options: ChatOptions = {}) {
 
   try {
     // Model information updates: a background refresh of a stale OpenRouter
-    // list when the setting is automatic, and of the community catalogue
-    // while the run's model has no better price. Sets timers only.
+    // list when the setting is automatic and an OpenRouter model is
+    // configured, and of the community catalogue while the run's model has
+    // no better price. Sets timers only: nothing here is waited for.
     startModelInfoRefresh(undefined, undefined, {
       currentModel: () => services.model?.getModelId?.(),
+      configuredProviders: () => services.model?.getConfiguredProviders?.(),
     });
 
     // Record session start

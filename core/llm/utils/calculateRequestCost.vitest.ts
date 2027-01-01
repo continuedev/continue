@@ -359,8 +359,8 @@ describe("calculateRequestCost cache lifetimes and providers", () => {
     expect(
       calculateRequestCost(
         "bedrock",
-        // Llama 3.3 has no row (Llama 4 does, in BEDROCK_PRICING)
-        "meta.llama3-3-70b-instruct-v1:0",
+        // Llama 3.1 405B has batch rows only in the AWS Price List
+        "meta.llama3-1-405b-instruct-v1:0",
         {
           promptTokens: 1000,
           completionTokens: 1000,
@@ -502,8 +502,8 @@ describe("Claude 5 and 5.5 prices", () => {
   });
 
   it("does not price a later minor version at an earlier one's price", () => {
-    expect(findModelPricing("claude-sonnet-5-6")).toBeNull();
-    expect(findModelPricing("claude-opus-5-6")).toBeNull();
+    expect(findModelPricing("claude-sonnet-5-7")).toBeNull();
+    expect(findModelPricing("claude-opus-5-7")).toBeNull();
     expect(findModelPricing("claude-sonnet-5-5")).not.toBeNull();
     // A dated release of the same version still matches
     expect(findModelPricing("claude-sonnet-5-20261001")).not.toBeNull();
@@ -855,17 +855,19 @@ describe("other model families on Bedrock (AWS Price List, us-east-1, 2026-11-08
   });
 
   it("matches the whole ID, so deepseek.v3.2 is not deepseek.v3.1 and the row ends at the tail", () => {
-    expect(findBedrockPricing("deepseek.v3.1")).toBeNull();
+    expect(findBedrockPricing("deepseek.v3.1")?.input).toBe(0.58);
+    expect(findBedrockPricing("deepseek.v3.2")?.input).toBe(0.62);
     expect(findBedrockPricing("deepseek.v3.25")).toBeNull();
+    expect(findBedrockPricing("deepseek.v3-v1:0")).toBeNull();
     expect(findBedrockPricing("qwen.qwen3-32b-v1:0")).not.toBeNull();
   });
 
-  it("has no price for Nova Premier (retired) or Qwen3 Next 80B A3B (no standard row)", () => {
+  it("has no price for Nova Premier (retired), and prices Qwen3 Next 80B A3B at its standard row", () => {
     expect(findBedrockPricing("us.amazon.nova-premier-v1:0")).toBeNull();
-    expect(findBedrockPricing("qwen.qwen3-next-80b-a3b")).toBeNull();
-    expect(
-      calculateRequestCost("bedrock", "qwen.qwen3-next-80b-a3b", usage),
-    ).toBeNull();
+    expect(findBedrockPricing("qwen.qwen3-next-80b-a3b")).toMatchObject({
+      input: 0.14,
+      output: 1.2,
+    });
   });
 
   it("charges nothing for cache reads or writes: Bedrock does not cache these families", () => {
@@ -888,7 +890,8 @@ describe("other model families on Bedrock (AWS Price List, us-east-1, 2026-11-08
     expect(
       calculateRequestCost("bedrock-mantle", "qwen.qwen3-32b", usage)!.cost,
     ).toBeCloseTo(0.75, 6);
-    // Claude on Mantle: Anthropic's list prices, as on Bedrock
+    // Claude on Mantle: Anthropic's list prices, as for the same bare ID sent
+    // to Bedrock (in-region)
     expect(
       calculateRequestCost(
         "bedrock-mantle",
@@ -896,7 +899,10 @@ describe("other model families on Bedrock (AWS Price List, us-east-1, 2026-11-08
         usage,
       ),
     ).toEqual(
-      calculateRequestCost("bedrock", "anthropic.claude-haiku-4-5", usage),
+      calculateRequestCost("bedrock", "anthropic.claude-haiku-4-5", {
+        ...usage,
+        response: { sentModelId: "anthropic.claude-haiku-4-5" },
+      }),
     );
   });
 

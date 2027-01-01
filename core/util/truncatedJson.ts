@@ -25,6 +25,55 @@ export function isTruncatedJson(raw: string): boolean {
 }
 
 /**
+ * The object `raw` spells when the only faults in it are ones with a single
+ * reading: a comma before a closing brace or bracket, or a control character
+ * (a line break, a tab) written as itself inside a string. Undefined for
+ * anything else: a lenient parser would leave part of it out, and a call must
+ * not run with less than the model wrote.
+ */
+export function losslessJsonObject(
+  raw: string,
+): Record<string, unknown> | undefined {
+  let text = "";
+  let inString = false;
+  let escaped = false;
+  /** The last character outside whitespace, before this one */
+  let last = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inString) {
+      if (!escaped && ch < " ") {
+        text += JSON.stringify(ch).slice(1, -1);
+        continue;
+      }
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+    } else {
+      // A comma with a value before it and only the close after it
+      if (
+        ch === "," &&
+        !["{", "[", ",", ""].includes(last) &&
+        /^\s*[}\]]/.test(raw.slice(i + 1))
+      ) {
+        continue;
+      }
+      if (ch === '"') inString = true;
+      if (ch.trim()) last = ch;
+    }
+    text += ch;
+  }
+  try {
+    const value: unknown = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Stop reasons that mean the reply hit its output limit. Bedrock's
  * `max_tokens` and `model_context_window_exceeded`, OpenAI's `length`,
  * Anthropic's `max_tokens`.
@@ -121,6 +170,29 @@ export function incompleteToolCallResult(toolName: string, count = 1): string {
     return `${head} This is the 2nd ${toolName} call in a row to arrive incomplete, so calls of this shape are not arriving whole. ${otherShape(toolName)} If that arrives incomplete too, stop and tell the person.`;
   }
   return `${head} This was not the output limit: the reply ended normally, but part of the call's arguments did not arrive. Build the call differently: make it the only tool call in the reply, and ${smallerCall(toolName)}.`;
+}
+
+/** Starts every result of `invalidArgumentsResult`. */
+export function invalidArgumentsPrefix(toolName: string): string {
+  return `Your ${toolName} call's arguments were not valid JSON`;
+}
+
+/**
+ * What the model sees when its arguments are whole but are not JSON, so no
+ * reading of them is certain to be what it meant. `count` is as for
+ * `incompleteToolCallResult`.
+ */
+export function invalidArgumentsResult(toolName: string, count = 1): string {
+  const head = `${invalidArgumentsPrefix(toolName)}, so it was not run and nothing was written.`;
+  const form =
+    "Send one JSON object with nothing before or after it: double quotes around every name and string, true, false and null in lower case, and a line break inside a string written as \\n.";
+  if (count >= 3) {
+    return `${head} This is the ${ordinal(count)} ${toolName} call in a row with arguments that were not valid JSON. Stop calling ${toolName}: tell the person that you could not write its arguments as JSON, and what you were trying to do.`;
+  }
+  if (count === 2) {
+    return `${head} This is the 2nd ${toolName} call in a row like this. ${form} ${otherShape(toolName)} If that is not valid JSON either, stop and tell the person.`;
+  }
+  return `${head} ${form}`;
 }
 
 /** Starts every result of `interruptedToolCallResult`, so a caller can count them. */

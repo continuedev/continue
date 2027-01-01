@@ -14,7 +14,13 @@ import {
   calculateRequestCost,
   type CostBreakdown,
 } from "core/llm/utils/calculateRequestCost.js";
-import { coerceStringArgsToSchema } from "core/tools/parseArgs.js";
+import {
+  argumentShapeRecoveries,
+  argumentTypeRecoveries,
+  textCallRecovery,
+  toolNameRecovery,
+} from "core/tools/callRecovery.js";
+import { readArgsForTool } from "core/tools/parseArgs.js";
 import {
   modelNote,
   type Proposal,
@@ -39,7 +45,9 @@ import {
   matchStreamedToolCall,
 } from "core/tools/streamedToolCalls.js";
 import { resolveToolAlias, unknownToolResult } from "core/tools/unknownTool.js";
+import { costOf } from "core/util/costOf.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
+import { type PricedModel, userPriceOf } from "core/util/modelPrice.js";
 import { getWebConfig } from "core/util/webConfig.js";
 import { ChatCompletionToolMessageParam } from "openai/resources/chat/completions.mjs";
 
@@ -71,6 +79,7 @@ import {
   spendTurnBudget,
 } from "../permissions/askCountdown.js";
 import type { AskWhy } from "../permissions/askWhy.js";
+import { removalsOfCliCall } from "../permissions/cliRemovals.js";
 import { noteCliToolResult } from "../permissions/cliTaint.js";
 import {
   evaluateWithCoreRules,
@@ -123,6 +132,7 @@ import { recordCacheTally } from "../util/cacheTally.js";
 import { logger } from "../util/logger.js";
 
 import { StreamCallbacks } from "./streamChatResponse.types.js";
+import { noteHookRewrite } from "./toolCallRecoveries.js";
 import {
   runPostToolUseFailureHooks,
   runPostToolUseHooks,
@@ -215,6 +225,7 @@ export function policyDenialContent(
 ): string {
   if (
     source === "shell-hint" ||
+    source === "web-secret" ||
     (denialMessage?.includes("The command was not run") ?? false)
   ) {
     return denialMessage ?? "";
@@ -813,6 +824,28 @@ function noCheckIsOn(mode: "normal" | "plan" | "auto" | undefined): boolean {
   }
 }
 
+/** The prompt's line about removed protections; nothing when it cannot be worked out. */
+function removesFor(
+  mode: "normal" | "plan" | "auto" | undefined,
+  toolCall: PreprocessedToolCall,
+) {
+  try {
+    const removes = removalsOfCliCall(
+      {
+        name: toolCall.name,
+        arguments: toolCall.arguments,
+        readonly: toolCall.tool?.readonly,
+        mcp: !!toolCall.tool?.mcpServer,
+      },
+      mode,
+    );
+    return removes ? { removes } : {};
+  } catch (e) {
+    logger.debug(`Could not list the removed protections: ${e}`);
+    return {};
+  }
+}
+
 /**
  * True when the CLI's own ask and exclude lists are not read for this call
  * (apply-rules off, or the call's area at IDGAF); never throws.
@@ -979,8 +1012,8 @@ async function decideToolApproval(
   permission = permissionAfterHook(permission, hookDecision);
 
   // What the prompt tells the person: why it asks and where that was decided
-  const whyAsked = (verdict?: CoreVerdict) =>
-    explainAsk({
+  const whyAsked = (verdict?: CoreVerdict) => ({
+    ...explainAsk({
       toolName: toolCall.name,
       args: toolCall.arguments,
       tool: toolCall.tool,
@@ -988,7 +1021,10 @@ async function decideToolApproval(
       matchedPolicy: permissionCheck.matchedPolicy,
       hookAsked: hookDecision === "ask",
       webLevelAsked,
-    });
+      builtin: approvalExtras(mode).builtin,
+    }),
+    ...removesFor(mode, toolCall),
+  });
 
   // Then the rules in config.yaml (deny, protected paths, ask, allow) and the
   // reviewer may tighten the result, and an allow rule may loosen an "ask",
@@ -1012,7 +1048,7 @@ async function decideToolApproval(
           approved: false,
           denialReason: "policy",
           denialMessage: verdict.reason,
-          ...(verdict.source === "shell-hint"
+          ...(verdict.source === "shell-hint" || verdict.source === "web-secret"
             ? { denialSource: verdict.source }
             : {}),
         };
@@ -1279,25 +1315,35 @@ export function pricingProvider(model: {
 }
 
 /**
- * Cost of a request to a model with no entry in the price tables: $1/MTok
- * for uncached input, $2/MTok for output, and the cache at Claude's multiples
- * of the input price (reads 0.1x, writes 1.25x), over the input the provider
- * processed (uncached plus reads plus writes). A request whose whole prompt
- * was a cache write has `promptTokens` 0 and still costs its write.
+ * The price the person wrote on the model (`pricing:`), applied to a
+ * request. It comes before every price table.
  */
-function calculateFallbackCost(
-  usage: Usage,
+function userPricedCost(
+  model: { pricing?: unknown; model: string },
   provider: string,
-  model: string,
-): number {
-  const read = usage.promptTokensDetails?.cachedTokens ?? 0;
-  const write = usage.promptTokensDetails?.cacheWriteTokens ?? 0;
-  const processed = totalInputTokens(provider, model, usage);
-  const uncached = Math.max(0, processed - read - write);
-  return (
-    (uncached * 1 + read * 0.1 + write * 1.25 + usage.completionTokens * 2) /
-    1_000_000
+  usage: Usage,
+): CostBreakdown | undefined {
+  const userPrice = userPriceOf(model as PricedModel);
+  if (!userPrice) return undefined;
+  const cacheRead = usage.promptTokensDetails?.cachedTokens ?? 0;
+  const cacheWrite = usage.promptTokensDetails?.cacheWriteTokens ?? 0;
+  const processed = totalInputTokens(provider, model.model, usage);
+  const result = costOf(
+    {
+      input: Math.max(0, processed - cacheRead - cacheWrite),
+      output: usage.completionTokens,
+      cacheRead,
+      cacheWrite,
+    },
+    { provider, model: model.model },
+    { userPrice },
   );
+  if (result.amount === "unknown") return undefined;
+  return {
+    cost: result.amount,
+    breakdown: result.breakdown.join("\n"),
+    priceSource: result.priceSource,
+  };
 }
 
 /**
@@ -1311,6 +1357,11 @@ export function cacheReadTokens(
   return details?.cache_read_tokens ?? details?.cached_tokens;
 }
 
+/** Dollars to cents; undefined for a model with no price. */
+export function costCents(cost: number | undefined): number | undefined {
+  return cost === undefined ? undefined : Math.round(cost * 100);
+}
+
 // Helper function to record telemetry
 export function recordStreamTelemetry(options: {
   requestStartTime: number;
@@ -1320,7 +1371,7 @@ export function recordStreamTelemetry(options: {
   model: any;
   tools?: any[];
   fullUsage?: any;
-}): number {
+}): number | undefined {
   const {
     requestStartTime,
     responseEndTime,
@@ -1333,15 +1384,10 @@ export function recordStreamTelemetry(options: {
   const totalDuration = responseEndTime - requestStartTime;
 
   // Calculate cost using comprehensive pricing that includes caching
-  let cost: number;
   let usage: Usage;
-  // True when the fallback rate priced this request (no table for the model):
-  // the session total is then marked an estimate. Against the AWS list the
-  // fallback reported $4.00 for a $2.35 run (research-bedrock-families.md).
-  let estimated = false;
-  // Left undefined when the request had no usage to price from: the
-  // session then prices it itself, as before
-  let costBreakdown: CostBreakdown | null | undefined;
+  // Left null when no price is known: the cost is then unspecified, never a
+  // made-up rate
+  let costBreakdown: CostBreakdown | null = null;
   const provider = pricingProvider(model);
 
   if (fullUsage) {
@@ -1365,15 +1411,20 @@ export function recordStreamTelemetry(options: {
             }),
           }
         : undefined,
+      // Bedrock's adapter says which ID it sent, which decides the price
+      ...(typeof fullUsage.x_continue_sent_model_id === "string" && {
+        response: { sentModelId: fullUsage.x_continue_sent_model_id },
+      }),
     };
 
-    // Price under the config's provider. A provider with no price table
-    // (a proxy, say) falls back to the name guess, which prices Claude and
-    // GPT models by their vendors' lists; then the community catalogue
-    // (models.dev, when a copy is held) under the config's provider, which
-    // never comes before a better source; anything else gets the fallback.
+    // The person's own price first. Then the config's provider. A provider
+    // with no price table (a proxy, say) falls back to the name guess, which
+    // prices Claude and GPT models by their vendors' lists; then the
+    // community catalogue (models.dev, when a copy is held) under the
+    // config's provider, which never comes before a better source.
     const guessed = guessProviderFromName(model.model);
     costBreakdown =
+      userPricedCost(model, provider, usage) ??
       calculateRequestCost(provider, model.model, usage, {
         community: false,
       }) ??
@@ -1383,23 +1434,17 @@ export function recordStreamTelemetry(options: {
             community: false,
           })) ??
       calculateRequestCost(provider, model.model, usage);
-
-    // Use fallback for unknown models
-    if (costBreakdown) {
-      cost = costBreakdown.cost;
-    } else {
-      cost = calculateFallbackCost(usage, provider, model.model);
-      estimated = true;
-    }
   } else {
-    // Fallback when fullUsage not available
+    // The provider reported no usage: the counts are the ones made here
     usage = {
       promptTokens: inputTokens,
       completionTokens: outputTokens,
     };
-    cost = calculateFallbackCost(usage, provider, model.model);
-    estimated = true;
+    costBreakdown =
+      userPricedCost(model, provider, usage) ??
+      calculateRequestCost(provider, model.model, usage);
   }
+  const cost = costBreakdown?.cost;
 
   // Use tokens from fullUsage if available, otherwise use the passed params
   const actualInputTokens = fullUsage?.prompt_tokens ?? inputTokens;
@@ -1421,12 +1466,12 @@ export function recordStreamTelemetry(options: {
     );
   }
 
-  telemetryService.recordCost(cost, model.model);
+  if (cost !== undefined) telemetryService.recordCost(cost, model.model);
   // The session totals count the input the provider processed (uncached plus
   // cache reads plus writes), which needs the provider to know what its own
   // count leaves out; the cache tally does the same per request.
-  trackSessionUsage(cost, usage, provider, model.model, {
-    estimated,
+  trackSessionUsage(cost ?? 0, usage, provider, model.model, {
+    estimated: !fullUsage && cost !== undefined,
     pricedAs: costBreakdown,
   });
   recordCacheTally(provider, model.model, usage);
@@ -1478,6 +1523,7 @@ export async function preprocessStreamedToolCalls(
   for (const sentCall of toolCalls) {
     const startTime = Date.now();
     let toolCall = sentCall;
+    const recoveries = textCallRecovery(sentCall.id, sentCall.name);
     try {
       // No name: nothing to run it as. Answered with what came, keys only
       if (!toolCall.name.trim()) {
@@ -1511,6 +1557,7 @@ export async function preprocessStreamedToolCalls(
         );
         if (alias) {
           tool = availableTools.find((t) => t.name === alias.name);
+          recoveries.push(toolNameRecovery(toolCall.name, alias.name));
           toolCall = {
             ...toolCall,
             name: alias.name,
@@ -1545,11 +1592,9 @@ export async function preprocessStreamedToolCalls(
         );
       }
 
-      // Some models send an array, boolean or number as a string
-      const coerced = coerceStringArgsToSchema(
-        toolCall.arguments,
-        tool.parameters,
-      );
+      // Some models send an array, boolean or number as a string, or an
+      // object where text is taken: the check is given what the tool gets
+      const coerced = readArgsForTool(toolCall.arguments, tool.parameters);
       const { repairs } = coerced;
       // A near shape with one meaning (MultiEdit's one edit at the top level,
       // or an edit key spelled as another tool spells it) is read as that
@@ -1557,12 +1602,17 @@ export async function preprocessStreamedToolCalls(
       const args = tool.normalizeArgs
         ? tool.normalizeArgs(coerced.args ?? {})
         : coerced.args;
+      recoveries.push(
+        ...argumentTypeRecoveries(repairs),
+        ...argumentShapeRecoveries(coerced.args, args),
+      );
       validateToolCallArgsPresent({ ...toolCall, arguments: args }, tool);
 
       const preprocessedCall: PreprocessedToolCall = {
         ...toolCall,
         arguments: args,
         ...(repairs.length > 0 ? { argRepairs: repairs } : {}),
+        ...(recoveries.length > 0 ? { recoveries } : {}),
         tool,
       };
 
@@ -1637,6 +1687,29 @@ export function appendItemBudgetNote(entries: ToolResultWithStatus[]): void {
   } catch {}
 }
 
+/** A call the person stopped before it started: said, and not run. */
+function cancelIfStopped(
+  signal: AbortSignal | undefined,
+  call: PreprocessedToolCall,
+  entries: Map<number, ToolResultWithStatus>,
+  index: number,
+  callbacks?: StreamCallbacks,
+): boolean {
+  if (!signal?.aborted) return false;
+  const content = "Not run: the person stopped the turn.";
+  entries.set(index, {
+    role: "tool",
+    tool_call_id: call.id,
+    content,
+    status: "canceled",
+  });
+  callbacks?.onToolResult?.(content, call.name, "canceled", call.id);
+  try {
+    services.chatHistory.addToolResult(call.id, content, "canceled");
+  } catch {}
+  return true;
+}
+
 /**
  * Executes preprocessed tool calls, handling permissions and results
  * @param preprocessedCalls - The preprocessed tool calls ready for execution
@@ -1682,6 +1755,11 @@ export async function executeStreamedToolCalls(
 
     // PreToolUse hooks may replace the arguments, so the call can change.
     let call = originalCall;
+
+    // Stop: nothing that has not started is checked, asked about or run
+    if (cancelIfStopped(abortSignal, call, entriesByIndex, index, callbacks)) {
+      continue;
+    }
 
     try {
       // A run ended at the question cap by an earlier call runs nothing more
@@ -1737,7 +1815,8 @@ export async function executeStreamedToolCalls(
         } catch {}
         continue;
       }
-      call = hookOutcome.call;
+      // The same call when no hook changed it
+      call = noteHookRewrite(originalCall, hookOutcome.call);
 
       // Check tool permissions using helper
       const permissionState =
@@ -1791,6 +1870,13 @@ export async function executeStreamedToolCalls(
         // A call Loop mode held is not a refusal: the item goes on without it
         if (denialReason !== "loop") hasRejection = true;
         // Remaining items will be auto-cancelled in subsequent iterations
+        continue;
+      }
+
+      // Stopped while the check or the question was open
+      if (
+        cancelIfStopped(abortSignal, call, entriesByIndex, index, callbacks)
+      ) {
         continue;
       }
 

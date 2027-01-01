@@ -1,5 +1,8 @@
 import type { ModelDescription } from "core";
-import { findModelPricing } from "core/llm/utils/calculateRequestCost";
+import {
+  bedrockExpectedModelId,
+  findModelPricing,
+} from "core/llm/utils/calculateRequestCost";
 import {
   LONG_CONTEXT_WARN_FRACTION,
   CONTEXT_METER_TOKENS,
@@ -73,7 +76,11 @@ export function perMessageCost(
   tokens: number,
   ttl: PromptCacheTtl = "5m",
 ): { warmUsd: number; coldUsd: number } | undefined {
-  const pricing = findModelPricing(model.model, tokens);
+  const pricing = findModelPricing(
+    model.model,
+    tokens,
+    bedrockExpectedModelId(model),
+  );
   if (!pricing) return undefined;
   const write = ttl === "1h" ? pricing.cacheWrite1h : pricing.cacheWrite;
   return {

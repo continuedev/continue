@@ -29,6 +29,7 @@ Turn it on in your **user** settings file, `settings.json` in the global directo
 
 - A tool call is waiting for your approval. The notice names the tool, never its arguments.
 - The agent asked a question and is waiting for the answer.
+- A background job has ended. The notice names the program and how it ended, never its arguments or output. It also fires the `Notification` hook with `notification_type` `background_command_ended`, whatever these settings say.
 - A turn you started has finished and took at least `longTurnSeconds`. A turn you cancelled does not notify, and a subagent's turn never does.
 
 The same notice is not repeated within 10 seconds. Headless runs (`-p`) and `continuous serve` never notify.

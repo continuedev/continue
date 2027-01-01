@@ -179,7 +179,7 @@ List every permission rule with its source and state, try a call against them, a
 
 ### `mcp <action>`
 
-Add, list, test and remove MCP servers. See [Add a server from a README snippet](/customize/deep-dives/mcp#add-a-server-from-a-readme-snippet).
+Add, list, test and remove MCP servers. See [Add a server from a README snippet](/customize/deep-dives/mcp#add-a-server-from-a-readme-snippet). For the time limits, the standard variables and list changes in a session, see [MCP servers in the terminal agent](/customize/deep-dives/mcp#mcp-servers-in-the-terminal-agent-cn).
 
 | Action                     | What it does                                                                                                                                         |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -239,7 +239,7 @@ Show, trust or revoke this project's hooks. Actions: `list`, `trust`, `revoke`. 
 
 ### `doctor network [url...]`
 
-Diagnose proxy and certificate problems. It prints the proxy and CA settings the terminal agent would use, with credentials masked, then requests each URL the way the terminal agent does and prints the certificate chain it was given. With no URL it prints the settings only. `network` is the only topic. It exits 0 when every URL answered and 1 otherwise.
+Diagnose proxy and certificate problems. It prints the proxy and CA settings the terminal agent would use, with credentials masked, and the two hosts the terminal agent contacts on its own (`openrouter.ai` and `models.dev`, with when each is contacted under your model information setting and how to turn them off), then requests each URL the way the terminal agent does and prints the certificate chain it was given. With no URL it prints the settings and those hosts only. `network` is the only topic. It exits 0 when every URL answered and 1 otherwise.
 
 ```bash
 continuous doctor network https://api.anthropic.com

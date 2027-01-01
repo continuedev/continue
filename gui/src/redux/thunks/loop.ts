@@ -3,6 +3,7 @@ import {
   IDE,
   LoopAutonomy,
   LoopBudget,
+  LoopPlanFile,
   LoopState,
   LoopStrategy,
   MessageModes,
@@ -15,6 +16,7 @@ import { BuiltInToolNames } from "core/tools/builtIn";
 import {
   policyLevelLabel,
   questionsAutoAnswer,
+  questionsNeverAsk,
 } from "core/tools/permissions/policy";
 import { autoAnsweredLine } from "core/util/autoAnswer";
 import { autoAnswerPlanFile } from "../../util/planDecisions";
@@ -22,6 +24,7 @@ import { finishItemNudge, presentPlanNudge } from "core/util/turnEnd";
 import type { PlanBudgetSetup } from "core/util/planBudget";
 import { applyBudgetStep, applyLimitAfterRun } from "./loopBudget";
 import { applyModeModel } from "./applyModeModel";
+import { selectSelectedChatModel } from "../slices/configSlice";
 import {
   acceptReplan,
   answerLoop,
@@ -69,6 +72,13 @@ import {
   withLoopPlanBlock,
   addAutoDecision,
 } from "core/util/loopMode";
+import {
+  goOnWithDefaults,
+  rejectReplan,
+  replanFileRestore,
+  replanRejection,
+  resumeWithRounds,
+} from "core/util/loopWaiting";
 import { costMarkOf } from "core/util/loopCost";
 import {
   reminderFilePaths,
@@ -94,6 +104,7 @@ import {
   setLoopRequested,
   setMode,
   setModeAfterLoop,
+  setPlanFile,
   setTaskPlan,
 } from "../slices/sessionSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
@@ -261,7 +272,13 @@ async function autoAnswerPlanDecisions(
   }
   const source = `Questions: ${policyLevelLabel("questions", loop.policy.questions)}`;
   try {
-    return (await autoAnswerPlanFile(ide, planFile)).reduce(
+    return (
+      await autoAnswerPlanFile(
+        ide,
+        planFile,
+        questionsNeverAsk(loop.policy.questions),
+      )
+    ).reduce(
       (l, a) =>
         addAutoDecision(l, {
           kind: "question",
@@ -304,6 +321,72 @@ export const acceptLoopPlan = createAsyncThunk<void, undefined, ThunkApiType>(
       }),
     );
   },
+);
+
+/**
+ * Reject on the re-plan card: the task list and the plan file go back to what
+ * they were before the re-plan, and the loop runs the next item and stops
+ * (rejectReplan). A file that cannot be written leaves the card as it was.
+ */
+export const rejectLoopPlan = createAsyncThunk<
+  { ok: boolean; error?: string },
+  undefined,
+  ThunkApiType
+>("loop/rejectPlan", async (_, { dispatch, getState, extra }) => {
+  const { loop, planFile } = getState().session;
+  const rejection = loop && replanRejection(loop, planFile);
+  if (!rejection) {
+    return { ok: false, error: "No re-planned plan can be rejected" };
+  }
+  const { plan } = rejection.previous;
+  const restore = replanFileRestore(rejection.previous, planFile);
+  if (restore.planFile && restore.markdown !== undefined) {
+    try {
+      await extra.ideMessenger.ide.writeFile(
+        restore.planFile,
+        restore.markdown,
+      );
+    } catch (e) {
+      return {
+        ok: false,
+        error: `The plan file could not be restored (${e instanceof Error ? e.message : String(e)}). Make it writable and Reject again, or Accept plan, or Stop.`,
+      };
+    }
+  }
+  dispatch(setPlanFile(restore.planFile));
+  dispatch(setTaskPlan(plan));
+  dispatch(setMode("agent"));
+  return control(dispatch, getState, (current) =>
+    rejectReplan(
+      current,
+      { now: new Date(), sessionTokens: sessionTokens(getState()) },
+      getState().session.history,
+    ),
+  );
+});
+
+/** "Go on with defaults": core answers what has a default (loopDefaults). */
+export const goOnWithLoopDefaults = createAsyncThunk<
+  { ok: boolean; error?: string },
+  undefined,
+  ThunkApiType
+>("loop/goOnWithDefaults", async (_, { dispatch, getState }) =>
+  control(dispatch, getState, (loop) => goOnWithDefaults(loop)),
+);
+
+/** Resume after a rounds stop, with the limit the person chose. */
+export const resumeLoopWithRounds = createAsyncThunk<
+  { ok: boolean; error?: string },
+  number,
+  ThunkApiType
+>("loop/resumeWithRounds", async (rounds, { dispatch, getState }) =>
+  control(dispatch, getState, (loop) =>
+    resumeWithRounds(loop, rounds, {
+      now: new Date(),
+      sessionTokens: sessionTokens(getState()),
+      costMark: sessionCostMark(getState()),
+    }),
+  ),
 );
 
 /** Whether the session's loop is going (any status but stopped). */
@@ -391,10 +474,11 @@ export const startLoopIfRequested = createAsyncThunk<
 export const pauseLoopThunk = createAsyncThunk<void, undefined, ThunkApiType>(
   "loop/pause",
   async (_, { dispatch, getState }) => {
-    const { loop } = getState().session;
+    const { loop, id } = getState().session;
     if (!loop || loop.status === "stopped") return;
     if (loop.parallel?.length) {
-      abortLoopWorkers();
+      // This session's wave only: another session's Loop goes on
+      abortLoopWorkers(undefined, id);
       commitLoop(
         dispatch,
         getState,
@@ -409,12 +493,13 @@ export const pauseLoopThunk = createAsyncThunk<void, undefined, ThunkApiType>(
 export const stopLoopThunk = createAsyncThunk<void, undefined, ThunkApiType>(
   "loop/stop",
   async (_, { dispatch, getState }) => {
-    const { loop } = getState().session;
+    const { loop, id } = getState().session;
     if (!loop || loop.status === "stopped") return;
     // A wave's workers are ended now: their items go back to pending
-    // (stopLoop), and their worktrees go when each worker settles
+    // (stopLoop), and their worktrees go when each worker settles. This
+    // session's wave only: another session's Loop goes on
     if (loop.parallel?.length) {
-      abortLoopWorkers();
+      abortLoopWorkers(undefined, id);
       commitLoop(dispatch, getState, interruptLoop(loop));
       return;
     }
@@ -616,7 +701,7 @@ function chooseItemModel(state: RootState, loop: LoopState, item: TaskItem) {
   const loopModel =
     configured ??
     chatModels.find((m) => m.title === loop.modelBefore) ??
-    state.config.config.selectedModelByRole.chat ??
+    selectSelectedChatModel(state) ??
     undefined;
   return {
     configured,
@@ -1148,11 +1233,16 @@ export const advanceLoop = createAsyncThunk<void, undefined, ThunkApiType>(
         return;
       case "replan": {
         let planTitle: string | undefined;
+        // The file as it is before the re-plan, for Reject to put back
+        let before: LoopPlanFile | undefined;
         if (state.session.planFile) {
+          before = { uri: state.session.planFile };
           try {
-            planTitle = parsePlanFile(
-              await ide.readFile(state.session.planFile),
-            ).title;
+            const markdown = await ide.readFile(state.session.planFile);
+            // The IDE answers "" for a file it cannot read, and a plan file
+            // is never empty: Reject must not write that back
+            if (markdown) before.markdown = markdown;
+            planTitle = parsePlanFile(markdown).title;
           } catch {
             // the prompt goes without a title
           }
@@ -1177,6 +1267,7 @@ export const advanceLoop = createAsyncThunk<void, undefined, ThunkApiType>(
           plan,
           checkIn: action.checkIn,
           itemId: action.itemId,
+          file: before,
         });
         // Without a re-plan entry, come back from an item's own model
         const back = getModeModelTitle(

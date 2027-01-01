@@ -1,6 +1,6 @@
 import {
-  maskArgsForDisplay,
   maskCommandForDisplay,
+  maskNamedForDisplay,
 } from "core/tools/permissions/displayMask";
 import { describeInterpreters } from "core/tools/permissions/shellContext";
 
@@ -71,7 +71,7 @@ export function runsThrough(command: string): string | undefined {
 
 function pretty(value: unknown): string {
   try {
-    return JSON.stringify(maskArgsForDisplay(value), null, 2) ?? "";
+    return JSON.stringify(maskNamedForDisplay(value), null, 2) ?? "";
   } catch {
     return String(value);
   }
@@ -306,14 +306,14 @@ export function describeAction(
     case "grep_search":
     case "file_glob_search":
     case "search_web": {
-      const rest = Object.entries(without(["path", "dirPath"])).map(
-        ([k, v]) => ({
-          label: k,
-          value: maskCommandForDisplay(
-            typeof v === "string" ? v : JSON.stringify(v),
-          ),
-        }),
-      );
+      const rest = Object.entries(
+        maskNamedForDisplay(without(["path", "dirPath"])),
+      ).map(([k, v]) => ({
+        label: k,
+        value: maskCommandForDisplay(
+          typeof v === "string" ? v : JSON.stringify(v),
+        ),
+      }));
       return {
         kind: toolName === "search_web" ? "Search the web" : "Search files",
         fields: rest,

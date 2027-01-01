@@ -13,7 +13,13 @@ import {
   setInlineErrorMessage,
   streamUpdate,
 } from "../slices/sessionSlice";
-import { ThunkApiType } from "../store";
+import { holdAtBoundary } from "../sessions/runControl";
+import {
+  AppThunkDispatch,
+  RootState,
+  ThunkApiType,
+  ThunkExtrasType,
+} from "../store";
 import { findToolCallById } from "../util";
 import { addUserInputToHistory } from "./addUserInputToHistory";
 import {
@@ -79,6 +85,93 @@ function hasResult(
     (item) =>
       item.message.role === "tool" && item.message.toolCallId === toolCallId,
   );
+}
+
+/**
+ * The step after a round of tool results is recorded: steering, the Loop
+ * item's budget note, compaction when the next request would not fit, then the
+ * next request. The normal path and Resume (runControl.ts) are this one
+ * function. A pause in force stops it before anything of that is done.
+ */
+export async function continueAfterTools({
+  dispatch,
+  getState,
+  extra,
+  lastCallId,
+  depth,
+}: {
+  dispatch: AppThunkDispatch;
+  getState: () => RootState;
+  extra: ThunkExtrasType;
+  /** The last call of the round, for the Loop item's budget note */
+  lastCallId: string | undefined;
+  depth: number;
+}): Promise<void> {
+  // Pause: the tools are done and recorded; no request, not even the
+  // compaction's, starts. Resume runs this function again from here.
+  if (await holdAtBoundary({ dispatch, getState, extra }, "after-tools")) {
+    return;
+  }
+
+  // Steering: messages sent with "Send now" while the tools ran go in
+  // here, after the tool results and before the next request, so the
+  // model reads them in this turn. The providers merge the tool
+  // results and this text into one user turn.
+  const steered = (getState().session.queuedMessages ?? []).filter(
+    (m) => m.steer,
+  );
+  const merged = mergeQueuedMessages(steered);
+  if (merged) {
+    steered.forEach((m) => dispatch(removeQueuedMessage(m.id)));
+    await addUserInputToHistory({
+      ...merged,
+      index: getState().session.history.length,
+      dispatch,
+      getState,
+      ideMessenger: extra.ideMessenger,
+    });
+  }
+  // Loop mode: an item at 80% of a limit of its own is told, in the
+  // last tool result, so it can wrap up
+  if (lastCallId) {
+    addItemBudgetNote(dispatch, getState, lastCallId);
+  }
+  // Past the force threshold the next request would drop the oldest
+  // block: a summary is saved instead, with nobody asked (C117)
+  const need = toolRoundCompactionNeed(getState());
+  if (need) {
+    const compacted = await compactAtToolRound({
+      need,
+      dispatch,
+      getState,
+      extra,
+      signal: getState().session.streamAborter.signal,
+    });
+    if (compacted === "aborted") {
+      noteAgentCut(
+        "Compaction was aborted before the next request, so the agent did not continue.",
+      );
+      if (getState().session.isStreaming) {
+        dispatch(setInactive());
+        dispatch(
+          setInlineErrorMessage({
+            kind: "out-of-context",
+            detail:
+              "The agent stopped because compaction was aborted before the next request. Nothing was sent after that.",
+          }),
+        );
+      }
+      if (getState().session.queuedMessages.length) {
+        dispatch(pauseQueuedMessages());
+      }
+      return;
+    }
+    if (compacted === "failed" || compacted === "none") {
+      explainCompactionBlocked(dispatch, compacted, need, getState);
+      return;
+    }
+  }
+  unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
 }
 
 /** Calls whose result is being written and sent on at this moment */
@@ -171,66 +264,13 @@ export const streamResponseAfterToolCall = createAsyncThunk<
               );
             }
           }
-          // Steering: messages sent with "Send now" while the tools ran go in
-          // here, after the tool results and before the next request, so the
-          // model reads them in this turn. The providers merge the tool
-          // results and this text into one user turn.
-          const steered = (getState().session.queuedMessages ?? []).filter(
-            (m) => m.steer,
-          );
-          const merged = mergeQueuedMessages(steered);
-          if (merged) {
-            steered.forEach((m) => dispatch(removeQueuedMessage(m.id)));
-            await addUserInputToHistory({
-              ...merged,
-              index: getState().session.history.length,
-              dispatch,
-              getState,
-              ideMessenger: extra.ideMessenger,
-            });
-          }
-          // Loop mode: an item at 80% of a limit of its own is told, in the
-          // last tool result, so it can wrap up
-          const lastCall = replyCalls.at(-1);
-          if (lastCall) {
-            addItemBudgetNote(dispatch, getState, lastCall.toolCallId);
-          }
-          // Past the force threshold the next request would drop the oldest
-          // block: a summary is saved instead, with nobody asked (C117)
-          const need = toolRoundCompactionNeed(getState());
-          if (need) {
-            const compacted = await compactAtToolRound({
-              need,
-              dispatch,
-              getState,
-              extra,
-              signal: getState().session.streamAborter.signal,
-            });
-            if (compacted === "aborted") {
-              noteAgentCut(
-                "Compaction was aborted before the next request, so the agent did not continue.",
-              );
-              if (getState().session.isStreaming) {
-                dispatch(setInactive());
-                dispatch(
-                  setInlineErrorMessage({
-                    kind: "out-of-context",
-                    detail:
-                      "The agent stopped because compaction was aborted before the next request. Nothing was sent after that.",
-                  }),
-                );
-              }
-              if (getState().session.queuedMessages.length) {
-                dispatch(pauseQueuedMessages());
-              }
-              return;
-            }
-            if (compacted === "failed" || compacted === "none") {
-              explainCompactionBlocked(dispatch, compacted, need, getState);
-              return;
-            }
-          }
-          unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
+          await continueAfterTools({
+            dispatch,
+            getState,
+            extra,
+            lastCallId: replyCalls.at(-1)?.toolCallId,
+            depth,
+          });
         } else if (
           !replyCalls.some(
             (tc) =>

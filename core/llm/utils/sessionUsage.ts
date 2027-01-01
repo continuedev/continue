@@ -79,6 +79,9 @@ export function addRequestUsage(
         }
       : {}),
     ...(priced?.priceSource ? { priceSource: priced.priceSource } : {}),
+    ...(usage.response?.sentModelId
+      ? { sentModelId: usage.response.sentModelId }
+      : {}),
     // Only a tier priced at the standard rates needs the tier note
     ...(standardPricedServedTier(priced)
       ? { servedTier: standardPricedServedTier(priced) }

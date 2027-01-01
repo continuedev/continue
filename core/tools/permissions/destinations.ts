@@ -490,6 +490,11 @@ export function programName(word: string): string {
   return base in READERS ? base : (canonicalCmdlet(base) ?? base);
 }
 
+/** Whether `destinationsOf` reads anything for a command of this program. */
+export function readsDestinations(program: string): boolean {
+  return Object.hasOwn(READERS, programName(program));
+}
+
 /**
  * The destinations of the commands in `command` (one entry of
  * `commandCandidates`, or any command text: pipelines and lists are read part

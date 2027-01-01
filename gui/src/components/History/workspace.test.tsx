@@ -88,6 +88,12 @@ describe("History grouped by workspace", () => {
     expect(screen.queryByText("Older here")).toBe(null);
   });
 
+  it("starts with the cursor in the search box, so typing searches at once", async () => {
+    await renderHistory();
+    const box = screen.getByPlaceholderText("Search past sessions");
+    expect(document.activeElement).toBe(box);
+  });
+
   it("can still group by date", async () => {
     await renderHistory();
     fireEvent.click(screen.getByTestId("history-group-by-date"));

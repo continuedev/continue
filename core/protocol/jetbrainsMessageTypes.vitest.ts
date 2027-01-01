@@ -116,6 +116,7 @@ describe("MessageTypes.kt against the TypeScript protocol", () => {
         "jetbrains/getColors",
         "jetbrains/isOSREnabled",
         "jetbrains/onLoad",
+        "openUntitledDocument",
         "showDiff",
         "showTutorial",
         "subprocess",

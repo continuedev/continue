@@ -20,6 +20,7 @@ import {
   sanitizeFetchedText,
   sniffBody,
   TRUNCATION_ITEM_NAME,
+  toolNotice,
   stripHtmlComments,
   type BodyKind,
 } from "../../util/fetchedText";
@@ -89,6 +90,8 @@ export interface UrlFetchOptions {
    * tool asks for approval first; a person who types one meant it).
    */
   guardRedirects?: boolean;
+  /** The `protect-web-queries` check is off: a model's URL is not scanned. */
+  allowSecretInUrl?: boolean;
   /** For the favicon lookup, which does not go through `fetchFn`. */
   requestOptions?: RequestOptions;
   /** Byte ceiling for the body after decoding. Default: the person's config, else 2 MiB. */
@@ -132,7 +135,7 @@ export async function getUrlContextItems(
     // Before any network call, and for typed and model-chosen URLs alike
     assertFetchableScheme(startUrl);
     assertNoUserinfo(startUrl);
-    if (byModel) assertNoSecretInUrl(startUrl);
+    if (byModel && !options.allowSecretInUrl) assertNoSecretInUrl(startUrl);
   } catch (e) {
     throw toOutcomeError(e, ctx);
   }
@@ -148,6 +151,7 @@ export async function getUrlContextItems(
     deadlineMs,
     guard: {
       classify: classifyFetchTarget,
+      allowSecretInUrl: options.allowSecretInUrl,
       ...(options.allowRedirectHost
         ? { allowRedirectHost: options.allowRedirectHost }
         : {}),
@@ -233,11 +237,15 @@ export async function getUrlContextItems(
     });
   }
   if (truncated) {
-    items.push({
-      name: TRUNCATION_ITEM_NAME,
-      description: "",
-      content: `The response from ${url.toString()} was longer than ${maxBytes} bytes and was cut there; the end of the page is missing.`,
-    });
+    // Outside the untrusted markers, so it carries no address: a redirect
+    // chooses the one the page was read from
+    items.push(
+      toolNotice({
+        name: TRUNCATION_ITEM_NAME,
+        description: "",
+        content: `The response was longer than ${maxBytes} bytes and was cut there; the end of the page is missing.`,
+      }),
+    );
   }
   return items;
 }

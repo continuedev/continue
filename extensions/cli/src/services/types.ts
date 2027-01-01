@@ -8,6 +8,7 @@ import {
 import type { AssistantUnrolled as AssistantConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { McpHealthRecorder } from "core/context/mcp/mcpHealth.js";
 
 import type { AuthConfig } from "../auth/workos.js";
 import { BaseCommandOptions } from "../commands/BaseCommandOptions.js";
@@ -64,7 +65,13 @@ export interface ModelServiceState {
   inUse?: ModelInUse;
 }
 
-export type MCPServerStatus = "idle" | "connecting" | "connected" | "error";
+export type MCPServerStatus =
+  | "idle"
+  | "connecting"
+  | "connected"
+  | "error"
+  /** Connecting again after it was connected (a restart, a config reload) */
+  | "reconnecting";
 export type MCPTool = Awaited<
   ReturnType<Client["listTools"]>
 >["tools"][number] & {
@@ -78,6 +85,9 @@ export type MCPServerConfig = NonNullable<
   NonNullable<AssistantConfig["mcpServers"]>[number]
 >;
 
+/** What one server did since `cn` started: counts and times, never arguments or results */
+export type MCPServerHealth = ReturnType<McpHealthRecorder["snapshot"]>;
+
 export interface MCPConnectionInfo {
   config: MCPServerConfig;
   status: MCPServerStatus;
@@ -87,6 +97,12 @@ export interface MCPConnectionInfo {
   warnings: string[];
   /** Tools the person has not approved (TR4); the model is not offered them */
   pendingTools?: Map<string, unknown>;
+  /**
+   * Counts and times since `cn` started (core/context/mcp/mcpHealth.ts);
+   * `toolsHeldUntil` is set while a server that is not connected still has
+   * its last tool list offered (mcpReconnectHold.ts).
+   */
+  health?: MCPServerHealth;
 }
 
 export interface MCPServiceState {

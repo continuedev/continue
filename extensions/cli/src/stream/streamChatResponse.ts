@@ -5,7 +5,10 @@ import type { ChatHistoryItem, ModelUse } from "core/index.js";
 import { acquireLocalRequestSlot } from "core/llm/localRequestGate.js";
 import { expandOrphanedReadNotes } from "core/tools/readDedupWindow.js";
 import { ToolCallDeltaRecorder } from "core/tools/toolCallEvidence.js";
-import { isLeakedToolCall } from "core/util/toolDialectLeak.js";
+import {
+  endsInTextToolCall,
+  isLeakedToolCall,
+} from "core/util/toolDialectLeak.js";
 import {
   ACT_TURN_NUDGE,
   announcesNextStep,
@@ -49,15 +52,20 @@ import {
 import { dumpRequest } from "../util/requestDump.js";
 import { validateContextLength } from "../util/tokenizer.js";
 
+import { deliverJobReports } from "./backgroundReports.js";
 import {
   newCapacityRetryState,
   recoverFromCapacityOverflow,
 } from "./capacityRecovery.js";
 import { type EmptyReplyState, retryEmptyReply } from "./emptyReply.js";
 import { getRequestTools, handleToolCalls } from "./handleToolCalls.js";
+import { noteMainTurn } from "./jobEndWatch.js";
 import {
   leakedCallNudgeAllowed,
   noteLeakedCallNudge,
+  noteUnrunTextCall,
+  startTextCallTurn,
+  unrunTextCallMessage,
 } from "./leakedCallNudge.js";
 import { throwIfLocalServerUnreachable } from "./localServerFailure.js";
 import {
@@ -65,6 +73,7 @@ import {
   recoverMidReplyDrop,
   type MidReplyDropState,
 } from "./midReplyDrop.js";
+import { outputSinkFor } from "./outputMeter.js";
 import {
   promptProgressOf,
   promptProgressSinkFor,
@@ -91,6 +100,7 @@ import {
   recoveryHoldOf,
   processToolCallDelta,
   withoutPhantomToolCalls,
+  costCents,
   recordStreamTelemetry,
   trackFirstTokenTime,
 } from "./streamChatResponse.helpers.js";
@@ -231,6 +241,10 @@ function processChunk(options: ProcessChunkOptions): {
     for (const toolCallDelta of choice.delta.tool_calls) {
       evidence?.noteDelta(toolCallDelta);
       processToolCallDelta(toolCallDelta, toolCallsMap, indexToIdMap);
+      callbacks?.onToolCallDelta?.(
+        toolCallDelta.function?.arguments?.length ?? 0,
+        toolCallDelta.function?.name || undefined,
+      );
     }
   }
 
@@ -281,15 +295,26 @@ function latestFinishReason(
   return chunk.choices?.[0]?.finish_reason ?? current;
 }
 
+/** What a provider said about a stop its finish_reason does not explain. */
+function latestStopDetail(
+  current: string | undefined,
+  chunk: { stopDetail?: string },
+): string | undefined {
+  return chunk.stopDetail ?? current;
+}
+
 /**
  * A reply the output limit cut off is not a finished answer: say so to the
  * person and count it, instead of passing it off as complete.
  */
 function noteTruncation(
   finishReason: string | undefined,
+  stopDetail: string | undefined,
   facts: { requestId: string | undefined; outputTokens: number },
   callbacks: StreamCallbacks | undefined,
 ): void {
+  // A stop the adapter explained (a filter) is said the same way
+  if (stopDetail) callbacks?.onStatusMessage?.(stopDetail);
   if (finishReason !== "length") return;
   recordTruncatedReply();
   logger.warn("Reply cut off at the model's output limit", facts);
@@ -335,7 +360,6 @@ function nudgeAnnouncedStep(args: {
     (args.isHeadless || mayNudgeLeak) &&
     !args.isCompacting &&
     !loopRunGoing() &&
-    nudges.sinceToolUse < TURN_NUDGE_LIMIT &&
     nudges.thisTurn < TURN_NUDGE_TOTAL;
   if (!eligible) return undefined;
   // A tool call written as text counts as an announcement: it is the same
@@ -345,7 +369,13 @@ function nudgeAnnouncedStep(args: {
     mayNudgeLeak &&
     nudges.leaked < LEAKED_CALL_NUDGE_LIMIT &&
     isLeakedToolCall({ content: args.content, knownTools: args.toolNames });
-  if (!leaked && !(args.isHeadless && announcesNextStep(args.content))) {
+  // The nudge for a call in text has its own cap, so an announced step that
+  // was nudged just before does not use it up
+  const announced =
+    args.isHeadless &&
+    nudges.sinceToolUse < TURN_NUDGE_LIMIT &&
+    announcesNextStep(args.content);
+  if (!leaked && !announced) {
     return undefined;
   }
   const text = leaked ? LEAKED_CALL_NUDGE : ACT_TURN_NUDGE;
@@ -370,6 +400,30 @@ function nudgeAnnouncedStep(args: {
     ...args.chatHistory,
     { message: { role: "user", content: text }, contextItems: [] },
   ];
+}
+
+/**
+ * A turn that ends with the call still in its text did not do what it set out
+ * to: recorded, so a headless run fails (streamJsonHeadless.ts), and said in
+ * an interactive one.
+ */
+function noteTurnEndedOnTextCall(args: {
+  content: string;
+  toolNames: string[];
+  callbacks: StreamCallbacks | undefined;
+}): void {
+  if (loopRunGoing()) return;
+  if (
+    !endsInTextToolCall({
+      content: args.content,
+      knownTools: args.toolNames,
+    })
+  ) {
+    return;
+  }
+  noteUnrunTextCall();
+  // A headless -p run has no status line: it says this when it exits
+  args.callbacks?.onStatusMessage?.(unrunTextCallMessage());
 }
 
 /**
@@ -403,6 +457,11 @@ function resetTurnGuards(isCompacting: boolean): void {
   resetIncompleteCounts();
 }
 
+/** Any chunk is data: the spinner row counts silence from the last one. */
+function noteChunk(callbacks: StreamCallbacks | undefined): void {
+  callbacks?.onChunk?.();
+}
+
 // Process a single streaming response and return whether we need to continue
 // eslint-disable-next-line max-statements
 export async function processStreamingResponse(
@@ -415,6 +474,8 @@ export async function processStreamingResponse(
   usage?: any;
   /** The provider's finish_reason of the last chunk that carried one. */
   finishReason?: string;
+  /** The adapter's account of a stop finish_reason does not explain. */
+  stopDetail?: string;
   /** The reply's reasoning, when the model sent any. */
   reasoning?: StreamedReasoning;
 }> {
@@ -511,6 +572,9 @@ export async function processStreamingResponse(
   // asked only when someone will see it, and only of a server whose /props
   // says it takes the field (J17)
   const progressSink = promptProgressSinkFor(callbacks, !!isHeadless);
+  // The reply's output by arrival time, for the status row's live rate;
+  // counted only when a row will show it
+  const outputSink = outputSinkFor(callbacks, !!isHeadless);
   if (progressSink && (await requestsPromptProgress(model))) {
     // Not an OpenAI field, so not in the SDK's type
     (requestBody as unknown as Record<string, unknown>).return_progress = true;
@@ -563,6 +627,7 @@ export async function processStreamingResponse(
   // Why the model stopped: "stop", "tool_calls", or "length" when the reply
   // hit the output limit and is incomplete.
   let finishReason: string | undefined;
+  let stopDetail: string | undefined;
 
   // One chat-sized generation at a time on a local server. Held only for
   // this model request, so a `/btw` can run while tools execute.
@@ -592,6 +657,10 @@ export async function processStreamingResponse(
 
       requestId = firstRequestId(requestId, chunk);
       finishReason = latestFinishReason(finishReason, chunk);
+      stopDetail = latestStopDetail(
+        stopDetail,
+        chunk as { stopDetail?: string },
+      );
 
       // Track token usage if available
       if (chunk.usage) {
@@ -606,6 +675,8 @@ export async function processStreamingResponse(
         break;
       }
 
+      noteChunk(callbacks);
+
       // The server's prompt-reading update is not part of the reply; the
       // first chunk that is not one means the reading is over
       const progress = promptProgressOf(chunk);
@@ -614,6 +685,7 @@ export async function processStreamingResponse(
         continue;
       }
       progressSink?.clear();
+      outputSink.chunk(chunk);
 
       // Track first token time
       firstTokenTime = trackFirstTokenTime(
@@ -638,6 +710,7 @@ export async function processStreamingResponse(
       if (!result.shouldContinue) break;
     }
 
+    outputSink.end();
     const responseEndTime = Date.now();
     const cost = recordStreamTelemetry({
       requestStartTime,
@@ -653,10 +726,11 @@ export async function processStreamingResponse(
     // Enhance fullUsage with model and cost for saving to session
     if (fullUsage) {
       fullUsage.model = model.model;
-      fullUsage.cost_cents = Math.round(cost * 100); // Convert dollars to cents
+      fullUsage.cost_cents = costCents(cost);
     }
 
-    noteTruncation(finishReason, { requestId, outputTokens }, callbacks);
+    const facts = { requestId, outputTokens };
+    noteTruncation(finishReason, stopDetail, facts, callbacks);
     void hintToolDialectLeak({
       model,
       content: aiResponse,
@@ -678,6 +752,7 @@ export async function processStreamingResponse(
       duration: totalDuration,
     });
   } catch (error: any) {
+    outputSink.end();
     const errorDuration = Date.now() - requestStartTime;
 
     // Log failed API request
@@ -755,6 +830,7 @@ export async function processStreamingResponse(
     shouldContinue: validToolCalls.length > 0,
     usage: fullUsage,
     finishReason,
+    stopDetail,
     reasoning: reasoning.result(Date.now()),
   };
 }
@@ -811,6 +887,11 @@ export async function streamChatResponse(
   options: StreamChatResponseOptions = {},
 ) {
   const webSessionId = options.webSessionId ?? currentWebSessionId();
+  // The main agent's turn: while it runs, a background job's end waits for
+  // its next request instead of showing the person a line
+  const mainTurn =
+    !isCompacting && !options.use && (options.persistSession ?? true);
+  if (mainTurn) noteMainTurn(true);
   try {
     return await runTurn(
       chatHistory,
@@ -822,6 +903,7 @@ export async function streamChatResponse(
       { ...options, ...(webSessionId ? { webSessionId } : {}) },
     );
   } finally {
+    if (mainTurn) noteMainTurn(false);
     if (!isCompacting && webSessionId) webContentStore.endTurn(webSessionId);
   }
 }
@@ -877,6 +959,9 @@ async function runTurn(
   const emptyReply: EmptyReplyState = { retried: false };
   const capacityRetry = newCapacityRetryState();
   resetTurnGuards(isCompacting);
+  // A subagent's or a worker's run does not decide how the session's turn ended
+  const sessionTurn = !isCompacting && !fixedUse && persistSession;
+  if (sessionTurn) startTextCallTurn();
   if (!isCompacting && !fixedUse && persistSession) announceIdgafAtTurnStart();
 
   while (true) {
@@ -894,6 +979,11 @@ async function runTurn(
 
     // If ChatHistoryService is available, refresh local chatHistory view
     chatHistory = refreshChatHistoryFromService(chatHistory, isCompacting);
+    // Background jobs that ended since the last request: told as a new
+    // message at the start of this one (backgroundReports.ts)
+    if (!isCompacting && !fixedUse && persistSession) {
+      chatHistory = deliverJobReports(chatHistory);
+    }
     logger.debug("Starting conversation iteration");
 
     // The system message and the use's tail, once per iteration (both can
@@ -930,7 +1020,9 @@ async function runTurn(
       systemMessage,
       tools,
       persistSession,
+      abortController,
     });
+    if (abortController.signal.aborted) return finalResponse || fullResponse;
     chatHistory = preCompactionResult.chatHistory;
     compactionOccurredThisTurn ||= preCompactionResult.wasCompacted;
 
@@ -997,6 +1089,7 @@ async function runTurn(
           systemMessage,
           tools,
           persistSession,
+          abortController,
         },
       );
       if (!recovered.retry) throw recovered.error;
@@ -1011,6 +1104,7 @@ async function runTurn(
       usage,
       reasoning,
       finishReason,
+      stopDetail,
     } = response;
 
     options.onRequest?.();
@@ -1062,7 +1156,8 @@ async function runTurn(
       model,
     });
 
-    if (shouldReturn) {
+    // Stopped while the tools ran: no compaction and no further request
+    if (shouldReturn || abortController?.signal.aborted) {
       return finalResponse || content || fullResponse;
     }
 
@@ -1079,6 +1174,7 @@ async function runTurn(
         content,
         toolCalls: toolCalls.length,
         finishReason,
+        stopDetail,
         history: chatHistory,
         skip: isCompacting || loopRunGoing(),
         onStatusMessage: (message) => callbacks?.onStatusMessage?.(message),
@@ -1102,8 +1198,10 @@ async function runTurn(
         systemMessage,
         tools,
         persistSession,
+        abortController,
       },
     );
+    if (abortController.signal.aborted) return finalResponse || content;
     chatHistory = afterTools.chatHistory;
     compactionOccurredThisTurn ||= afterTools.wasCompacted;
 
@@ -1148,6 +1246,13 @@ async function runTurn(
 
     // Check if we should continue (skip break if auto-continuing after compaction)
     if (!shouldContinue && !shouldAutoContinue) {
+      if (sessionTurn) {
+        noteTurnEndedOnTextCall({
+          content,
+          toolNames: tools.map((t) => t.function.name),
+          callbacks,
+        });
+      }
       break;
     }
   }

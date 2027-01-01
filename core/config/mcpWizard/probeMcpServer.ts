@@ -7,7 +7,10 @@ import type {
 } from "../..";
 import { probeAuthRequirement } from "../../context/mcp/mcpAuthProbe";
 import MCPConnection from "../../context/mcp/MCPConnection";
-import { suspiciousToolDefinitions } from "../../context/mcp/toolPinning";
+import {
+  type McpToolDefinition,
+  suspiciousToolDefinitions,
+} from "../../context/mcp/toolPinning";
 import { maskCommandForDisplay } from "../../tools/permissions/displayMask";
 import { detectInstructionLikeText } from "../../tools/permissions/injection";
 import { estimateTokens } from "../../tools/toolSearch";
@@ -43,6 +46,11 @@ export interface ProbeOptions {
   stderrCap?: number;
   /** For the working folder and a stored sign-in, as in a real run. */
   ide?: IDE;
+  /**
+   * The listed tools as the server sent them, for pin at Add. Kept in core:
+   * the result carries only the normalised text.
+   */
+  onDefinitions?: (tools: McpToolDefinition[]) => void;
   /** Where the probe runs; defaults to this process. Used for the hints. */
   platform?: NodeJS.Platform;
 }
@@ -111,7 +119,7 @@ export interface McpProbeResult {
 /** The connection a real run would make, with pin evaluation left out. */
 class ProbeConnection extends MCPConnection {
   // A probe must not adopt, compare or record tool pins: the server is not
-  // saved yet and the person has not approved a call. Pin at Add is MCPW16, after TR4 (#901).
+  // saved yet and the person has approved nothing. Pin at Add is pinAtAdd.ts.
   override async refreshPins(): Promise<void> {}
   override async recordToolUse(): Promise<void> {}
 
@@ -307,6 +315,8 @@ export async function probeMcpServer(
         : { readOnlyHint: t.annotations.readOnlyHint }),
     };
   });
+
+  if (connected) opts.onDefinitions?.(status.tools);
 
   const capped =
     stderrRaw.length > stderrCap ? stderrRaw.slice(-stderrCap) : stderrRaw;

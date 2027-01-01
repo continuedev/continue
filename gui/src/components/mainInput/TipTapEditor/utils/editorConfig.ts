@@ -18,6 +18,8 @@ import { selectUseActiveFile } from "../../../../redux/selectors";
 import { AppDispatch } from "../../../../redux/store";
 import { exitEdit } from "../../../../redux/thunks/edit";
 import { askToStopResponse } from "../../../../redux/thunks/interruptConfirm";
+import { pinToShown } from "../../../../redux/thunks/sendSessionInput";
+import { selectTurnBusy } from "../../../../redux/thunks/turnWaits";
 import { getFontSize, isJetBrains } from "../../../../util";
 import { CodeBlock, Mention, PromptBlock, SlashCommand } from "../extensions";
 import { ChatImage } from "../extensions/Image/ChatImage";
@@ -91,6 +93,8 @@ export function createEditorConfig(options: {
 
   const { getSubmenuContextItems } = useSubmenuContextProviders();
   const isStreaming = useAppSelector((state) => state.session.isStreaming);
+  // Also while the request is prepared or waits to be sent again
+  const isBusy = useAppSelector(selectTurnBusy);
   const useActiveFile = useAppSelector(selectUseActiveFile);
   const historyLength = useAppSelector((store) => store.session.history.length);
   const codeToEdit = useAppSelector((store) => store.editModeState.codeToEdit);
@@ -100,6 +104,7 @@ export function createEditorConfig(options: {
   const inSubmenuRef = useRef<string | undefined>(undefined);
   const inDropdownRef = useRef(false);
   const isStreamingRef = useUpdatingRef(isStreaming);
+  const isBusyRef = useUpdatingRef(isBusy);
   const getSubmenuContextItemsRef = useUpdatingRef(getSubmenuContextItems);
   const availableContextProvidersRef = useUpdatingRef(
     props.availableContextProviders,
@@ -279,10 +284,10 @@ export function createEditorConfig(options: {
               // Esc does what it always did.
               if (
                 props.isMainInput &&
-                isStreamingRef.current &&
+                isBusyRef.current &&
                 this.editor.isEmpty
               ) {
-                void dispatch(askToStopResponse());
+                void dispatch(pinToShown(askToStopResponse()));
                 return true;
               }
               // In JetBrains, this is how we close the sidebar when the input box is focused

@@ -13,6 +13,7 @@ import {
   setCompactionLoading,
 } from "../redux/slices/sessionSlice";
 import type { RootState } from "../redux/store";
+import { withSession } from "../redux/sessions/scope";
 import {
   isLocalModel,
   summaryPrefix,
@@ -182,8 +183,12 @@ export const useCompactConversation = () => {
     } finally {
       cancelledCompactIds.delete(requestId);
       compactNowIds.delete(requestId);
-      // Clear loading state
-      dispatch(setCompactionLoading({ index, loading: false }));
+      // Clear loading state, in the session it was set in
+      dispatch(
+        withSession(currentSessionId, (d) => {
+          d(setCompactionLoading({ index, loading: false }));
+        }),
+      );
     }
   };
 };

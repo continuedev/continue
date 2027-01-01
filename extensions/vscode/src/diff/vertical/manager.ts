@@ -18,7 +18,7 @@ import {
 import { isFastApplyModel } from "../../apply/utils";
 import { editOutcomeTracker } from "../../extension/EditOutcomeTracker";
 import EditDecorationManager from "../../quickEdit/EditDecorationManager";
-import { handleLLMError } from "../../util/errorHandling";
+import { alreadyNotified, handleLLMError } from "../../util/errorHandling";
 import { VsCodeWebviewProtocol } from "../../webviewProtocol";
 
 import { VerticalDiffHandler, VerticalDiffHandlerOptions } from "./handler";
@@ -144,7 +144,12 @@ export class VerticalDiffManager {
   ): Promise<void> {
     const handler = this.fileUriToHandler.get(fileUri);
     if (handler) {
-      await handler.clear(accept, rejectedByPerson);
+      // A rejected new file is thrown away with whatever was accepted in it
+      await handler.clear(
+        accept,
+        rejectedByPerson,
+        !accept && rejectedByPerson,
+      );
       this.fileUriToHandler.delete(fileUri);
     }
     this.disableDocumentChangeListener();
@@ -164,18 +169,19 @@ export class VerticalDiffManager {
     fileUri: string | undefined,
     accept: boolean,
     rejectedByPerson = false,
-  ) {
+  ): Promise<void> {
     if (!fileUri) {
       const activeEditor = vscode.window.activeTextEditor;
       if (!activeEditor) {
-        return;
+        return Promise.resolve();
       }
       fileUri = activeEditor.document.uri.toString();
     }
 
+    let cleared = Promise.resolve();
     const handler = this.fileUriToHandler.get(fileUri);
     if (handler) {
-      handler.clear(accept, rejectedByPerson);
+      cleared = handler.clear(accept, rejectedByPerson);
       this.fileUriToHandler.delete(fileUri);
     }
 
@@ -191,6 +197,7 @@ export class VerticalDiffManager {
       "focusContinueInputWithoutClear",
       undefined,
     );
+    return cleared;
   }
 
   async acceptRejectVerticalDiffBlock(
@@ -288,7 +295,15 @@ export class VerticalDiffManager {
       endLine,
       {
         instant,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected) =>
+        onStatusUpdate: (
+          status,
+          numDiffs,
+          fileContent,
+          rejected,
+          failed,
+          partlyRejected,
+          fileWritten,
+        ) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
             status,
@@ -297,6 +312,9 @@ export class VerticalDiffManager {
             filepath: fileUri,
             toolCallId,
             ...(rejected ? { rejected } : {}),
+            ...(failed ? { failed } : {}),
+            ...(partlyRejected ? { partlyRejected } : {}),
+            ...(fileWritten ? { fileWritten } : {}),
           }),
         streamId,
       },
@@ -329,13 +347,18 @@ export class VerticalDiffManager {
       this.enableDocumentChangeListener();
     } catch (e) {
       this.disableDocumentChangeListener();
+      // The chat words the result from the reason, so it goes up as it is
+      if (e instanceof EditNotAppliedError) throw e;
       const handled = await handleLLMError(e);
-      if (!handled) {
+      // A tool call is waiting: a swallowed error would leave it with no
+      // result, the person's message having gone to a notification
+      if (!handled || toolCallId) {
         let message = "Error streaming diffs";
         if (e instanceof Error) {
           message += `: ${e.message}`;
         }
-        throw new Error(message);
+        const thrown = new Error(message);
+        throw handled ? alreadyNotified(thrown) : thrown;
       }
     } finally {
       vscode.commands.executeCommand(
@@ -380,7 +403,15 @@ export class VerticalDiffManager {
       {
         instant: true,
         expectedStamp: stamp,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected) =>
+        onStatusUpdate: (
+          status,
+          numDiffs,
+          fileContent,
+          rejected,
+          failed,
+          partlyRejected,
+          fileWritten,
+        ) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
             status,
@@ -389,6 +420,9 @@ export class VerticalDiffManager {
             filepath,
             toolCallId,
             ...(rejected ? { rejected } : {}),
+            ...(failed ? { failed } : {}),
+            ...(partlyRejected ? { partlyRejected } : {}),
+            ...(fileWritten ? { fileWritten } : {}),
           }),
         streamId,
       },
@@ -525,7 +559,15 @@ export class VerticalDiffManager {
       {
         instant: isFastApplyModel(llm),
         input,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected) =>
+        onStatusUpdate: (
+          status,
+          numDiffs,
+          fileContent,
+          rejected,
+          failed,
+          partlyRejected,
+          fileWritten,
+        ) =>
           streamId &&
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
@@ -535,6 +577,9 @@ export class VerticalDiffManager {
             filepath: fileUri,
             toolCallId,
             ...(rejected ? { rejected } : {}),
+            ...(failed ? { failed } : {}),
+            ...(partlyRejected ? { partlyRejected } : {}),
+            ...(fileWritten ? { fileWritten } : {}),
           }),
         streamId,
       },
@@ -658,13 +703,18 @@ export class VerticalDiffManager {
       return fileAfterEdit;
     } catch (e) {
       this.disableDocumentChangeListener();
+      // The chat words the result from the reason, so it goes up as it is
+      if (e instanceof EditNotAppliedError) throw e;
       const handled = await handleLLMError(e);
-      if (!handled) {
+      // A tool call is waiting: a swallowed error would leave it with no
+      // result, the person's message having gone to a notification
+      if (!handled || toolCallId) {
         let message = "Error streaming edit diffs";
         if (e instanceof Error) {
           message += `: ${e.message}`;
         }
-        throw new Error(message);
+        const thrown = new Error(message);
+        throw handled ? alreadyNotified(thrown) : thrown;
       }
     } finally {
       void vscode.commands.executeCommand(

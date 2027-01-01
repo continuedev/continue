@@ -12,6 +12,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 import type { Command } from "commander";
+import { bedrockExpectedModelId } from "core/llm/utils/calculateRequestCost.js";
 import {
   datasetFormat,
   parseDataset,
@@ -137,6 +138,14 @@ async function loadReviewer(
   const plan: PlanModel = {
     provider: model.provider ?? "",
     model: model.model,
+    sentModelId: bedrockExpectedModelId({
+      provider: model.provider,
+      model: model.model,
+      crossRegionInference: (
+        model as { env?: { crossRegionInference?: string } }
+      ).env?.crossRegionInference,
+      region: (model as { env?: { region?: string } }).env?.region,
+    }),
     reasoning: (model as { defaultCompletionOptions?: { reasoning?: boolean } })
       .defaultCompletionOptions?.reasoning,
   };

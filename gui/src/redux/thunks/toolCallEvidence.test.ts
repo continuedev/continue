@@ -62,6 +62,19 @@ beforeEach(() => {
 // Spies only: restoreAllMocks would also reset the mocked editor content
 afterEach(() => vi.mocked(console.warn).mockRestore?.());
 
+/*
+ * Redux Toolkit's development checks warn on the same console when one of
+ * them takes longer than 32 ms, which a busy machine makes happen at any
+ * dispatch. Every reply below gets one such warning on purpose, so the tests
+ * count the record's own warning and nothing else.
+ */
+const SLOW_MACHINE_WARNING =
+  "ImmutableStateInvariantMiddleware took 34ms, which is more than the warning threshold of 32ms.";
+const evidenceWarnings = (warn: { mock: { calls: unknown[][] } }) =>
+  warn.mock.calls
+    .map((call) => String(call[0]))
+    .filter((text) => text.startsWith("Malformed tool call"));
+
 async function runReply(deltas: ToolCallDelta[], thinkingAfter: number[] = []) {
   const base = getEmptyRootState();
   const initial: RootState = {
@@ -96,6 +109,7 @@ async function runReply(deltas: ToolCallDelta[], thinkingAfter: number[] = []) {
   let requests = 0;
   store.mockIdeMessenger.llmStreamChat = vi.fn().mockImplementation(() => {
     requests++;
+    console.warn(SLOW_MACHINE_WARNING);
     async function* gen(): AsyncGenerator<AssistantChatMessage[], PromptLog> {
       if (requests === 1) {
         for (const [i, delta] of deltas.entries()) {
@@ -157,8 +171,8 @@ describe("tool call evidence", () => {
     expect(evidence).toContain("name missing");
     expect(evidence).toContain("result given to the model: This tool call");
     expect(latestToolCallEvidence()).toBe(evidence);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0][0])).toContain(
+    expect(evidenceWarnings(warn)).toHaveLength(1);
+    expect(evidenceWarnings(warn)[0]).toContain(
       "Malformed tool call (nameless-with-arguments)",
     );
   });
@@ -195,7 +209,7 @@ describe("tool call evidence", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].evidence).toBeUndefined();
     expect(latestToolCallEvidence()).toBeUndefined();
-    expect(warn).not.toHaveBeenCalled();
+    expect(evidenceWarnings(warn)).toEqual([]);
   });
 
   it("lists at most the first 40 and the last 10 deltas of a 500-delta reply", async () => {

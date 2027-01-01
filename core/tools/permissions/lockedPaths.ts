@@ -1,3 +1,4 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import {
   CONFIG_DIR_NAMES,
   FOREIGN_CONFIG_DIR,
@@ -40,9 +41,15 @@ export interface LockOptions {
    * can move; with none, every `.claude` on the path counts.
    */
   roots?: string[];
+  /**
+   * Read an 8.3 segment as any long name it could stand for (the default).
+   * A caller that expanded the short names the file system knows
+   * (`canonicalProtectedPath`) sets this to whether any was left unresolved,
+   * so the one judgement is the file system's wherever it can give one, and a
+   * path that exists under a short name is not read as a locked folder.
+   */
+  guessShortNames?: boolean;
 }
-
-const MAX_VARIANTS = 256;
 
 const segmentsOf = (p: string): string[] =>
   p
@@ -141,7 +148,7 @@ function shortNameHit(
   names: string[],
   opts: LockOptions,
 ): boolean {
-  let budget = MAX_VARIANTS;
+  let budget = COMMAND_LIMITS.lockedPathVariants;
   const walk = (i: number, acc: string[]): boolean => {
     if (budget <= 0) return false;
     if (i === segs.length) {
@@ -161,6 +168,7 @@ export function isLockedProductPath(
 ): boolean {
   const segs = segmentsOf(p);
   if (literalHit(segs, opts)) return true;
+  if (opts.guessShortNames === false) return false;
   const names = [
     ...knownConfigNames(),
     ...(opts.globalDirs ?? []).flatMap(segmentsOf),

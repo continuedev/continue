@@ -49,8 +49,23 @@ vi.mock("../markdown/loadCodebaseRules", () => ({
 vi.mock("../selectedModels", () => ({
   rectifySelectedModelsFromGlobalContext: (c: any) => c,
 }));
+// What the MCP manager says; a test sets it, and empties it again
+const mcp = vi.hoisted(() => ({
+  statuses: [] as any[],
+  shown: [] as any[],
+}));
 vi.mock("../../context/mcp/MCPManagerSingleton", () => ({
-  MCPManagerSingleton: { getInstance: () => ({ getStatuses: () => [] }) },
+  MCPManagerSingleton: {
+    getInstance: () => ({
+      getStatuses: () => mcp.statuses,
+      shownStates: () => mcp.shown,
+      offeredMarks: () => ({
+        changedTools: new Map(),
+        pendingTools: new Map(),
+      }),
+      promptTextCache: new Map(),
+    }),
+  },
 }));
 vi.mock("../../tools", () => ({
   getConfigDependentToolDefinitions: vi.fn().mockResolvedValue([]),
@@ -94,6 +109,7 @@ vi.mock("fs", async (importOriginal) => {
   };
 });
 
+import { toolParts } from "../../context/mcp/mcpToolPins";
 import doLoadConfig from "./doLoadConfig.js";
 
 const mockIde = {
@@ -210,5 +226,120 @@ describe("doLoadConfig retirement check", () => {
       "warning",
       'Model "Sonnet": retires',
     );
+  });
+});
+
+describe("doLoadConfig and an MCP server inside its reconnect grace", () => {
+  const load = async () =>
+    (
+      await doLoadConfig({
+        ide: { ...mockIde, getWorkspaceDirs: async () => [] },
+        llmLogger: mockLlmLogger,
+        profileId: "test-profile",
+        overrideConfigYamlByPath: "/nowhere/config.yaml",
+        packageIdentifier: { uriType: "file", fileUri: "/nowhere/config.yaml" },
+      })
+    ).config!;
+
+  // The manager's answer for a server: what the config reads (`connected`
+  // for the whole grace, MCPConnection.offeredView) and its state of now
+  const ghidra = (held: boolean) => ({
+    id: "ghidra",
+    name: "ghidra",
+    type: "stdio",
+    command: "ghidra-mcp",
+    status: "connected",
+    errors: [],
+    infos: [],
+    prompts: [],
+    resources: [],
+    resourceTemplates: [],
+    isProtectedResource: false,
+    tools: [
+      {
+        name: "decompile",
+        description: "Decompile a function",
+        inputSchema: { type: "object", properties: {} },
+      },
+    ],
+    client: {},
+    ...(held ? { held: true } : {}),
+  });
+  const counts = {
+    connects: 1,
+    disconnects: 0,
+    drops: 0,
+    calls: 0,
+    callsFailed: 0,
+    callsTimedOut: 0,
+    callsWaited: 0,
+    callsNotSent: 0,
+    totalCallMs: 0,
+    toolListChanges: 0,
+    toolListReloads: 0,
+  };
+
+  it("sends the same tools to the model while the server list says reconnecting", async () => {
+    try {
+      mcp.statuses = [ghidra(false)];
+      mcp.shown = [
+        {
+          id: "ghidra",
+          status: "connected",
+          errors: [],
+          infos: [],
+          health: counts,
+        },
+      ];
+      const connected = await load();
+      expect(connected.tools.map((t) => t.originalFunctionName)).toEqual([
+        "decompile",
+      ]);
+      expect(connected.mcpServerStatuses[0].status).toBe("connected");
+      // What a call to it is approved against (mcpCallApprovals.ts)
+      expect(connected.tools[0].mcpDefinition).toEqual(
+        toolParts(ghidra(false).tools[0]),
+      );
+
+      mcp.statuses = [ghidra(true)];
+      mcp.shown = [
+        {
+          id: "ghidra",
+          status: "reconnecting",
+          errors: [],
+          infos: [],
+          health: {
+            ...counts,
+            disconnects: 1,
+            calls: 4,
+            since: 1_000,
+            lastDisconnectedAt: 1_000,
+            toolsHeldUntil: 31_000,
+          },
+          statusSince: 1_000,
+        },
+      ];
+      const during = await load();
+      // Byte for byte what the model was sent before
+      expect(JSON.stringify(during.tools)).toBe(
+        JSON.stringify(connected.tools),
+      );
+      // And the server list is told the truth, with the counts
+      expect(during.mcpServerStatuses[0].status).toBe("reconnecting");
+      expect(during.mcpServerStatuses[0].health).toMatchObject({
+        calls: 4,
+        toolsHeldUntil: 31_000,
+      });
+      expect(during.mcpServerStatuses[0].tools).toHaveLength(1);
+      // The same clock the card reads (health.since): the indicator's "down
+      // for" comes from it, so the two cannot disagree
+      expect(during.mcpServerStatuses[0].statusSince).toBe(1_000);
+      expect(during.mcpServerStatuses[0].statusSince).toBe(
+        during.mcpServerStatuses[0].health?.since,
+      );
+    } finally {
+      mcp.statuses = [];
+      mcp.shown = [];
+    }
   });
 });

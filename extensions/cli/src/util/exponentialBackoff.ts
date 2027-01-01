@@ -1,4 +1,5 @@
 import { BaseLlmApi, isResponsesModel } from "@continuedev/openai-adapters";
+import { abortableSleep } from "core/context/mcp/mcpCallReady.js";
 import type { ChatCompletionCreateParamsStreaming } from "openai/resources.mjs";
 
 import { error, warn } from "../logging.js";
@@ -229,7 +230,8 @@ export async function chatCompletionStreamWithBackoff(
       }
 
       // Wait before retrying
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      // Stop ends the wait; the next pass sees the abort
+      await abortableSleep(delay, abortSignal);
     }
   }
 
@@ -348,7 +350,8 @@ export async function* withExponentialBackoff<T>(
 
       // Wait before retrying
       logger.debug("Waiting before retry", { delayMs: delay });
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      // Stop ends the wait; the next pass sees the abort
+      await abortableSleep(delay, abortSignal);
     }
   }
 

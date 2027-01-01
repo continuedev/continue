@@ -104,6 +104,8 @@ export interface PolicyExtras {
   questions?: { youDecide?: QuestionType[]; agentDecides?: QuestionType[] };
   /** Built-in rules by id; absent means on */
   builtin?: Partial<Record<BuiltinRuleId, boolean>>;
+  /** The threshold of `ask-large-change` from config.yaml; absent means the default. Read-only here. */
+  largeChangeLines?: number;
   /**
    * Skip the editor dialog that asks before a permission change is saved.
    * Absent or false: the dialog appears. Does not change an ask before a
@@ -130,13 +132,25 @@ export interface PolicyExtras {
   customSet?: StoredCustomSet;
 }
 
-/** What stopping is for: the reply alone, or a session switch over running work. */
+/**
+ * What stopping is for: the reply alone, a session switch over running work, or
+ * "Open in new window" while chats run in the background.
+ */
 export type InterruptAction =
-  "stop" | "stopRunning" | "newSession" | "openSession" | "switchTab";
+  | "stop"
+  | "stopRunning"
+  | "newSession"
+  | "openSession"
+  | "switchTab"
+  | "newWindow";
 
 export interface InterruptConfirmRequest {
   id: number;
   action: InterruptAction;
+  /** The chat it is about: the question closes when another one is shown */
+  sessionId: string;
+  /** Ask what to do with the running work: keep, pause, stop or stay */
+  chooseLeave?: true;
 }
 
 export interface SideQuestionState {

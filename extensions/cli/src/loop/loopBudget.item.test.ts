@@ -118,7 +118,8 @@ describe("an item's own budget in the CLI, between requests", () => {
     );
     requests(500);
     expect(endItemRunOverBudget(NOW)).toBe(false);
-  });
+    // Each request saves the session: 25 to 31 s on a Windows runner
+  }, 120000);
 
   it("gives the 80% note once per limit, naming the CLI's finish tool", () => {
     run(plan({ turns: 10 }));

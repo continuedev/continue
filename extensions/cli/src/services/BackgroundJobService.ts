@@ -23,6 +23,16 @@ export interface BackgroundJob {
   startTime: Date;
   endTime: Date | null;
   error?: string;
+  /** The signal that ended it, when one did (its exit code is then null). */
+  signal?: string;
+  /** Which run of this id (1 when not given), for the end report's key. */
+  generation?: number;
+  /** The session that started it, so a session lists and is told of its own only. */
+  sessionId?: string;
+  /** The shell could not start: `error` says why. */
+  startFailed?: boolean;
+  /** The agent was told how it ended (CheckBackgroundJob read it): no end notice. */
+  seenByAgent?: boolean;
 }
 
 const MAX_CONCURRENT_JOBS = 5;
@@ -38,6 +48,30 @@ export class BackgroundJobService {
   private jobCounter = 0;
   /** Callers waiting for a job to end; every way a job ends answers them. */
   private endWaiters: Map<string, Array<() => void>> = new Map();
+  private endedListeners = new Set<(job: BackgroundJob) => void>();
+  /** The id of the session a new job belongs to; set where the services are built. */
+  sessionId: () => string | undefined = () => undefined;
+
+  /** Called once for each job when it ends, however it ends. Returns the way to stop. */
+  onEnded(listener: (job: BackgroundJob) => void): () => void {
+    this.endedListeners.add(listener);
+    return () => this.endedListeners.delete(listener);
+  }
+
+  /**
+   * What the agent and the person are told when the limit refuses another job:
+   * which jobs are running, and what can change that.
+   */
+  limitMessage(): string {
+    const running = this.getRunningJobs().map((job) => {
+      const command =
+        job.command.length > 60
+          ? `${job.command.slice(0, 60)}...`
+          : job.command;
+      return `${job.id} (${command})`;
+    });
+    return `Cannot create background job: limit of ${MAX_CONCURRENT_JOBS} running jobs reached. Running: ${running.join(", ")}. Wait for one to end (CheckBackgroundJob with wait_seconds), or ask the person to stop one with /jobs.`;
+  }
 
   createJob(command: string): BackgroundJob | null {
     const runningCount = this.getRunningJobCount();
@@ -57,6 +91,7 @@ export class BackgroundJobService {
       exitCode: null,
       startTime: new Date(),
       endTime: null,
+      sessionId: this.sessionId(),
     };
 
     this.jobs.set(id, job);
@@ -88,6 +123,7 @@ export class BackgroundJobService {
       this.failJob(
         jobId,
         error instanceof Error ? error.message : String(error),
+        true,
       );
       return null;
     }
@@ -104,8 +140,8 @@ export class BackgroundJobService {
       this.appendOutput(jobId, data);
     });
 
-    child.on("close", (code: number | null) => {
-      this.completeJob(jobId, code ?? 0);
+    child.on("close", (code: number | null, signal: string | null) => {
+      this.completeJob(jobId, code, signal);
     });
 
     child.on("error", (error: Error) => {
@@ -137,6 +173,7 @@ export class BackgroundJobService {
       exitCode: null,
       startTime: new Date(),
       endTime: null,
+      sessionId: this.sessionId(),
     };
 
     this.jobs.set(id, job);
@@ -153,8 +190,8 @@ export class BackgroundJobService {
       this.appendOutput(id, data);
     });
 
-    child.on("close", (code: number | null) => {
-      this.completeJob(id, code ?? 0);
+    child.on("close", (code: number | null, signal: string | null) => {
+      this.completeJob(id, code, signal);
     });
 
     child.on("error", (error: Error) => {
@@ -176,25 +213,34 @@ export class BackgroundJobService {
     }
   }
 
-  completeJob(jobId: string, exitCode: number): void {
+  completeJob(
+    jobId: string,
+    exitCode: number | null,
+    signal?: string | null,
+  ): void {
     const job = this.jobs.get(jobId);
     if (job) {
-      if (job.status === "cancelled") {
+      // Cancelled, or ended already: the end was announced once
+      if (job.status === "cancelled" || job.endTime) {
         return;
       }
+      // A signal is not a success: no exit code, and the job failed
       job.status = exitCode === 0 ? "completed" : "failed";
       job.exitCode = exitCode;
+      if (signal) job.signal = signal;
       job.endTime = new Date();
       this.processes.delete(jobId);
       this.notifyEnded(jobId);
     }
   }
 
-  failJob(jobId: string, error: string): void {
+  failJob(jobId: string, error: string, startFailed = false): void {
     const job = this.jobs.get(jobId);
     if (job) {
+      if (job.endTime) return;
       job.status = "failed";
       job.error = error;
+      if (startFailed) job.startFailed = true;
       job.endTime = new Date();
       this.processes.delete(jobId);
       this.notifyEnded(jobId);
@@ -206,6 +252,7 @@ export class BackgroundJobService {
     const process = this.processes.get(jobId);
 
     if (!job) return false;
+    if (job.endTime) return true;
 
     if (process) {
       process.kill();
@@ -248,7 +295,17 @@ export class BackgroundJobService {
     });
   }
 
-  private notifyEnded(jobId: string): void {
+  private notifyEnded(jobId: string, announce = true): void {
+    const ended = announce ? this.jobs.get(jobId) : undefined;
+    if (ended) {
+      for (const listener of [...this.endedListeners]) {
+        try {
+          listener(ended);
+        } catch (error) {
+          logger.warn("A background job end listener failed", { error });
+        }
+      }
+    }
     const waiting = this.endWaiters.get(jobId);
     if (!waiting) return;
     this.endWaiters.delete(jobId);
@@ -273,6 +330,10 @@ export class BackgroundJobService {
     return this.getRunningJobs().length;
   }
 
+  /**
+   * Ends every job because cn is exiting. No end listener runs: nobody stopped
+   * them by choice, and there is no one left to ring, notify or wake.
+   */
   killAllJobs(): void {
     for (const [jobId, process] of this.processes) {
       process.kill();
@@ -280,7 +341,7 @@ export class BackgroundJobService {
       if (job) {
         job.status = "cancelled";
         job.endTime = new Date();
-        this.notifyEnded(jobId);
+        this.notifyEnded(jobId, false);
       }
     }
     this.processes.clear();

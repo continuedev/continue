@@ -1,3 +1,5 @@
+import { useAppDispatch, useAppSelector } from "../../../../redux/hooks";
+import { retryNow } from "../../../../redux/thunks/turnWaits";
 import { GeneratingIndicator } from "./GeneratingIndicator";
 import { useStreamActivity } from "./useStreamActivity";
 
@@ -21,6 +23,11 @@ export function StreamingToolbar({
   // What the agent is doing: waiting, reading the prompt, thinking, writing a
   // reply or a tool call, running a tool (util/streamActivity.ts)
   const activity = useStreamActivity();
+  const dispatch = useAppDispatch();
+  // The wait before an overloaded request is sent again can be cut short
+  const canRetryNow = useAppSelector(
+    (state) => !!state.session.retryNotice?.local,
+  );
 
   return (
     <div className="flex w-full min-w-0 items-center justify-between gap-2">
@@ -31,6 +38,15 @@ export function StreamingToolbar({
         phase={activity.phase}
         testId={TEST_IDS[activity.phase] ?? "stream-activity"}
       />
+      {canRetryNow && (
+        <button
+          type="button"
+          onClick={() => void dispatch(retryNow())}
+          className="min-h-6 shrink-0 cursor-pointer border-none bg-transparent px-1.5 py-0.5 text-2xs hover:brightness-125"
+        >
+          <span className="text-description">Retry now</span>
+        </button>
+      )}
       <button
         type="button"
         // A click is a deliberate pointer action and stops at once; Enter or

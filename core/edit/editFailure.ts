@@ -148,6 +148,11 @@ export interface EditFailure {
   /** For "apply-failed": the IDE's reason, when it gave one. */
   notApplied?: EditNotAppliedReason;
   /**
+   * For "apply-failed" without `notApplied`: what the file holds after a diff
+   * that stopped with an error, when the editor said. Omit when it did not.
+   */
+  fileState?: "unchanged" | "partly-changed";
+  /**
    * For "invalid-arguments": the tool's parameters and one example
    * (core/tools/callUsage.ts), so the next call has a correct one to copy.
    */
@@ -219,7 +224,7 @@ export function editNextStep(
       switch (options.notApplied) {
         case EditNotAppliedReason.NoApplyModel:
           return tool === "edit_existing_file"
-            ? `edit_existing_file needs a model to merge the change, and none is available. Make the change with single_find_and_replace, which needs no model: old_string a few exact lines from ${file}, new_string their replacement.`
+            ? `edit_existing_file needs a model to merge the change, and none is available. If single_find_and_replace is among your tools, make the change with it, as it needs no model: old_string a few exact lines from ${file}, new_string their replacement; otherwise tell the person that the edit could not be applied.`
             : "Do not send this call again. Say that the edit could not be applied and why.";
         case EditNotAppliedReason.NoEditor:
         case EditNotAppliedReason.NoDiffView:
@@ -231,6 +236,13 @@ export function editNextStep(
     default:
       return "";
   }
+}
+
+/** The step after a diff stopped with an error and left the file as it was. */
+function stoppedDiffNextStep(tool: string, file: string): string {
+  return tool === "edit_existing_file"
+    ? `If single_find_and_replace is among your tools, make the change with it, as it needs no model to merge it: old_string a few exact lines from ${file}, new_string their replacement; otherwise tell the person that the edit could not be applied.`
+    : `If you have read all of ${file}, write its full new contents with create_new_file and overwrite set to true, which does not go through the diff; otherwise tell the person that the editor could not apply the edit.`;
 }
 
 /** The IDE's reason named in a result this file wrote, if one is. */
@@ -313,6 +325,20 @@ export function editFailureResult(failure: EditFailure): string {
         return lines(
           `${lead}: the apply step failed. ${reason} Nothing was written.`,
           next,
+        );
+      }
+      if (failure.fileState === "unchanged") {
+        return lines(
+          `${lead}: the apply step failed${reason ? "." : " and gave no reason."}`,
+          reason,
+          `${File} is as it was before this call. ${stoppedDiffNextStep(tool, file)}`,
+        );
+      }
+      if (failure.fileState === "partly-changed") {
+        return lines(
+          `${tool} did not finish editing ${file}: the apply step failed part-way${reason ? "." : " and gave no reason."}`,
+          reason,
+          `${File} is not as it was before this call: it may hold part of this edit and be missing lines it had. Read ${file} with read_file, then restore what was lost and make what is still missing, as a new edit built from that output.`,
         );
       }
       return lines(

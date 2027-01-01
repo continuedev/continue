@@ -1,5 +1,5 @@
 import { Tool, ToolCallState } from "core";
-import { maskArgsForDisplay } from "core/tools/permissions/displayMask";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask";
 import Mustache from "mustache";
 import { useMemo } from "react";
 import { DecisionChip } from "./DecisionChip";
@@ -108,7 +108,13 @@ function titleMessage(
 }
 
 function unmarkedArgs(toolCallState: ToolCallState): Record<string, unknown> {
-  return templateArgs(maskArgsForDisplay(toolCallState.parsedArgs));
+  // Flags sent as "true"/"false" strings read as the tool reads them.
+  // While arguments stream, an open quote hides from there to the end.
+  return templateArgs(
+    maskNamedForDisplay(toolCallState.parsedArgs, "", {
+      open: toolCallState.status === "generating",
+    }),
+  );
 }
 
 /** The sentence a tool card shows, from the tool's wording and the masked arguments. */

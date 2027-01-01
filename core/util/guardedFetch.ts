@@ -15,7 +15,7 @@ import {
   classifyFetchTarget,
   cloudMetadataReason,
   cloudMetadataRefusal,
-  secretKindsInUrl,
+  secretsInUrl,
 } from "./fetchUrlSafety";
 import { nonPublicReason, normalizeHost, pinnedLookup } from "./networkAddress";
 import { getWebConfig } from "./webConfig";
@@ -162,6 +162,13 @@ export interface GuardedFetchOptions {
    * (ROADMAP B56).
    */
   allowRedirectHost?: (host: string) => boolean;
+  /**
+   * The `protect-web-queries` check is off: a redirect may keep the secrets
+   * the start URL was already sent with, compared by value. Any other secret
+   * is one the server adds and is still refused, also when it is of the same
+   * kind as one the start URL had.
+   */
+  allowSecretInUrl?: boolean;
 }
 
 type Init = Record<string, unknown> & {
@@ -247,6 +254,7 @@ function checkLocation(
   next: URL,
   visited: Set<string>,
   from: { host: string; hops: number; cookieHops: number },
+  sentSecrets: ReadonlySet<string>,
 ): void {
   if (next.protocol !== "http:" && next.protocol !== "https:") {
     throw new FetchRefusedError(
@@ -258,8 +266,12 @@ function checkLocation(
       `Refused to follow a redirect to a URL with a user name or password in it (${next.host})`,
     );
   }
-  const kinds = secretKindsInUrl(next);
-  if (kinds.length) {
+  // By fingerprint: another value of a kind already sent is a new secret
+  const added = secretsInUrl(next).filter(
+    (s) => !sentSecrets.has(s.fingerprint),
+  );
+  if (added.length) {
+    const kinds = [...new Set(added.map((s) => s.kind))];
     throw new FetchRefusedError(
       `Refused to follow a redirect to a URL that contains what looks like a credential (${kinds.join(", ")})`,
     );
@@ -332,6 +344,11 @@ export async function fetchWithGuardedRedirects(
   // Redirects that set a cookie: this fetch keeps none (TODO(WB39): the
   // per-fetch host-only jar, IS-1, changes what counts here)
   let cookieHops = 0;
+  const sentSecrets = new Set(
+    options.allowSecretInUrl
+      ? secretsInUrl(start).map((s) => s.fingerprint)
+      : [],
+  );
   for (let hop = 0; ; hop++) {
     let resp: any;
     try {
@@ -378,11 +395,12 @@ export async function fetchWithGuardedRedirects(
     }
 
     const next = new URL(location, current);
-    checkLocation(next, visited, {
-      host: current.host,
-      hops: hop + 1,
-      cookieHops,
-    });
+    checkLocation(
+      next,
+      visited,
+      { host: current.host, hops: hop + 1, cookieHops },
+      sentSecrets,
+    );
     if (
       options.allowRedirectHost &&
       !options.allowRedirectHost(next.hostname)

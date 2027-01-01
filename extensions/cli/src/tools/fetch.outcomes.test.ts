@@ -59,9 +59,15 @@ const respond =
 const fail = (code: string) => () =>
   Promise.reject(Object.assign(new Error("request failed"), { code }));
 
-/** The provenance line's timestamp and hash differ between two requests. */
+/**
+ * The provenance line's timestamp differs between two requests, and so does
+ * the time to wait until, which each side reads from the clock: when a second
+ * ends between the two calls they are one second apart.
+ */
 const stable = (text: string) =>
-  text.replace(/ · \d{4}-\d\d-\d\dT[\d:]+Z · /, " · <time> · ");
+  text
+    .replace(/ · \d{4}-\d\d-\d\dT[\d:]+Z · /, " · <time> · ")
+    .replace(/Wait until \d\d:\d\d:\d\d UTC/, "Wait until <time> UTC");
 
 const corpus: [string, string, () => Promise<Response>, string][] = [
   [

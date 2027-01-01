@@ -131,7 +131,7 @@ export async function handleAutoCompaction({
   compactionIndex: _compactionIndex,
   setChatHistory,
   setCompactionIndex,
-  abortController: _abortController,
+  abortController,
 }: HandleAutoCompactionOptions): Promise<{
   currentChatHistory: ChatHistoryItem[];
   currentCompactionIndex: number | null;
@@ -139,17 +139,25 @@ export async function handleAutoCompaction({
   // Delegate to core handleAutoCompaction which decides whether compaction is needed
   // Note: TUI mode doesn't have access to tools/systemMessage at this point,
   // so the core function uses a simplified check.
+  let warning: string | undefined;
   const result = await coreHandleAutoCompaction(chatHistory, model, llmApi, {
     isHeadless: false,
+    abortController,
     callbacks: {
       setChatHistory,
       setCompactionIndex,
+      onWarning: (message) => (warning = message),
     },
   });
 
   if (!result.wasCompacted) {
+    // Kept in the history the message is added to, so the person sees why it
+    // went uncompacted; system items are not sent to the model
+    const notice: ChatHistoryItem[] = warning
+      ? [{ message: { role: "system", content: warning }, contextItems: [] }]
+      : [];
     return {
-      currentChatHistory: chatHistory,
+      currentChatHistory: [...chatHistory, ...notice],
       currentCompactionIndex: _compactionIndex,
     };
   }

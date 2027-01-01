@@ -18,7 +18,10 @@ import {
 } from "../../util/backgroundedTerminals";
 import { cancelStream } from "./cancelStream";
 import { chooseLoopMode, resumeLoopThunk, stopLoopThunk } from "./loop";
+import { roundsRaise } from "core/util/loopWaiting";
 import { resumeTurn } from "./resumeTurn";
+import { boundText, isTimedOut, requestWithin } from "./toolCheck";
+import { selectTurnBusy } from "./turnWaits";
 
 /*
  * The Command Palette's actions on the chat (NI13). Each is what its button
@@ -56,7 +59,7 @@ export const stopResponseThunk = createAsyncThunk<
       dispatch(cancelToolCall({ toolCallId: call.toolCallId }));
       logToolUsage(call, false, true, extra.ideMessenger);
       try {
-        await extra.ideMessenger.request("tools/cancel", {
+        await requestWithin(extra.ideMessenger, "cancel", "tools/cancel", {
           toolCallId: call.toolCallId,
         });
       } catch (error) {
@@ -67,9 +70,18 @@ export const stopResponseThunk = createAsyncThunk<
   await Promise.all(
     terminals.map(async (call) => {
       try {
-        await extra.ideMessenger.request("process/killTerminalProcess", {
-          toolCallId: call.toolCallId,
-        });
+        const reply = await requestWithin(
+          extra.ideMessenger,
+          "cancel",
+          "process/killTerminalProcess",
+          { toolCallId: call.toolCallId },
+        );
+        if (isTimedOut(reply)) {
+          extra.ideMessenger.post("showToast", [
+            "warning",
+            `The extension did not confirm within ${boundText("cancel")} that the command was ended. Check the terminal, and end it there if it still runs.`,
+          ]);
+        }
         dispatch(cancelToolCall({ toolCallId: call.toolCallId }));
         logToolUsage(call, false, true, extra.ideMessenger);
       } catch (error) {
@@ -100,7 +112,7 @@ export const stopResponseThunk = createAsyncThunk<
       }
     }),
   );
-  const streaming = getState().session.isStreaming;
+  const streaming = selectTurnBusy(getState());
   if (streaming) await dispatch(cancelStream());
   // After approval wait, isStreaming is already false while a tool is
   // calling. Stop still ends the person's turn, so a waiting queue pauses.
@@ -133,7 +145,7 @@ export const resumeResponseThunk = createAsyncThunk<
   return true;
 });
 
-export type StartLoopResult = "resumed" | "chosen" | "running";
+export type StartLoopResult = "resumed" | "chosen" | "running" | "needs-limit";
 
 /**
  * Start Loop: a stopped loop that can go on is resumed (the loop strip's
@@ -147,6 +159,9 @@ export const startLoopFromPaletteThunk = createAsyncThunk<
 >("palette/startLoop", async (_, { dispatch, getState }) => {
   const { loop } = getState().session;
   if (loop && loop.status !== "stopped") return "running";
+  // Stopped at its rounds limit: a plain resume would stop again at once, so
+  // the panel (already shown) offers the higher limit
+  if (loop && roundsRaise(loop)) return "needs-limit";
   if (loop && loop.stopReason !== "done") {
     await dispatch(resumeLoopThunk());
     return "resumed";

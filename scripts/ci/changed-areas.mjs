@@ -19,6 +19,7 @@ export const AREAS = [
   "e2e",
   "jetbrains",
   "cli",
+  "sync",
 ];
 
 // Same list as `paths-ignore` had in the PR workflows: a change made only of these files has no
@@ -42,8 +43,17 @@ export function isDocsPath(f) {
 //  - binary/ is bundled into the plugin.
 //  - extensions/vscode, extensions/cli, extensions/intellij feed only themselves.
 //  - bench/ feeds nothing here but prettier (see its rule), except bench/screenshots, whose
-//    production render check is a step of the gui job.
-const EVERYTHING = [...AREAS];
+//    production render check is a step of the gui job, and bench/src and bench/tier0, whose
+//    token-count guards are a step of the CLI test job.
+//  - sync/ is a Rust crate that no build, script or workflow of the product compiles or loads, so it feeds only its own tests.
+//    Nothing else feeds it either, so `sync` is on for sync/ alone and is not part of EVERYTHING. The nightly and dispatch runs, and an empty file list, still run it.
+const EVERYTHING = AREAS.filter((a) => a !== "sync");
+// The files that define or switch on the sync job. A change to one runs the job, so a break in it is seen in that pull request.
+const SYNC_JOB_FILES = [
+  ".github/workflows/pr-checks.yaml",
+  ".github/workflows/merge-gate.yml",
+  "scripts/ci/changed-areas.mjs",
+];
 const RULES = [
   { prefix: "packages/", touches: EVERYTHING },
   {
@@ -55,11 +65,15 @@ const RULES = [
   { prefix: "extensions/vscode/", touches: ["vscode", "e2e"] },
   { prefix: "extensions/cli/", touches: ["cli"] },
   { prefix: "extensions/intellij/", touches: ["jetbrains"] },
+  { prefix: "sync/", touches: ["sync"] },
   // The gui job runs the production render check of bench/screenshots (render.mjs), so a change to
   // that harness has to run it. Before the bench/ rule: the first matching prefix wins.
   { prefix: "bench/screenshots/", touches: ["prettier", "gui"] },
+  // The CLI checks run the guards on how the bench counts the CLI's tokens (cli-pr-checks.yml).
+  { prefix: "bench/src/", touches: ["prettier", "cli"] },
+  { prefix: "bench/tier0/", touches: ["prettier", "cli"] },
   // The rest of bench/ consumes the product; nothing in the PR or CLI checks builds or tests it (its
-  // own tests run in Supply Chain, which has its own trigger). Prettier still covers its source.
+  // lab contract test runs in Supply Chain, which has its own trigger). Prettier covers its source.
   { prefix: "bench/", touches: ["prettier"] },
 ];
 
@@ -68,12 +82,13 @@ export function classify(files) {
   const out = Object.fromEntries(AREAS.map((a) => [a, false]));
   const code = list.filter((f) => !isDocsPath(f));
   const all = list.length === 0; // fail safe: no list means no knowledge, run everything
-  if (all) code.push("(empty file list)");
+  if (all) for (const a of AREAS) out[a] = true;
   for (const f of code) {
     const rule = RULES.find((r) => f.startsWith(r.prefix));
     for (const a of rule ? rule.touches : EVERYTHING) out[a] = true;
   }
-  const any = code.length > 0;
+  if (list.some((f) => SYNC_JOB_FILES.includes(f))) out.sync = true;
+  const any = all || code.length > 0;
   // Prettier checks js/ts/json/css/md anywhere in the tree, so it runs whenever any code file changed.
   out.prettier = any;
   return { code: any, docsOnly: !any, ...out };
@@ -100,6 +115,7 @@ export function jobCount(c) {
   if (c.packages) n += 1; // one job tests the six packages
   if (c.e2e) n += 1 + 10; // linux package (also lists the e2e files), 10 e2e legs
   if (c.jetbrains) n += 1;
+  if (c.sync) n += 2; // ubuntu and windows
   if (c.cli) n += 3; // lint, test, smoke-api
   n += 2; // Supply Chain (own workflow, runs for every non-docs change)
   return n;

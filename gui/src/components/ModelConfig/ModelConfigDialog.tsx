@@ -33,7 +33,7 @@ import { modelSupportsNativeTools } from "core/llm/toolSupport";
 import { formatPriceSource } from "core/llm/utils/priceSourceText";
 import { applyToolOverrides } from "core/tools/applyToolOverrides";
 import { hasConnectionTest } from "core/util/anthropicSurfaceTest";
-import { costOf } from "core/util/costOf";
+import { bedrockExpectedModelId } from "core/llm/utils/calculateRequestCost";
 import { USER_PRICE_SOURCE, userPriceOf } from "core/util/modelPrice";
 import type { Suggestion } from "core/util/suggestedSettings";
 import { providerRecoversText } from "core/util/toolDialectLeak";
@@ -48,6 +48,7 @@ import {
 } from "react";
 import { ContextLengthControl } from "./ContextLengthControl";
 import { notSetContext } from "./modelFacts";
+import { perMillion } from "./perMillion";
 import { ModelOverview, restFields } from "./ModelOverview";
 import { ValueState } from "./ValueState";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
@@ -2262,14 +2263,25 @@ function PriceNote({
       cacheWrite: rateOf(form.fields["pricing.cacheWrite"]),
     },
   });
+  // Priced as the ID the requests will send
+  const text = (key: string) => {
+    const value = form.fields[key];
+    return typeof value === "string" && value ? value : undefined;
+  };
+  const sentModelId = bedrockExpectedModelId({
+    provider,
+    model,
+    crossRegionInference: text("env.crossRegionInference"),
+    region: text("env.region"),
+  });
   const per = (input: number, output: number) =>
-    costOf(
-      { input, output, cacheRead: 0, cacheWrite: 0 },
-      { provider, model },
+    perMillion(
+      { input, output },
+      { provider, model, sentModelId },
       { userPrice: own },
     );
-  const inPrice = per(1_000_000, 0);
-  const outPrice = per(0, 1_000_000);
+  const inPrice = per(1, 0);
+  const outPrice = per(0, 1);
   const known = inPrice.amount !== "unknown" && outPrice.amount !== "unknown";
   return (
     <div className="flex flex-col gap-1" data-testid="price-note">

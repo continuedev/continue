@@ -15,6 +15,10 @@ import type { Tool } from "../tools/types.js";
 import type { AskSource, AskWhy } from "./askWhy.js";
 import { toCoreCall, type CoreVerdict } from "./coreRules.js";
 import { policyOriginOf, policyRuleText } from "./policyOrigin.js";
+import {
+  protectedNoAlways,
+  type ProtectedTargetFacts,
+} from "./protectedTarget.js";
 import type { ToolPermissionPolicy } from "./types.js";
 
 type AskTool = Pick<
@@ -35,6 +39,8 @@ export interface AskFacts {
   hookAsked?: boolean;
   /** The Web level turned the default Fetch allow into an ask */
   webLevelAsked?: boolean;
+  /** The safety check switches in force; a check that is off protects nothing */
+  builtin?: ProtectedTargetFacts["builtin"];
 }
 
 /**
@@ -258,8 +264,10 @@ export function explainAsk(facts: AskFacts): AskWhy {
     (facts.verdict?.decision === "ask"
       ? engineExplains(facts.verdict)
       : undefined) ?? cliExplains(facts);
+  const noAlways = protectedNoAlways(facts);
   return {
     ...explained,
     suggestion: suggestRuleForCall(facts.toolName, facts.args, facts.tool),
+    ...(noAlways ? { noAlways } : {}),
   };
 }

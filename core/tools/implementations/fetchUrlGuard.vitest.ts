@@ -105,6 +105,19 @@ describe("fetch_url policy", () => {
     );
   });
 
+  it("asks about a host named after the value of a credential-named variable", () => {
+    const url = "https://acme-prod-kv.vault.azure.net/";
+    expect(policy(url)).toBe("allowedWithoutPermission");
+    process.env.AZURE_KEY_VAULT_NAME = "acme-prod-kv";
+    try {
+      // A name or a password made of words: not refused, and not passed unseen
+      expect(policy(url)).toBe("allowedWithPermission");
+      expect(policy(url, "disabled" as never)).toBe("disabled");
+    } finally {
+      delete process.env.AZURE_KEY_VAULT_NAME;
+    }
+  });
+
   it("asks for a name that resolves to a private address", async () => {
     useTestResolver();
     const processed = await fetchUrlContentTool.preprocessArgs!(

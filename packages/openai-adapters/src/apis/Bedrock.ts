@@ -239,6 +239,21 @@ function recoveredCallChunk(
   });
 }
 
+/**
+ * A request's token counts in OpenAI's shape, with the model ID that was sent:
+ * it can differ from the configured one (`crossRegionInference`), and the
+ * price depends on it.
+ */
+function usageWithSentModel(
+  usage: Parameters<typeof bedrockUsageToCompletionUsage>[0],
+  sentModelId: string | undefined,
+) {
+  return {
+    ...bedrockUsageToCompletionUsage(usage),
+    ...(sentModelId ? { x_continue_sent_model_id: sentModelId } : {}),
+  };
+}
+
 export class BedrockApi implements BaseLlmApi {
   /** Counts this instance's cached requests for `cacheBehavior.ttl: auto`. */
   private autoTtl = new AutoCacheTtl();
@@ -1072,7 +1087,7 @@ export class BedrockApi implements BaseLlmApi {
       yield usageChatChunk({
         model,
         id,
-        usage: bedrockUsageToCompletionUsage(response.usage),
+        usage: usageWithSentModel(response.usage, input.modelId),
       });
     }
   }
@@ -1190,11 +1205,13 @@ export class BedrockApi implements BaseLlmApi {
         return;
       }
 
+      // The send writes the ID it used here: the bare one after `auto` fell back
+      const streamInput = { ...requestBody };
       let response;
       try {
         response = await this.sendConverseStream(
           client,
-          { ...requestBody },
+          streamInput,
           signal,
           fallbackModelId,
         );
@@ -1486,7 +1503,10 @@ export class BedrockApi implements BaseLlmApi {
           yield usageChatChunk({
             model: body.model,
             id,
-            usage: bedrockUsageToCompletionUsage(chunk.metadata.usage),
+            usage: usageWithSentModel(
+              chunk.metadata.usage,
+              streamInput.modelId,
+            ),
           });
         }
       }

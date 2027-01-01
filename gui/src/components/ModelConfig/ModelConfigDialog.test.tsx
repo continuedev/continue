@@ -322,6 +322,28 @@ describe("ModelConfigDialog", () => {
     );
   });
 
+  it.each([
+    [{}, /\$5\.50? in \/ \$33(\.00)? out/],
+    [{ env: { crossRegionInference: "global" } }, /\$5(\.00)? in \/ \$30/],
+  ])(
+    "prices a Bedrock model as its requests will be: %o",
+    async (more, shown) => {
+      const { user } = await open({
+        ...BLOCK,
+        entry: {
+          name: "Daybreak",
+          provider: "bedrock",
+          model: "openai.gpt-daybreak-blue-5.6-sol",
+          ...more,
+        },
+      });
+      await user.click(
+        await screen.findByRole("tab", { name: "Context & cost" }),
+      );
+      expect(screen.getByTestId("price-note").textContent).toMatch(shown);
+    },
+  );
+
   it("names where a known price comes from, as the cost displays do", async () => {
     const { user } = await open({
       ...BLOCK,
@@ -336,6 +358,23 @@ describe("ModelConfigDialog", () => {
     );
     expect(screen.getByTestId("price-note").textContent).toMatch(
       /per million tokens\. Prices: Anthropic list prices/,
+    );
+  });
+
+  it("shows the standard rate of a model with a long-context tier", async () => {
+    const { user } = await open({
+      ...BLOCK,
+      entry: {
+        name: "Qwen",
+        provider: "bedrock",
+        model: "openai.gpt-5.6-sol",
+      },
+    });
+    await user.click(
+      await screen.findByRole("tab", { name: "Context & cost" }),
+    );
+    expect(screen.getByTestId("price-note").textContent).toContain(
+      "$5.50 in / $33.00 out per million tokens",
     );
   });
 });

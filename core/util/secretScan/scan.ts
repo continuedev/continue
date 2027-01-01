@@ -6,16 +6,15 @@
  *   trail: places where a false positive costs a review and a miss costs a
  *   leak.
  * - `outbound`: precision first. Only `high` confidence rules and known values
- *   run; no contextual or entropy rule. For prompts and tool results on their
- *   way to a provider, where a false alarm teaches people to switch the
- *   feature off.
+ *   run; no contextual or entropy rule. For prompts and tool results on their way to a provider,
+ *   where a false alarm teaches people to switch the feature off.
  *
  * A finding holds a position and a salted fingerprint, never the value. The
  * scanner does not log, throw or return the text it matched.
  */
 import { GLOBAL_ALLOWLIST, isAllowed, shannonEntropy } from "./heuristics";
 import { PROVIDER_RULES } from "./rules";
-import { CONTEXTUAL_RULES } from "./rulesContextual";
+import { CONTEXTUAL_RULES, isSecretFilePath } from "./rulesContextual";
 import { sha256Hex } from "./sha256";
 import type {
   ScanOptions,
@@ -30,9 +29,41 @@ export const DEFAULT_RULES: readonly SecretRule[] = [
   ...CONTEXTUAL_RULES,
 ];
 
+/**
+ * The rules for text that is used again rather than only kept as a record
+ * (`SecretRule.recordsOnly`): a wrong guess there breaks the text or refuses a
+ * file.
+ */
+export const REUSED_TEXT_RULES: readonly SecretRule[] = DEFAULT_RULES.filter(
+  (rule) => !rule.recordsOnly,
+);
+
 export const DEFAULT_ALLOW_MARKER = "secretscan:allow";
 
 const RANK: Record<SecretConfidence, number> = { high: 3, medium: 2, low: 1 };
+
+/** One step up: what a name-based finding is worth in a `.env` or credential file. */
+const RAISED: Record<SecretConfidence, SecretConfidence> = {
+  low: "medium",
+  medium: "high",
+  high: "high",
+};
+
+/**
+ * The confidence of a rule's finding. A contextual or entropy rule guesses from
+ * the text around the value (a name, a URL, a Bearer header), and in a file
+ * that exists to hold secrets that guess is right more often, so it counts one
+ * step higher. A structural rule
+ * does not depend on the file. Which rules run is decided by the rule's own
+ * confidence (`ruleAppliesTo`), so this never widens the outbound profile.
+ */
+function findingConfidence(
+  rule: SecretRule,
+  secretFile: boolean,
+): SecretConfidence {
+  if (!secretFile || rule.class === "structural") return rule.confidence;
+  return RAISED[rule.confidence];
+}
 
 /** Whether a rule runs under a profile. */
 export function ruleAppliesTo(
@@ -114,13 +145,16 @@ function acceptedValue(
   rule: SecretRule,
   value: string | undefined,
   context: string,
+  secretFile: boolean,
 ): string | undefined {
   if (!value) return undefined;
   if (isAllowed(value, GLOBAL_ALLOWLIST, rule.allowlist)) return undefined;
   if (rule.entropy !== undefined && shannonEntropy(value) < rule.entropy) {
     return undefined;
   }
-  if (rule.validate && !rule.validate(value, context)) return undefined;
+  if (rule.validate && !rule.validate(value, context, { secretFile })) {
+    return undefined;
+  }
   return value;
 }
 
@@ -134,6 +168,8 @@ function runRule(
   }
   const path = ctx.options.path?.split(String.fromCharCode(92)).join("/");
   if (path && rule.skipPaths?.some((re) => re.test(path))) return [];
+  const secretFile = path ? isSecretFilePath(path) : false;
+  const confidence = findingConfidence(rule, secretFile);
   const action =
     profile === "outbound" ? (rule.outboundAction ?? "redact") : "redact";
   const out: SecretFinding[] = [];
@@ -148,18 +184,22 @@ function runRule(
       rule,
       m[group],
       ctx.text.slice(m.index, span[0]),
+      secretFile,
     );
     if (value === undefined) continue;
     const fingerprint = fingerprintOf(value, ctx.salt);
     if (ctx.options.allowFingerprints?.has(fingerprint)) continue;
     if (isMarked(ctx, span[0])) continue;
+    // A wrong checksum only lowers the confidence. It is redacted like any other:
+    // the callers that rewrite text report nothing, so a skip would be silent.
+    const demoted = rule.checksum !== undefined && !rule.checksum(value);
     out.push({
       ruleId: rule.id,
       kind: rule.kind,
       class: rule.class,
       start: span[0],
       end: span[1],
-      confidence: rule.confidence,
+      confidence: demoted && confidence === "high" ? "medium" : confidence,
       action,
       fingerprint,
     });

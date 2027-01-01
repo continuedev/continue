@@ -80,6 +80,16 @@ describe("Auto mode in evaluateToolPolicies", () => {
     expect(result.reason).toMatch(/Allowed by Auto/);
   });
 
+  it("does not ask the reviewer about a locked floor's ask", async () => {
+    const { result, review } = await run(
+      "run_terminal_command",
+      { policy: ASK, source: "floor" },
+      { decision: "allow", reason: "ok", by: "reviewer" },
+    );
+    expect(review).not.toHaveBeenCalled();
+    expect(result.policy).toBe(ASK);
+  });
+
   it("refuses with the named reason and returns it to the agent", async () => {
     const { result, dispatch } = await run(
       "run_terminal_command",

@@ -40,6 +40,16 @@ const EXTRA_LLAMACPP_PORTS = [
   8081, 8082, 8083, 8084, 8085, 8086, 8087, 8088, 8089,
 ];
 
+/** Every port detection asks on this computer, lowest first. */
+export function detectedPorts(): number[] {
+  const usual = LOCAL_SERVER_PRESETS.map((p) =>
+    Number(new URL(p.apiBase).port),
+  );
+  return [...new Set([...usual, ...EXTRA_LLAMACPP_PORTS])].sort(
+    (a, b) => a - b,
+  );
+}
+
 export interface DetectedLocalServer {
   title: string;
   apiBase: string;

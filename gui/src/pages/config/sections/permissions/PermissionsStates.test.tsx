@@ -118,6 +118,13 @@ describe("Permissions first-run overview", () => {
     );
   });
 
+  it("names the level chips with the count it draws", async () => {
+    await setup(async () => report, "levels");
+    const list = screen.getByTestId("permissions-intro-levels");
+    const chips = list.querySelectorAll('[role="listitem"]').length;
+    expect(list.getAttribute("aria-label")).toBe(`The ${chips} levels`);
+  });
+
   it("dismissing hides it and saves it in the user's own settings", async () => {
     const { post, store } = await setup(async () => report, "levels");
     fireEvent.click(screen.getByTestId("permissions-intro-dismiss"));

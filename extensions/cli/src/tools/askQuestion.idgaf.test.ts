@@ -77,6 +77,16 @@ describe.each([
     );
   });
 
+  it("never answers an access question from an option", async () => {
+    const result = await askQuestionTool.run({ ...args, type: "access" });
+    expect(quizService.askQuestion).not.toHaveBeenCalled();
+    expect(openPendingQuestions()).toHaveLength(0);
+    expect(result).toContain("Nobody can supply this");
+    expect(result).toContain("do not make up a value");
+    expect(result).not.toContain("Readable");
+    expect(result).not.toContain("go on with it");
+  });
+
   it("records the answer in the audit trail as the system's", async () => {
     await askQuestionTool.run(args);
     expect(store.decisions).toHaveLength(1);

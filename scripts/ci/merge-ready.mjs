@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Read-only merge planner for the serial-merge protocol (docs/ci-merge-gate.md).
 //   node scripts/ci/merge-ready.mjs 518 519 520 [--repo owner/name] [--combine]
+//   node scripts/ci/merge-ready.mjs --nightly   (only the last scheduled runs; agents run it first)
+// Every run first prints the state of the last scheduled PR Checks and CLI PR Checks on main.
 // --combine: fresh `git fetch origin` of main and each PR head into refs/combine/*, then a pairwise
 // `git merge-tree --write-tree` matrix (does A conflict when merged after B) and the hot-file list.
 // --trial: also merge each PR head with the tip of main in the object database and list the projects
@@ -12,6 +14,7 @@
 import { execFileSync } from "node:child_process";
 import { runTrial, trialPlan } from "./trial-merge.mjs";
 import { HOT, combineMatrix, fetchPrRefs, formatMatrix } from "./combine.mjs";
+import { ghApi, nightlyState } from "./nightly.mjs";
 
 const args = process.argv.slice(2);
 let repo = "b1tninja/continuous";
@@ -25,15 +28,23 @@ const flag = (name) => {
   if (i >= 0) args.splice(i, 1);
   return i >= 0;
 };
+const nightlyOnly = flag("--nightly");
 const trial = flag("--trial");
 const runTrialChecks = flag("--run");
 const di = args.indexOf("--deps");
 const deps = di >= 0 ? args.splice(di, 2)[1] : process.cwd();
 const numbers = args.filter((a) => /^\d+$/.test(a)).map(Number);
-if (!numbers.length) {
-  console.error("usage: merge-ready.mjs <pr> [<pr> ...] [--repo owner/name]");
+if (!numbers.length && !nightlyOnly) {
+  console.error(
+    "usage: merge-ready.mjs <pr> [<pr> ...] [--repo owner/name] | --nightly",
+  );
   process.exit(2);
 }
+
+console.log("Last scheduled runs on main:");
+for (const line of nightlyState(ghApi, repo)) console.log(`  ${line}`);
+console.log();
+if (nightlyOnly) process.exit(0);
 
 if (combine) {
   const { main, prs } = fetchPrRefs(process.cwd(), numbers);

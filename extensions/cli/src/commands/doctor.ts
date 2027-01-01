@@ -3,8 +3,10 @@
  *
  * `network [url...]`: why does a request fail behind a proxy or a
  * TLS-inspecting gateway? Shows the proxy and CA settings the CLI would use
- * (credentials masked), then tests each URL the way the CLI sends requests
- * and prints the certificate chain it was given.
+ * (credentials masked) and the hosts the terminal agent contacts on its own
+ * (the two public model lists, with when and how to turn them off), then
+ * tests each URL the way the CLI sends requests and prints the certificate
+ * chain it was given.
  *
  * `config`: which settings files exist and parse, and each main control's
  * value and source (see doctorConfig.ts).
@@ -26,6 +28,13 @@ import {
   getTlsErrorHint,
   shouldBypassProxy,
 } from "@continuedev/fetch";
+import { MODELS_DEV_URL } from "core/llm/communityCatalog.js";
+import {
+  modelInfoUpdatesOf,
+  readModelCatalogSettings,
+  type ModelCatalogSettings,
+} from "core/llm/modelCatalogStore.js";
+import { OPENROUTER_MODELS_URL } from "core/llm/openRouterCatalog.js";
 
 import type { NetworkRequestOptions } from "../util/networkFetch.js";
 
@@ -177,10 +186,48 @@ function settingsLines(options?: NetworkRequestOptions): string[] {
   return lines;
 }
 
+/**
+ * The requests the terminal agent makes without being asked: the two public
+ * model lists behind "model information updates", with when each is made
+ * under the setting in force and how to turn them off. Everything else it
+ * contacts is something the person configured or asked for.
+ */
+export function ownRequestLines(settings: ModelCatalogSettings): string[] {
+  const updates = modelInfoUpdatesOf(settings.policy);
+  const older = `the copy on this computer is missing or older than ${settings.refreshHours} hours`;
+  const when = {
+    openRouter:
+      updates === "automatic"
+        ? `only while a configured model uses the openrouter provider and ${older}`
+        : updates === "manual"
+          ? "only when you run `continuous models refresh`"
+          : "never",
+    community:
+      updates === "automatic"
+        ? `only while the run's model has no price from its provider or the price tables, models.dev lists its provider, it is not a local server, and ${older}`
+        : "never",
+  };
+  const host = (url: string) => new URL(url).host.padEnd(14);
+  return [
+    `Model information updates: ${updates}${updates === "off" ? "" : ` (refresh interval ${settings.refreshHours} hours)`}`,
+    `${host(OPENROUTER_MODELS_URL)} GET ${OPENROUTER_MODELS_URL}`,
+    `  when: ${when.openRouter}`,
+    "  for: the prices of OpenRouter models (cost figures, --max-budget-usd)",
+    `${host(MODELS_DEV_URL)} GET ${MODELS_DEV_URL}`,
+    `  when: ${when.community}`,
+    "  for: a price estimate for a model nothing else prices",
+    "Each is one GET with no key, body, model name or machine id (headers: accept, user-agent: continuous). A run never waits for either, and one that ends first makes no request.",
+    "Turn both off: modelCatalog: off in config.yaml, or CONTINUOUS_MODEL_INFO_UPDATES=off.",
+    "Everything else is contacted because you configured or asked for it: model endpoints, MCP servers, web search and fetch, hooks, an OpenTelemetry exporter. PRIVACY.md lists every host.",
+  ];
+}
+
 export interface DoctorOptions {
   /** Where to write; defaults to stdout. */
   write?: (line: string) => void;
   requestOptions?: NetworkRequestOptions;
+  /** Tests: the model information setting, instead of the one on disk. */
+  modelInfo?: ModelCatalogSettings;
   /** `--json`, for the topics that have a machine-readable form. */
   json?: boolean;
   /** The root flags of this invocation, for `config`. */
@@ -238,6 +285,13 @@ async function doctorNetwork(
 ): Promise<number> {
   write("Network settings");
   for (const line of settingsLines(options.requestOptions)) {
+    write(`  ${line}`);
+  }
+  write("");
+  write("Requests the terminal agent makes on its own");
+  for (const line of ownRequestLines(
+    options.modelInfo ?? readModelCatalogSettings(),
+  )) {
     write(`  ${line}`);
   }
 

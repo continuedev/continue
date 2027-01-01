@@ -58,7 +58,7 @@ class RejectDiffAction : AnAction() {
         val editor =
             e.getData(PlatformDataKeys.EDITOR) ?: FileEditorManager.getInstance(project).selectedTextEditor ?: return
         val diffStreamService = project.service<DiffStreamService>()
-        diffStreamService.reject(editor)
+        diffStreamService.reject(editor, byPerson = true)
     }
 }
 

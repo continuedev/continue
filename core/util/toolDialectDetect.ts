@@ -252,16 +252,17 @@ function thinkingOf(text: string): ThinkingConvention {
   return "none";
 }
 
+/** The markers that close a finished call, in any dialect. */
+export const CALL_CLOSERS =
+  /<\/function>|<\/tool_call>|<\/invoke>|<\|call\|>|<\|tool_call_end\|>|<end_function_call>|<\/minimax:tool_call>|<\/arg_value>|<\/tool_calls:opensource>|<\|tool_call:end\|>|<\|calls\|>|<\/longcat_tool_call>|<\/seed:tool_call>|<\|END_ACTION\|>|<\/function_calls>|<\|close\|>tools|<[｜|]tool▁calls▁end[｜|]>|<\/[｜|]DSML[｜|](?:function_calls|tool_calls)>|<\/TOOLCALL>/;
+
 function scan(
   text: string,
 ): { dialect: Dialect; confidence: number; label: string } | undefined {
   for (const f of FINGERPRINTS) {
     if (f.strong.test(text)) {
       // Opening and closing markers both present means a finished call.
-      const closed =
-        /<\/function>|<\/tool_call>|<\/invoke>|<\|call\|>|<\|tool_call_end\|>|<end_function_call>|<\/minimax:tool_call>|<\/arg_value>|<\/tool_calls:opensource>|<\|tool_call:end\|>|<\|calls\|>|<\/longcat_tool_call>|<\/seed:tool_call>|<\|END_ACTION\|>|<\/function_calls>|<\|close\|>tools|<[｜|]tool▁calls▁end[｜|]>|<\/[｜|]DSML[｜|](?:function_calls|tool_calls)>|<\/TOOLCALL>/.test(
-          text,
-        );
+      const closed = CALL_CLOSERS.test(text);
       return {
         dialect: f.dialect,
         confidence: closed ? 0.97 : 0.88, // 0.88 still accepts a truncated call
@@ -279,6 +280,35 @@ function scan(
     }
   }
   return undefined;
+}
+
+/** The dialects whose call is written as `<function=NAME>`. */
+const FUNCTION_TAG_DIALECTS: ReadonlySet<Dialect> = new Set([
+  "qwen-xml",
+  "llama-function-tag",
+  "seed-xml",
+]);
+
+/**
+ * Whether the `<function=` at `index` is text inside another form's call: one
+ * opened earlier, or a whole reply that is a JSON object or a call expression.
+ * A file being written may well quote a function tag.
+ */
+export function writtenInsideAnotherCall(
+  text: string,
+  index: number,
+  known: string[],
+): boolean {
+  const before = text.slice(0, index);
+  const head = before.trimStart();
+  return (
+    /^\{\s*"/.test(head) ||
+    known.some((name) => head.replace(/^\[\s*/, "").startsWith(`${name}(`)) ||
+    /<tool_call>\s*\{/.test(before) ||
+    FINGERPRINTS.some(
+      (f) => !FUNCTION_TAG_DIALECTS.has(f.dialect) && f.strong.test(before),
+    )
+  );
 }
 
 function pythonicCall(

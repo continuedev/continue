@@ -1,5 +1,6 @@
 import { validateMultiEdit } from "core/edit/searchAndReplace/multiEditValidation";
 import { executeMultiFindAndReplace } from "core/edit/searchAndReplace/performReplace";
+import { readFileForEdit } from "core/edit/searchAndReplace/readForEdit";
 import { validateSearchAndReplaceFilepath } from "core/edit/searchAndReplace/validateArgs";
 import { v4 as uuid } from "uuid";
 import { applyForEditTool } from "../../redux/thunks/handleApplyStateUpdate";
@@ -23,7 +24,10 @@ export const multiEditImpl: ClientToolImpl = async (
 
   // One edit at a time per file: read it only when the earlier edit is done
   await withFileLockUntilClosed(fileUri, toolCallId, extras, async () => {
-    const editingFileContents = await extras.ideMessenger.ide.readFile(fileUri);
+    const editingFileContents = await readFileForEdit(
+      extras.ideMessenger.ide,
+      fileUri,
+    );
     const newFileContents = executeMultiFindAndReplace(
       editingFileContents,
       edits,

@@ -49,6 +49,10 @@ import {
 import { formatReplyTally, getTruncatedReplies } from "../util/replyTally.js";
 
 import {
+  getEnvironmentStateSnapshot,
+  type EnvironmentStateSnapshot,
+} from "./serve.environment.js";
+import {
   removePartialAssistantMessage,
   streamChatResponseWithInterruption,
   type ServerState,
@@ -127,6 +131,11 @@ export interface RunTallySnapshot {
   pendingQuestions: (PendingQuestion & { state: "open" | "answered" })[];
   /** How many of them still wait for an answer. */
   openQuestions: number;
+  /**
+   * The machine and folder this server acts on, as the model was told, and
+   * which facts are sent (ENV31). See ./serve.environment.ts.
+   */
+  environment: EnvironmentStateSnapshot;
 }
 
 export function getServeStateSnapshot(
@@ -158,6 +167,9 @@ export function getServeStateSnapshot(
       state: pendingQuestionState(q),
     })),
     openQuestions: openPendingQuestions().length,
+    // Inside the mask like every other field: it carries a folder, a branch
+    // and, at detail full, the git remote
+    environment: getEnvironmentStateSnapshot(),
   });
 }
 

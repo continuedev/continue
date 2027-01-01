@@ -13,6 +13,10 @@ import {
   DEFAULT_MCP_TIMEOUT,
 } from "../../context/mcp/MCPConnection";
 import { DEFAULT_MCP_TOOL_TIMEOUT } from "../../context/mcp/mcpTimeouts";
+import type {
+  McpToolDefinition,
+  ToolPinStore,
+} from "../../context/mcp/toolPinning";
 import { inspectProjectConfig } from "../projectTrust";
 import type { SecretStorageKind } from "../secretStorage";
 
@@ -22,6 +26,11 @@ import {
   type AddMcpServerResult,
   planMcpServerEntry,
 } from "./addMcpServer";
+import {
+  type ApprovedAtAdd,
+  pinAddedServer,
+  TestedDefinitions,
+} from "./pinAtAdd";
 import { analyzeLaunch, type LaunchAnalysis } from "./analyzeLaunch";
 import {
   entryToEditDraft,
@@ -156,6 +165,11 @@ export interface McpWizardSaveRequest {
    * lists; the first one when left out. Never a path to write to.
    */
   folder?: string;
+  /**
+   * The person ticked "approve these tools": record what the last test of
+   * this definition listed, and the way it is started (MCPW16).
+   */
+  approveTools?: boolean;
 }
 
 /** One saved server, named by where it is. */
@@ -259,6 +273,8 @@ export type McpWizardSaveResponse =
       secretsStored: { name: string; location: SecretStorageKind }[];
       secretsPending: string[];
       warnings: string[];
+      /** Set when tools were approved as part of adding the server. */
+      approved?: ApprovedAtAdd;
     }
   | {
       ok: false;
@@ -346,6 +362,8 @@ export interface McpWizardHost {
   /** The environment whose PATH the runtime check searches. */
   env?: Record<string, string | undefined>;
   homeDir?: string;
+  /** Where approvals are kept; the pin file when left out. */
+  pinStore?: () => ToolPinStore;
   /** For tests: the probe. */
   probe?: (
     draft: McpServerDraft,
@@ -417,9 +435,8 @@ function webviewUrl(url: string, held: HeldValues): string {
   return url.replace(
     QUERY_CREDENTIAL,
     (m, sep: string, key: string, value: string) =>
-      referenceIn(value)
-        ? m
-        : `${sep}${key}=${held.hold(decodeURIComponent(value))}`,
+      // Held as written, so the address that is saved and sent is the pasted one
+      referenceIn(value) ? m : `${sep}${key}=${held.hold(value)}`,
   );
 }
 
@@ -595,9 +612,19 @@ export function resolveHeld(draft: McpServerDraft, held: HeldValues): Resolved {
   return { draft: out, expired, secrets };
 }
 
+function decodedForm(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /** A copy of `value` with every secret replaced by the mask, in every string. */
 export function scrubSecrets<T>(value: T, secrets: string[]): T {
-  const list = [...new Set(secrets.filter((s) => s.length >= 4))].sort(
+  // A server may echo a value from an address in its decoded form
+  const forms = secrets.flatMap((s) => [s, decodedForm(s)]);
+  const list = [...new Set(forms.filter((s) => s.length >= 4))].sort(
     (a, b) => b.length - a.length,
   );
   if (!list.length) return value;
@@ -823,6 +850,7 @@ async function probe(
   req: McpWizardProbeRequest,
   host: McpWizardHost,
   held: HeldValues,
+  tested: TestedDefinitions,
 ): Promise<McpWizardProbeResponse> {
   // Nothing starts and nothing connects without the person's explicit yes
   if (req?.consent !== true) {
@@ -873,12 +901,25 @@ async function probe(
     );
   }
   const run = host.probe ?? probeMcpServer;
+  let listed: McpToolDefinition[] | undefined;
   const result = await run(filled.draft, {
+    onDefinitions: (tools) => {
+      listed = tools;
+    },
     ...(req.timeoutMs ? { timeoutMs: req.timeoutMs } : {}),
     ...(host.probeIde ? { ide: host.probeIde } : {}),
     platform: host.platform ?? process.platform,
     ...(req.scope === "user" ? { own: true } : {}),
   });
+  if (result.ok && listed) {
+    tested.remember(resolved.draft, {
+      tools: listed,
+      // Same order as the result, whose names are normalised
+      flagged: listed
+        .filter((_t, i) => result.tools[i]?.instructionLike.length)
+        .map((t) => t.name),
+    });
+  }
   return scrubSecrets<McpWizardProbeResponse>({ ran: true, result }, [
     ...resolved.secrets,
     ...filled.secrets,
@@ -889,6 +930,7 @@ async function save(
   req: McpWizardSaveRequest,
   host: McpWizardHost,
   held: HeldValues,
+  tested: TestedDefinitions,
 ): Promise<McpWizardSaveResponse> {
   const scope: McpServerScope = req?.scope === "project" ? "project" : "user";
   const resolved = resolveHeld(req.draft, held);
@@ -931,6 +973,35 @@ async function save(
           secrets,
         });
   if (!r.ok) return answer(r);
+  // Before the reload, so the first connection already finds the approval
+  let approved: ApprovedAtAdd | undefined;
+  const warnings = [...r.warnings];
+  if (req.approveTools === true) {
+    const found = tested.find(resolved.draft);
+    const card = "Use Approve all on its card after it connects.";
+    if (!found) {
+      warnings.push(
+        `No tools were approved: this definition is not the one that was tested, or the test is over an hour old. ${card}`,
+      );
+    } else {
+      try {
+        approved = await pinAddedServer({
+          entry: r.entry,
+          scope,
+          tested: found,
+          secret: async (name) =>
+            (await host.ide.readSecrets([name]).catch(() => undefined))?.[
+              name
+            ] || readSecretFromEnvFile(host.continueDir(), name),
+          ...(host.pinStore ? { store: host.pinStore() } : {}),
+        });
+      } catch (e) {
+        warnings.push(
+          `No tools were approved: ${e instanceof Error ? e.message : String(e)}. ${card}`,
+        );
+      }
+    }
+  }
   await host.reload("MCP server added (mcp/save message)");
   // The entry is left out: it is the file's business, and names are enough here
   return answer({
@@ -940,7 +1011,8 @@ async function save(
     name: r.name,
     secretsStored: r.secretsStored,
     secretsPending: r.secretsPending,
-    warnings: r.warnings,
+    warnings,
+    ...(approved ? { approved } : {}),
   });
 }
 
@@ -949,6 +1021,7 @@ export function registerMcpWizardHandlers(
   on: On,
   host: McpWizardHost,
   held: HeldValues = new HeldValues(),
+  tested: TestedDefinitions = new TestedDefinitions(),
 ): void {
   on("mcp/listTemplates", async (): Promise<McpTemplateSummary[]> =>
     templateSummaries(),
@@ -978,7 +1051,7 @@ export function registerMcpWizardHandlers(
     },
   );
 
-  on("mcp/probe", async ({ data }) => probe(data, host, held));
+  on("mcp/probe", async ({ data }) => probe(data, host, held, tested));
 
   on("mcp/detectFolder", async ({ data }): Promise<McpWizardParseResponse> => {
     const found = detectLocalMcpServers(String(data?.folder ?? ""));
@@ -988,7 +1061,7 @@ export function registerMcpWizardHandlers(
     };
   });
 
-  on("mcp/save", async ({ data }) => save(data, host, held));
+  on("mcp/save", async ({ data }) => save(data, host, held, tested));
 
   on("mcp/list", async (): Promise<McpWizardListResponse> => {
     const list = await listAll(host);

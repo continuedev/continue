@@ -34,6 +34,9 @@ import {
   GeminiChatContentPart,
   GeminiToolFunctionDeclaration,
   mergeConsecutiveGeminiMessages,
+  geminiBlockedPrompt,
+  geminiStopProblem,
+  GeminiStopProblem,
 } from "../util/gemini-types.js";
 import { safeParseArgs } from "../util/parseArgs.js";
 import {
@@ -435,6 +438,7 @@ export class GeminiApi implements BaseLlmApi {
     let usage: UsageInfo | undefined = undefined;
     // The stream's last chunk carries the reason the reply stopped
     let finishReason: ChatCompletion.Choice["finish_reason"] = "stop";
+    let stopDetail: string | undefined;
     for await (const chunk of this.chatCompletionStream(
       {
         ...body,
@@ -450,8 +454,9 @@ export class GeminiApi implements BaseLlmApi {
       if (chunk.usage) {
         usage = chunk.usage;
       }
+      stopDetail = (chunk as { stopDetail?: string }).stopDetail ?? stopDetail;
     }
-    return {
+    const completionResponse: ChatCompletion = {
       id: "",
       object: "chat.completion",
       model: body.model,
@@ -470,6 +475,9 @@ export class GeminiApi implements BaseLlmApi {
       ],
       usage,
     };
+    return stopDetail
+      ? Object.assign(completionResponse, { stopDetail })
+      : completionResponse;
   }
 
   private async *processStreamResponse(
@@ -482,11 +490,15 @@ export class GeminiApi implements BaseLlmApi {
     // but no finishReason was cut off by something in between.
     let sawContent = false;
     let finishReason: string | undefined;
+    let finishMessage: string | undefined;
+    let blocked: GeminiStopProblem | undefined;
     // Each call in the reply has its own stream index, as in OpenAI's format
     let toolCallIndex = 0;
 
     for await (const chunk of response) {
       finishReason = chunk?.candidates?.[0]?.finishReason ?? finishReason;
+      finishMessage = chunk?.candidates?.[0]?.finishMessage ?? finishMessage;
+      blocked = geminiBlockedPrompt(chunk) ?? blocked;
       if (chunk.usageMetadata) {
         // `cachedContentTokenCount` is the part of the prompt served from a
         // cache, implicit or explicit. Google's type documents `promptTokenCount`
@@ -591,16 +603,36 @@ export class GeminiApi implements BaseLlmApi {
       );
     }
 
+    const problem = blocked ?? geminiStopProblem(finishReason, finishMessage);
+    if (problem?.kind === "error") {
+      // The tokens were spent whether or not the reply can be used
+      if (usage) {
+        yield usageChatChunk({ model, usage });
+      }
+      throw new Error(problem.message);
+    }
+
     // The reason goes out on the last chunk, with the usage when there is
     // one: content chunks all say "stop", and a reply that was cut at the
     // output limit or filtered often has no content chunk at all.
-    if (finishReason) {
-      yield chatChunkFromDelta({
+    if (finishReason || problem) {
+      let reason: ChatCompletionChunk.Choice["finish_reason"] = problem
+        ? "content_filter"
+        : geminiFinishReason(finishReason);
+      // A call arrives whole, so one that came before the limit can run, and
+      // the reply was not cut short in any way that matters
+      if (reason === "length" && toolCallIndex > 0) {
+        reason = "tool_calls";
+      }
+      const last = chatChunkFromDelta({
         model,
         delta: {},
-        finish_reason: geminiFinishReason(finishReason),
+        finish_reason: reason,
         usage,
       });
+      yield problem
+        ? Object.assign(last, { stopDetail: problem.message })
+        : last;
     } else if (usage) {
       yield usageChatChunk({
         model,

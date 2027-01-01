@@ -16,6 +16,9 @@ import {
 } from "../../util/promptCache";
 import { selectCacheSetting } from "../selectors/selectCacheSetting";
 import { selectSelectedChatModel } from "../slices/configSlice";
+import { pinChatModel } from "../sessions/modelPin";
+import { switchSession } from "../sessions/runtimesSlice";
+import { afterParking, decideLeave } from "../sessions/switch";
 import { newSession, setPromptCacheState } from "../slices/sessionSlice";
 import type { RootState, ThunkApiType } from "../store";
 import { buildChatRequest } from "../util/buildChatRequest";
@@ -103,8 +106,26 @@ export const forkSessionThunk = createAsyncThunk<
 >(
   "session/fork",
   async ({ upTo, sessionId }, { dispatch, getState, extra }) => {
+    if (getState().session.isStreaming) return undefined;
+    // The fork takes the screen, so the open session is left like in any switch
+    const leave = await dispatch(
+      decideLeave("openSession", { stopsUnasked: true }),
+    );
+    if (leave === "stay") return undefined;
     const before = getState();
-    if (before.session.isStreaming) return undefined;
+    const show = (fork: Session) => {
+      const left = getState().session.id;
+      dispatch(
+        leave === "stop" ? newSession(fork) : switchSession({ load: fork }),
+      );
+      // The fork goes on with the model of the session it was made from, which
+      // is a choice of that session's own once two are alive
+      const { modelTitle } = before.session;
+      if (ofOpenSession && leave !== "stop" && modelTitle) {
+        dispatch(pinChatModel({ title: modelTitle }));
+      }
+      dispatch(afterParking(left, leave, false));
+    };
     const forkId = uuidv4();
     const ofOpenSession = !sessionId || sessionId === before.session.id;
 
@@ -118,7 +139,7 @@ export const forkSessionThunk = createAsyncThunk<
       if (!parent.history.length) return undefined;
       const fork = forkSession(parent, { sessionId: forkId });
       await extra.ideMessenger.request("history/save", fork);
-      dispatch(newSession(fork));
+      show(fork);
       if (fork.chatModelTitle) {
         void dispatch(selectChatModelForProfile(fork.chatModelTitle));
       }
@@ -161,7 +182,7 @@ export const forkSessionThunk = createAsyncThunk<
     if (parent.title === NEW_SESSION_TITLE) fork.title = NEW_SESSION_TITLE;
 
     await extra.ideMessenger.request("history/save", fork);
-    dispatch(newSession(fork));
+    show(fork);
 
     // The in-memory part of the record: the parent's requests up to the fork
     // point, for the session's statistics, and the key of what the fork sends,

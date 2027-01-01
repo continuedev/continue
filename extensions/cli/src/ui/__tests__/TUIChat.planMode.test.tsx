@@ -310,11 +310,12 @@ describe("TUIChat - plan mode", () => {
         "the request after the MCP call",
         ui.lastFrame,
       );
-      expect(runTool).toHaveBeenCalledWith(
+      // The turn's stop signal rides along as a fourth argument
+      expect(runTool.mock.calls[0].slice(0, 3)).toEqual([
         "lookup_issue",
         { id: "42" },
         "docs",
-      );
+      ]);
       const result = llm.requests[1].messages.find((m) => m.role === "tool");
       expect(messageText(result!)).toContain("mcp ran");
     } finally {

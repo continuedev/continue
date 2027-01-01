@@ -1,3 +1,4 @@
+import { expect } from "chai";
 import { TextEditor, VSBrowser, WebView } from "vscode-extension-tester";
 
 import { ApplyActions } from "../actions/Apply.actions";
@@ -79,9 +80,9 @@ describe("Apply Test", () => {
     await ApplyActions.performAction(view, "reject");
     await view.switchBack();
 
-    let editorText = await editor.getText();
-
-    await TestUtils.waitForSuccess(async () => editorText === fileContent);
+    await TestUtils.waitForSuccess(async () => {
+      expect(await editor.getText()).to.equal(fileContent);
+    });
 
     ({ view } = await GUIActions.switchToReactIframe());
 
@@ -92,9 +93,8 @@ describe("Apply Test", () => {
     // Note that the editor after accpeting contains additional text
     // from the default output of the test LLM, so instead of checking
     // for an exact text match on the new content we just do a `.includes()`
-    editorText = await editor.getText();
-    await TestUtils.waitForSuccess(async () =>
-      editorText.includes(newFileContent),
-    );
+    await TestUtils.waitForSuccess(async () => {
+      expect(await editor.getText()).to.include(newFileContent);
+    });
   }).timeout(DEFAULT_TIMEOUT.XL);
 });

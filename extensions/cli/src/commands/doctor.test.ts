@@ -98,6 +98,47 @@ describe.skipIf(!hasOpenssl())("doctor network", () => {
     expect(lines[0]).toContain("Usage");
   });
 
+  it("lists the two hosts the terminal agent contacts on its own, with when and how to turn them off", async () => {
+    const lines: string[] = [];
+    await doctorCommand("network", [], {
+      write: (l) => lines.push(l),
+      modelInfo: { policy: "automatic", refreshHours: 24 },
+    });
+    const out = lines.join("\n");
+    expect(out).toContain("Requests the terminal agent makes on its own");
+    expect(out).toContain("Model information updates: automatic");
+    expect(out).toMatch(
+      /openrouter\.ai\s+GET https:\/\/openrouter\.ai\/api\/v1\/models\n.*only while a configured model uses the openrouter provider/,
+    );
+    expect(out).toMatch(
+      /models\.dev\s+GET https:\/\/models\.dev\/api\.json\n.*only while the run's model has no price/,
+    );
+    expect(out).toContain("modelCatalog: off");
+    expect(out).toContain("CONTINUOUS_MODEL_INFO_UPDATES=off");
+    expect(out).toContain("PRIVACY.md");
+  });
+
+  it("says so when model information updates are off or manual", async () => {
+    const off: string[] = [];
+    await doctorCommand("network", [], {
+      write: (l) => off.push(l),
+      modelInfo: { policy: "off", refreshHours: 24 },
+    });
+    expect(off.join("\n")).toContain("Model information updates: off");
+    expect(off.filter((l) => /when: never/.test(l))).toHaveLength(2);
+    const manual: string[] = [];
+    await doctorCommand("network", [], {
+      write: (l) => manual.push(l),
+      modelInfo: { policy: "ask", refreshHours: 24 },
+    });
+    const out = manual.join("\n");
+    expect(out).toContain("Model information updates: manual");
+    expect(out).toContain(
+      "when: only when you run `continuous models refresh`",
+    );
+    expect(manual.filter((l) => /when: never/.test(l))).toHaveLength(1);
+  });
+
   it("checks no host by default and prints usage", async () => {
     const lines: string[] = [];
     expect(

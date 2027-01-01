@@ -111,12 +111,30 @@ export default function Details({ interaction }: DetailsProps) {
             value={summary.toFirstToken}
             format={formatSeconds}
           ></Cell>
-          <Cell
-            label="Tokens/s"
-            value={summary.tokensPerSecond}
-            format={(v: number) => v.toFixed(1)}
-          ></Cell>
+          {/* Tokens per second of output; "about" marks an estimate */}
+          <Cell label="Output rate" value={summary.outputRate}></Cell>
         </div>
+        {/* The input side, by the provider's own count and clock: a value
+            it did not report says "unspecified" */}
+        {summary.input && (
+          <div
+            data-testid="request-input"
+            className="columns-3 gap-0 border-0 border-b-2 border-solid border-[color:var(--vscode-panel-border)] p-0"
+          >
+            <Cell
+              label="Prompt tokens (provider)"
+              value={summary.input.promptTokens}
+            ></Cell>
+            <Cell
+              label="Cached tokens"
+              value={summary.input.cachedTokens}
+            ></Cell>
+            <Cell
+              label="Prompt read rate"
+              value={summary.input.promptRate}
+            ></Cell>
+          </div>
+        )}
         {/* {summary.costBreakdown && (
           <pre className="whitespace-pre-wrap px-2 text-sm">
             {summary.costBreakdown.breakdown}

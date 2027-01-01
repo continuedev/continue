@@ -4,6 +4,7 @@ import {
   PostMessageTransport,
 } from "@modelcontextprotocol/ext-apps";
 
+import { pinToShown } from "../../../redux/thunks/sendSessionInput";
 import {
   AppBridge,
   buildAllowAttribute,
@@ -284,10 +285,12 @@ export function McpAppRenderer({
       }
 
       void dispatch(
-        sendMcpAppTurn({
-          serverName: toolCallStateRef.current.tool?.group ?? "",
-          text,
-        }),
+        pinToShown(
+          sendMcpAppTurn({
+            serverName: toolCallStateRef.current.tool?.group ?? "",
+            text,
+          }),
+        ),
       );
 
       return {};

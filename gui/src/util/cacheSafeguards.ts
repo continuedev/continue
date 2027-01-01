@@ -4,6 +4,7 @@ import type {
   ModelDescription,
 } from "core";
 import {
+  bedrockExpectedModelId,
   findModelPricing,
   type ModelPricing,
 } from "core/llm/utils/calculateRequestCost";
@@ -75,7 +76,11 @@ function lossOf(
   tokens: number,
   ttl: PromptCacheTtl,
 ): CacheLoss {
-  const pricing = findModelPricing(model.model, tokens);
+  const pricing = findModelPricing(
+    model.model,
+    tokens,
+    bedrockExpectedModelId(model),
+  );
   return {
     tokens,
     extraUsd: pricing ? missExtraUsd(pricing, tokens, ttl) : undefined,
@@ -209,7 +214,11 @@ export function cachingOffCost(
   if (promptCacheStatus(model, setting, state, 0).on) return undefined;
   const tokens = state.lastInputTokens;
   if (!tokens) return undefined;
-  const pricing = findModelPricing(model.model, tokens);
+  const pricing = findModelPricing(
+    model.model,
+    tokens,
+    bedrockExpectedModelId(model),
+  );
   if (!pricing) {
     return tokens >= NOTICE_MIN_TOKENS_UNPRICED ? { tokens } : undefined;
   }

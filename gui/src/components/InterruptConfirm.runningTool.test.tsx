@@ -72,9 +72,9 @@ const callStatus = (store: { getState: () => unknown }) =>
 
 describe("runningToolDetail", () => {
   it("names one tool or the number of tools, and the two ways to stop", () => {
-    expect(runningToolDetail(1)).toMatch(/^A tool is running\./);
-    expect(runningToolDetail(undefined)).toMatch(/^A tool is running\./);
-    expect(runningToolDetail(3)).toMatch(/^3 tools are running\./);
+    expect(runningToolDetail(1)).toMatch(/^An action is running\./);
+    expect(runningToolDetail(undefined)).toMatch(/^An action is running\./);
+    expect(runningToolDetail(3)).toMatch(/^3 actions are running\./);
     expect(runningToolDetail(1)).toContain("let it finish");
   });
 });

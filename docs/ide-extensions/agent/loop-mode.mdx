@@ -110,7 +110,9 @@ A re-plan is a read-only planning turn that proposes the next round: it may rewo
 | Automatic  | Goes on         | As Permissive (no reviewer for plans exists yet)                                            |
 | Permissive | Goes on         | Goes on, unless it adds more new to-dos than `plan.maxNewItems` (default 5); then it waits  |
 
-At Manual and Cautious, the built-in rule `plan-keeps-checks` also holds a re-plan that changes a failing check or drops a finished to-do. A waiting re-plan shows a card with **Continue the loop**; to refuse it, edit the plan file or stop the loop.
+At Manual and Cautious, the built-in rule `plan-keeps-checks` also holds a re-plan that changes a failing check or drops a finished to-do. A waiting re-plan can be accepted or rejected. In the extension the buttons are **Accept plan** and **Reject** (above the input); in the terminal agent's `/loop` they are **Continue the loop with the new plan** and **Reject the new plan**. You can also edit the plan file before you accept, or stop the loop.
+
+**Reject** keeps the previous plan: the task list and the plan file go back to what they were before the re-plan. When the plan file could not be read before the re-plan, or there was none, nothing is written: the text under the button says so, and the loop stops using a file that holds the rejected plan. Your notes about the plan that the rejected re-plan was given go to the next re-plan. The loop then runs the next to-do of that plan, retries included, and stops; the text under the button names the to-do. When no to-do of it can run, the loop stops at once. **Resume** goes on with the previous plan, which may re-plan again.
 
 ## Questions
 
@@ -118,6 +120,7 @@ When a to-do needs something only you can say, the agent holds a question instea
 
 | Type           | About                                                    | Who decides by default |
 | -------------- | -------------------------------------------------------- | ---------------------- |
+| `access`       | Something only you can supply: a login, a key, output    | You, always            |
 | `scope`        | What to build, add or drop                               | You                    |
 | `irreversible` | Deleting, publishing, migrating, anything hard to undo   | You                    |
 | `security`     | Credentials, permissions, exposure                       | You                    |
@@ -125,11 +128,19 @@ When a to-do needs something only you can say, the agent holds a question instea
 | `design`       | Architecture, libraries, approaches                      | You                    |
 | `detail`       | Naming, formatting, small defaults                       | The agent              |
 
-That column is the Questions level **Cautious**, the default. At Manual you decide every question. At Automatic and Permissive the agent decides, except the types you put on your own "you decide" list. At Delegate the agent decides everything and nothing is held. The two lists are `questions.youDecide` and `questions.agentDecides` in [`permissions.yaml`](/reference/permissions-yaml).
+That column is the Questions level **Cautious**, the default. At Manual you decide every question. At Automatic and Permissive the agent decides, except `access` and the types you put on your own "you decide" list. At Delegate the agent decides everything and nothing is held, but an `access` question is not answered: the agent is told nobody can supply it and goes on without it. The two lists are `questions.youDecide` and `questions.agentDecides` in [`permissions.yaml`](/reference/permissions-yaml).
 
 In the terminal agent the loop panel says how many questions were answered for you and how many of those took the first option (for example "3 questions answered for you, 1 of them by taking the first option"). The audit line of such an answer says which rule chose it: the labelled option, the first, or neither.
 
 A question that is yours waits until you answer it; there is no timer. Other to-dos go on meanwhile. When every open to-do is waiting on you, the loop's status reads `paused until you answer`, and an answer starts it again. A to-do can hold up to 4 open questions and a loop 40.
+
+### When every to-do waits on you
+
+**Go on with defaults** answers the questions that have a default, and the buttons' text names each one before you choose it. A default is the option marked `(recommended)`, else the agent's stated assumption, else the first option it offered. There is no default for a held call, for a to-do at its budget limit, for a question that offered nothing, or for a question of a type that is yours to decide (`questions.youDecide`, and `access`); such a question waits for your answer, and a to-do that also holds one keeps waiting. The terminal agent's `/loop` has the same row, and `continuous serve` takes `loopAction: "defaults"`.
+
+### What the loop is waiting for
+
+A line under the loop's status says what it waits for and for how long, for example `Waiting for your answer to q1 · 12m`. The terminal agent shows the time above the prompt and the same line in `/loop`.
 
 In the extension the panel offers **Answer**, the agent's own options, **Keep the default** for an assumption it went ahead with, and **Allow once** or **Don't allow** for a held call. A question the agent answered itself shows as `Auto-answered: <question> -> <answer>`, and a later answer from you still overrules it.
 
@@ -154,7 +165,7 @@ Inside the loop's limits, each to-do can have its own budget in turns, tokens, m
 - **Stop now** ends the running to-do at once. It goes back to pending. Edits it had already made stay on disk.
 - Choosing Chat, Plan or Agent in the mode picker pauses the loop; see [Leave and resume a loop](/ide-extensions/agent/leave-and-resume-loop).
 
-**Resume** on a stopped loop starts it again. The limits restart from that moment: the time and token counts begin at the resume, not at the original start, and the no-progress and failure counts are cleared. A loop that stopped at its rounds limit will stop there again unless you raise the limit first.
+**Resume** on a stopped loop starts it again. The limits restart from that moment: the time and token counts begin at the resume, not at the original start, and the no-progress and failure counts are cleared. A loop that stopped at its rounds limit would stop there again, so in place of **Resume** the panel shows the current limit and a new one (the level's own number of rounds more, at most 50) with **Raise and resume**. The terminal agent's `/loop` offers **Resume with the rounds limit raised from 5 to 10** and **Resume with another rounds limit**. `continuous serve` refuses `loopAction: "resume"` for such a loop unless the same message carries a higher `loopBudget.maxRounds`.
 
 A loop is saved with its session. If the window reloads, or the terminal agent is killed, while the loop is running, any to-do in flight goes back to pending and the loop comes back stopped with `The session ended while the loop was running. Resume to go on.` A loop is never restored as running, so it does not start work by itself.
 
@@ -186,6 +197,7 @@ A finished loop has no **Resume**. **Close** removes its record from the session
 | `N rounds in a row finished no item.`                            | No progress                                                         |
 | `N items in a row failed.`                                       | Failures in a row                                                   |
 | `You stopped the loop.`                                          | You stopped it                                                      |
+| `You rejected the re-plan. ...`                                  | You rejected a re-plan                                              |
 | `paused: you left Loop mode; its items and budgets are kept.`    | You switched to another mode                                        |
 | `The re-plan ended without presenting a plan.`                   | The planning turn produced no plan                                  |
 | `The model request failed: ...`                                  | A provider error during a to-do                                     |

@@ -1,5 +1,6 @@
 import type { ShellKind } from "../../util/shell";
 import { commandCandidateSet } from "./candidates";
+import { programGate, TOO_LARGE } from "./candidateStore";
 import { programName } from "./destinations";
 import { declaredPackages } from "./fileFacts";
 
@@ -286,12 +287,29 @@ function segmentHit(words: string[], ctx: InstallContext): string | undefined {
   return otherHit(program, args);
 }
 
-const SEGMENT_BREAK = /\s*(?:&&|\|\||[|;&\n])\s*/;
+const SEGMENT_BREAK = /&&|\|\||[|;&\n]/;
 const strip = (w: string) => w.replace(/^['"({]+|['")}]+$/g, "");
 
 /** A folder change or an npm setting in the environment: the folder is no longer the one the call names. */
 const UNSETTLING =
   /(^|[\s;&|(])(cd|pushd|popd|chdir|set-location|sl|npm_config_\w+=|NODE_OPTIONS=)/i;
+
+/** The programs `segmentHit` has a rule for; every other first word hits nothing. */
+const OTHER_MANAGERS = new Set(
+  "cargo go gem bundle composer dotnet".split(" "),
+);
+const GATE = programGate(
+  (program, { head }) =>
+    [program, programName(head).toLowerCase()].some(
+      (p) =>
+        NODE_MANAGERS.has(p) ||
+        PYTHON_INSTALLERS.has(p) ||
+        OTHER_MANAGERS.has(p) ||
+        /^python[\d.]*$/.test(p),
+    ) ||
+    // It unsettles every later word of the same candidate
+    UNSETTLING.test(head),
+);
 
 /**
  * What changes the dependencies, or undefined. `cwd` is the folder the
@@ -302,7 +320,8 @@ export function dependencyCommandHit(
   shell?: ShellKind,
   cwd?: string,
 ): string | undefined {
-  for (const candidate of commandCandidateSet(command, shell).list) {
+  const { list, tooLarge } = commandCandidateSet(command, shell, GATE);
+  for (const candidate of list) {
     const ctx = { cwd, unsettled: UNSETTLING.test(candidate) };
     for (const segment of candidate.split(SEGMENT_BREAK)) {
       const words = segment.trim().split(/\s+/).map(strip).filter(Boolean);
@@ -310,5 +329,5 @@ export function dependencyCommandHit(
       if (hit) return hit;
     }
   }
-  return undefined;
+  return tooLarge ? TOO_LARGE : undefined;
 }

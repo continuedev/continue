@@ -1,7 +1,11 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
+import { NEW_SESSION_TITLE } from "core/util/constants";
 import { describe, expect, it } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
-import { newSession } from "../../redux/slices/sessionSlice";
+import {
+  newSession,
+  updateSessionTitle,
+} from "../../redux/slices/sessionSlice";
 import { setTabs } from "../../redux/slices/tabsSlice";
 import { renderWithProviders } from "../../util/test/render";
 import { TabBar } from "./TabBar";
@@ -99,6 +103,35 @@ describe("TabBar session actions", () => {
     expect(store.getState().tabs.tabs.find((t) => t.id === "t2")?.title).toBe(
       "Earlier",
     );
+  });
+
+  it("does not save the first message as the title when the generated one arrives while the box is open", async () => {
+    const { store } = await renderTabs();
+    const sessionId = store.getState().session.id;
+    act(() => {
+      store.dispatch(
+        newSession({
+          sessionId,
+          title: NEW_SESSION_TITLE,
+          workspaceDirectory: "",
+          history: [
+            {
+              message: { role: "user", content: "Fix the login page" },
+              contextItems: [],
+            },
+          ],
+        }),
+      );
+    });
+    fireEvent.doubleClick(screen.getByText("Fix the login page"));
+    act(() => {
+      store.dispatch(updateSessionTitle("Login repair"));
+    });
+    fireEvent.blur(screen.getByTestId("tab-rename-input"));
+    await act(async () => {});
+    expect(asked.filter((a) => a.type === "history/rename")).toEqual([]);
+    expect(store.getState().session.title).toBe("Login repair");
+    expect(screen.getByText("Login repair")).toBeInTheDocument();
   });
 
   it("opens a new session in a new tab", async () => {

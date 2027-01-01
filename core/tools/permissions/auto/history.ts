@@ -1,4 +1,5 @@
 import type { ChatHistoryItem } from "../../..";
+import { isBoundaryReport } from "../../../util/boundaryReports";
 import type { ReviewHistory } from "./prompt";
 
 /**
@@ -11,6 +12,9 @@ export function userTextForReview(item: {
   message: ChatHistoryItem["message"];
   editorState?: { content?: unknown };
 }): string {
+  // A report the harness wrote (a background command ended) carries command
+  // text and output: it is not the person's words, whatever it contains
+  if (isBoundaryReport(item.message)) return "";
   const typed = typedFromEditor(item.editorState);
   const raw = typed ?? messageText(item.message);
   return raw

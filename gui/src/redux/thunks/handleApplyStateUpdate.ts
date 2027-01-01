@@ -8,6 +8,7 @@ import {
 import { EDIT_MODE_STREAM_ID } from "core/edit/constants";
 import {
   editFailureResult,
+  type EditFailure,
   type EditNotAppliedReason,
 } from "core/edit/editFailure";
 import { isOpenLevel } from "core/tools/permissions/policy";
@@ -49,6 +50,20 @@ function editedPath(
   const given = toolCallState.parsedArgs?.filepath;
   return typeof given === "string" && given ? given : fallback;
 }
+
+/** What the model is told when the apply step failed. */
+function applyErrorItem(failure: Omit<EditFailure, "cause">): ContextItem {
+  return {
+    icon: "problems",
+    name: "Apply Error",
+    description: "Failed to apply changes",
+    content: editFailureResult({ ...failure, cause: "apply-failed" }),
+    hidden: false,
+  };
+}
+
+/** Edit tool calls whose `applyToFile` request was answered without an error. */
+const answeredApplies = new Set<string>();
 
 export const handleApplyStateUpdate = createAsyncThunk<
   void,
@@ -102,7 +117,35 @@ export const handleApplyStateUpdate = createAsyncThunk<
           });
         }
 
-        if (applyState.status === "closed") {
+        // A diff closed because it stopped with an error is not an accept.
+        // The applyToFile response says why, or a retry follows. When that
+        // request was already answered (JetBrains answers as soon as the
+        // diff starts), nothing else will end the call.
+        if (
+          applyState.status === "closed" &&
+          applyState.failed &&
+          toolCallState?.status === "calling" &&
+          answeredApplies.has(applyState.toolCallId)
+        ) {
+          dispatch(errorToolCall({ toolCallId: applyState.toolCallId }));
+          dispatch(
+            updateToolCallOutput({
+              toolCallId: applyState.toolCallId,
+              contextItems: [
+                applyErrorItem({
+                  tool: toolCallState.toolCall.function.name,
+                  file: editedPath(toolCallState, applyState.filepath),
+                  detail: "The editor closed the diff with an error",
+                }),
+              ],
+            }),
+          );
+          void dispatch(
+            streamResponseAfterToolCall({
+              toolCallId: applyState.toolCallId,
+            }),
+          );
+        } else if (applyState.status === "closed" && !applyState.failed) {
           if (toolCallState) {
             // A diff rejected in the editor (its own Reject, not the chat's)
             // arrives with the call still running. It is a cancelled call
@@ -147,6 +190,12 @@ export const handleApplyStateUpdate = createAsyncThunk<
                   }),
                 );
 
+                const partly =
+                  !!getState().session.codeBlockApplyStates.states.find(
+                    (s) => s.streamId === applyState.streamId,
+                  )?.partlyRejected;
+                const file = editedPath(toolCallState, applyState.filepath);
+
                 // Add autoformatting diff to tool output if present
                 const contextItems: ContextItem[] =
                   applyState.autoFormattingDiff
@@ -159,18 +208,35 @@ export const handleApplyStateUpdate = createAsyncThunk<
                           hidden: false,
                         },
                       ]
-                    : [
-                        {
-                          name: "Edit Success",
-                          content: `Successfully edited ${applyState.filepath}`,
-                          description: "",
-                          hidden: true,
-                        },
-                      ];
+                    : partly
+                      ? []
+                      : [
+                          {
+                            name: "Edit Success",
+                            content: `Successfully edited ${applyState.filepath}`,
+                            description: "",
+                            hidden: true,
+                          },
+                        ];
+
+                if (partly) {
+                  contextItems.unshift({
+                    icon: "problems",
+                    name: "Edit partly rejected",
+                    description: "",
+                    content: `The person accepted part of this edit of ${file} and rejected the rest, so ${file} holds only some of it. Read ${file} with read_file before building on it, and do not send the rejected part again.`,
+                    hidden: false,
+                  });
+                }
 
                 // A line the edit added that the save actions then removed
-                // (organize imports on an import not yet used) is said so
-                if (applyState.autoFormattingDiff && applyState.fileContent) {
+                // (organize imports on an import not yet used) is said so. A
+                // rejected line is missing for another reason.
+                if (
+                  !partly &&
+                  applyState.autoFormattingDiff &&
+                  applyState.fileContent
+                ) {
                   const lost = droppedLinesNote(
                     newStringsOf(toolCallState.parsedArgs),
                     applyState.fileContent,
@@ -275,6 +341,9 @@ export const applyForEditTool = createAsyncThunk<
   // changed under the edit), otherwise the error's own message
   let notApplied: EditNotAppliedReason | undefined;
   let reason: string | undefined;
+  // A success response after a failed close: the IDE has nothing more to say
+  let closedWithoutError = false;
+  answeredApplies.delete(toolCallId);
   try {
     const response = await extra.ideMessenger.request("applyToFile", payload);
     if (response.status === "error") {
@@ -283,6 +352,14 @@ export const applyForEditTool = createAsyncThunk<
     } else if (response.content?.notApplied) {
       didError = true;
       notApplied = response.content.notApplied;
+    } else {
+      answeredApplies.add(toolCallId);
+      const applied = selectApplyStateByToolCallId(getState(), toolCallId);
+      if (applied?.status === "closed" && applied.failed) {
+        didError = true;
+        closedWithoutError = true;
+        reason = "The editor closed the diff with an error";
+      }
     }
   } catch (e) {
     didError = true;
@@ -296,9 +373,17 @@ export const applyForEditTool = createAsyncThunk<
     if (
       toolCallState &&
       applyState &&
-      applyState.status !== "closed" &&
+      (applyState.status !== "closed" || applyState.failed) &&
       toolCallState.status === "calling"
     ) {
+      // Only a diff the editor closed after an error says what the file holds:
+      // before that, `fileContent` is the proposed change
+      const fileState =
+        !applyState.failed || closedWithoutError
+          ? undefined
+          : applyState.fileContent === applyState.originalFileContent
+            ? ("unchanged" as const)
+            : ("partly-changed" as const);
       dispatch(
         errorToolCall({
           toolCallId,
@@ -308,19 +393,13 @@ export const applyForEditTool = createAsyncThunk<
         updateToolCallOutput({
           toolCallId,
           contextItems: [
-            {
-              icon: "problems",
-              name: "Apply Error",
-              description: "Failed to apply changes",
-              content: editFailureResult({
-                tool: toolCallState.toolCall.function.name,
-                file: editedPath(toolCallState, payload.filepath),
-                cause: "apply-failed",
-                ...(notApplied ? { notApplied } : {}),
-                ...(reason ? { detail: reason } : {}),
-              }),
-              hidden: false,
-            },
+            applyErrorItem({
+              tool: toolCallState.toolCall.function.name,
+              file: editedPath(toolCallState, payload.filepath),
+              ...(notApplied ? { notApplied } : {}),
+              ...(reason ? { detail: reason } : {}),
+              ...(fileState ? { fileState } : {}),
+            }),
           ],
         }),
       );
@@ -329,6 +408,7 @@ export const applyForEditTool = createAsyncThunk<
           status: "closed",
           streamId: applyState.streamId,
           toolCallId,
+          fileWritten: false,
         }),
       );
     }

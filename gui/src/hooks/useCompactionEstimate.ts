@@ -1,4 +1,7 @@
-import { findModelPricing } from "core/llm/utils/calculateRequestCost";
+import {
+  bedrockExpectedModelId,
+  findModelPricing,
+} from "core/llm/utils/calculateRequestCost";
 import { formatCost, formatTokens } from "core/llm/utils/sessionUsage";
 import {
   type CompactionEstimate,
@@ -90,7 +93,11 @@ export function compactionEstimateFor(
     });
   } else {
     const total = sizes.head + sizes.span + sizes.tail;
-    const pricing = findModelPricing(model.model, total);
+    const pricing = findModelPricing(
+      model.model,
+      total,
+      bedrockExpectedModelId(model),
+    );
     if (!pricing) return undefined;
     estimate = estimateCompaction({
       plan: sizes,

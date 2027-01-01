@@ -1,4 +1,4 @@
-import type { ContextItem, FetchFunction } from "core/index.js";
+import type { ContextItem, FetchFunction, ToolExtras } from "core/index.js";
 import { fetchUrlContentTool } from "core/tools/definitions/fetchUrlContent.js";
 import { fetchUrlContentImpl } from "core/tools/implementations/fetchUrlContent.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
@@ -13,6 +13,7 @@ import {
 } from "../util/truncateOutput.js";
 
 import { Tool } from "./types.js";
+import { secretQueriesAllowed } from "./workspaceBoundary.js";
 
 // Output truncation defaults
 const DEFAULT_FETCH_MAX_CHARS = 20000;
@@ -35,26 +36,6 @@ function loadedConfig(): ConfigServiceState["config"] {
     // no config service in this process
     return null;
   }
-}
-
-/**
- * Whether the config turns spotlighting on: `web.spotlight` (the `web:`
- * section of plans/research/web-fetch-deep-dive.md §8.1) or the older
- * `experimental.spotlightUntrusted`, which it replaces. Neither key is in the
- * YAML schema yet, so both are read loosely. CONTINUOUS_SPOTLIGHT_UNTRUSTED=1
- * still turns it on (core's `spotlightEnabled`).
- */
-export function spotlightSetting(config: unknown): boolean | undefined {
-  const c = config as
-    | {
-        web?: { spotlight?: unknown };
-        experimental?: { spotlightUntrusted?: unknown };
-      }
-    | null
-    | undefined;
-  if (typeof c?.web?.spotlight === "boolean") return c.web.spotlight;
-  const legacy = c?.experimental?.spotlightUntrusted;
-  return typeof legacy === "boolean" ? legacy : undefined;
 }
 
 /**
@@ -153,17 +134,23 @@ export async function fetchWithOutcome(args: {
   const originalConsoleError = console.error;
   console.error = () => {};
   try {
-    // Use the core fetchUrlContent implementation. It reads the spotlight
-    // setting from `config.experimental.spotlightUntrusted`.
-    const config = loadedConfig();
-    const spotlight = spotlightSetting(config);
+    // The core implementation marks the page as untrusted (`web.spotlight`).
+    // The CLI's own cap goes to it, so it cuts the page and not a marker; the
+    // note that it cut goes after the items, outside the markers.
+    const maxChars = getFetchMaxChars();
+    let cut = 0;
     const contextItems = await fetchUrlContentImpl(
       { url },
       {
-        fetch: guardedToolFetch(config),
-        ...(spotlight === undefined
-          ? {}
-          : { config: { experimental: { spotlightUntrusted: spotlight } } }),
+        fetch: guardedToolFetch(loadedConfig()),
+        allowSecretQueries: secretQueriesAllowed(),
+      } as ToolExtras,
+      (page) => {
+        const { output, wasTruncated } = truncateOutputFromEnd(page, maxChars);
+        if (!wasTruncated) return page;
+        const kept = output.slice(0, output.lastIndexOf("\n\n("));
+        cut += page.length - kept.length;
+        return kept;
       },
     );
 
@@ -175,22 +162,13 @@ export async function fetchWithOutcome(args: {
     }
 
     // Format the results for CLI display
-    const combinedContent = contextItems
-      .filter((item: ContextItem) => item.name !== "Truncation warning")
-      .map((item: ContextItem) => item.content)
-      .join("\n\n");
+    const parts = contextItems.map((item: ContextItem) => item.content);
+    if (cut > 0) parts.push(`(${cut} characters of fetched content truncated)`);
+    const combinedContent = parts.join("\n\n");
     const status =
       contextItems.find((item: ContextItem) => item.status)?.status ?? "ok";
 
-    // Apply CLI-level truncation
-    const maxChars = getFetchMaxChars();
-    const { output: truncatedOutput } = truncateOutputFromEnd(
-      combinedContent,
-      maxChars,
-      "fetched content",
-    );
-
-    return { output: truncatedOutput, status };
+    return { output: combinedContent, status };
   } catch (error) {
     if (error instanceof ContinueError) {
       throw error;

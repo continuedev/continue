@@ -4,7 +4,9 @@ import * as path from "path";
 import {
   BaseSessionMetadata,
   Session,
+  SessionBackground,
   SessionRunFields,
+  SessionStatus,
   SessionStorage,
 } from "../index.js";
 import { ListHistoryOptions } from "../protocol/core.js";
@@ -63,6 +65,7 @@ import {
   restoreSessionFromTrash,
   type TrashedSession,
 } from "./sessionTrash.js";
+import { slimHistory, slimItem } from "./slimHistory.js";
 
 export type { TrashedSession } from "./sessionTrash.js";
 
@@ -82,6 +85,13 @@ export type TrashSessionResult =
       host: string;
       at: number;
     };
+
+/** One session of `HistoryManager.lookup`. */
+export interface SessionLookup {
+  entry: BaseSessionMetadata;
+  /** Another running process has it open and may be running it. */
+  openElsewhere: boolean;
+}
 
 const TRASH_PURGE_EVERY_MS = 10 * 60 * 1000;
 
@@ -368,6 +378,22 @@ function metadataFromSessionFile(
   }
 }
 
+/** Every SessionStatus, for checking a status a client sends */
+export const SESSION_STATUSES = [
+  "working",
+  "needs-you",
+  "queued",
+  "done",
+  "failed",
+  "stopped",
+  "paused",
+] as const satisfies readonly SessionStatus[];
+// Fails to compile when SessionStatus gains a value this list lacks
+const _everyStatus: Record<SessionStatus, true> = Object.fromEntries(
+  SESSION_STATUSES.map((s) => [s, true]),
+) as Record<(typeof SESSION_STATUSES)[number], true>;
+void _everyStatus;
+
 /** The run fields (SessionRunFields) `source` holds, unset ones absent. */
 export function runFieldsOf(source: object): SessionRunFields {
   const fields: Record<string, unknown> = {};
@@ -394,6 +420,61 @@ function setListRunFields(
     else target[k] = v;
   }
   return changed;
+}
+
+/** What `history/setRunFields` carries, as it came: checked before it is used. */
+interface LiveFields {
+  status?: unknown;
+  statusAt?: unknown;
+  background?: unknown;
+}
+
+/** `undefined`: say nothing of the mark; `null`: remove it. */
+type BackgroundChange = SessionBackground | null | undefined;
+
+/** The mark in `value`, or undefined when it is not one. Only known keys. */
+function backgroundOf(value: unknown): BackgroundChange {
+  if (value === null) return null;
+  if (!value || typeof value !== "object") return undefined;
+  const mark = value as Partial<SessionBackground>;
+  if (
+    typeof mark.workspace !== "string" ||
+    typeof mark.title !== "string" ||
+    typeof mark.doing !== "string" ||
+    !Number.isFinite(mark.since)
+  ) {
+    return undefined;
+  }
+  return {
+    workspace: mark.workspace,
+    title: mark.title,
+    doing: mark.doing,
+    since: mark.since!,
+    ...(Number.isFinite(mark.checkedAt) && { checkedAt: mark.checkedAt }),
+    ...(mark.noTab && { noTab: true as const }),
+    ...(mark.heldMessages && { heldMessages: true as const }),
+  };
+}
+
+/**
+ * Sets or removes the mark of an entry; true when that changed it. With `upTo` a
+ * mark that began later is not removed: it is of newer work.
+ */
+function setBackground(
+  entry: { background?: SessionBackground | null },
+  mark: BackgroundChange,
+  upTo?: number,
+): boolean {
+  if (mark === undefined) return false;
+  if (mark === null) {
+    if (!entry.background) return false;
+    if (upTo !== undefined && entry.background.since > upTo) return false;
+    delete entry.background;
+    return true;
+  }
+  if (JSON.stringify(entry.background) === JSON.stringify(mark)) return false;
+  entry.background = mark;
+  return true;
 }
 
 /** Rebuild the list from the session files when sessions.json cannot be read. */
@@ -489,6 +570,18 @@ export class HistoryManager {
   private readonly runFields = new Map<string, SessionRunFields>();
   /** Set while a deliberate summary delete is written. */
   private skipKeepSummaries = false;
+  /**
+   * What a window said of a session that is not listed yet, for its first save
+   * to write: a chat can work, and go off screen, before it is saved.
+   */
+  private readonly unsaved = new Map<
+    string,
+    {
+      status?: SessionStatus;
+      statusAt?: number;
+      background?: SessionBackground;
+    }
+  >();
 
   /** `budgetBytes`: when a save logs that the file is too large. */
   constructor(
@@ -631,6 +724,7 @@ export class HistoryManager {
       }
     }
     this.log.drop(sessionId);
+    this.unsaved.delete(sessionId);
     fs.rmSync(jsonFile, { force: true });
     fs.rmSync(logFile, { force: true });
     fs.rmSync(getSessionDataFolderPath(sessionId), {
@@ -679,6 +773,7 @@ export class HistoryManager {
       }
     }
     this.log.drop(sessionId);
+    this.unsaved.delete(sessionId);
     const listed = readSessionsList(getSessionsListPath()).find(
       (s) => s.sessionId === sessionId,
     );
@@ -692,6 +787,8 @@ export class HistoryManager {
         dateCreated: String(Date.now()),
         workspaceDirectory: "",
       };
+    // One that is restored later is not a chat a window left at work
+    delete metadata.background;
     const trashed = moveSessionToTrash(sessionId, metadata, {
       root: getGlobalDirPath(),
       now: options.now,
@@ -744,8 +841,10 @@ export class HistoryManager {
     updateSessionsList((list) => {
       const entry = list.find((s) => s.sessionId === sessionId);
       if (!entry) return list;
-      if (archived) entry.archived = entry.archived ?? now;
-      else delete entry.archived;
+      if (archived) {
+        entry.archived = entry.archived ?? now;
+        delete entry.background;
+      } else delete entry.archived;
       result = { ...entry };
       return list;
     });
@@ -794,12 +893,13 @@ export class HistoryManager {
    * Sets the run fields of a session (SessionRunFields): `undefined` for a
    * key removes it, a key left out is kept. Written to the session file and
    * its entry in sessions.json. Throws when no session has that id, or when
-   * its file is damaged or from a newer build (it is left as is). Nothing
-   * calls it yet (multi-session MS0b).
+   * its file is damaged or from a newer build (it is left as is).
+   * `changeEntry` changes the entry in the same write.
    */
   setRunFields(
     sessionId: string,
     fields: { [K in keyof SessionRunFields]?: SessionRunFields[K] | undefined },
+    changeEntry?: (entry: BaseSessionMetadata) => void,
   ): BaseSessionMetadata {
     const notListed = () =>
       new Error(`Session ${sessionId} is not in the list`);
@@ -843,11 +943,167 @@ export class HistoryManager {
       const entry = list.find((s) => s.sessionId === sessionId);
       if (!entry) return list;
       setListRunFields(entry, next);
+      changeEntry?.(entry);
       result = { ...entry };
       return list;
     });
     if (!result) throw notListed();
     return result;
+  }
+
+  /**
+   * The status a window derives for a session it runs
+   * (`history/setRunFields`): `status` and `statusAt` are taken, and
+   * they are written by `setRunFields`, the path a save takes (the log's
+   * queue). A session kept as one `.json` file gets it in the list only: the
+   * file would have to be read and written whole at each change of status. Its
+   * next save carries the status, and `loadWithStatus` takes a newer one from
+   * the list. `background` (SessionBackground, null to remove it) goes to the list
+   * only, in the same write. Answers undefined, writing nothing,
+   * when no session with that id is listed: a session never saved, deleted
+   * or in the trash is not brought back by its status. What was said is kept and
+   * written with the session's next save here. Throws for a status core does not
+   * know.
+   */
+  setLiveStatus(
+    sessionId: string,
+    fields: LiveFields,
+    backgroundUpTo?: number,
+  ): BaseSessionMetadata | undefined {
+    if (!isSafeSessionId(sessionId)) return undefined;
+    const clean: { status?: SessionStatus; statusAt?: number } = {};
+    if (fields.status !== undefined) {
+      if (!(SESSION_STATUSES as readonly unknown[]).includes(fields.status)) {
+        throw new Error(
+          `"${String(fields.status)}" is not a session status. Use one of: ${SESSION_STATUSES.join(", ")}.`,
+        );
+      }
+      clean.status = fields.status as SessionStatus;
+    }
+    if (
+      typeof fields.statusAt === "number" &&
+      Number.isFinite(fields.statusAt)
+    ) {
+      clean.statusAt = fields.statusAt;
+    }
+    const mark = backgroundOf(fields.background);
+    const listedNow = readSessionsList(getSessionsListPath()).find(
+      (s) => s.sessionId === sessionId,
+    );
+    if (!listedNow) {
+      const kept = { ...this.unsaved.get(sessionId), ...clean };
+      setBackground(kept, mark, backgroundUpTo);
+      if (Object.keys(kept).length > 0) this.unsaved.set(sessionId, kept);
+      else this.unsaved.delete(sessionId);
+      return undefined;
+    }
+    this.unsaved.delete(sessionId);
+    const changeEntry = (entry: BaseSessionMetadata) =>
+      setBackground(entry, mark, backgroundUpTo);
+    const hasStatus = Object.keys(clean).length > 0;
+    if (!hasStatus && !changeEntry({ ...listedNow })) return listedNow;
+    if (hasStatus && this.savesToLog(sessionId)) {
+      return this.setRunFields(sessionId, clean, changeEntry);
+    }
+    let result: BaseSessionMetadata | undefined;
+    updateSessionsList((list) => {
+      const entry = list.find((s) => s.sessionId === sessionId);
+      if (!entry) return list;
+      changeEntry(entry);
+      if (hasStatus) {
+        const listed = runFieldsOf(entry);
+        setListRunFields(entry, { ...listed, ...clean });
+        this.runFields.set(sessionId, {
+          ...listed,
+          ...this.runFields.get(sessionId),
+          ...clean,
+        });
+      }
+      result = { ...entry };
+      return list;
+    });
+    return result;
+  }
+
+  /** Writes what was said of a session before the save that just listed it. */
+  private writeUnsaved(sessionId: string): void {
+    const kept = this.unsaved.get(sessionId);
+    if (!kept) return;
+    try {
+      this.setLiveStatus(sessionId, kept);
+    } catch (error) {
+      // The save itself landed: the next change of status is written as any
+      console.warn(
+        `The status of session ${sessionId} could not be written: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /** Takes the listed status of a `.json` session when the file's is older. */
+  private takeListedStatus(session: Session): void {
+    const listed = readSessionsList(getSessionsListPath()).find(
+      (s) => s.sessionId === session.sessionId,
+    );
+    if (
+      listed?.status !== undefined &&
+      (listed.statusAt ?? 0) > (session.statusAt ?? 0)
+    ) {
+      session.status = listed.status;
+      session.statusAt = listed.statusAt;
+    }
+  }
+
+  /**
+   * Replaces a status left behind by a window that closed or crashed in the
+   * middle of a turn (`history/setRunFields` with `onlyLeftOver`). Changes
+   * nothing when the listed status does not say that the session goes on, or
+   * when another running process has it open and may be running it. Answers
+   * the list entry, or undefined when the session is not listed.
+   */
+  correctLeftOverStatus(
+    sessionId: string,
+    fields: LiveFields,
+  ): BaseSessionMetadata | undefined {
+    const entry = readSessionsList(getSessionsListPath()).find(
+      (s) => s.sessionId === sessionId,
+    );
+    const goesOn: readonly (SessionStatus | undefined)[] = [
+      "working",
+      "needs-you",
+      "queued",
+      "paused",
+    ];
+    if (
+      !goesOn.includes(entry?.status) ||
+      this.runningElsewhere().has(sessionId)
+    ) {
+      return entry;
+    }
+    return this.setLiveStatus(sessionId, fields);
+  }
+
+  /** The sessions another running process has open and may be running */
+  private runningElsewhere() {
+    return openSessions({ exceptPid: process.pid, trustOpenSet: true });
+  }
+
+  /**
+   * The list entries of the sessions named, or of those with a `background` mark
+   * of the workspace named, each with whether another running process has it open.
+   * One that is not listed is left out.
+   */
+  lookup(which: { ids: string[] } | { background: string }): SessionLookup[] {
+    const found = readSessionsList(getSessionsListPath()).filter((s) =>
+      "ids" in which
+        ? which.ids.includes(s.sessionId)
+        : s.background?.workspace === which.background,
+    );
+    if (found.length === 0) return [];
+    const open = this.runningElsewhere();
+    return found.map((entry) => ({
+      entry,
+      openElsewhere: open.has(entry.sessionId),
+    }));
   }
 
   /**
@@ -967,6 +1223,7 @@ export class HistoryManager {
       ),
     );
     this.log.dropAll();
+    this.unsaved.clear();
     if (kept.size === 0) {
       fs.rmSync(folder, { recursive: true, force: true });
     } else {
@@ -1040,10 +1297,17 @@ export class HistoryManager {
       return { session: empty, newerFormat: read.newerFormat };
     }
     read.session.sessionId = sessionId;
+    // What the session file holds that nothing reads back (slimHistory.ts) is
+    // not kept in memory either: a file saved before it was dropped is slimmed
+    // as it is loaded
+    read.session.history = slimHistory(read.session.history);
+    if (!useLogFile) this.takeListedStatus(read.session);
     // A cleanup run in another process leaves an open session alone
     if (options.markOpen !== false) markSessionOpen(sessionId);
     this.runFields.set(sessionId, runFieldsOf(read.session));
-    if (read.log && !overlay) this.continueLog(sessionId, logFile, read.log);
+    if (read.log && !overlay) {
+      this.continueLog(sessionId, logFile, read.log, read.session.history);
+    }
     return { session: read.session };
   }
 
@@ -1052,12 +1316,14 @@ export class HistoryManager {
    * log turned off too (the CLI): a session read from a log stays a log, so
    * the IDE window that has it open keeps its turns and blobs. A last line
    * cut short is left in the file: it may be another process's write in
-   * progress, and the next append starts on a line of its own.
+   * progress, and the next append starts on a line of its own. `history` is
+   * what the read already decoded, so the log is not decoded a second time.
    */
   private continueLog(
     sessionId: string,
     file: string,
     log: SessionLogRead,
+    history: Session["history"],
   ): void {
     const { replay } = log;
     if (log.missingBlobs) {
@@ -1065,11 +1331,7 @@ export class HistoryManager {
         `Session ${sessionId}: ${log.missingBlobs} stored output(s) are missing and were replaced by a marker.`,
       );
     }
-    const decoded = sessionFromReplay(
-      replay,
-      blobReader(blobDirOfLog(file)),
-    ).history;
-    if (this.log.adopt(sessionId, replay, decoded, log.ino) !== undefined) {
+    if (this.log.adopt(sessionId, replay, history, log.ino) !== undefined) {
       flushOnExit(this.log);
     }
   }
@@ -1198,11 +1460,12 @@ export class HistoryManager {
     const sent = runFieldsOf(full);
     const kept = { ...this.runFields.get(full.sessionId), ...sent };
     // No prompt is written: each repeats the conversation before it, so
-    // keeping them made the file grow with the square of its length
+    // keeping them made the file grow with the square of its length. Nor is
+    // what nothing reads back (slimHistory.ts)
     const session = {
       ...full,
       ...kept,
-      history: withoutPrompts(full.history),
+      history: slimHistory(withoutPrompts(full.history)),
     };
     if (this.savesToLog(session.sessionId)) {
       flushOnExit(this.log);
@@ -1222,6 +1485,7 @@ export class HistoryManager {
         const held = this.log.runFields(savedAs) ?? kept;
         this.runFields.set(savedAs, held);
         if (Object.keys(sent).length > 0) this.listRunFields(savedAs, held);
+        this.writeUnsaved(session.sessionId);
         return { ...result, fileBytes };
       }
     }
@@ -1230,6 +1494,7 @@ export class HistoryManager {
     if (Object.keys(sent).length > 0) {
       this.listRunFields(session.sessionId, kept);
     }
+    this.writeUnsaved(session.sessionId);
     return { rev: null, fileBytes };
   }
 
@@ -1265,7 +1530,7 @@ export class HistoryManager {
       ...delta,
       items: delta.items.map(({ index, item }) => ({
         index,
-        item: withoutPrompts([item])[0],
+        item: slimItem(withoutPrompts([item])[0]),
       })),
     });
     if (result.needFull) return result;
@@ -1289,6 +1554,7 @@ export class HistoryManager {
       this.runFields.set(savedAs, held);
       if (sentRun) this.listRunFields(savedAs, held);
     }
+    this.writeUnsaved(delta.sessionId);
     return { ...result, fileBytes };
   }
 

@@ -11,6 +11,8 @@ import { getUriPathBasename } from "core/util/uri";
 import * as vscode from "vscode";
 
 import { VerticalDiffManager } from "../diff/vertical/manager";
+import { retryOnStaleEditor } from "../diff/vertical/staleEditor";
+import { alreadyNotified, handleLLMError } from "../util/errorHandling";
 import { VsCodeIde } from "../VsCodeIde";
 import { VsCodeWebviewProtocol } from "../webviewProtocol";
 
@@ -71,18 +73,20 @@ export class ApplyManager {
       text: originalFileContent,
     };
 
+    const isNewFile = pendingFilepathForEditor(stamp.uri) !== undefined;
+
     await this.webviewProtocol.request("updateApplyState", {
       streamId,
       status: "streaming",
       fileContent: text,
       originalFileContent,
       toolCallId,
+      ...(isNewFile ? { createsFile: true } : {}),
     });
 
     this.throwIfStale(editor, stamp);
 
     const hasExistingDocument = !!originalFileContent.trim();
-    const isNewFile = pendingFilepathForEditor(stamp.uri) !== undefined;
     if (!hasExistingDocument && !isNewFile) {
       await this.handleEmptyDocument(editor, text, streamId, toolCallId);
     } else if (isSearchAndReplace || isNewFile) {
@@ -198,8 +202,17 @@ export class ApplyManager {
     streamId: string,
     toolCallId?: string,
   ) {
-    await editor.edit((builder) =>
-      builder.insert(new vscode.Position(0, 0), text),
+    let live = editor;
+    const fileWritten = await retryOnStaleEditor(
+      () =>
+        live.edit((builder) => builder.insert(new vscode.Position(0, 0), text)),
+      async () => {
+        const uri = editor.document.uri.toString();
+        live =
+          vscode.window.visibleTextEditors.find(
+            (e) => e.document.uri.toString() === uri,
+          ) ?? live;
+      },
     );
 
     await this.webviewProtocol.request("updateApplyState", {
@@ -207,6 +220,7 @@ export class ApplyManager {
       status: "closed",
       numDiffs: 0,
       fileContent: text,
+      fileWritten,
       toolCallId,
     });
   }
@@ -417,7 +431,19 @@ export class ApplyManager {
         text,
       );
 
-      if (finalContent) {
+      if (finalContent === null) {
+        // Stopped by the person: nothing was written
+        await this.webviewProtocol.request("updateApplyState", {
+          streamId,
+          status: "closed",
+          numDiffs: 0,
+          fileContent: editor.document.getText(),
+          toolCallId,
+          rejected: true,
+        });
+      } else if (!finalContent) {
+        throw new Error("The apply model returned nothing");
+      } else {
         if (stamp) this.throwIfStale(editor, stamp);
         const diffLinesGenerator = generateLines(
           myersDiff(editor.document.getText(), finalContent),
@@ -437,7 +463,8 @@ export class ApplyManager {
 
   /**
    * Generates the final applied content by accumulating all LLM output
-   * Similar to streamEdit but collects all output before applying
+   * Similar to streamEdit but collects all output before applying.
+   * Null when the person stopped it; a model error is thrown.
    */
   private async generateAppliedContent(
     editor: vscode.TextEditor,
@@ -445,7 +472,7 @@ export class ApplyManager {
     llm: any,
     range: vscode.Range,
     newCode: string,
-  ): Promise<string | undefined> {
+  ): Promise<string | null> {
     const fileUri = editor.document.uri.toString();
     const { prefix, suffix, rangeContent, fullPrefix, fullSuffix } =
       this.calculatePrefixSuffix(editor, range, llm);
@@ -478,19 +505,28 @@ export class ApplyManager {
       // Accumulate all the streamed content
       for await (const line of stream) {
         if (abortController.signal.aborted) {
-          return undefined;
+          return null;
         }
         if (line.type === "new" || line.type === "same") {
           streamedLines.push(line.line);
         }
       }
 
+      // A provider that ends quietly when aborted
+      if (abortController.signal.aborted) {
+        return null;
+      }
+
       // The model saw the pruned prefix and suffix. The file keeps the
       // unpruned head and tail so those lines are not deleted.
       return assembleAppliedContent(fullPrefix, streamedLines, fullSuffix);
     } catch (error) {
+      if (abortController.signal.aborted) {
+        return null;
+      }
       console.error("Error generating applied content:", error);
-      return undefined;
+      if (await handleLLMError(error)) alreadyNotified(error);
+      throw error;
     }
   }
 }

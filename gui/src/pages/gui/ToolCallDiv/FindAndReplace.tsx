@@ -8,6 +8,7 @@ import { getLastNPathParts, getUriPathBasename } from "core/util/uri";
 import { diffLines } from "diff";
 import { useContext, useMemo } from "react";
 import { ApplyActions } from "../../../components/StyledMarkdownPreview/StepContainerPreToolbar/ApplyActions";
+import { CopyPatchButton } from "../../../components/StyledMarkdownPreview/StepContainerPreToolbar/CopyPatchButton";
 import { FileInfo } from "../../../components/StyledMarkdownPreview/StepContainerPreToolbar/FileInfo";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useKeptOpenState } from "../../../hooks/useKeptOpenState";
@@ -153,7 +154,7 @@ export function FindAndReplaceDisplay({
 
       // Generate diff between original and final content
       const diff = diffLines(currentFileContent, contentsAfterReplace);
-      return { diff, error: null };
+      return { diff, after: contentsAfterReplace, error: null };
     } catch (error) {
       return {
         diff: null,
@@ -185,6 +186,37 @@ export function FindAndReplaceDisplay({
 
     return { added, removed };
   }, [diffResult?.diff]);
+
+  // A patch needs the whole file: without it the card shows a diff of the
+  // searched text alone, which git could not apply. An edit that failed or was
+  // rejected has no patch.
+  const notWritten =
+    toolCallState?.status === "errored" ||
+    toolCallState?.status === "canceled" ||
+    (applyState?.status === "closed" && applyState.fileWritten !== true);
+  // Once the diff closed written, the editor's own account of the file is
+  // the patch: the arguments hold the whole edit, and the file only the
+  // blocks the person kept. JetBrains does not say when some were rejected.
+  const written =
+    applyState?.status === "closed" &&
+    typeof applyState.originalFileContent === "string" &&
+    typeof applyState.fileContent === "string"
+      ? {
+          before: applyState.originalFileContent,
+          after: applyState.fileContent,
+        }
+      : undefined;
+  const asked =
+    !applyState?.partlyRejected &&
+    typeof editingFileContents === "string" &&
+    typeof diffResult.after === "string"
+      ? { before: editingFileContents, after: diffResult.after }
+      : undefined;
+  const change = written ?? asked;
+  const patchFile =
+    !notWritten && change && change.before !== change.after
+      ? { fileUri, relativePath: relativeFilePath, ...change }
+      : undefined;
 
   const statusIcon = useMemo(() => {
     const status = toolCallState?.status;
@@ -240,24 +272,27 @@ export function FindAndReplaceDisplay({
           <DiffStats added={diffStats.added} removed={diffStats.removed} />
         </div>
 
-        {applyState && (
-          <ApplyActions
-            onClickAccept={() => {
-              ideMessenger.post(`acceptDiff`, {
-                filepath: fileUri,
-                streamId: applyState.streamId,
-              });
-            }}
-            onClickReject={() => {
-              ideMessenger.post(`rejectDiff`, {
-                filepath: fileUri,
-                streamId: applyState.streamId,
-              });
-            }}
-            disableManualApply={true}
-            applyState={applyState}
-          />
-        )}
+        <div className="flex items-center gap-2.5">
+          {patchFile && <CopyPatchButton file={patchFile} />}
+          {applyState && (
+            <ApplyActions
+              onClickAccept={() => {
+                ideMessenger.post(`acceptDiff`, {
+                  filepath: fileUri,
+                  streamId: applyState.streamId,
+                });
+              }}
+              onClickReject={() => {
+                ideMessenger.post(`rejectDiff`, {
+                  filepath: fileUri,
+                  streamId: applyState.streamId,
+                });
+              }}
+              disableManualApply={true}
+              applyState={applyState}
+            />
+          )}
+        </div>
       </div>
       {showContent ? content : null}
     </div>

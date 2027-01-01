@@ -63,6 +63,24 @@ describe("what an approval card shows of a command", () => {
     expect(container.innerHTML).not.toContain(FAKE);
   });
 
+  test("a quote of the other kind hides nothing of the command", async () => {
+    const command = `echo "--password 'x" ; rm -rf ~`;
+    const { container } = await renderWithProviders(
+      <UnifiedTerminalCommand command={command} status="completed" />,
+    );
+    expect(container.textContent).toContain("rm -rf ~");
+  });
+
+  test("a secret is hidden while its command is still arriving", async () => {
+    const { container } = await renderWithProviders(
+      <UnifiedTerminalCommand
+        command={'API_KEY="zq7open'}
+        toolCallState={{ status: "generating" } as any}
+      />,
+    );
+    expect(container.innerHTML).not.toContain("zq7");
+  });
+
   test("a command with nothing to hide is shown as it is", async () => {
     await renderWithProviders(
       <UnifiedTerminalCommand command="NODE_ENV=test npm test" />,

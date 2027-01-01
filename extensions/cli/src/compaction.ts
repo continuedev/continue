@@ -34,6 +34,7 @@ import { fromCheckpoint } from "./stream/checkpoint.js";
 import { streamChatResponse } from "./stream/streamChatResponse.js";
 import { StreamCallbacks } from "./stream/streamChatResponse.types.js";
 import { resetCliToolListHold } from "./tools/toolListHold.js";
+import { forgetWrittenFiles } from "./tools/writtenFiles.js";
 import { logger } from "./util/logger.js";
 import {
   countChatHistoryItemTokens,
@@ -163,6 +164,19 @@ export function summaryItem(
 }
 
 /**
+ * What the person reads when the summary request stalled: the sentence for a
+ * turn's reply (streamStall.ts) speaks of a message and a reply to ask again.
+ */
+function compactionFailure(error: Error): Error {
+  if (error.name !== "StreamStalledError") return error;
+  const failure = new Error(
+    "The model stopped answering the summary request, so it was ended and nothing was compacted. Check that the model server is responding, switch models with /model, or give it longer with CONTINUE_STREAM_STALL_SECONDS",
+  );
+  failure.name = error.name;
+  return failure;
+}
+
+/**
  * Compacts a chat history into a summary (core/util/compactionSummarizer.ts):
  * the span since the last summary is deduplicated and summarised whole,
  * in parts merged afterwards when it does not fit one request. Nothing is
@@ -202,7 +216,12 @@ export async function compactChatHistory(
         REQUEST_MARGIN,
     ) - head,
   );
-  const controller = abortController || new AbortController();
+  // The requests' own controller: a stalled stream aborts it (streamStall.ts),
+  // and that must not read as the person's stop on the caller's controller
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  abortController?.signal.addEventListener("abort", stop, { once: true });
+  if (abortController?.signal.aborted) stop();
   // Our estimate of the request last sent, for what a refusal teaches
   let lastRequestEstimate: number | undefined;
 
@@ -290,15 +309,22 @@ export async function compactChatHistory(
     // A Loop run that starts in the tail keeps its prompt (loaded here: the
     // loop's module reaches the services, which load this one)
     const { rebaseLoopRun } = await import("./stream/sentHistory.js");
-    rebaseLoopRun(end);
-
-    // The summary starts a new prompt: tool changes that waited apply now
-    resetCliToolListHold();
+    // Not after a stop: the caller then drops this summary
+    if (!abortController?.signal.aborted) {
+      rebaseLoopRun(end);
+      // What the agent wrote may only be in the summarised part now
+      forgetWrittenFiles();
+      // The summary starts a new prompt: tool changes that waited apply now
+      resetCliToolListHold();
+    }
     return { compactedHistory, compactionContent, compactionIndex: end };
   } catch (error) {
-    logger.error("Compaction failed", error);
-    callbacks?.onError?.(error as Error);
-    throw error;
+    const failure = compactionFailure(error as Error);
+    logger.error("Compaction failed", failure);
+    callbacks?.onError?.(failure);
+    throw failure;
+  } finally {
+    abortController?.signal.removeEventListener("abort", stop);
   }
 }
 

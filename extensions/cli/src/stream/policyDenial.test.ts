@@ -38,3 +38,10 @@ describe("policyDenialContent", () => {
     );
   });
 });
+
+describe("a refusal for a secret in a web query", () => {
+  it("is passed on as written, so it says what to change", () => {
+    const reason = "Refused: ... Remove the credential from the query.";
+    expect(policyDenialContent(reason, "web-secret")).toBe(reason);
+  });
+});

@@ -27,7 +27,7 @@ import { GLOBAL_DIR_NAME } from "core/util/paths.js";
 import { env } from "../env.js";
 import { logger } from "../util/logger.js";
 
-import { commandLine } from "./commandInvocation.js";
+import { commandLine, effectiveHandler } from "./commandInvocation.js";
 import { findWorkspaceScripts, scriptFingerprint } from "./hookScripts.js";
 import type { HookHandler, HooksConfig } from "./types.js";
 
@@ -130,7 +130,12 @@ function commandsOf(hooks: HooksConfig): string[] {
   for (const groups of Object.values(hooks)) {
     for (const group of groups ?? []) {
       for (const handler of group.hooks) {
-        if (handler.type === "command") commands.push(commandLine(handler));
+        if (handler.type !== "command") continue;
+        // Both platforms' commands, so the record is the same on either.
+        commands.push(commandLine(effectiveHandler(handler, false)));
+        if (handler.command_windows) {
+          commands.push(commandLine(effectiveHandler(handler, true)));
+        }
       }
     }
   }
@@ -166,15 +171,39 @@ export function fingerprintProjectHooks(
   return hash.digest("hex");
 }
 
+/** Each script the files' commands run, relative to the project, with its hash. */
+export function scriptDigests(
+  cwd: string,
+  files: ProjectHookFile[],
+): Map<string, string> {
+  const commands = files.flatMap((file) => commandsOf(file.hooks));
+  return new Map(
+    commands
+      .flatMap((command) => scriptFingerprint(command, cwd).split("\n"))
+      .filter(Boolean)
+      .map((line) => line.split("\0") as [string, string]),
+  );
+}
+
 /** A one-line description of a handler, for showing what would run. */
 function describeHandlerForTrust(handler: HookHandler, cwd?: string): string {
   switch (handler.type) {
     case "command": {
-      const line = commandLine(handler);
+      const posix = commandLine(effectiveHandler(handler, false));
+      const windows = handler.command_windows
+        ? commandLine(effectiveHandler(handler, true))
+        : undefined;
+      const line = windows ? `${posix} (on Windows: ${windows})` : posix;
       const scripts = cwd
-        ? findWorkspaceScripts(line, cwd).map((f) =>
-            path.relative(realPath(cwd), f).split(path.sep).join("/"),
-          )
+        ? [
+            ...new Set(
+              [posix, ...(windows ? [windows] : [])]
+                .flatMap((each) => findWorkspaceScripts(each, cwd))
+                .map((f) =>
+                  path.relative(realPath(cwd), f).split(path.sep).join("/"),
+                ),
+            ),
+          ]
         : [];
       return scripts.length
         ? `command: ${line} (runs ${scripts.join(", ")}; its content is part of what you trust)`

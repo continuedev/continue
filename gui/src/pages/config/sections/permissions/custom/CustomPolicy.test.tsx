@@ -1,4 +1,11 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -56,43 +63,47 @@ function Where() {
 
 describe("Custom… on every policy control", () => {
   it("is an option of the preset and of each area, reached by keyboard, and opens the editor", async () => {
-    const { user } = await renderWithProviders(
+    await renderWithProviders(
       <>
         <PolicyControls />
         <Where />
       </>,
     );
-    const tick = () =>
-      act(async () => {
-        await new Promise((r) => setTimeout(r, 20));
-      });
+    // No timer between keys, and no fixed pause after one: each step waits for
+    // what the key changes. The test used to make 54 timer waits (user-event's
+    // default pause after every key, and a 20 ms pause after that), which is
+    // 1.3 s of an idle machine and more than its 5 s on a busy one.
+    const user = userEvent.setup({ delay: null });
     // Open from the keyboard, go to the last option, choose it with Enter
-    const choose = async (button: HTMLElement, testId: string) => {
+    const choose = async (
+      button: HTMLElement,
+      testId: string,
+      lands: string,
+    ) => {
       await act(async () => button.focus());
       await user.keyboard("{ArrowDown}");
-      await tick();
-      expect(button.getAttribute("aria-expanded")).toBe("true");
+      await waitFor(() =>
+        expect(button.getAttribute("aria-expanded")).toBe("true"),
+      );
       await user.keyboard("{End}");
-      await tick();
-      const option = screen.getByTestId(testId);
+      const option = await screen.findByTestId(testId);
+      await waitFor(() => expect(option.hasAttribute("data-focus")).toBe(true));
       expect(option.getAttribute("role")).toBe("option");
       expect(option.textContent).toContain("Custom…");
       await user.keyboard("{Enter}");
-      await tick();
+      await waitFor(() =>
+        expect(screen.getByTestId("where").textContent).toBe(lands),
+      );
     };
     await choose(
       screen.getAllByTestId("policy-preset")[0],
       "policy-preset-custom",
-    );
-    expect(screen.getByTestId("where").textContent).toBe(
       "/config?tab=permissions&custom=careful",
     );
     for (const area of POLICY_AREAS) {
       await choose(
         screen.getAllByTestId(`policy-select-${area}`)[0],
         `policy-option-${area}-custom`,
-      );
-      expect(screen.getByTestId("where").textContent).toBe(
         `/config?tab=permissions&custom=careful&area=${area}`,
       );
     }

@@ -1,5 +1,6 @@
 import { destinationsOf } from "../destinations";
 import { effectsOfCommand } from "../commandSpecs";
+import { areaLabelOf, type LevelOfCall } from "../approval";
 import type { RuleSourcesInput } from "../effectiveRules";
 import { classifyReadOnly } from "../readOnlyCommand";
 import { readUserEnvNames } from "../userEnvNames";
@@ -156,6 +157,14 @@ export function withRule(
   };
 }
 
+/** An area whose level does not read the rule, so the person must raise it. */
+export interface RaiseLevel {
+  area: LevelOfCall["area"];
+  label: string;
+  /** The first level up from there that reads allow rules */
+  to: "cautious";
+}
+
 /**
  * Would this rule, added to the person's list, turn the call from an ask
  * that only the setting caused into an allow (or a refusal)? Anything that a
@@ -168,7 +177,7 @@ export function judgeRule(
   decision: "allow" | "deny",
   rule: string,
   ctx: JudgeContext,
-): { ok: true } | { ok: false; reason: string } {
+): { ok: true } | { ok: false; reason: string; raise?: RaiseLevel } {
   const before = run(probe, ctx);
   if (!before) return { ok: false, reason: "the tester could not read it" };
   if (before.decision === decision) {
@@ -193,6 +202,16 @@ export function judgeRule(
   const after = run(probe, ctx, withRule(ctx.sources, decision, rule));
   if (!after) return { ok: false, reason: "the tester could not read it" };
   const wanted = decision === "allow" ? "allow-rule" : "deny-rule";
+  if (decision === "allow" && after.source === "manual" && after.area) {
+    // A tool call is never in the Plan edits or Questions area
+    const area = after.area as LevelOfCall["area"];
+    const label = areaLabelOf(area);
+    return {
+      ok: false,
+      reason: `${label} is at Manual, where allow rules are not read. Raise ${label} to Cautious, then run this again.`,
+      raise: { area, label, to: "cautious" },
+    };
+  }
   if (after.decision !== decision || after.source !== wanted) {
     return {
       ok: false,

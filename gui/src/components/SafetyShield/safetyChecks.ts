@@ -6,6 +6,8 @@ export function builtinForBlockedCall(item: {
   protection?: string;
 }): BuiltinRuleId | undefined {
   switch (item.source) {
+    case "web-secret":
+      return "protect-web-queries";
     case "secret-egress":
       return "protect-secrets";
     case "safety-floor":

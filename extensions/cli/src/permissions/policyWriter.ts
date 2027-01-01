@@ -1,13 +1,16 @@
 import fs from "fs";
 import path from "path";
 
+import { parseCommand } from "core/tools/permissions/command.js";
 import { hostAllowRuleFor } from "core/tools/permissions/webHostRules.js";
 import { writeFileAtomicSync } from "core/util/atomicWrite.js";
 import YAML from "yaml";
 
 import { logger } from "../util/logger.js";
 
+import { matchesToolPattern, allowCoversCommand } from "./permissionChecker.js";
 import {
+  parseToolPattern,
   PERMISSIONS_YAML_PATH,
   permissionsYamlProblem,
 } from "./permissionsYamlLoader.js";
@@ -36,6 +39,64 @@ export function generatePolicyRule(toolName: string, toolArgs: any): string {
 
   // For all other tools, return the display name
   return normalizedName;
+}
+
+const ONCE = "Press Continue to allow this one call.";
+
+/**
+ * Why the rule for this exact command would not match it when read back. A
+ * cause is named only when the command has it.
+ */
+function unmatchedReason(command: string): string {
+  const { parts, hasFileRedirect } = parseCommand(command);
+  // No allow rule covers these, run alone or in a chain
+  if (hasFileRedirect || /\$\(|`|<\(|>\(/.test(command)) {
+    return `This command uses a redirect, substitution or backticks, and an allow rule never covers those. ${ONCE}`;
+  }
+  // The editor's "Always allow" refuses a chain the same way (core suggest.ts)
+  if (parts.length > 1) {
+    const chain =
+      "This command chains several commands (&&, ;, |, & or a new line), and each one is matched on its own, so a rule for the whole line would never apply.";
+    // The sides of a pipe cannot be run apart
+    const unquoted = command.replace(/'[^']*'|"(?:\\.|[^"\\])*"|\\./g, "");
+    return /(?<!\|)\|(?!\|)/.test(unquoted)
+      ? `${chain} ${ONCE}`
+      : `${chain} Run them one at a time to allow each.`;
+  }
+  return `The rule this would save would not match this command when it is read back, so it would be saved and then ask again. ${ONCE}`;
+}
+
+/**
+ * Why "always allow" is not offered for this call: the rule it would save
+ * would allow more than the call, or could never apply, so it would be saved
+ * and then ask again. Undefined when the rule works. Asked of the matcher and
+ * the loader that read the rule back.
+ */
+export function deadRuleReason(
+  toolName: string,
+  toolArgs: any,
+): string | undefined {
+  if (toolName !== "Bash") return undefined;
+  const command: string = String(toolArgs?.command ?? "").trim();
+  // The rule would be the bare `Bash`, which is every command
+  if (!command) return `There is no command to allow. ${ONCE}`;
+  // Rules have no escape for these, so there is no exact rule to write
+  if (/[*?]/.test(command)) {
+    return `A rule reads * and ? as wildcards, so saving this command would also allow other commands. ${ONCE} To allow a family of commands, write the pattern you mean under allow: in permissions.yaml.`;
+  }
+  const rule = generatePolicyRule(toolName, toolArgs);
+  if (
+    !matchesToolPattern(toolName, rule, toolArgs) ||
+    !allowCoversCommand(command, command)
+  ) {
+    return unmatchedReason(command);
+  }
+  try {
+    parseToolPattern(rule, "allow");
+  } catch {
+    return `The command has a ) in it, which permissions.yaml cannot hold in a rule, so the rule would be skipped. ${ONCE}`;
+  }
+  return undefined;
 }
 
 const NEW_FILE_HEADER = `# Continue CLI Permissions Configuration

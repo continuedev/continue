@@ -71,7 +71,8 @@ describe("CLI Fetch uses the hardened fetch", () => {
   it("starts the output with the core provenance line", async () => {
     const out = await fetchTool.run({ url: "http://93.184.216.34/page" });
     expect(out).toMatch(
-      /^\[fetched http:\/\/93\.184\.216\.34\/page · 200 text\/plain · 9 B · .* · sha256:[0-9a-f]{12} · robots: not checked · rule: builtin:public · unencrypted\]\n\npage body/,
+      // Inside the untrusted markers, at the head of the page's own text
+      /\n\n\[fetched http:\/\/93\.184\.216\.34\/page · 200 text\/plain · 9 B · .* · sha256:[0-9a-f]{12} · robots: not checked · rule: builtin:public · unencrypted\]\n\npage body\nuntrusted-[0-9a-f]{32}>>$/,
     );
   });
 

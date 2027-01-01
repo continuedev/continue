@@ -9,6 +9,7 @@ import {
 import { updateConfig } from "../../../redux/slices/configSlice";
 import { renderWithProviders } from "../../../util/test/render";
 import { getMainEditor } from "../../../util/test/utils";
+import { warmUpChat } from "../../../util/test/warmChat";
 import { Chat } from "../Chat";
 
 function mentions(doc: JSONContent | undefined, out: any[] = []) {
@@ -60,6 +61,8 @@ const folderLib = {
   fullPath: "file:///ws/lib",
   name: "lib",
 };
+
+warmUpChat();
 
 describe("addToChat from the Explorer and tab menus", () => {
   afterEach(() => resetAnnouncer());

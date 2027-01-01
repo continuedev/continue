@@ -14,8 +14,10 @@ import FunctionSpecificToolCallDiv from "./FunctionSpecificToolCallDiv";
 import { GroupedToolCallHeader } from "./GroupedToolCallHeader";
 import { McpAppRenderer } from "./MCPAppRenderer";
 import { PlanCard } from "./PlanCard";
+import { RecoveredBadge } from "./RecoveredBadge";
 import { SimpleToolCallUI } from "./SimpleToolCallUI";
 import { SubagentCard } from "./SubagentCard";
+import { ToolCallArguments } from "./ToolCallArguments";
 import { SubagentClock } from "./SubagentClock";
 import { ToolCallDisplay } from "./ToolCallDisplay";
 import {
@@ -149,6 +151,9 @@ export function ToolCallDiv({
   const timed = (toolCallState: ToolCallState) => (
     <>
       {timedCard(toolCallState)}
+      <RecoveredBadge recoveries={toolCallState.recoveries} />
+      {/* Under every card, in every state: what the call was sent with */}
+      <ToolCallArguments toolCallState={toolCallState} />
       {toolCallState.evidence && (
         <CopyEvidenceButton evidence={toolCallState.evidence} />
       )}

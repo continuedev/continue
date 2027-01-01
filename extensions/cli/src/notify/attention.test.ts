@@ -33,6 +33,51 @@ const input = (over: Partial<DecisionInput> = {}): DecisionInput => ({
   ...over,
 });
 
+describe("a background command that ended", () => {
+  const event = {
+    kind: "command-ended" as const,
+    name: "npm",
+    state: "finished (exit 1)",
+  };
+
+  it("names the command's first word and how it ended, nothing else", () => {
+    expect(decideNotification(input({ event }))).toEqual({
+      key: "command-ended",
+      bell: true,
+      desktop: true,
+      title: "Continuous: command ended",
+      body: "npm finished (exit 1).",
+    });
+  });
+
+  it("never carries an argument, a path or a control character", () => {
+    const notice = decideNotification(
+      input({
+        event: {
+          kind: "command-ended",
+          name: "/home/u/bin/deploy --token=abc\u0007$(x)",
+          state: "finished (exit 0)",
+        },
+      }),
+    );
+    expect(notice?.body).toBe("deploy finished (exit 0).");
+  });
+
+  it("is off with the settings off, and drops a repeat", () => {
+    expect(
+      decideNotification(input({ event, settings: NOTIFICATIONS_OFF })),
+    ).toBeUndefined();
+    expect(
+      decideNotification(
+        input({
+          event,
+          lastSent: new Map([["command-ended", 1_000_000 - 1000]]),
+        }),
+      ),
+    ).toBeUndefined();
+  });
+});
+
 describe("decideNotification", () => {
   it("is off by default", () => {
     expect(

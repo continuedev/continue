@@ -456,3 +456,31 @@ describe("qwen-xml recovery: Python booleans from the Qwen3.5 template", () => {
     expect(recoverQwenXmlFromText(t, tools).calls).toEqual([]);
   });
 });
+
+describe("the reply seen from Qwen3 Coder 30B on Bedrock, prose then a call", () => {
+  const tools = [
+    {
+      name: "Read",
+      parameters: {
+        type: "object",
+        properties: { filepath: { type: "string" } },
+        required: ["filepath"],
+      },
+    },
+  ];
+  const call =
+    "<function=Read>\n<parameter=filepath>\nnotes.txt\n</parameter>\n</function>\n</tool_call>";
+  const reply = `I need to use the correct tool call format. Let me read the file first to see its contents.\n\n${call}`;
+
+  it("is not run even with recovery on: a call after prose may be an example", () => {
+    const found = recoverQwenXmlFromText(reply, tools);
+    expect(found.calls).toEqual([]);
+    expect(found.text).toBe(reply);
+  });
+
+  it("is run with recovery on when the reply is only the call", () => {
+    expect(recoverQwenXmlFromText(call, tools).calls).toMatchObject([
+      { name: "Read", arguments: { filepath: "notes.txt" } },
+    ]);
+  });
+});

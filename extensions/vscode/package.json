@@ -2,7 +2,7 @@
   "name": "continuous",
   "icon": "media/icon.png",
   "author": "b1tninja",
-  "version": "2.74.6",
+  "version": "2.84.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/b1tninja/continuous"
@@ -1042,8 +1042,8 @@
     "e2e:ci:run-screenshots": "npm run e2e:compile && npm run e2e:copy-vsix && npm run e2e:install-vsix && npm run e2e:install-extensions && CONTINUE_GLOBAL_DIR=e2e/screenshots-continue npm run e2e:test"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@openapitools/openapi-generator-cli": "^2.44.0",
+    "@biomejs/biome": "2.6.11",
+    "@openapitools/openapi-generator-cli": "^2.44.1",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.6",
     "@types/follow-redirects": "^1.14.4",
@@ -1057,14 +1057,14 @@
     "chai": "^6.3.0",
     "esbuild": "^0.28.0",
     "esbuild-visualizer": "^0.7.0",
-    "eslint": "^10.16.0",
-    "eslint-plugin-import-x": "^4.19.0",
-    "ovsx": "^1.4.0",
-    "rimraf": "^6.1.4",
+    "eslint": "^10.17.0",
+    "eslint-plugin-import-x": "^4.20.4",
+    "ovsx": "^1.5.0",
+    "rimraf": "^6.1.6",
     "typescript": "^5.6.3",
-    "typescript-eslint": "^8.74.0",
-    "vite": "^8.4.1",
-    "vscode-extension-tester": "^8.30.0"
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.5",
+    "vscode-extension-tester": "^8.33.0"
   },
   "dependencies": {
     "@continuedev/config-types": "file:../../packages/config-types",
@@ -1076,7 +1076,7 @@
     "diff": "^9.0.0",
     "express": "^5.2.1",
     "follow-redirects": "^1.16.3",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "lru-cache": "^11.5.4",
     "minisearch": "^7.0.0",
     "mocha": "^12.0.3",
@@ -1084,7 +1084,7 @@
     "node-machine-id": "^1.1.12",
     "strip-ansi": "^7.1.0",
     "svg-builder": "^3.0.4",
-    "systeminformation": "^5.33.31",
+    "systeminformation": "^5.33.38",
     "undici": "^8.14.0",
     "uuid": "^11.1.1",
     "vectordb": "0.4.20",
@@ -1105,6 +1105,12 @@
     "basic-ftp": "^6.2.5",
     "rollup": "^4.34.9",
     "vite": {
+      "@types/node": "$@types/node"
+    },
+    "ovsx": {
+      "@types/node": "$@types/node"
+    },
+    "cross-keychain": {
       "@types/node": "$@types/node"
     },
     "tar": "^7.5.13",

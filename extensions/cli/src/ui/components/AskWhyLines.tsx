@@ -112,6 +112,14 @@ export const AskWhyLines: React.FC<AskWhyLinesProps> = ({
           ? askSourceText(source)
           : askSourceText(source, width - "From: ".length)}
       </Text>
+      {why.removes && !full && <Text color="yellow">{why.removes.note}</Text>}
+      {why.removes &&
+        full &&
+        why.removes.lines.map((line) => (
+          <Text key={line} color="yellow">
+            {line}
+          </Text>
+        ))}
       {full && <RuleDetail why={why} alwaysRule={alwaysRule} />}
     </Box>
   );

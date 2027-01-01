@@ -11,7 +11,11 @@ import { useOpenRouterPrices } from "./useOpenRouterPrices";
 
 import { FromCoreProtocol } from "core/protocol";
 import { useAppDispatch, useAppSelector } from "../redux/hooks";
-import { setConfigLoading, setConfigResult } from "../redux/slices/configSlice";
+import {
+  setConfigLoading,
+  setConfigResult,
+  setMcpShownStates,
+} from "../redux/slices/configSlice";
 import { setLastNonEditSessionEmpty } from "../redux/slices/editState";
 import { updateIndexingStatus } from "../redux/slices/indexingSlice";
 import {
@@ -36,13 +40,13 @@ import { selectModelUse } from "../redux/selectors/selectModelUse";
 import { getModeReasoningEffort } from "../util/modeModels";
 import { sessionReasoningAfterConfig } from "../util/sessionReasoning";
 import { expectsStartupResume } from "../pages/gui/resumingSession";
+import { noteChangedPendingCalls } from "../redux/thunks/noteChangedPendingCalls";
 import { cancelStream } from "../redux/thunks/cancelStream";
-import { handleApplyStateUpdate } from "../redux/thunks/handleApplyStateUpdate";
+import { refreshLargeChangeLines } from "../redux/thunks/policySettings";
 import {
   migrateArchivedSessions,
   refreshSessionMetadata,
   restoreWorkspaceSession,
-  saveCurrentSession,
 } from "../redux/thunks/session";
 import { updateFileSymbolsFromHistory } from "../redux/thunks/updateFileSymbols";
 import {
@@ -55,10 +59,20 @@ import { setLocalStorage } from "../util/localStorage";
 import { mcpElicitationQueue } from "../util/mcpElicitationQueue";
 import { migrateLocalStorage } from "../util/migrateLocalStorage";
 import { currentWorkspaceDirs } from "../util/sessionWorkspace";
+import { refreshCommands } from "../util/commandsStore";
+import {
+  useApplyStateRouting,
+  useLiveSessionIds,
+  useRuntimeQueueSave,
+  useToolCallPartialOutputRouting,
+  useWebStoreClose,
+} from "./useRuntimeRouting";
+import { useSessionHousekeeping } from "./useSessionHousekeeping";
+import { useStoppedChats } from "./useStoppedChats";
 import { useWebviewListener } from "./useWebviewListener";
 
-/** Coalesces quick queue edits into one save */
-const QUEUE_SAVE_DELAY_MS = 250;
+/** The host stops holding its messages by then, whatever the first load does */
+const READY_DEADLINE_MS = 10_000;
 
 function ParallelListeners() {
   const dispatch = useAppDispatch();
@@ -73,7 +87,11 @@ function ParallelListeners() {
     (store) => store.ui.reasoningSettings,
   );
   const modelUse = useAppSelector(selectModelUse);
+  const liveSessionIds = useLiveSessionIds();
   const hasDoneInitialConfigLoad = useRef(false);
+  // The chats a reload ended off screen, once the one on screen is known
+  const findStoppedChats = useStoppedChats();
+  const hasTriedSession = useRef(false);
 
   // Load symbols for chat on any session change
   const sessionId = useAppSelector((state) => state.session.id);
@@ -102,27 +120,6 @@ function ParallelListeners() {
     }
   }, []);
 
-  // Save queued messages with the session as soon as they change, not at the
-  // end of the turn, so a reload or crash mid-turn does not lose them
-  const queuedMessages = useAppSelector(
-    (state) => state.session.queuedMessages,
-  );
-  const lastQueuedMessages = useRef(queuedMessages);
-  // Read at save time: a dependency would let streaming cancel the save
-  const historyLength = useRef(history.length);
-  historyLength.current = history.length;
-  useEffect(() => {
-    if (lastQueuedMessages.current === queuedMessages) return;
-    lastQueuedMessages.current = queuedMessages;
-    const timer = setTimeout(() => {
-      if (historyLength.current === 0) return;
-      void dispatch(
-        saveCurrentSession({ openNewSession: false, generateTitle: false }),
-      );
-    }, QUEUE_SAVE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [queuedMessages, dispatch]);
-
   const handleConfigUpdate = useCallback(
     async (isInitial: boolean, result: FromCoreProtocol["configUpdate"][0]) => {
       const { result: configResult, profileId, profiles } = result;
@@ -136,6 +133,8 @@ function ParallelListeners() {
       dispatch(setProfiles(profiles));
       dispatch(setSelectedProfile(profileId));
       dispatch(setConfigResult(configResult));
+      // An MCP tool can have changed under a card that is waiting
+      dispatch(noteChangedPendingCalls(configResult.config.tools));
 
       const isNewProfileId = profileId && profileId !== selectedProfileId;
 
@@ -185,9 +184,28 @@ function ParallelListeners() {
     ],
   );
 
+  // The host holds what it has for this page until it says so: a message posted
+  // before the listeners are registered is lost. Said once per load, after the
+  // first load of the config and the saved session, so that what was held acts
+  // on the chat as it will be shown.
+  const announcedReady = useRef(false);
+  const readyDeadline = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const announceReady = useCallback(() => {
+    clearTimeout(readyDeadline.current);
+    if (announcedReady.current) return;
+    announcedReady.current = true;
+    ideMessenger.post("gui/ready", undefined);
+  }, [ideMessenger]);
+  useEffect(() => {
+    if (!announcedReady.current) {
+      readyDeadline.current = setTimeout(announceReady, READY_DEADLINE_MS);
+    }
+    return () => clearTimeout(readyDeadline.current);
+  }, [announceReady]);
+
   // Load config from the IDE
   useEffect(() => {
-    async function initialLoadConfig() {
+    async function loadConfigAndSession() {
       dispatch(setIsSessionMetadataLoading(true));
       dispatch(setConfigLoading(true));
       const result = await ideMessenger.request(
@@ -206,6 +224,20 @@ function ParallelListeners() {
         );
       }
     }
+    function findStoppedChatsOnceReady() {
+      if (hasDoneInitialConfigLoad.current && hasTriedSession.current) {
+        findStoppedChats();
+      }
+    }
+    async function initialLoadConfig() {
+      try {
+        await loadConfigAndSession();
+      } finally {
+        hasTriedSession.current = true;
+        findStoppedChatsOnceReady();
+        announceReady();
+      }
+    }
     void initialLoadConfig();
     const interval = setInterval(() => {
       if (hasDoneInitialConfigLoad.current) {
@@ -215,6 +247,8 @@ function ParallelListeners() {
         void dispatch(refreshSessionMetadata({}));
         // Sessions archived only in this webview's storage move to core once
         void dispatch(migrateArchivedSessions());
+        // The config can have come by itself, after the loads here failed
+        findStoppedChatsOnceReady();
 
         // This triggers sending pending status to the GUI for relevant docs indexes
         clearInterval(interval);
@@ -232,6 +266,9 @@ function ParallelListeners() {
       if (!update) {
         return;
       }
+      // Before the config is applied: the limit is read from config.yaml
+      // whether or not the rest of the file loads
+      void dispatch(refreshLargeChangeLines());
       await handleConfigUpdate(false, update);
     },
     [handleConfigUpdate],
@@ -243,16 +280,11 @@ function ParallelListeners() {
     }
   }, [sessionId]);
 
-  // A session no longer open here (a new one, or another one loaded) keeps
-  // no fetched pages in the web content store
-  const openSessionId = useRef(sessionId);
-  useEffect(() => {
-    const previous = openSessionId.current;
-    openSessionId.current = sessionId;
-    if (previous && previous !== sessionId) {
-      ideMessenger.post("web/closeSession", { sessionId: previous });
-    }
-  }, [sessionId]);
+  // A session closed in this window (not one that is only parked) keeps no
+  // fetched pages in the web content store
+  useWebStoreClose();
+  // Each live session's status in core, and the closing of idle ones
+  useSessionHousekeeping();
 
   // ON LOAD
   useEffect(() => {
@@ -335,6 +367,14 @@ function ParallelListeners() {
     },
     [ideMessenger],
   );
+  // A server reconnecting or stopped: said at once, without a config reload
+  useWebviewListener(
+    "mcp/states",
+    async (states) => {
+      dispatch(setMcpShownStates(states));
+    },
+    [dispatch],
+  );
   // A server's question that was declined without asking the person
   useWebviewListener(
     "mcp/elicit/notice",
@@ -353,6 +393,20 @@ function ParallelListeners() {
       void dispatch(refreshSessionMetadata({}));
     },
     [ideMessenger, dispatch],
+  );
+  // This session's commands: at the start (a reload keeps the host's commands)
+  // and on a switch to another session
+  const commandSessionId = useAppSelector((state) => state.session.id);
+  useEffect(() => {
+    void refreshCommands(ideMessenger, commandSessionId);
+  }, [ideMessenger, commandSessionId]);
+  // A command the agent started began, ended or moved to the background
+  useWebviewListener(
+    "commands/changed",
+    async () => {
+      await refreshCommands(ideMessenger, commandSessionId);
+    },
+    [ideMessenger, commandSessionId],
   );
   useWebviewListener(
     "mcp/elicit/withdraw",
@@ -383,13 +437,11 @@ function ParallelListeners() {
     dispatch(updateIndexingStatus(data));
   });
 
-  useWebviewListener(
-    "updateApplyState",
-    async (state) => {
-      void dispatch(handleApplyStateUpdate(state));
-    },
-    [],
-  );
+  // Handled in the session that owns the tool call, shown or parked
+  useApplyStateRouting();
+  // A running tool's output so far, likewise: here, so it arrives while the
+  // chat is not mounted
+  useToolCallPartialOutputRouting();
 
   useEffect(() => {
     if (!isInEdit) {
@@ -401,7 +453,19 @@ function ParallelListeners() {
     migrateLocalStorage(dispatch);
   }, []);
 
-  return <></>;
+  // One saver per live session: a parked session's queue is saved too
+  return (
+    <>
+      {liveSessionIds.map((id) => (
+        <RuntimeQueueSave key={id} sessionId={id} />
+      ))}
+    </>
+  );
+}
+
+function RuntimeQueueSave({ sessionId }: { sessionId: string }) {
+  useRuntimeQueueSave(sessionId);
+  return null;
 }
 
 export default ParallelListeners;

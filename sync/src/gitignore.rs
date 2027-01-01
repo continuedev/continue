@@ -87,9 +87,8 @@ mod tests {
 
     #[test]
     fn test_in_continue_repo() -> io::Result<()> {
-        // Get the current directory
-        let current_dir = std::env::current_dir()?;
-        let parent_dir = current_dir.parent().unwrap();
+        // The repository is the parent of the crate, whatever directory the tests run from
+        let parent_dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let gitignores = local_find_gitignores(&parent_dir)?;
 
         // Verify that the returned HashMap contains the correct paths and contents

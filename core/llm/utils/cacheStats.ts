@@ -69,17 +69,21 @@ export function withResponseInfo(
   usage: Usage,
   info: {
     stopReason?: string | null;
+    stopDetail?: string;
     latencyMs?: number | null;
     requestId?: string | null;
     serviceTier?: string | null;
+    sentModelId?: string | null;
   },
 ): Usage {
   const response: ResponseInfo = {};
   if (info.stopReason) response.stopReason = info.stopReason;
+  if (info.stopDetail) response.stopDetail = info.stopDetail;
   if (typeof info.latencyMs === "number" && Number.isFinite(info.latencyMs)) {
     response.latencyMs = info.latencyMs;
   }
   if (info.requestId) response.requestId = info.requestId;
   if (info.serviceTier) response.serviceTier = info.serviceTier;
+  if (info.sentModelId) response.sentModelId = info.sentModelId;
   return Object.keys(response).length > 0 ? { ...usage, response } : usage;
 }

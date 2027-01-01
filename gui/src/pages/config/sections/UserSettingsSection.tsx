@@ -5,10 +5,23 @@ import {
 import {
   DEDUP_FILE_READS_DEFAULT,
   NOTIFY_ON_APPROVAL_DEFAULT,
+  NOTIFY_WHEN_WAITING_DEFAULT,
   SESSION_LOG_STORAGE_DEFAULT,
   SHOW_MESSAGE_TIMES_DEFAULT,
 } from "core/util/constants";
 import { DEFAULT_AUTOCOMPLETE_OPTS } from "core/util/parameters";
+import {
+  SESSION_SWITCH_DEFAULT,
+  SESSION_SWITCH_OPTIONS,
+  isSessionSwitch,
+  resolveSessionSwitch,
+} from "core/util/sessionSwitch";
+import {
+  THINKING_DISPLAY_DEFAULT,
+  THINKING_DISPLAY_OPTIONS,
+  isThinkingDisplay,
+  resolveThinkingDisplay,
+} from "core/util/thinkingDisplay";
 import { useContext, useEffect, useState } from "react";
 import { Card, Fold, Toggle, useFontSize } from "../../../components/ui";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
@@ -62,16 +75,21 @@ export function UserSettingsSection() {
   const continueAfterToolRejection =
     config.ui?.continueAfterToolRejection ?? false;
   const nudgeLeakedToolCalls = config.ui?.nudgeLeakedToolCalls ?? true;
+  const wakeOnBackgroundCommandEnd =
+    config.ui?.wakeOnBackgroundCommandEnd ?? false;
   const dedupFileReads = config.ui?.dedupFileReads ?? DEDUP_FILE_READS_DEFAULT;
   const sessionLogStorage =
     config.ui?.sessionLogStorage ?? SESSION_LOG_STORAGE_DEFAULT;
   const codeWrap = config.ui?.codeWrap ?? false;
   const showChatScrollbar = config.ui?.showChatScrollbar ?? false;
-  const keepThinkingExpanded = config.ui?.keepThinkingExpanded ?? false;
+  const sessionsOnSwitch = resolveSessionSwitch(config.ui);
+  const thinkingDisplay = resolveThinkingDisplay(config.ui);
   const showMessageTimes =
     config.ui?.showMessageTimes ?? SHOW_MESSAGE_TIMES_DEFAULT;
   const notifyOnApproval =
     config.ui?.notifyOnApproval ?? NOTIFY_ON_APPROVAL_DEFAULT;
+  const notifyWhenWaiting =
+    config.ui?.notifyWhenWaiting ?? NOTIFY_WHEN_WAITING_DEFAULT;
   const inlineMath = config.ui?.inlineMath ?? true;
   const readResponseTTS = config.experimental?.readResponseTTS ?? false;
   const displayRawMarkdown = config.ui?.displayRawMarkdown ?? false;
@@ -127,9 +145,41 @@ export function UserSettingsSection() {
                 <UserSetting
                   type="toggle"
                   title="Show Session Tabs"
-                  description="Displays tabs above the chat as an alternative way to organize and access your sessions."
+                  description="Displays tabs above the chat as an alternative way to organize and access your sessions. Default: off. Tabs also show by themselves while two or more chats are open, for example one that runs in the background."
                   value={showSessionTabs}
                   onChange={(value) => handleUpdate({ showSessionTabs: value })}
+                />
+                <UserSetting
+                  type="select"
+                  title="When You Switch Chats"
+                  wide
+                  description={
+                    <>
+                      What happens to the chat you leave when you open another
+                      one or start a new one. A chat in Edit mode is always
+                      stopped.
+                      {SESSION_SWITCH_OPTIONS.map((option) => (
+                        <span key={option.value} className="block">
+                          {option.label}
+                          {option.value === SESSION_SWITCH_DEFAULT &&
+                            " (the default)"}
+                          : {option.description}
+                        </span>
+                      ))}
+                    </>
+                  }
+                  value={sessionsOnSwitch}
+                  onChange={(value) => {
+                    if (!isSessionSwitch(value)) return;
+                    handleUpdate({ sessionsOnSwitch: value });
+                  }}
+                  options={SESSION_SWITCH_OPTIONS.map((option) => ({
+                    value: option.value,
+                    label:
+                      option.value === SESSION_SWITCH_DEFAULT
+                        ? `${option.label} (default)`
+                        : option.label,
+                  }))}
                 />
                 <UserSetting
                   type="toggle"
@@ -148,13 +198,26 @@ export function UserSettingsSection() {
                   }
                 />
                 <UserSetting
-                  type="toggle"
-                  title="Keep Thinking Expanded"
-                  description={`The model's thinking streams open while it thinks and folds to one line, "Thought for 4.2s", when the answer starts; click that line to read it again. Default: off. On: it stays open.`}
-                  value={keepThinkingExpanded}
-                  onChange={(value) =>
-                    handleUpdate({ keepThinkingExpanded: value })
-                  }
+                  type="select"
+                  title="Thinking Display"
+                  wide
+                  description={`Live, then fold (the default): the thinking streams open with its newest lines in view, stays open while it is the latest thought, and folds to one line, "Thought for 4.2s" and its first words, once the next thought or your next message replaces it. Always folded: one line from the start. Always expanded: it stays open. Opening or closing a block yourself wins for that block.`}
+                  value={thinkingDisplay}
+                  onChange={(value) => {
+                    if (!isThinkingDisplay(value)) return;
+                    // The boolean keeps older versions and cn in step
+                    handleUpdate({
+                      thinkingDisplay: value,
+                      keepThinkingExpanded: value === "expanded",
+                    });
+                  }}
+                  options={THINKING_DISPLAY_OPTIONS.map((option) => ({
+                    value: option.value,
+                    label:
+                      option.value === THINKING_DISPLAY_DEFAULT
+                        ? `${option.label} (default)`
+                        : option.label,
+                  }))}
                 />
                 <UserSetting
                   type="toggle"
@@ -168,10 +231,19 @@ export function UserSettingsSection() {
                 <UserSetting
                   type="toggle"
                   title="Notify When Approval Is Needed"
-                  description="Shows a notice in the IDE, naming only the tool, when the assistant waits for your approval while the chat panel is hidden. Default: on. Off: no notice."
+                  description="Shows a notice in the IDE, naming only the tool, when the assistant waits for your approval while the chat panel is hidden. When a chat that is not on screen waits for you, the notice names that chat instead. Default: on. Off: no notice."
                   value={notifyOnApproval}
                   onChange={(value) =>
                     handleUpdate({ notifyOnApproval: value })
+                  }
+                />
+                <UserSetting
+                  type="toggle"
+                  title="Notify When Waiting For You"
+                  description="Shows a notification in the editor, never naming the command or file, when an approval, a question or a loop has waited 30 seconds while the chat is hidden or the window is not focused, and when a long turn or a loop ends while you are away. It replaces the notice above. Default: Off."
+                  value={notifyWhenWaiting}
+                  onChange={(value) =>
+                    handleUpdate({ notifyWhenWaiting: value })
                   }
                 />
                 <UserSetting
@@ -361,6 +433,27 @@ export function UserSettingsSection() {
                     onChange={(value) =>
                       handleUpdate({ nudgeLeakedToolCalls: value })
                     }
+                  />
+                  <UserSetting
+                    type="select"
+                    title="When a background command ends and the agent is idle"
+                    description=" the agent started a command that keeps running, and it ended while no turn was running. Either way you see a line in the chat; this decides what the agent does."
+                    value={wakeOnBackgroundCommandEnd ? "on" : "off"}
+                    onChange={(value) =>
+                      handleUpdate({
+                        wakeOnBackgroundCommandEnd: value === "on",
+                      })
+                    }
+                    options={[
+                      {
+                        label: "Off: the agent is told at your next message",
+                        value: "off",
+                      },
+                      {
+                        label: "On: the agent is woken to react",
+                        value: "on",
+                      },
+                    ]}
                   />
                   <UserSetting
                     type="toggle"

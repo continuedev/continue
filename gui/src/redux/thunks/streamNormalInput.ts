@@ -84,10 +84,15 @@ import {
   setRetryNotice,
   setSentToolList,
   setToolGenerated,
+  noteArrivedToolCall,
   dropPhantomToolCalls,
+  endWait,
   streamUpdate,
 } from "../slices/sessionSlice";
+import { holdAtBoundary } from "../sessions/runControl";
+import { requestSlots } from "../sessions/slots";
 import { ThunkApiType } from "../store";
+import { arrivalRepair } from "../../util/toolCallState";
 import { buildChatRequest } from "../util/buildChatRequest";
 import { dumpPromptSegments } from "../util/promptSegmentDump";
 import { toolStepsOf } from "../util/toolSteps";
@@ -124,7 +129,10 @@ import {
 import { holdForHeadsUp } from "./headsUp";
 import { applyLoopHolds, endRunAtTurnLimit } from "./loopHolds";
 import { checkToolDialectLeak } from "./noteToolDialectLeak";
-import { nudgeLeakedToolCall } from "./nudgeLeakedToolCall";
+import {
+  markUnrunTextToolCall,
+  nudgeLeakedToolCall,
+} from "./nudgeLeakedToolCall";
 import {
   preprocessToolCalls,
   refuseTruncatedToolCalls,
@@ -134,6 +142,7 @@ import { refuseWithheldCalls } from "./refuseWithheldCalls";
 import { refuseUnreadableTextToolCalls } from "./refuseUnreadableTextToolCalls";
 import { ToolCheckClock } from "./toolCheck";
 import { resolveUnknownToolCalls } from "./resolveUnknownToolCalls";
+import { noteWait, STOPPED, untilStopped } from "./turnWaits";
 import {
   recordToolCallEvidence,
   ReplyEvidenceMeta,
@@ -146,6 +155,7 @@ import {
   recordEnvironmentNotices,
 } from "./sessionEnvironment";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
+import { commandCallIds, deliverBackgroundReports } from "./backgroundReports";
 import { needsTurnContext, recordTurnContext } from "./turnContext";
 
 /** While an answer streams, it is saved this often (STOR6 checkpoints)... */
@@ -173,16 +183,31 @@ export const streamNormalInput = createAsyncThunk<
       console.error(message, JSON.stringify(getState(), null, 2));
       throw new Error(message);
     }
+    // Stop, or a new session, while the request is being prepared
+    const turnSignal = getState().session.streamAborter.signal;
     // The session's environment, gathered once by core and frozen with the
     // session (the system line, the shell sentence and the first-message block)
     if (needsSessionEnvironment(getState())) {
-      await ensureSessionEnvironment(getState, dispatch, extra.ideMessenger);
+      await untilStopped(
+        turnSignal,
+        ensureSessionEnvironment(getState, dispatch, extra.ideMessenger),
+      );
+      if (turnSignal.aborted) return;
     }
     recordEnvironmentNotices(getState, dispatch);
+    // Background commands that ended since the last request: told as a new
+    // message, before the person's message that is about to be sent
+    if (commandCallIds(getState().session.history).size > 0) {
+      await deliverBackgroundReports(getState, dispatch, extra.ideMessenger);
+    }
     // On a message the person typed: the editor's state and the running
     // commands, when they changed since they were last told
     if (needsTurnContext(getState())) {
-      await recordTurnContext(getState, dispatch, extra.ideMessenger);
+      await untilStopped(
+        turnSignal,
+        recordTurnContext(getState, dispatch, extra.ideMessenger),
+      );
+      if (turnSignal.aborted) return;
     }
     const state = getState();
     const selectedChatModel = selectSelectedChatModel(state);
@@ -293,10 +318,23 @@ export const streamNormalInput = createAsyncThunk<
     // The task list goes last, after the history and after the conversation's
     // cache point, so a change to it leaves the cached prefix untouched (see
     // core/util/taskPlan.ts). It is not part of the cache key above.
-    const precompiledRes = await extra.ideMessenger.request("llm/compileChat", {
-      messages: taskListMessage ? [...messages, taskListMessage] : messages,
-      options: completionOptions,
-    });
+    const precompiledRes = await untilStopped(
+      turnSignal,
+      noteWait(
+        dispatch,
+        "compile",
+        "compile",
+        extra.ideMessenger.request("llm/compileChat", {
+          messages: taskListMessage ? [...messages, taskListMessage] : messages,
+          options: completionOptions,
+        }),
+      ),
+    );
+    if (precompiledRes === STOPPED) {
+      // The request may never answer; its record goes with the turn
+      dispatch(endWait("compile"));
+      return;
+    }
 
     if (precompiledRes.status === "error") {
       if (precompiledRes.error.includes("Not enough context")) {
@@ -428,8 +466,34 @@ export const streamNormalInput = createAsyncThunk<
       dispatch(clearContextRemovalUndo());
     }
 
-    const start = Date.now();
     const streamAborter = state.session.streamAborter;
+    // One of the window's request slots, held until the stream ends. The
+    // session on screen has it at once, with nothing awaited; a hidden one may
+    // wait its turn (sessions/slots.ts).
+    const takeSlot = () =>
+      requestSlots(extra.ideMessenger).request({
+        sessionId: state.session.id,
+        model: selectedChatModel,
+        signal: streamAborter.signal,
+        dispatch,
+        getState,
+        // Resume sends an ordinary request: a slash command would be lost
+        holdOnPause: !legacySlashCommandData,
+      });
+    let slot = takeSlot();
+    while (slot.wait) {
+      const outcome = await slot.wait;
+      if (outcome === "go") break;
+      slot.release();
+      if (outcome === "stopped") return;
+      if (await holdAtBoundary({ dispatch, getState, extra }, "request")) {
+        return;
+      }
+      // Resumed in the meantime: back in line
+      slot = takeSlot();
+    }
+
+    const start = Date.now();
     // The shapes of this reply's tool-call deltas, for the evidence record of
     // a malformed reply (core/tools/toolCallEvidence.ts). Fed from the chunks
     // here, never from the reducer; nothing is kept when the reply is clean.
@@ -447,22 +511,23 @@ export const streamNormalInput = createAsyncThunk<
     // The reply's stop reason, from the usage on its last chunk: it tells a
     // tool call cut off at the output limit from one that arrived incomplete
     let lastStopReason: string | undefined;
+    let lastStopDetail: string | undefined;
     let lastUsage: { promptTokens?: number; completionTokens?: number } = {};
-    // The activity line's clock for this request (util/streamActivity.ts)
-    dispatch(
-      noteStreamSent({
-        sentAt: start,
-        // A tool call written as text streams line by line whatever the
-        // provider does with native calls
-        toolCallsArriveWhole:
-          !systemToolsFramework && toolCallsArriveWhole(selectedChatModel),
-        silenceLimitMs: stallLimitMs({
-          sawChunk: true,
-          local: modelUsesLocalPrefixCache(selectedChatModel),
-        }),
-      }),
-    );
     try {
+      // The activity line's clock for this request (util/streamActivity.ts)
+      dispatch(
+        noteStreamSent({
+          sentAt: start,
+          // A tool call written as text streams line by line whatever the
+          // provider does with native calls
+          toolCallsArriveWhole:
+            !systemToolsFramework && toolCallsArriveWhole(selectedChatModel),
+          silenceLimitMs: stallLimitMs({
+            sawChunk: true,
+            local: modelUsesLocalPrefixCache(selectedChatModel),
+          }),
+        }),
+      );
       let gen = extra.ideMessenger.llmStreamChat(
         {
           completionOptions,
@@ -679,11 +744,14 @@ export const streamNormalInput = createAsyncThunk<
         // size so the cache button can say what throwing the cache away costs,
         // and check that a cache that should have been warm was read.
         for (const message of next.value) {
-          if (
-            message.role === "assistant" &&
-            message.usage?.response?.stopReason
-          ) {
-            lastStopReason = message.usage.response.stopReason;
+          // Without token counts the account comes on the message itself
+          const response =
+            message.role === "assistant"
+              ? (message.usage?.response ?? message.response)
+              : undefined;
+          if (response?.stopReason) {
+            lastStopReason = response.stopReason;
+            lastStopDetail = response.stopDetail;
           }
           if (message.role === "assistant" && message.usage) {
             lastUsage = message.usage;
@@ -846,6 +914,8 @@ export const streamNormalInput = createAsyncThunk<
         }
         throw e;
       }
+    } finally {
+      slot.release();
     }
 
     // Tool call sequence:
@@ -888,6 +958,14 @@ export const streamNormalInput = createAsyncThunk<
       );
     }
 
+    // Broken argument text is repaired, and recorded, before anything reads it
+    for (const call of selectPendingToolCalls(getState())) {
+      const { recoveries } = arrivalRepair(call);
+      if (recoveries.length > 0) {
+        dispatch(noteArrivedToolCall({ toolCallId: call.toolCallId }));
+      }
+    }
+
     // A call written in the text tool format that could not be read is
     // answered with what to write instead, and not run
     refuseUnreadableTextToolCalls(dispatch, selectPendingToolCalls(getState()));
@@ -926,6 +1004,7 @@ export const streamNormalInput = createAsyncThunk<
     const detail = emptyStopDetail({
       history: getState().session.history,
       stopReason: lastStopReason,
+      stopDetail: lastStopDetail,
       maxTokens: budget.maxTokens,
       askedMaxTokens: budget.asked,
       contextLength: selectedChatModel.contextLength,
@@ -1105,6 +1184,10 @@ export const streamNormalInput = createAsyncThunk<
           );
           dispatch(dropTrailingEmptyAssistant());
           dispatch(setInlineErrorMessage(undefined));
+          // Pause: the retry is a new request, so it waits for Resume
+          if (await holdAtBoundary({ dispatch, getState, extra }, "request")) {
+            return;
+          }
           unwrapResult(
             await dispatch(
               streamNormalInput({ depth: depth + 1, emptyRetry: true }),
@@ -1123,9 +1206,19 @@ export const streamNormalInput = createAsyncThunk<
             ideMessenger: extra.ideMessenger,
           })
         ) {
+          // Pause: the nudge is in the history; the request that answers it
+          // waits
+          if (await holdAtBoundary({ dispatch, getState, extra }, "request")) {
+            return;
+          }
           unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
           return;
         }
+        markUnrunTextToolCall({
+          state: getState(),
+          toolNames: activeTools.map((t) => t.function.name),
+          dispatch,
+        });
         noteTurnEnded({
           history: getState().session.history,
           stopReason: lastStopReason,

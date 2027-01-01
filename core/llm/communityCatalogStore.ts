@@ -9,10 +9,12 @@ import {
   MAX_COMMUNITY_CATALOG_BYTES,
   MAX_MODELS_DEV_RESPONSE_BYTES,
   MODELS_DEV_URL,
+  modelsDevProvidersFor,
   parseModelsDev,
   validateCommunityCatalog,
   type CommunityCatalog,
 } from "./communityCatalog.js";
+import { isLocalApiBase } from "./localServers.js";
 import { ModelCatalogRefresher } from "./modelCatalogRefresh.js";
 import {
   CATALOG_REQUEST_HEADERS,
@@ -33,7 +35,8 @@ import { setCommunityCatalog } from "./utils/communityPricing.js";
  *
  * - never when model information updates are `off`;
  * - only while a selected model has no price from a price the person entered,
- *   a provider list or the curated tables (`needsCommunityPrice`);
+ *   a provider list or the curated tables, and is one the catalogue could
+ *   price: a mapped provider, not a local server (`needsCommunityPrice`);
  * - `automatic`: by the background refresher, when the copy is missing or
  *   older than the refresh interval (`createCommunityRefresher`);
  * - `manual`: only when the person asks (Refresh now,
@@ -111,12 +114,21 @@ const PROBE = { promptTokens: 1000, completionTokens: 1000 };
  * Whether a model has no price from the better sources (the provider's list
  * or the curated tables), so the community catalogue is the only place one
  * could come from. A price the person entered is checked by the caller.
+ *
+ * False where the catalogue could not price the model either, so models.dev
+ * is not contacted for nothing: a provider it does not map (LM Studio,
+ * llama.cpp, Ollama and every other name outside `MODELS_DEV_PROVIDERS`),
+ * and a model served from this machine or the local network (`apiBase`),
+ * which has no list price under any provider name.
  */
 export function needsCommunityPrice(model: {
   provider: string;
   model: string;
+  apiBase?: string;
 }): boolean {
   if (!model.provider || !model.model) return false;
+  if (modelsDevProvidersFor(model.provider).length === 0) return false;
+  if (model.apiBase && isLocalApiBase(model.apiBase)) return false;
   return (
     calculateRequestCost(model.provider, model.model, PROBE, {
       community: false,

@@ -45,6 +45,7 @@ import {
   cliPendingToolChangesLine,
 } from "./tools/toolListHold.js";
 import { SlashCommandResult } from "./ui/hooks/useChat.types.js";
+import { mcpStatusText } from "./ui/mcpDetailsText.js";
 import {
   getThinkingDisplay,
   parseThinkingDisplay,
@@ -294,7 +295,8 @@ function handleTools(args: string[]) {
 }
 
 /**
- * `/mcp` opens the server list; `/mcp pending` lists the tools waiting for
+ * `/mcp` opens the server list; `/mcp status` prints every server's state
+ * and counts (the same as the editor's Details); `/mcp pending` lists the tools waiting for
  * approval (TR4) with their descriptions; `/mcp approve <server> [tool...]`
  * approves them (all of the server's when no tool is named). An approval is
  * a tool list change: it waits for the prompt cache to cool like any other
@@ -304,6 +306,9 @@ async function handleMcp(args: string[]): Promise<SlashCommandResult> {
   const [sub, server, ...tools] = args;
   if (!sub) return { openMcpSelector: true };
   const mcp = services.mcp;
+  if (sub === "status") {
+    return { output: mcpStatusText(mcp?.getState?.().connections ?? []) };
+  }
   if (sub === "pending") {
     const pending = mcp?.listPendingApproval?.() ?? [];
     if (!pending.length) {
@@ -341,7 +346,7 @@ async function handleMcp(args: string[]): Promise<SlashCommandResult> {
     }
   }
   return {
-    output: `Unknown /mcp option "${sub}"; use /mcp, /mcp pending or /mcp approve <server> [tool...]`,
+    output: `Unknown /mcp option "${sub}"; use /mcp, /mcp status, /mcp pending or /mcp approve <server> [tool...]`,
   };
 }
 

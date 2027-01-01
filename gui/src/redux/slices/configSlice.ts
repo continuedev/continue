@@ -1,7 +1,9 @@
 import { ConfigResult, ConfigValidationError } from "@continuedev/config-yaml";
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { BrowserSerializedContinueConfig } from "core";
+import type { McpShownState } from "core/context/mcp/MCPManagerSingleton";
 import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
+import { chatModelFor } from "../sessions/modelPin";
 
 export type ConfigState = {
   configError: ConfigValidationError[] | undefined;
@@ -82,6 +84,27 @@ export const configSlice = createSlice({
     setConfigLoading: (state, { payload: loading }: PayloadAction<boolean>) => {
       state.loading = loading;
     },
+    /**
+     * Core says how the MCP servers are now (`mcp/states`): their state,
+     * messages and counts. Sent between config loads, because a server that
+     * drops inside its grace reloads nothing; the lists stay as loaded.
+     */
+    setMcpShownStates: (
+      state,
+      { payload: shown }: PayloadAction<McpShownState[]>,
+    ) => {
+      for (const next of shown) {
+        const server = state.config.mcpServerStatuses.find(
+          (s) => s.id === next.id,
+        );
+        if (!server) continue;
+        server.status = next.status;
+        server.errors = next.errors;
+        server.infos = next.infos;
+        server.health = next.health;
+        server.statusSince = next.statusSince;
+      }
+    },
   },
   selectors: {
     selectSelectedChatModelContextLength: (state): number => {
@@ -90,22 +113,31 @@ export const configSlice = createSlice({
         DEFAULT_CONTEXT_LENGTH
       );
     },
-    selectSelectedChatModel: (state) => {
-      return state.config.selectedModelByRole.chat;
-    },
     selectUIConfig: (state) => {
       return state.config?.ui ?? null;
     },
   },
 });
 
-export const { updateConfig, setConfigResult, setConfigLoading } =
-  configSlice.actions;
-
 export const {
-  selectSelectedChatModelContextLength,
-  selectUIConfig,
-  selectSelectedChatModel,
-} = configSlice.selectors;
+  updateConfig,
+  setConfigResult,
+  setConfigLoading,
+  setMcpShownStates,
+} = configSlice.actions;
+
+export const { selectSelectedChatModelContextLength, selectUIConfig } =
+  configSlice.selectors;
+
+/**
+ * The chat model of the session `state.session` holds: that session's pinned
+ * model when it has one that is still configured, else the window's
+ * selection. Under `withSession` the session slot holds the scoped runtime,
+ * so a thunk gets its own session's model, not the one on screen.
+ */
+export const selectSelectedChatModel = (state: {
+  config: ConfigState;
+  session: { modelTitle?: string };
+}) => chatModelFor(state.config.config, state.session.modelTitle);
 
 export default configSlice.reducer;

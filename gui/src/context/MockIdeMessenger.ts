@@ -27,6 +27,8 @@ type MockResponseHandlers = Partial<{
 
 const DEFAULT_MOCK_CORE_RESPONSES: MockResponses = {
   fileExists: true,
+  "commands/list": [],
+  "commands/endNotices": { ended: [], known: [] },
   "instructionFiles/state": { withheld: [], notices: [] },
   "projectTrust/ask": { shown: "none" },
   getCurrentFile: {
@@ -39,6 +41,7 @@ const DEFAULT_MOCK_CORE_RESPONSES: MockResponses = {
     "file:///Users/user/workspace2",
   ],
   "modelCatalog/status": { policy: "ask", refreshHours: 24 },
+  "ioMonitor/record": { since: 0, models: [] },
   "modelCatalog/cached": null,
   "model/retirementNotices": { notices: [] },
   "modelCatalog/communityCached": null,
@@ -56,6 +59,8 @@ const DEFAULT_MOCK_CORE_RESPONSES: MockResponses = {
   "history/saveDelta": { rev: null, needFull: true },
   "history/open": undefined,
   "history/close": undefined,
+  "history/lookup": [],
+  "history/setRunFields": undefined,
   // No environment by default, so a test's request carries no machine facts
   "environment/session": undefined as never,
   // No editor state and no running commands

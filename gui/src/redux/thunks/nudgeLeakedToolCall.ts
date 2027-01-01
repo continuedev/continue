@@ -1,11 +1,15 @@
 import type { ChatHistoryItem } from "core";
 import { renderChatMessage } from "core/util/messageContent";
-import { isLeakedToolCall } from "core/util/toolDialectLeak";
+import {
+  endsInTextToolCall,
+  isLeakedToolCall,
+} from "core/util/toolDialectLeak";
 import {
   LEAKED_CALL_NUDGE,
   LEAKED_CALL_NUDGE_LIMIT,
   LEAKED_CALL_NUDGE_SESSION_LIMIT,
 } from "core/util/turnEnd";
+import { markTextToolCallNotRun } from "../slices/sessionSlice";
 import type { AppThunkDispatch, RootState } from "../store";
 import { addUserInputToHistory } from "./addUserInputToHistory";
 import type { IIdeMessenger } from "../../context/IdeMessenger";
@@ -92,4 +96,31 @@ export async function nudgeLeakedToolCall(args: {
     ideMessenger: args.ideMessenger,
   });
   return true;
+}
+
+/**
+ * The turn is ending: a last reply that is still a tool call written as text is
+ * marked, so the chat says on it that nothing ran. Whether or not the nudge
+ * was sent or is turned on.
+ */
+export function markUnrunTextToolCall(args: {
+  state: RootState;
+  toolNames: string[];
+  dispatch: AppThunkDispatch;
+}): void {
+  const { history, loop } = args.state.session;
+  const last = history.at(-1)?.message;
+  if (loop?.current || last?.role !== "assistant") return;
+  if (
+    endsInTextToolCall({
+      content: renderChatMessage(last),
+      toolCalls: last.toolCalls?.map((c) => ({
+        name: c.function?.name ?? "",
+        arguments: c.function?.arguments ?? "",
+      })),
+      knownTools: args.toolNames,
+    })
+  ) {
+    args.dispatch(markTextToolCallNotRun());
+  }
 }

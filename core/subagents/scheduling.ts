@@ -23,19 +23,38 @@ export class Semaphore {
     return this.active;
   }
 
+  /** Whether `acquire` would be let through at once. */
+  get free(): boolean {
+    return this.active < this.limit;
+  }
+
+  /**
+   * Takes a slot without waiting, beyond the limit when none is free: for work
+   * that must not wait but that others should wait for.
+   */
+  take(): () => void {
+    this.active++;
+    return this.releaser();
+  }
+
+  private releaser(): () => void {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.active--;
+      // Slots taken beyond the limit come back before a waiter gets one
+      if (this.active < this.limit) this.waiters.shift()?.();
+    };
+  }
+
   /**
    * Resolves with a release function once a slot is free. Rejects if the
    * signal aborts first; nothing needs releasing then.
    */
   acquire(signal?: AbortSignal): Promise<() => void> {
     if (signal?.aborted) return Promise.reject(abortError(signal));
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      this.active--;
-      this.waiters.shift()?.();
-    };
+    const release = this.releaser();
     if (this.active < this.limit) {
       this.active++;
       return Promise.resolve(release);

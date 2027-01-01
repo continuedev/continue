@@ -23,7 +23,7 @@ buildscript {
 }
 
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("org.jetbrains.intellij.platform") version "2.20.1"
     id("org.jetbrains.changelog") version "2.5.0"
     id("org.jetbrains.qodana") version "0.1.13"
@@ -83,10 +83,10 @@ dependencies {
     // lz4-java 1.8.0, OpenTelemetry 1.41.0, Ktor 2.3.12 and jsoup 1.18.1, all
     // with known advisories. Raise them to fixed releases;
     // newer Starter releases still carry some of them and need Java 21.
-    testIntegrationImplementation(platform("io.netty:netty-bom:4.2.21.Final"))
+    testIntegrationImplementation(platform("io.netty:netty-bom:4.2.22.Final"))
     testIntegrationImplementation(platform("com.fasterxml.jackson:jackson-bom:2.22.4"))
-    testIntegrationImplementation(platform("io.opentelemetry:opentelemetry-bom:1.68.0"))
-    testIntegrationImplementation(platform("io.opentelemetry:opentelemetry-bom-alpha:1.68.0-alpha"))
+    testIntegrationImplementation(platform("io.opentelemetry:opentelemetry-bom:1.69.0"))
+    testIntegrationImplementation(platform("io.opentelemetry:opentelemetry-bom-alpha:1.69.0-alpha"))
     testIntegrationImplementation(platform("io.ktor:ktor-bom:3.6.2"))
     constraints {
         testIntegrationImplementation("org.bouncycastle:bcprov-jdk18on:1.87")
@@ -127,12 +127,14 @@ configurations.matching { it.name.startsWith("testIntegration") }.configureEach 
 kotlin {
     jvmToolchain(17)
     compilerOptions {
-        // sinceBuild=241 (2024.1) bundles Kotlin 1.9.x; Kotlin 2.4 cannot target below 2.0, so pin to 2.0
-        // (the lowest allowed). The IDE's own kotlin-stdlib is used at
-        // runtime (kotlin.stdlib.default.dependency=false), so only use APIs/language features
-        // the oldest supported IDE provides.
-        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
-        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
+        // sinceBuild=241 (2024.1) bundles kotlin-stdlib 1.9.22. Kotlin 2.5 rejects language and API versions below 2.2, so both are pinned to 2.2, the lowest it accepts.
+        // The IDE's own kotlin-stdlib is used at runtime (kotlin.stdlib.default.dependency=false), and apiVersion 2.2 no longer stops the compiler from accepting stdlib APIs added after 1.9.
+        // So only use stdlib APIs and language features the oldest supported IDE provides. No CI job checks this: the plugin verifier job in jetbrains-release.yaml is switched off, and only the unit tests run inside 2024.1.
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
+        // With API version 2.2 a suspend function that keeps an object across a suspension point calls kotlin.coroutines.jvm.internal.SpillingKt.nullOutSpilledVariable, which only kotlin-stdlib 2.2 and newer has: IDEs before 2025.3 would throw NoClassDefFoundError.
+        // It is the only compiler feature gated on an API version between 2.0 and 2.2. Turning it off leaves no reference to that class in the compiled plugin.
+        freeCompilerArgs.add("-XXLanguage:-JvmNullOutSpilledCoroutineLocals")
     }
 }
 

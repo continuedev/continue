@@ -1,4 +1,4 @@
-import { maskArgsForDisplay } from "core/tools/permissions/displayMask";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask";
 
 export interface ToolArgRow {
   key: string;
@@ -70,7 +70,7 @@ export function toolArgRows(
   skipKeys: readonly string[] = [],
 ): ToolArgRow[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
-  const masked = maskArgsForDisplay(args) as Record<string, unknown>;
+  const masked = maskNamedForDisplay(args) as Record<string, unknown>;
   const skip = new Set(skipKeys);
   const rows: ToolArgRow[] = [];
   for (const [key, value] of Object.entries(masked)) {

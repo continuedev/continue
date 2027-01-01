@@ -1,4 +1,5 @@
 import { maskArgsForDisplay } from "core/tools/permissions/displayMask.js";
+import { revealHidden } from "core/util/hiddenCharacters.js";
 
 /** A value longer than this is described, not printed: an edit's whole new file is in the diff above. */
 export const MAX_VALUE_CHARS = 4000;
@@ -62,9 +63,11 @@ export function formatArgValue(value: unknown): string {
       : typeof value === "number" || typeof value === "boolean"
         ? String(value)
         : (JSON.stringify(value, null, 2) ?? "");
-  return text.length > MAX_VALUE_CHARS
-    ? `(${text.length} characters, too long to list here; see the preview above)`
-    : text;
+  const shown =
+    text.length > MAX_VALUE_CHARS
+      ? `(${text.length} characters, too long to list here; see the preview above)`
+      : text;
+  return revealHidden(shown).text;
 }
 
 function asArgs(raw: unknown): Record<string, unknown> | undefined {
@@ -82,7 +85,7 @@ function push(
   if (!keepEmpty && value === "") return;
   const text = formatArgValue(value);
   if (!text && !keepEmpty) return;
-  rows.push({ label, value: text });
+  rows.push({ label: revealHidden(label).text, value: text });
 }
 
 function leftover(
@@ -105,7 +108,7 @@ function terminalRows(args: Record<string, unknown>): ToolArgRow[] {
   }
   const cwd = str(args.cwd) ?? str(args.workdir) ?? str(args.directory);
   if (cwd) {
-    rows.push({ label: "cwd", value: cwd });
+    rows.push({ label: "cwd", value: revealHidden(cwd).text });
     used.add("cwd");
     used.add("workdir");
     used.add("directory");
@@ -118,7 +121,7 @@ function terminalRows(args: Record<string, unknown>): ToolArgRow[] {
   }
   const id = str(args.id) ?? str(args.job_id);
   if (id) {
-    rows.push({ label: "id", value: id });
+    rows.push({ label: "id", value: revealHidden(id).text });
     used.add("id");
     used.add("job_id");
   }
@@ -131,7 +134,10 @@ function readOutputRows(args: Record<string, unknown>): ToolArgRow[] {
   const used = new Set<string>();
   const id = str(args.id) ?? str(args.job_id);
   if (id) {
-    rows.push({ label: args.id === undefined ? "job_id" : "id", value: id });
+    rows.push({
+      label: args.id === undefined ? "job_id" : "id",
+      value: revealHidden(id).text,
+    });
     used.add("id");
     used.add("job_id");
   }
@@ -160,7 +166,7 @@ function stopRows(args: Record<string, unknown>): ToolArgRow[] {
   const used = new Set<string>();
   const id = str(args.id);
   if (id) {
-    rows.push({ label: "id", value: id });
+    rows.push({ label: "id", value: revealHidden(id).text });
     used.add("id");
   }
   leftover(args, used, rows);

@@ -94,7 +94,7 @@ import { terminalEnvironment } from "../../util/terminalEnvironment";
 import { refusalText } from "../refusalText";
 import { getBooleanArg, getStringArg } from "../parseArgs";
 import { commandLintGate } from "../permissions/commandLint";
-import { builtinSwitchOff } from "../permissions/secretSwitch";
+import { shellCheckOn } from "../permissions/secretSwitch";
 import { missingBinaryGate } from "../permissions/missingBinaryGate";
 import { modelServerGate } from "../permissions/modelServerGate";
 
@@ -199,7 +199,7 @@ function commandBlocked(
   command: string,
   remoteName?: string,
 ): string | undefined {
-  const shellCheckOn = !builtinSwitchOff("check-shell-commands");
+  const checkOn = shellCheckOn();
   if (executionShell(remoteName).source === "terminal") {
     // Asked to run in a container or in WSL, which a remote window cannot
     // honour: typing the command into the remote terminal would run it
@@ -209,13 +209,13 @@ function commandBlocked(
     // The command goes to a remote window's terminal: this machine's shell
     // does not read it, so its dialect rules (no && in Windows PowerShell)
     // do not apply and nothing is started here that could be missing
-    return commandLintGate(command, "unknown", process.env, shellCheckOn);
+    return commandLintGate(command, "unknown", process.env, checkOn);
   }
   const executor = getCommandExecutor();
   return (
     executor.unavailable ??
-    commandLintGate(command, executor.shell.kind, process.env, shellCheckOn) ??
-    missingBinaryGate(command, executor, { checkOn: shellCheckOn })
+    commandLintGate(command, executor.shell.kind, process.env, checkOn) ??
+    missingBinaryGate(command, executor, { checkOn })
   );
 }
 
@@ -382,6 +382,7 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           // Bounded whatever the command prints (commandOutputBuffer.ts)
           const record = registerCommand({
             toolCallId,
+            sessionId: extras.sessionId,
             command,
             process: childProc,
             runawayAction: runawayActionOf(extras.runawayAction),
@@ -492,6 +493,11 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           // Set up timeout for waitForCompletion mode
           if (waitForCompletion) {
             timeoutId = setTimeout(() => {
+              // Moved to the background since: the foreground limit no longer
+              // applies, it follows the background rules (no time limit)
+              if (record.background || isProcessBackgrounded(toolCallId)) {
+                return;
+              }
               if (isRunning() && !stopping) {
                 timedOut = true;
                 stopping = true;
@@ -624,7 +630,7 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
             if (forceTimeoutId) clearTimeout(forceTimeoutId);
             if (exitTimeoutId) clearTimeout(exitTimeoutId);
             if (viewTimeoutId) clearTimeout(viewTimeoutId);
-            finishCommand(record, null);
+            finishCommand(record, null, undefined, { error: error.message });
             // Clear timeout on error
             if (timeoutId) {
               clearTimeout(timeoutId);

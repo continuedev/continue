@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import type { RequestTiming } from "core";
+import type { RequestTiming, Usage } from "core";
 import { describe, expect, it } from "vitest";
 import useLLMSummary, { firstOutputItem } from "./useLLMSummary";
 import type { LLMInteraction, LLMResult } from "./useLLMLog";
@@ -32,7 +32,10 @@ const results: LLMResult[][] = [
   ],
 ];
 
-function interaction(timing?: Partial<RequestTiming>): LLMInteraction {
+function interaction(
+  timing?: Partial<RequestTiming>,
+  usage?: Usage,
+): LLMInteraction {
   return {
     start: {
       kind: "startChat",
@@ -50,7 +53,7 @@ function interaction(timing?: Partial<RequestTiming>): LLMInteraction {
       promptTokens: 10,
       generatedTokens: 500,
       thinkingTokens: 0,
-      usage: undefined,
+      usage,
       ...(timing && { timing: timing as RequestTiming }),
     },
   } as unknown as LLMInteraction;
@@ -79,5 +82,75 @@ describe("console To First Token (J21)", () => {
     );
     expect(result.current.toFirstToken).toBe(85_900);
     expect(result.current.tokensPerSecond).toBe(74.5);
+  });
+});
+
+describe("the input side of a request", () => {
+  it("gives prompt tokens, cached tokens, first token and the server's read rate", () => {
+    const { result } = renderHook(() =>
+      useLLMSummary(
+        interaction(
+          {
+            firstTokenMs: { value: 900, source: "measured" },
+            prefill: {
+              read: 2_000,
+              cached: 10_000,
+              rate: 4_512,
+              source: "server",
+            },
+          },
+          {
+            promptTokens: 12_000,
+            completionTokens: 300,
+            promptTokensDetails: { cachedTokens: 10_000 },
+          },
+        ),
+      ),
+    );
+    expect(result.current.input).toEqual({
+      promptTokens: "12,000",
+      cachedTokens: "10,000",
+      firstToken: "0.9 s",
+      promptRate: "4,512 tok/s",
+    });
+  });
+
+  it("says unspecified for what a hosted provider does not report", () => {
+    const { result } = renderHook(() =>
+      useLLMSummary(
+        interaction(
+          { firstTokenMs: { value: 1_800, source: "measured" } },
+          { promptTokens: 500, completionTokens: 20 },
+        ),
+      ),
+    );
+    expect(result.current.input).toEqual({
+      promptTokens: "500",
+      cachedTokens: "unspecified",
+      firstToken: "1.8 s",
+      promptRate: "unspecified",
+    });
+  });
+
+  it("has no input side before the request has ended", () => {
+    const open = { ...interaction(), end: undefined } as LLMInteraction;
+    const { result } = renderHook(() => useLLMSummary(open));
+    expect(result.current.input).toBeUndefined();
+  });
+});
+
+describe("the output rate and its source", () => {
+  it("is the record's rate, worded by its source", () => {
+    const rate = (r: RequestTiming["outputRate"]) =>
+      renderHook(() => useLLMSummary(interaction({ outputRate: r }))).result
+        .current.outputRate;
+    expect(rate({ value: 74.5, source: "server" })).toBe("75 tok/s");
+    expect(rate({ value: 61, source: "measured" })).toBe("61 tok/s");
+    expect(rate({ value: 42, source: "estimate" })).toBe("about 42 tok/s");
+  });
+
+  it("is an estimate without a record: the tokens are this client's own count", () => {
+    const { result } = renderHook(() => useLLMSummary(interaction()));
+    expect(result.current.outputRate).toBe("about 50 tok/s");
   });
 });

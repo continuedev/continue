@@ -13,6 +13,8 @@ const SKIP_LABELS: Record<string, string> = {
   duplicate: "already configured",
   disabled: "disabled in the source",
   invalid: "invalid entry",
+  "needs-attention": "needs attention",
+  blocked: "blocked by a safety check",
   "unsupported-transport": "unsupported transport",
 };
 
@@ -23,7 +25,12 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
   const [sourcePath, setSourcePath] = useState(sources[0].path);
   const source = sources.find((s) => s.path === sourcePath) ?? sources[0];
   const importable = source.servers.filter((s) => s.status === "new");
-  const skipped = source.servers.filter((s) => s.status !== "new");
+  const needsReason = (status: string) =>
+    status === "needs-attention" || status === "blocked";
+  const stuck = source.servers.filter((s) => needsReason(s.status));
+  const skipped = source.servers.filter(
+    (s) => s.status !== "new" && !needsReason(s.status),
+  );
 
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [storeSecrets, setStoreSecrets] = useState(true);
@@ -31,6 +38,8 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
   const [useSecure, setUseSecure] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<McpImportResult>();
+  /** The person is looking at what would start, before anything is saved. */
+  const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
     void ideMessenger
@@ -46,6 +55,13 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
 
   const chosen = importable.filter((s) => !unchecked.has(s.name));
   const secretNames = chosen.flatMap((s) => s.secretNames);
+  const moves = chosen.flatMap((s) =>
+    s.moved.map((m) => `${s.name}: ${m.where} to ${m.secretName}`),
+  );
+
+  // As in the add dialog: saving a command starts it, so it is shown first.
+  // A folder's server would also start for every project from then on.
+  const toStart = chosen.filter((s) => s.transport === "stdio" || s.folderFile);
 
   function close() {
     dispatch(setShowDialog(false));
@@ -53,6 +69,7 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
   }
 
   async function runImport() {
+    setConfirming(false);
     setBusy(true);
     try {
       const res = await ideMessenger.request("config/importMcpServers", {
@@ -92,11 +109,19 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
           </p>
         )}
         {result.secretsStored.length > 0 && (
-          <p className="text-sm">
+          <p className="text-sm break-words">
             Stored {result.secretsStored.length} credential
-            {result.secretsStored.length === 1 ? "" : "s"}.
+            {result.secretsStored.length === 1 ? "" : "s"}:{" "}
+            {result.secretsStored.join(", ")}.
           </p>
         )}
+        {result.skipped
+          .filter((s) => s.reason === "needs-attention")
+          .map((s) => (
+            <p key={s.name} className="text-sm break-words text-warning">
+              Not imported, {s.name}: {s.detail}.
+            </p>
+          ))}
         {result.secretsPending.length > 0 && (
           <p className="text-sm text-warning">
             Still needs a value: {result.secretsPending.join(", ")}. Add them in
@@ -118,13 +143,15 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
   return (
     <div className="p-4 pt-0">
       <h1 className="mb-2 text-center text-xl">Import MCP servers</h1>
-      {sources.length > 1 && (
+      <label className="mb-2 flex items-center gap-2 text-sm">
+        Import from
         <select
-          className="mb-2 w-full"
+          className="min-w-0 flex-1"
           value={sourcePath}
           onChange={(e) => {
             setSourcePath(e.target.value);
             setUnchecked(new Set());
+            setConfirming(false);
           }}
         >
           {sources.map((s) => (
@@ -133,8 +160,12 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
             </option>
           ))}
         </select>
-      )}
-      <p className="mb-2 text-xs break-all text-description">{source.path}</p>
+      </label>
+      {(source.files ?? [source.path]).map((file) => (
+        <p key={file} className="m-0 text-xs break-all text-description">
+          {file}
+        </p>
+      ))}
 
       {source.error && <p className="text-sm text-error">{source.error}</p>}
       {importable.length === 0 && !source.error && (
@@ -152,10 +183,14 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
               if (e.target.checked) next.delete(s.name);
               else next.add(s.name);
               setUnchecked(next);
+              setConfirming(false);
             }}
           />
-          <span>
-            {s.name} <span className="text-description">({s.transport})</span>
+          <span className="min-w-0">
+            {s.name}{" "}
+            <span className="text-description">
+              ({s.transport ?? "transport unspecified"})
+            </span>
             {s.allowedToolCount > 0 && (
               <span className="text-description">
                 {" "}
@@ -163,6 +198,28 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
                 {s.allowedToolCount === 1 ? "" : "s"}
               </span>
             )}
+            {s.launch && (
+              <code className="block text-2xs break-all">{s.launch}</code>
+            )}
+            {s.folderFile && (
+              <span className="block text-xs break-all text-warning">
+                From a file in this folder ({s.folderFile}). Once imported it
+                starts for every project.
+              </span>
+            )}
+            {!!s.references?.length && (
+              <span className="block text-xs break-words text-warning">
+                Is given your stored secrets: {s.references.join(", ")}.
+              </span>
+            )}
+            {[...(s.warnings ?? []), ...(s.notes ?? [])].map((w) => (
+              <span
+                key={w}
+                className="block text-xs break-words text-description"
+              >
+                {w}
+              </span>
+            ))}
           </span>
         </label>
       ))}
@@ -175,6 +232,12 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
         </p>
       )}
 
+      {stuck.map((s) => (
+        <p key={s.name} className="mt-2 text-xs break-words text-warning">
+          {s.name}: {s.detail}.
+        </p>
+      ))}
+
       {secretNames.length > 0 && (
         <div className="mt-3 text-sm">
           <p className="mb-1">
@@ -182,6 +245,11 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
             config.yaml. It will refer to them as{" "}
             <code>{"${{ secrets.NAME }}"}</code>.
           </p>
+          <ul className="mb-1 pl-4 text-xs break-words text-description">
+            {moves.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -203,21 +271,56 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
         </div>
       )}
 
-      <div className="mt-3 flex justify-end gap-2">
-        <Button variant="outline" onClick={close}>
-          Cancel
-        </Button>
-        <Button onClick={runImport} disabled={busy || chosen.length === 0}>
-          Import {chosen.length || ""}
-        </Button>
-      </div>
+      <p className="mt-3 mb-0 text-xs text-description">
+        No tool of an imported server is offered to the model until you approve
+        it on the server's card.
+      </p>
+
+      {confirming ? (
+        <div
+          className="mt-2 text-sm"
+          role="alertdialog"
+          aria-label="Start these servers"
+        >
+          <p className="mb-1">
+            Importing starts these, now and each time the editor opens:
+          </p>
+          <ul className="my-1 pl-4 text-xs break-all">
+            {toStart.map((s) => (
+              <li key={s.name}>
+                {s.name}: <code>{s.launch}</code>
+              </li>
+            ))}
+          </ul>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setConfirming(false)}>
+              Not now
+            </Button>
+            <Button onClick={runImport}>Import and start</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-3 flex justify-end gap-2">
+          <Button variant="outline" onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            onClick={() =>
+              toStart.length ? setConfirming(true) : void runImport()
+            }
+            disabled={busy || chosen.length === 0}
+          >
+            Import {chosen.length || ""}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
 
 /**
- * "Import from Cline" action for the MCP section. Shown only when a Cline or
- * Roo Code settings file with servers is found.
+ * "Import from…" action for the MCP section. Shown only when another tool's
+ * settings file with servers is found.
  */
 export function ImportClineMcpButton() {
   const ideMessenger = useContext(IdeMessengerContext);
@@ -251,7 +354,7 @@ export function ImportClineMcpButton() {
         dispatch(setShowDialog(true));
       }}
     >
-      Import MCP servers from Cline
+      Import from…
     </Button>
   );
 }

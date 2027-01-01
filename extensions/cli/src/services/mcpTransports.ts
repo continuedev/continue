@@ -1,7 +1,6 @@
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { stdioServerEnv } from "core/context/mcp/stdioEnv.js";
 import { StdioOutputBuffer } from "core/context/mcp/stdioOutput.js";
 import {
   HttpMcpServer,
@@ -9,9 +8,9 @@ import {
   StdioMcpServer,
 } from "node_modules/@continuedev/config-yaml/dist/schemas/mcp/index.js";
 
-import { mcpStdioEnv } from "../childEnv.js";
 import { networkFetch } from "../util/networkFetch.js";
 
+import { mcpServerEnvironment } from "./mcpServerEnv.js";
 import { MCPConnectionInfo } from "./types.js";
 
 export function constructSseTransport(
@@ -72,15 +71,7 @@ export function constructStdioTransport(
   serverConfig: StdioMcpServer,
   connection: MCPConnectionInfo,
 ): StdioClientTransport {
-  // The terminal agent already hands its own environment on; what the server
-  // names, its env file and its CA bundle are added to that
-  const env = {
-    ...mcpStdioEnv(undefined),
-    ...stdioServerEnv(serverConfig, {
-      cwd: serverConfig.cwd,
-      commonNames: [],
-    }),
-  };
+  const env = mcpServerEnvironment(serverConfig);
 
   const transport = new StdioClientTransport({
     command: serverConfig.command,

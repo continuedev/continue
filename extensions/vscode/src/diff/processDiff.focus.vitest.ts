@@ -123,6 +123,7 @@ function fakes(streamId?: string) {
   const core = { invoke: vi.fn() };
   const manager = {
     getStreamIdForFile: vi.fn(() => streamId),
+    getHandlerForFile: vi.fn(),
     clearForfileUri: vi.fn(),
     finishDiff: vi.fn(async () => undefined),
   };

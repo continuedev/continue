@@ -17,6 +17,7 @@
  * outbound profile uses. `medium` and `low` run only in the at-rest profile.
  */
 import { decodeBase64Url } from "./heuristics";
+import { hasValidCrc32Suffix } from "./checksum";
 import type { SecretRule } from "./types";
 import { plausibleUrlPassword } from "./valueShape";
 
@@ -25,12 +26,22 @@ const END = String.raw`(?=[\x60'"\s;]|\\[nr]|$)`;
 /** Not preceded by a character that would make this the middle of a word. */
 const START = String.raw`(?<![A-Za-z0-9_])`;
 
+/**
+ * For `ghp_` tokens of 36 characters: the last six are the checksum of the
+ * thirty before them (see `checksum.ts`). Other prefixes are said to use the
+ * same layout, but no example token from outside this code confirms it, so
+ * their rules do not check it.
+ */
+const crc32AfterPrefix = (value: string): boolean =>
+  hasValidCrc32Suffix(value.slice(value.indexOf("_") + 1));
+
 const github = (
   id: string,
   keyword: string,
   body: string,
   description: string,
   origin: string,
+  checksum?: SecretRule["checksum"],
 ): SecretRule => ({
   id,
   kind: "github-token",
@@ -40,6 +51,7 @@ const github = (
   regex: new RegExp(`${START}${body}`, "g"),
   entropy: 3,
   keywords: [keyword],
+  ...(checksum && { checksum }),
   origin,
 });
 
@@ -56,6 +68,7 @@ export const PROVIDER_RULES: readonly SecretRule[] = [
     group: 1,
     entropy: 3,
     keywords: ["akia", "asia", "abia", "acca", "a3t"],
+    upperCaseOnly: true,
     origin: "gitleaks:aws-access-token",
   },
   {
@@ -77,6 +90,7 @@ export const PROVIDER_RULES: readonly SecretRule[] = [
     "ghp_[0-9a-zA-Z]{36}(?![0-9a-zA-Z])",
     "GitHub personal access token (classic)",
     "gitleaks:github-pat",
+    crc32AfterPrefix,
   ),
   github(
     "github-fine-grained-pat",

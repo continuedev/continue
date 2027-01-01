@@ -100,6 +100,8 @@ let inherited: EnvironmentStrings | undefined;
 let cached: { sessionId?: string; env: SessionEnvironment } | undefined;
 let pending:
   { sessionId?: string; promise: Promise<SessionEnvironment> } | undefined;
+/** The snapshot without git, kept while nothing is gathered. */
+let ungathered: { key: string; env: SessionEnvironment } | undefined;
 let rendered:
   | { snapshot: EnvironmentSnapshot; key: string; d: EnvironmentDisclosure }
   | undefined;
@@ -181,14 +183,32 @@ function savedOf(session: Session | undefined): SessionEnvironment | undefined {
 /**
  * The session's environment: the saved one, the one gathered for this
  * session, or, until the gather has finished, a snapshot without git (its
- * system line and tool sentence are the same bytes).
+ * system line and tool sentence are the same bytes). That last one is read
+ * from the machine once per session, folder, level and day, not per call.
  */
 export function sessionEnvironment(): SessionEnvironment {
   const session = currentSession();
   const saved = savedOf(session);
   if (saved) return saved;
   if (cached && cached.sessionId === session?.sessionId) return cached.env;
-  return { snapshot: baseSnapshot(gatherInput()), detail: environmentDetail() };
+  const detail = environmentDetail();
+  const id = session?.sessionId;
+  const key = [id, process.cwd(), detail, localDayOf()].join("\0");
+  if (ungathered?.key !== key) {
+    const snapshot = baseSnapshot(gatherInput());
+    ungathered = { key, env: { snapshot, detail } };
+  }
+  return ungathered.env;
+}
+
+/**
+ * Whether `sessionEnvironment()` is the gathered snapshot (saved with the
+ * session or gathered for it) and not yet the one without git.
+ */
+export function sessionEnvironmentGathered(): boolean {
+  const session = currentSession();
+  if (savedOf(session)) return true;
+  return !!cached && cached.sessionId === session?.sessionId;
 }
 
 /**
@@ -275,6 +295,7 @@ export function environmentContextBlock(): string {
 export function resetEnvironmentContextBlock(): void {
   cached = undefined;
   pending = undefined;
+  ungathered = undefined;
   rendered = undefined;
   resumeChecked = undefined;
   resetCommandsMemory();

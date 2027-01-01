@@ -15,8 +15,8 @@ class DiffStreamService {
         //println("Registered handler for editor")
     }
 
-    fun reject(editor: Editor) {
-        handlers[editor]?.rejectAll()
+    fun reject(editor: Editor, byPerson: Boolean = false) {
+        handlers[editor]?.rejectAll(byPerson)
         handlers.remove(editor)
     }
 

@@ -2,6 +2,7 @@ import {
   createSegmentDump,
   promptSegmentsEnabled,
 } from "core/llm/promptSegments";
+import { selectSelectedChatModel } from "../slices/configSlice";
 import type { RootState } from "../store";
 import { describeChatRequest } from "./describeChatRequest";
 
@@ -29,7 +30,7 @@ function enabled(): boolean {
 export function dumpPromptSegments(state: RootState): void {
   if (!enabled()) return;
   dump(
-    `model=${state.config.config.selectedModelByRole.chat?.model} mode=${state.session.mode}`,
+    `model=${selectSelectedChatModel(state)?.model} mode=${state.session.mode}`,
     () => describeChatRequest(state),
   );
 }

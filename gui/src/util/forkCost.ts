@@ -4,7 +4,10 @@ import type {
   ModelDescription,
   SessionPromptCache,
 } from "core";
-import { findModelPricing } from "core/llm/utils/calculateRequestCost";
+import {
+  bedrockExpectedModelId,
+  findModelPricing,
+} from "core/llm/utils/calculateRequestCost";
 import { renderChatMessage } from "core/util/messageContent";
 import { entryInputTokens, type CacheLedgerEntry } from "./cacheLedger";
 import { warmCacheLoss } from "./cacheSafeguards";
@@ -216,7 +219,11 @@ export function forkCost(args: ForkCostArgs): ForkCost | undefined {
     };
   }
 
-  const pricing = findModelPricing(model.model, tokens);
+  const pricing = findModelPricing(
+    model.model,
+    tokens,
+    bedrockExpectedModelId(model),
+  );
   const per = (n: number, rate: number) => (n / 1_000_000) * rate;
   const status = modelSupportsPromptCacheControl(model)
     ? promptCacheStatus(model, setting, state, now)

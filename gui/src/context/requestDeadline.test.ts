@@ -5,6 +5,15 @@ import {
   SHORT_REQUEST_DEADLINE_MS,
 } from "./requestDeadline";
 
+describe("the git root request", () => {
+  // The JetBrains handler does not answer when git cannot be started
+  it("gives up, so Copy as patch can say so", () => {
+    expect(defaultRequestDeadlineMs("getGitRootPath")).toBe(
+      SHORT_REQUEST_DEADLINE_MS,
+    );
+  });
+});
+
 describe("awaitReply", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());

@@ -109,7 +109,7 @@ export const REMIND_ME_TOOL_DESCRIPTION = `Save a note for a later run. Each ite
 
 - when "item": for the run of the item numbered in \`item\`
 - when "next_items": for the next item that runs
-- when "retry": for a later run of this item (the default when \`when\` is left out)
+- when "retry": for a later run of this item, such as the run after the person approves it (the default when \`when\` is left out)
 - when "replan": for the next re-plan
 
 Each reminder is delivered once. List in \`files\` the files it depends on: if they change before it is delivered, it arrives marked to check first.`;

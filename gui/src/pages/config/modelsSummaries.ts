@@ -1,4 +1,9 @@
 import type { BrowserSerializedContinueConfig } from "core";
+import {
+  describeModelRecord,
+  formatLastRate,
+  type IoSnapshot,
+} from "core/llm/ioRecord";
 import { draftFromConfig, TABLE_MODES } from "../../util/modeModelsDraft";
 import { MODE_LABEL } from "./components/ModeCell";
 
@@ -78,4 +83,17 @@ export function modelInformationSummary(
   // The day in UTC, as the file records it
   const day = status.openrouter?.fetchedAt.slice(0, 10);
   return `${how}. ${day ? `Last pulled ${day}` : "Not pulled yet: the bundled model data is used"}`;
+}
+
+/** Usage and speed: how much was asked of how many models, and the last rate. */
+export function usageAndSpeedSummary(snapshot: IoSnapshot | undefined): string {
+  if (!snapshot) return "Reading the record…";
+  const models = snapshot.models;
+  if (models.length === 0) return "No model request since the editor started";
+  const requests = models.reduce((n, m) => n + m.requests, 0);
+  const failed = models.reduce((n, m) => n + m.failures, 0);
+  // The snapshot lists the model used last first
+  const last = models[0];
+  const rate = last.outputRate ? `, ${formatLastRate(last.outputRate)}` : "";
+  return `${requests} ${requests === 1 ? "request" : "requests"} to ${models.length} ${models.length === 1 ? "model" : "models"} since the editor started${failed > 0 ? `, ${failed} failed` : ""}. Last: ${describeModelRecord(last).name}${rate}`;
 }

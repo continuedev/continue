@@ -1,3 +1,7 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+
 import { agentRegistry } from "core/agents/registry.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +12,7 @@ import { serviceContainer } from "../services/ServiceContainer.js";
 import { SERVICE_NAMES } from "../services/types.js";
 import { streamChatResponse } from "../stream/streamChatResponse.js";
 import type { StreamCallbacks } from "../stream/streamChatResponse.types.js";
+import { fileSeenState, markFileAsWritten } from "../tools/readFile.js";
 
 import {
   executeSubAgent,
@@ -98,6 +103,29 @@ describe("executeSubAgent", () => {
     (serviceContainer as any).values.set(PERMISSIONS, parentPermissions);
     vi.mocked(fireSubagentStart).mockReset().mockResolvedValue(NOOP_HOOK);
     vi.mocked(fireSubagentStop).mockReset().mockResolvedValue(NOOP_HOOK);
+  });
+
+  it("keeps its written-file record apart from the parent's", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "subagent-written-"));
+    const [parents, childs] = ["parent.txt", "child.txt"].map((name) => {
+      const file = path.join(fs.realpathSync(dir), name);
+      fs.writeFileSync(file, "one\n");
+      return file;
+    });
+    markFileAsWritten(parents, "one\n");
+    const inChild: string[] = [];
+    mockStream(async () => {
+      await Promise.resolve();
+      markFileAsWritten(childs, "one\n");
+      inChild.push(fileSeenState(parents), fileSeenState(childs));
+    });
+
+    await run("write");
+
+    expect(inChild).toEqual(["no", "seen"]);
+    expect(fileSeenState(parents)).toBe("seen");
+    expect(fileSeenState(childs)).toBe("no");
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it("runs parallel subagents one after another and restores the parent's permissions", async () => {

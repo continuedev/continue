@@ -35,6 +35,7 @@ function fakes() {
   const manager = {
     getStreamIdForFile: vi.fn(() => "stream-1"),
     clearForfileUri: vi.fn(),
+    getHandlerForFile: vi.fn((): any => undefined),
     finishDiff: vi.fn(async () => undefined),
   };
   return { ide, sidebar, core, manager };
@@ -53,6 +54,19 @@ const run = (action: "accept" | "reject", f: ReturnType<typeof fakes>) =>
   );
 
 describe("processDiff says when the person rejected the diff", () => {
+  it("says partly rejected, as the diff's own close does, after an accepted block", async () => {
+    const f = fakes();
+    f.manager.getHandlerForFile.mockReturnValue({
+      closeOutcome: () => ({ partlyRejected: true }),
+    });
+    await run("reject", f);
+    const closed = (f.sidebar.webviewProtocol.request as any).mock.calls.find(
+      (c: any[]) => c[0] === "updateApplyState",
+    )[1];
+    expect(closed).toMatchObject({ status: "closed", partlyRejected: true });
+    expect(closed.rejected).toBeUndefined();
+  });
+
   it("a reject clears the diff as rejected by the person and closes it as rejected", async () => {
     const f = fakes();
     await run("reject", f);
@@ -65,6 +79,9 @@ describe("processDiff says when the person rejected the diff", () => {
       "updateApplyState",
       expect.objectContaining({ status: "closed", rejected: true }),
     );
+    for (const call of (f.sidebar.webviewProtocol.request as any).mock.calls) {
+      expect(call[1].fileWritten).toBeUndefined();
+    }
   });
 
   it("an accept does neither", async () => {
@@ -80,5 +97,6 @@ describe("processDiff says when the person rejected the diff", () => {
     )[1];
     expect(closed.status).toBe("closed");
     expect(closed.rejected).toBeUndefined();
+    expect(closed.fileWritten).toBe(true);
   });
 });

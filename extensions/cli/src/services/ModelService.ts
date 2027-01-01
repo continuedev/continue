@@ -154,7 +154,9 @@ export class ModelService
 
         const llmApi = createLlmApi(selectedModel, authConfig);
         if (!llmApi) {
-          throw new Error(`Failed to initialize LLM with ${modelSource} model`);
+          throw new Error(
+            `Failed to initialize LLM. Model "${selectedModel.name}" (provider "${selectedModel.provider}") could not be started: check its provider:, model: and apiKey: in config.yaml.`,
+          );
         }
 
         return {
@@ -192,12 +194,35 @@ export class ModelService
     );
   }
 
-  /** The active model's provider and API model id (not its display name). */
-  getModelId(): { provider: string; model: string } | null {
-    const m = this.currentState.model as { provider?: string; model?: string };
+  /**
+   * The active model's provider and API model id (not its display name),
+   * with its `apiBase` when the configuration sets one.
+   */
+  getModelId(): { provider: string; model: string; apiBase?: string } | null {
+    const m = this.currentState.model as {
+      provider?: string;
+      model?: string;
+      apiBase?: string;
+    };
     return m?.provider && m?.model
-      ? { provider: m.provider, model: m.model }
+      ? {
+          provider: m.provider,
+          model: m.model,
+          ...(m.apiBase ? { apiBase: m.apiBase } : {}),
+        }
       : null;
+  }
+
+  /**
+   * The provider of every model in the configuration, whatever its role, or
+   * undefined while no configuration has loaded.
+   */
+  getConfiguredProviders(): string[] | undefined {
+    const models = this.currentState.assistant?.models;
+    if (!models) return undefined;
+    return models
+      .map((m) => (m as { provider?: string } | null)?.provider)
+      .filter((p): p is string => typeof p === "string" && p !== "");
   }
 
   /**

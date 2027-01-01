@@ -16,7 +16,7 @@ levels:
 plan:
   maxNewItems: 5
 questions:
-  youDecide: [scope, irreversible, security, cost]
+  youDecide: [access, scope, irreversible, security, cost]
   agentDecides: [detail]
 builtin:
   ask-large-change: off
@@ -47,7 +47,7 @@ Most of this is written for you: the toolbar and **Settings, Permissions, Levels
 | `plan.mcpTools`          | list of `server/tool`, `server/*` or `server` | none                              | by hand, extension (Custom policy) |
 | `background.mcpTools`    | list of `server/tool`, `server/*` or `server` | none                              | by hand                            |
 | `questions.delivery`     | `inbox` or `wait`                      | `inbox`                                  | extension (Custom policy) |
-| `questions.youDecide`    | list of question types                 | `scope`, `irreversible`, `security`, `cost` | extension                                 |
+| `questions.youDecide`    | list of question types                 | `access`, `scope`, `irreversible`, `security`, `cost` | extension                                 |
 | `questions.agentDecides` | list of question types                 | `detail`                                 | extension                                    |
 | `builtin.<id>`           | `on` / `off` (or `true` / `false`)     | every rule on                            | extension (written only when `off`)          |
 | `floor`                  | list of rules                          | none                                     | by hand, extension (Custom policy) |
@@ -119,7 +119,7 @@ background:
 
 ### `questions`
 
-`youDecide` and `agentDecides` take the question types `scope`, `irreversible`, `security`, `cost`, `design` and `detail`. How they apply depends on the Questions level; see [Loop mode](/ide-extensions/agent/loop-mode#questions). At Automatic and Permissive only your own `youDecide` list still reaches you, not the default one.
+`youDecide` and `agentDecides` take the question types `access`, `irreversible`, `security`, `cost`, `scope`, `design` and `detail`. `access` is yours whether or not it is listed, and cannot be in `agentDecides`. An unknown name is ignored and reported with the valid names. How they apply depends on the Questions level; see [Loop mode](/ide-extensions/agent/loop-mode#questions). At Automatic and Permissive only your own `youDecide` list still reaches you, not the default one.
 
 `delivery` is `inbox` (work goes on while a question waits) or `wait`.
 
@@ -130,12 +130,13 @@ Switches for the built-in rules, by id. Absent means on. An unknown id or a valu
 | Id                          | Label in the product                          | What it covers                                                                                                                                       |
 | --------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `protect-secrets`           | Ask before touching credentials               | Key files, tokens and credentials, for every tool and command                                                                                        |
+| `protect-web-queries` | Never send a secret in a web search or URL | A web search query (`search_web`) or a fetch URL, its host name and query string included, that the agent wrote and that carries a known key shape or a secret from your environment. It is not sent, and the agent is told to take the credential out. Off, it is sent, except that a fetch URL is still refused while `refuse-unsafe-urls` is on |
 | `protect-config`            | Ask before changing what runs later           | Git hooks, CI, editor tasks and shell startup files. A write to a PowerShell profile (`Documents\WindowsPowerShell` or `Documents\PowerShell`, under your home folder or a OneDrive-redirected Documents, and `$PROFILE`) is refused at Automatic |
 | `protect-network-paths`     | Ask before contacting a network path          | UNC paths, which reach another computer                                                                                                              |
 | `refuse-dangerous-commands` | Refuse dangerous commands                     | Commands the built-in safety check refuses                                                                                                           |
 | `no-fetch-and-run`          | Ask before running a download                 | A command that runs what it downloads (`curl x \| sh`). Refused at Automatic                                                                         |
 | `ask-destructive-commands`  | Ask before destroying work                    | History rewrites and recursive deletes (`git reset --hard`, `git push --force`, `git clean`, `rm -rf`). Build-output folders such as `node_modules` are not asked about |
-| `ask-large-change`          | Ask before a large change                     | One edit that changes more than 300 lines                                                                                                            |
+| `ask-large-change`          | Ask before a large change                     | One edit that changes more than 300 lines by default                                                                                                           |
 | `ask-dependency-change`     | Ask before changing dependencies              | Edits to manifests, lockfiles and registry settings, and commands that add, update or remove a package. Installing what the lockfile names does not ask |
 | `ask-unknown-host`          | Ask before contacting an unlisted host        | When you list trusted domains in your own config, a fetch or network command to any other host asks                                                  |
 | `ask-outside-paths`         | Ask before a file tool leaves the workspace   | A read, listing or write of a real path outside the workspace folders                                                                                |
@@ -145,12 +146,15 @@ Switches for the built-in rules, by id. Absent means on. An unknown id or a valu
 | `apply-rules` | Apply my deny, ask and floor rules | Your Never, Ask and floor rules decide a call, at every level below IDGAF. Off, they are not read. Always rules still work |
 | `protect-policy-files` | Never change the permission files | Every file the product loads as config, code, rules or hooks. A write or delete asks, and is refused at Automatic. A command that writes to a path built when it runs asks too |
 | `hold-plan-mode` | Hold changes in Plan mode | In a Plan turn, a call that would change files or state waits for you unless it only reads. Off, Plan mode holds nothing |
-| `ask-odd-paths` | Ask before an oddly spelled file name | A Windows device name (`NUL`, `COM1`), an alternate data stream (`a.txt:x`), a trailing dot or space, or an 8.3 short name (`JUSTIN~1`). Off, the call is judged by the folder it reaches |
+| `ask-odd-paths` | Ask before an oddly spelled file name | A Windows device name (`NUL`, `COM1`), an alternate data stream (`a.txt:x`), a trailing dot or space, or an 8.3 short name that matches no existing file (`NOSUCH~1`; one that exists is read as the file it names). Off, the call is judged by the folder it reaches |
 | `refuse-unsafe-urls` | Refuse unsafe fetch targets | A fetch of a URL that carries a login or a credential, points at a cloud metadata address, or uses a scheme other than http and https. Off, only the other web checks decide |
 | `approve-mcp-tools` | Ask before using an MCP tool you have not approved | A tool of an MCP server you have not approved, or whose definition changed since you did, waits for your approval before it is offered to the model or run. Off, it is offered and runs like any other tool |
 | `ask-runtime-writes` | Ask before a command writes to a path built when it runs | Off unless you turn it on. On, a command that writes or deletes at a path only known when it runs (`$dir`, a wildcard, a path after `cd` into the home folder) asks, because the path guards cannot read it |
+| `show-whole-command` | Never hide part of a command in an approval | On by default. On, a mask stops where a shell may start another command, so every command is shown and a secret that contains a character such as `;`, `&` or `\|` may be partly visible. Off, secrets are masked whole, so part of a command can be hidden from you. Known limits of On: an apostrophe in a comment or here-document, `$'...'`, curly quotes, a quote of the other kind with no separator after it, or a private key whose following lines look like base64 can still hide part of a command |
 
-All twenty can be switched on or off here. Eighteen are on unless you turn them off; `check-shell-commands` and `ask-runtime-writes` are off unless you turn them on. No preset touches `check-shell-commands`, `ask-runtime-writes` or `steer-repeated-calls`: they stay as you set them. A switch that is on applies at every level, IDGAF included. The IDGAF preset turns the other seventeen off; turn one back on and it applies again. The threshold of `ask-large-change` is `toolPermissions.auto.environment.largeChangeLines` in your own `config.yaml` (default 300). [Command checks](/ide-extensions/agent/command-checks) describes the rules in more detail.
+`continuous permissions list` shows each rule as on or off and where that was set: `default`, or `set in your permissions.yaml`. This file is the only place a switch is saved; a file in the workspace cannot switch a built-in rule.
+
+All twenty-two can be switched on or off here. Twenty are on unless you turn them off; `check-shell-commands` and `ask-runtime-writes` are off unless you turn them on. No preset touches `check-shell-commands`, `ask-runtime-writes`, `steer-repeated-calls` or `show-whole-command`: they stay as you set them. A switch that is on applies at every level, IDGAF included. The IDGAF preset turns the other eighteen off; turn one back on and it applies again. The threshold of `ask-large-change` is `toolPermissions.auto.environment.largeChangeLines` in your own `config.yaml` (default 300). [Command checks](/ide-extensions/agent/command-checks) describes the rules in more detail.
 
 ### `floor`
 

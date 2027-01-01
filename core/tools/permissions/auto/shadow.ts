@@ -1,4 +1,4 @@
-import type { ILLM } from "../../..";
+import type { ILLM, Usage } from "../../..";
 import { costOf, type UserPrice } from "../../../util/costOf";
 import { scrubDeep } from "../../../util/secretScan";
 import { secretValuesFromEnv } from "../../../util/secretScan/envValues";
@@ -190,11 +190,14 @@ export class ShadowReviewer {
   ): Promise<ShadowStatus> {
     const { env } = this.deps;
     let usage: ReturnType<typeof usageOf>;
+    let sentModelId: string | undefined;
     const startedAt = Date.now();
     const measured: Pick<ILLM, "chat"> = {
       chat: async (...args: Parameters<ILLM["chat"]>) => {
         const reply = await reviewer.chat(...args);
-        usage = usageOf((reply as { usage?: unknown } | undefined)?.usage);
+        const raw = (reply as { usage?: Usage } | undefined)?.usage;
+        usage = usageOf(raw);
+        sentModelId = raw?.response?.sentModelId;
         return reply;
       },
     };
@@ -218,11 +221,11 @@ export class ShadowReviewer {
     // would have decided
     if (result.category === "reviewer-unavailable" || result.unusable) {
       // A reply that came back with usage was billed even if it is dropped
-      if (usage) outcome.cost = this.priceOf(usage, reviewer);
+      if (usage) outcome.cost = this.priceOf(usage, reviewer, sentModelId);
       return "dropped";
     }
 
-    const cost = usage ? this.priceOf(usage, reviewer) : "unknown";
+    const cost = usage ? this.priceOf(usage, reviewer, sentModelId) : "unknown";
     outcome.cost = cost;
     if (cost !== "unknown") this.estimate = Math.max(this.estimate, cost);
     this.spent = (this.spent ?? 0) + (cost === "unknown" ? 0 : cost);
@@ -258,6 +261,7 @@ export class ShadowReviewer {
   private priceOf(
     usage: NonNullable<ReturnType<typeof usageOf>>,
     reviewer: ShadowReviewerClient,
+    sentModelId: string | undefined,
   ): number | "unknown" {
     const priced = costOf(
       {
@@ -269,6 +273,7 @@ export class ShadowReviewer {
       {
         provider: reviewer.providerName ?? "unknown",
         model: reviewer.model ?? "unknown",
+        sentModelId,
       },
       {
         userPrice:

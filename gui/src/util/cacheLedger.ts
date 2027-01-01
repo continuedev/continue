@@ -23,6 +23,8 @@ export interface CacheLedgerEntry {
   mode?: string;
   provider: string;
   model: string;
+  /** The ID the request carried, when the provider says (it decides the price). */
+  sentModelId?: string;
   /** Whether the request carried cache breakpoints. */
   cachingOn: boolean;
   /** Lifetime the request asked for; undefined when caching was off. */
@@ -85,6 +87,9 @@ export function buildLedgerEntry(args: {
     mode: args.mode,
     provider: args.provider,
     model: args.model,
+    ...(args.usage.response?.sentModelId && {
+      sentModelId: args.usage.response.sentModelId,
+    }),
     cachingOn: args.cachingOn,
     ttl: args.cachingOn ? args.ttl : undefined,
     oneHour: args.oneHour,
@@ -128,7 +133,7 @@ function writePrice(p: ModelPricing, ttl: "5m" | "1h"): number {
 }
 
 function pricingFor(e: CacheLedgerEntry): ModelPricing | null {
-  return findModelPricing(e.model, entryInputTokens(e));
+  return findModelPricing(e.model, entryInputTokens(e), e.sentModelId);
 }
 
 /** What the input side of these requests cost, from the tokens recorded. */

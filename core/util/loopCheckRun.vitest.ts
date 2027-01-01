@@ -11,6 +11,13 @@ vi.mock("node:child_process", async (orig) => {
   return { ...real, default: { ...real, spawn }, spawn };
 });
 
+// The person's switches are read from this folder (builtin in permissions.yaml)
+let globalDir: string;
+vi.mock("./paths", async (orig) => {
+  const real = await orig<typeof import("./paths")>();
+  return { ...real, getContinueGlobalPath: () => globalDir };
+});
+
 import { recordPolicyDecision } from "../tools/permissions/audit/hook";
 import { callRows, readAuditSession } from "../tools/permissions/audit/reader";
 import { AuditTrail } from "../tools/permissions/audit/trail";
@@ -32,6 +39,7 @@ import { getAllRunningProcessIds } from "./processTerminalStates";
 let dir: string;
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "loop-check-"));
+  globalDir = dir;
   spawn.mockClear();
   resetCommandLintGate();
 });
@@ -175,7 +183,27 @@ setInterval(() => {}, 1000);`,
     expect(getAllRunningProcessIds()).toEqual([]);
   }, 30_000);
 
+  it("does not lint a check while Check shell commands is not turned on", () => {
+    const executor = getCommandExecutor({
+      platform: "win32",
+      env: {},
+      terminalShell: "default",
+    });
+    expect(loopCheckBlocked("export CI=1; npm test", executor)).toBeUndefined();
+  });
+
+  it("does not look for a check's program while the switch is not turned on", () => {
+    const executor = getCommandExecutor();
+    expect(
+      loopCheckBlocked("nosuchprogramzz9 --version", executor),
+    ).toBeUndefined();
+  });
+
   it("stops a command the lint is sure about, as the terminal tool does, and starts nothing", async () => {
+    fs.writeFileSync(
+      path.join(globalDir, "permissions.yaml"),
+      "builtin:\n  check-shell-commands: true\n",
+    );
     const executor = getCommandExecutor({
       platform: "win32",
       env: {},

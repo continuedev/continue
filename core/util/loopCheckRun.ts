@@ -4,6 +4,7 @@ import type { AuditTrail } from "../tools/permissions/audit/trail";
 import { commandLintGate } from "../tools/permissions/commandLint";
 import { missingBinaryGate } from "../tools/permissions/missingBinaryGate";
 import type { RecordedDecisions } from "../tools/permissions/recordedDecisions";
+import { shellCheckOn } from "../tools/permissions/secretSwitch";
 import { getCommandExecutor, type CommandExecutor } from "./commandExecutor";
 import { decodeCommandOutput } from "./commandOutput";
 import { spawnAgentCommand } from "./commandSpawn";
@@ -66,8 +67,8 @@ export interface LoopCheckOptions {
 
 /**
  * Why a check is not started, with the terminal tool's own verdicts: the
- * place it should run in is not there, the lint (a certain mistake always
- * stops it, a likely one stops it once), or its program is missing.
+ * place it should run in is not there, or, with "Check shell commands" turned
+ * on, the lint finds a certain mistake or its program is missing.
  */
 export function loopCheckBlocked(
   command: string,
@@ -80,10 +81,11 @@ export function loopCheckBlocked(
     // machine
     return "The check was not run: in a remote window commands go to the editor's terminal, which cannot report whether a check passed.";
   }
+  const checkOn = shellCheckOn();
   return (
     executor.unavailable ??
-    commandLintGate(command, executor.shell.kind) ??
-    missingBinaryGate(command, executor)
+    commandLintGate(command, executor.shell.kind, process.env, checkOn) ??
+    missingBinaryGate(command, executor, { checkOn })
   );
 }
 

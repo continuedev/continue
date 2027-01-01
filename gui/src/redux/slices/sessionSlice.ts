@@ -46,6 +46,17 @@ import {
   isPhantomToolCall,
   matchStreamedToolCall,
 } from "core/tools/streamedToolCalls";
+import {
+  argumentTypeRecoveries,
+  toolNameRecovery,
+  withRecoveries,
+} from "core/tools/callRecovery";
+import { arrivalRepair } from "../../util/toolCallState";
+import {
+  newOutputMeter,
+  noteOutputMessages,
+  type OutputMeter,
+} from "core/llm/outputRate";
 import { addRequestUsage } from "core/llm/utils/sessionUsage";
 import { addFileSnapshot } from "core/util/checkpoints";
 import { NEW_SESSION_TITLE } from "core/util/constants";
@@ -59,6 +70,7 @@ import {
   keepLatestPromptOnly,
   withoutPromptKeepingHash,
 } from "core/util/promptLogs";
+import { isBoundaryReport } from "core/util/boundaryReports";
 import { restoreLoop } from "core/util/loopMode";
 import {
   renderChatMessage,
@@ -242,11 +254,20 @@ function openCallsOfReply(
   return undefined;
 }
 
-/** A batch of the current request's stream arrived (SessionState.streamActivity) */
-function noteStreamData(state: SessionState): void {
+/**
+ * A batch of the current request's stream arrived
+ * (SessionState.streamActivity). `messages` are the batch's chunks of the
+ * reply: what they add is counted for the live output rate
+ * (core/llm/outputRate.ts), sizes and times only.
+ */
+function noteStreamData(state: SessionState, messages?: ChatMessage[]): void {
   const activity = state.streamActivity;
   if (activity && activity.endedAt === undefined) {
-    activity.lastDataAt = Date.now();
+    const now = Date.now();
+    activity.lastDataAt = now;
+    if (messages?.length) {
+      noteOutputMessages((activity.output ??= newOutputMeter()), now, messages);
+    }
   }
 }
 
@@ -359,6 +380,8 @@ export interface PreparedCompaction {
  * until the person chooses Compact now or Continue anyway.
  */
 export interface CompactionHoldState {
+  /** Tells this hold apart from an earlier one in the same chat */
+  id: string;
   planId: string;
   /** Tokens after the head the forced drop would read again */
   rereadTokens: number;
@@ -522,6 +545,13 @@ export type SessionState = {
    */
   retryNotice?: RetryNoticeState;
   /**
+   * From Enter until the request is handed to the model: the turn can be
+   * stopped, and a message typed now waits in the queue
+   */
+  preparing?: PreparingState;
+  /** Requests to the extension that have not answered yet */
+  pendingWaits?: PendingWait[];
+  /**
    * The current model request's clock, for the activity line above the input
    * (util/streamActivity.ts): when it was sent, when the last batch of the
    * stream arrived and when the stream ended. Not saved.
@@ -665,6 +695,27 @@ export interface QueuedMessage {
 export interface RetryNoticeState extends RetryNotice {
   /** When the wait ends (client clock): the notice's arrival plus `waitMs` */
   deadline: number;
+  /**
+   * The webview itself waits, between two requests (streamThunkWrapper): the
+   * turn is not streaming, Stop ends the wait and "Retry now" cuts it short
+   */
+  local?: boolean;
+}
+
+/** A request to the extension the turn waits on (thunks/turnWaits.ts) */
+export interface PendingWait {
+  /** The tool call's id, or "compile" */
+  id: string;
+  kind: "compile" | "call";
+  /** When the person is next told that it has not answered (client clock) */
+  askAt: number;
+}
+
+/** See SessionState.preparing */
+export interface PreparingState {
+  since: number;
+  /** The person's message is in the history, so Stop takes it back from there */
+  messageAdded?: boolean;
 }
 
 /** See SessionState.streamActivity */
@@ -675,6 +726,12 @@ export interface StreamActivityState {
   lastDataAt?: number;
   /** The stream ended; tool calls may still be checked or run */
   endedAt?: number;
+  /**
+   * What the reply has delivered, for the live output rate on the activity
+   * line (core/llm/outputRate.ts): counts and arrival times of the last few
+   * seconds, never text
+   */
+  output?: OutputMeter;
   /**
    * The provider sends a tool call only once it is complete (Ollama, Gemini),
    * so a long call shows nothing until it arrives
@@ -716,7 +773,13 @@ export const INITIAL_SESSION_STATE: SessionState = {
 
 export const sessionSlice = createSlice({
   name: "session",
-  initialState: INITIAL_SESSION_STATE,
+  // Each store gets its own stream aborter: the one in INITIAL_SESSION_STATE
+  // is a single object, and a Stop in one store (or the webview's load, which
+  // cancels) would leave every store made after it with an aborted first stream
+  initialState: (): SessionState => ({
+    ...INITIAL_SESSION_STATE,
+    streamAborter: new AbortController(),
+  }),
   reducers: {
     addPromptCompletionPair: (
       state,
@@ -777,7 +840,7 @@ export const sessionSlice = createSlice({
     },
     clearDanglingMessages: (
       state,
-      action: PayloadAction<TurnInterruption | "steered" | undefined>,
+      action: PayloadAction<TurnInterruption | "steered" | "retry" | undefined>,
     ) => {
       // This is used during cancellation
       // After the last user or tool message, we can have thinking and or valid assitant message (content or generated tool calls) OR nothing.
@@ -796,8 +859,13 @@ export const sessionSlice = createSlice({
       // dropped and sent again. Both used to pass no marker, so a steer was
       // treated as a retry and took the person's message out of the history.
       const steered = action?.payload === "steered";
+      // "retry" is a retry too, sent from the transcript: the message is
+      // not put back in the input, where it could be sent a second time
+      const retried = action?.payload === "retry";
       const interruption =
-        action?.payload === "steered" ? undefined : action?.payload;
+        action?.payload === "steered" || action?.payload === "retry"
+          ? undefined
+          : action?.payload;
 
       const lastUserOrToolIdx = findLastIndex(
         state.history,
@@ -863,7 +931,7 @@ export const sessionSlice = createSlice({
         const lastMsg = state.history[lastUserOrToolIdx];
         const lastRole = lastMsg.message.role as "user" | "tool";
         if (lastRole === "user") {
-          state.mainEditorContentTrigger = lastMsg.editorState;
+          if (!retried) state.mainEditorContentTrigger = lastMsg.editorState;
           state.history = state.history.slice(0, lastUserOrToolIdx);
         } else {
           state.history = state.history.slice(0, lastUserOrToolIdx + 1);
@@ -964,6 +1032,7 @@ export const sessionSlice = createSlice({
       }
 
       state.isStreaming = true;
+      if (state.preparing) state.preparing.messageAdded = true;
     },
     truncateHistoryToMessage: (
       state,
@@ -1023,6 +1092,45 @@ export const sessionSlice = createSlice({
     ) => {
       state.environmentOff = payload;
     },
+    /**
+     * A report for the agent (core/util/boundaryReports.ts): a new user
+     * message at the start of the next request. It goes before the person's
+     * message that is about to be sent (which has not been sent yet), or
+     * after the tool results, and always before the empty reply placeholder.
+     */
+    addBoundaryReport: (
+      state,
+      {
+        payload,
+      }: PayloadAction<{
+        content: string;
+        metadata: Record<string, unknown>;
+      }>,
+    ) => {
+      const at = boundaryReportIndex(state.history);
+      state.history.splice(at, 0, {
+        message: {
+          id: uuidv4(),
+          role: "user",
+          content: payload.content,
+          metadata: payload.metadata,
+        },
+        contextItems: [],
+        createdAt: Date.now(),
+      });
+    },
+    /**
+     * The agent was idle and is woken by a report just added: the empty reply
+     * it streams into, and the stream state a request starts from.
+     */
+    startReportTurn: (state) => {
+      state.history.push({
+        message: { id: uuidv4(), role: "assistant", content: "" },
+        contextItems: [],
+        createdAt: Date.now(),
+      });
+      state.isStreaming = true;
+    },
     setSessionEnvironment: (
       state,
       { payload }: PayloadAction<SessionEnvironment | undefined>,
@@ -1045,6 +1153,9 @@ export const sessionSlice = createSlice({
           (tc) => tc.toolCallId === payload.toolCallId,
         );
         if (!toolCallState) continue;
+        // What the model sent stays readable in the card's Arguments view
+        toolCallState.sentArguments ??=
+          toolCallState.toolCall.function.arguments;
         toolCallState.toolCall.function.arguments = "{}";
         toolCallState.parsedArgs = {};
         if (item.message.role === "assistant") {
@@ -1289,15 +1400,53 @@ export const sessionSlice = createSlice({
       state.recoveryHold = undefined;
       state.retryNotice = undefined;
       state.streamActivity = undefined;
+      state.preparing = undefined;
     },
     /** A model request was sent: the activity line starts its clock */
     noteStreamSent: (
       state,
       {
         payload,
-      }: PayloadAction<Omit<StreamActivityState, "lastDataAt" | "endedAt">>,
+      }: PayloadAction<
+        Omit<StreamActivityState, "lastDataAt" | "endedAt" | "output">
+      >,
     ) => {
       state.streamActivity = { ...payload };
+      state.preparing = undefined;
+    },
+    startPreparing: (state) => {
+      state.preparing = { since: Date.now() };
+    },
+    endPreparing: (state) => {
+      state.preparing = undefined;
+    },
+    /** The webview waits before it sends the turn again */
+    startRetryWait: (state, { payload }: PayloadAction<RetryNotice>) => {
+      state.retryNotice = {
+        ...payload,
+        deadline: Date.now() + payload.waitMs,
+        local: true,
+      };
+    },
+    endRetryWait: (state) => {
+      state.retryNotice = undefined;
+    },
+    startWait: (state, { payload }: PayloadAction<PendingWait>) => {
+      state.pendingWaits = [
+        ...(state.pendingWaits ?? []).filter((w) => w.id !== payload.id),
+        payload,
+      ];
+    },
+    endWait: (state, { payload }: PayloadAction<string>) => {
+      state.pendingWaits = state.pendingWaits?.filter((w) => w.id !== payload);
+    },
+    /** "Keep waiting": asked again after another whole bound */
+    keepWaiting: (
+      state,
+      { payload }: PayloadAction<{ id: string; askAt: number }>,
+    ) => {
+      const wait = state.pendingWaits?.find((w) => w.id === payload.id);
+      if (wait) wait.askAt = payload.askAt;
     },
     /** The tool calls' check moved to a step, or ended (undefined) */
     noteToolCheckStep: (
@@ -1373,7 +1522,7 @@ export const sessionSlice = createSlice({
       state.streamAborter = new AbortController();
     },
     streamUpdate: (state, action: PayloadAction<ChatMessage[]>) => {
-      noteStreamData(state);
+      noteStreamData(state, action.payload);
       if (state.history.length) {
         for (const message of action.payload) {
           let lastItem = state.history[state.history.length - 1];
@@ -1579,6 +1728,9 @@ export const sessionSlice = createSlice({
 
       state.isStreaming = false;
       state.streamActivity = undefined;
+      state.retryNotice = undefined;
+      state.preparing = undefined;
+      state.pendingWaits = undefined;
       state.symbols = {};
       // The queue belongs to its session and is saved with it. A loaded
       // session (including the one reopened after a reload or crash) brings
@@ -1840,6 +1992,15 @@ export const sessionSlice = createSlice({
         applyState.fileContent = payload.fileContent ?? applyState.fileContent;
         applyState.originalFileContent =
           payload.originalFileContent ?? applyState.originalFileContent;
+        // Said of one close: a later status (a retry's diff) is not failed
+        if (payload.status) applyState.failed = payload.failed;
+        // Kept: the diff's second close may not carry it
+        if (payload.partlyRejected) applyState.partlyRejected = true;
+        applyState.createsFile = payload.createsFile ?? applyState.createsFile;
+        // The last close decides: an earlier one does not vouch for it
+        if (payload.status === "closed") {
+          applyState.fileWritten = payload.fileWritten;
+        }
       }
 
       if (payload.status === "done") {
@@ -1947,6 +2108,14 @@ export const sessionSlice = createSlice({
         );
         if (!toolCallState) continue;
         const argumentsText = JSON.stringify(payload.args);
+        // What the model sent stays readable in the card's Arguments view
+        if (toolCallState.toolCall.function.arguments !== argumentsText) {
+          toolCallState.sentArguments ??=
+            toolCallState.toolCall.function.arguments;
+        }
+        toolCallState.recoveries = withRecoveries(toolCallState.recoveries, [
+          toolNameRecovery(toolCallState.toolCall.function.name, payload.name),
+        ]);
         toolCallState.toolCall.function.name = payload.name;
         toolCallState.toolCall.function.arguments = argumentsText;
         toolCallState.parsedArgs = payload.args;
@@ -2024,6 +2193,52 @@ export const sessionSlice = createSlice({
       if (toolCallState) {
         toolCallState.parsedArgs = action.payload.args;
         toolCallState.argRepairs = action.payload.repairs;
+        toolCallState.recoveries = withRecoveries(
+          toolCallState.recoveries,
+          argumentTypeRecoveries(action.payload.repairs),
+        );
+      }
+    },
+    /**
+     * A call that has arrived whole, before anything checks it. Argument text
+     * that is not valid JSON is replaced by what the parser read from it, so
+     * that the permission check, the card and the tool all get the same
+     * arguments (core reads the text again when it runs the call, and read
+     * nothing from broken text). A call made from text is noted as one. Text
+     * that stops part-way is left alone: that call is refused, not repaired.
+     */
+    noteArrivedToolCall: (
+      state,
+      { payload }: PayloadAction<{ toolCallId: string }>,
+    ) => {
+      for (let i = state.history.length - 1; i >= 0; i--) {
+        const item = state.history[i];
+        const toolCallState = item.toolCallStates?.find(
+          (tc) => tc.toolCallId === payload.toolCallId,
+        );
+        if (!toolCallState) continue;
+        const { recoveries, repaired } = arrivalRepair(toolCallState);
+        if (repaired) {
+          const { argumentsText, args } = repaired;
+          const call = toolCallState.toolCall;
+          toolCallState.sentArguments ??= call.function.arguments;
+          call.function.arguments = argumentsText;
+          toolCallState.parsedArgs = args;
+          if (item.message.role === "assistant") {
+            for (const sent of item.message.toolCalls ?? []) {
+              if (sent.id === payload.toolCallId && sent.function) {
+                sent.function.arguments = argumentsText;
+              }
+            }
+          }
+        }
+        if (recoveries.length > 0) {
+          toolCallState.recoveries = withRecoveries(
+            toolCallState.recoveries,
+            recoveries,
+          );
+        }
+        return;
       }
     },
     cancelToolCall: (
@@ -2135,6 +2350,16 @@ export const sessionSlice = createSlice({
           toolCallState.policySource = action.payload.source;
         }
       }
+    },
+    setToolCallChangedNote: (
+      state,
+      action: PayloadAction<{ toolCallId: string; note?: string }>,
+    ) => {
+      const toolCallState = findToolCallById(
+        state.history,
+        action.payload.toolCallId,
+      );
+      if (toolCallState) toolCallState.changedNote = action.payload.note;
     },
     setToolCallTimer: (
       state,
@@ -2289,6 +2514,10 @@ export const sessionSlice = createSlice({
     dismissColdCacheNotice: (state, action: PayloadAction<number>) => {
       const current = state.promptCache ?? INITIAL_PROMPT_CACHE_STATE;
       state.promptCache = { ...current, dismissedColdFor: action.payload };
+    },
+    markTextToolCallNotRun: (state) => {
+      const last = state.history.at(-1);
+      if (last?.message.role === "assistant") last.textToolCallNotRun = true;
     },
     noteToolDialectLeak: (
       state,
@@ -2457,6 +2686,30 @@ export const selectApplyStateByToolCallId = createSelector(
   },
 );
 
+/** An assistant item that has no text and no call yet: the place a reply streams into. */
+function isReplyPlaceholder(item: ChatHistoryItem): boolean {
+  const m = item.message;
+  if (m.role !== "assistant") return false;
+  if (m.toolCalls?.length || item.toolCallStates?.length) return false;
+  return renderChatMessage(m).trim() === "";
+}
+
+/**
+ * Where a boundary report goes: before the person's message that is about to
+ * be sent, else after the tool results; never after the reply placeholder.
+ */
+export function boundaryReportIndex(
+  history: readonly ChatHistoryItem[],
+): number {
+  let end = history.length;
+  while (end > 0 && isReplyPlaceholder(history[end - 1])) end--;
+  const last = history[end - 1];
+  if (last?.message.role === "user" && !isBoundaryReport(last.message)) {
+    return end - 1;
+  }
+  return end;
+}
+
 export const {
   enqueueMessage,
   removeQueuedMessage,
@@ -2489,6 +2742,13 @@ export const {
   addHighlightedCode,
   addPromptCompletionPair,
   setActive,
+  startPreparing,
+  endPreparing,
+  startRetryWait,
+  endRetryWait,
+  startWait,
+  endWait,
+  keepWaiting,
   submitEditorAndInitAtIndex,
   truncateHistoryToMessage,
   updateHistoryItemAtIndex,
@@ -2505,6 +2765,8 @@ export const {
   setTaskPlan,
   setPlanFile,
   setSessionEnvironment,
+  addBoundaryReport,
+  startReportTurn,
   setEnvironmentOff,
   clearToolCallArguments,
   setLoop,
@@ -2517,6 +2779,7 @@ export const {
   setToolCallCalling,
   updateSubagentRun,
   setToolCallPolicyNote,
+  setToolCallChangedNote,
   setToolCallDecision,
   setToolCallTimer,
   cancelToolCall,
@@ -2526,6 +2789,7 @@ export const {
   dropPhantomToolCalls,
   setToolCallEvidence,
   renameToolCall,
+  noteArrivedToolCall,
   updateToolCallOutput,
   setProcessedToolCallArgs,
   setRepairedToolCallArgs,
@@ -2557,6 +2821,7 @@ export const {
   setSentToolList,
   applyToolChangesNow,
   keepToolChangesQueued,
+  markTextToolCallNotRun,
   noteToolDialectLeak,
   dismissToolDialectNotice,
   setInlineErrorMessage,

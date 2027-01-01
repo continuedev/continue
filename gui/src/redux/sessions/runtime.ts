@@ -21,8 +21,19 @@ export interface RunControl {
   pauseRequested?: boolean;
   /** The boundary was reached: nothing runs until Resume */
   pausedAt?: number;
+  /** When the pause was asked for: decision timers stand still from here */
+  heldSince?: number;
+  /**
+   * What Resume sends on: "after-tools" runs the step that follows the
+   * recorded tool results, "request" sends the next model request, "retry" lets
+   * the turn that waits in `streamThunkWrapper` send its request again. Absent:
+   * the turn was complete, so Resume only lifts the hold
+   */
+  resumeAs?: "after-tools" | "request" | "retry";
   /** Waiting for a request slot */
   waitingForSlotSince?: number;
+  /** The slot is one of this model server's, not one of the window's */
+  waitingForServer?: string;
   /** Last time anything in this runtime changed, for eviction and the row */
   lastActivityAt?: number;
 }
@@ -62,6 +73,8 @@ export const SESSION_FIELD_SCOPE = {
   promptProgress: "runtime",
   recoveryHold: "runtime",
   retryNotice: "runtime",
+  preparing: "runtime",
+  pendingWaits: "runtime",
   streamActivity: "runtime",
   answeredRoute: "runtime",
   isPruned: "runtime",
@@ -175,31 +188,52 @@ export function installRuntime(
 /* Reducer cases added from outside sessionSlice.ts                           */
 /* ------------------------------------------------------------------------ */
 
-const runtimeCases = new Map<string, CaseReducer<SessionState, Action>>();
+const runtimeCases = new Map<string, CaseReducer<SessionState, Action>[]>();
 
 /**
  * Adds a case to the session reducer without editing `sessionSlice.ts`. The
  * case runs for the session on screen and for parked runtimes alike, after
  * the slice's own case for the same type, if it has one.
  *
- * Registration may happen before or after the store is built, and modules
- * may register in any order: one action type takes one registered case, and
- * a second registration for it throws, so no outcome depends on import
- * order. Returns a function that removes the case.
+ * Several modules may register a case for one action type (pause and the
+ * model pin both clear their state on `newSession`). They run in the order
+ * they were registered, each on the draft the one before left. Write cases
+ * that touch only their own fields, so the order between them does not
+ * matter. Registering the same function for the same type again adds
+ * nothing, so code that registers on every call of a setup function is
+ * harmless. (A module evaluated a second time makes new functions; those are
+ * new cases, and `remove` is how a test takes its own back.)
+ *
+ * Registration may happen before or after the store is built. Returns a
+ * function that removes this case and leaves the others.
+ *
+ * Throws only when there is no action type: the creator passed in was read
+ * before its module finished loading, which is what an import cycle through
+ * `sessionSlice.ts` does. Name the type as a string there instead, as
+ * `runControl.ts` and `modelPin.ts` do (`sessionActionTypes.test.ts` checks
+ * each such string against the real creator).
  */
 export function registerRuntimeCase<A extends Action>(
   actionCreator: { type: string; match: (action: unknown) => action is A },
   reducer: CaseReducer<SessionState, A>,
 ): () => void {
-  const type = actionCreator.type;
-  const existing = runtimeCases.get(type);
-  if (existing && existing !== reducer) {
-    throw new Error(`A runtime case for "${type}" is already registered`);
+  const type = actionCreator?.type;
+  if (typeof type !== "string" || type.length === 0) {
+    throw new Error(
+      "registerRuntimeCase was given no action type: the action creator was " +
+        "read before its module finished loading (an import cycle). Pass " +
+        '{ type: "session/<name>", match } with the type spelled out instead.',
+    );
   }
   const entry = reducer as CaseReducer<SessionState, Action>;
-  runtimeCases.set(type, entry);
+  const cases = runtimeCases.get(type) ?? [];
+  if (!cases.includes(entry)) runtimeCases.set(type, [...cases, entry]);
   return () => {
-    if (runtimeCases.get(type) === entry) runtimeCases.delete(type);
+    const now = runtimeCases.get(type);
+    if (!now?.includes(entry)) return;
+    const rest = now.filter((c) => c !== entry);
+    if (rest.length > 0) runtimeCases.set(type, rest);
+    else runtimeCases.delete(type);
   };
 }
 
@@ -213,6 +247,11 @@ export function addRuntimeCases(
 ): void {
   builder.addMatcher(
     (action: Action): action is Action => runtimeCases.has(action.type),
-    (state, action) => runtimeCases.get(action.type)?.(state, action),
+    (state, action) => {
+      // A copy: a case that registers or removes one does not change this run
+      for (const run of [...(runtimeCases.get(action.type) ?? [])]) {
+        run(state, action);
+      }
+    },
   );
 }

@@ -1,15 +1,19 @@
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
 import { JSONContent } from "@tiptap/core";
 import { InputModifiers } from "core";
+import { v4 as uuidv4 } from "uuid";
 
 import { noteAgentCut } from "../../util/chatDebugLog";
 import { compactionHoldFor, draftTokens } from "../../util/compactionHold";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import {
+  enqueueMessage,
   pauseQueuedMessages,
   setCompactionHold,
   setInactive,
   setInlineErrorMessage,
+  setMainEditorContentTrigger,
+  startPreparing,
 } from "../slices/sessionSlice";
 import { ThunkApiType } from "../store";
 import { addUserInputToHistory } from "./addUserInputToHistory";
@@ -26,6 +30,7 @@ import {
 } from "./sessionEnvironment";
 import { streamNormalInput } from "./streamNormalInput";
 import { streamThunkWrapper } from "./streamThunkWrapper";
+import { STOPPED, untilStopped } from "./turnWaits";
 
 export const streamResponseThunk = createAsyncThunk<
   void,
@@ -58,6 +63,12 @@ export const streamResponseThunk = createAsyncThunk<
           "warning",
           "This chat is still finishing a request. Send again when that request has stopped.",
         ]);
+        // The queue may already have taken these chips. Put the message
+        // back and pause, so a refused send does not lose it.
+        if (index === undefined) {
+          dispatch(enqueueMessage({ editorState, modifiers }));
+          dispatch(pauseQueuedMessages());
+        }
         return;
       }
     } catch {
@@ -68,6 +79,7 @@ export const streamResponseThunk = createAsyncThunk<
       if (hold) {
         dispatch(
           setCompactionHold({
+            id: uuidv4(),
             planId: hold.plan.id,
             rereadTokens: hold.rereadTokens,
             prepared: hold.prepared,
@@ -101,24 +113,34 @@ export const streamResponseThunk = createAsyncThunk<
         if (!selectedChatModel) {
           throw new Error("No chat model selected");
         }
+        // Named on the activity line, with Stop, until the request is sent
+        const turnSignal = getState().session.streamAborter.signal;
+        dispatch(startPreparing());
         // Before the turn's other work, so its order is the same with or
         // without the environment (core gathers it once per session)
         if (needsSessionEnvironment(getState())) {
-          await ensureSessionEnvironment(
-            getState,
-            dispatch,
-            extra.ideMessenger,
+          const gathered = await untilStopped(
+            turnSignal,
+            ensureSessionEnvironment(getState, dispatch, extra.ideMessenger),
           );
+          if (gathered === STOPPED) {
+            // Not in the history yet, so Stop could not put it back
+            dispatch(setMainEditorContentTrigger(editorState));
+            return;
+          }
         }
+        const added = await addUserInputToHistory({
+          editorState,
+          modifiers,
+          index: inputIndex,
+          dispatch,
+          getState,
+          ideMessenger: extra.ideMessenger,
+          signal: turnSignal,
+        });
+        if (added === STOPPED) return;
         const { legacyCommandWithInput, selectedContextItems, selectedCode } =
-          await addUserInputToHistory({
-            editorState,
-            modifiers,
-            index: inputIndex,
-            dispatch,
-            getState,
-            ideMessenger: extra.ideMessenger,
-          });
+          added;
         // On disk before the answer starts: a window that dies mid-turn
         // reopens with the message and Resume (STOR6)
         void checkpointSession(getState, extra.ideMessenger);
@@ -161,6 +183,7 @@ export const streamResponseThunk = createAsyncThunk<
           }
         }
 
+        if (turnSignal.aborted) return;
         unwrapResult(
           await dispatch(
             streamNormalInput({

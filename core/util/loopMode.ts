@@ -13,6 +13,7 @@ import type {
   LoopPolicy,
   LoopReplacedItem,
   LoopParallelRun,
+  LoopPlanFile,
   LoopQuestion,
   LoopQuestionKind,
   LoopState,
@@ -32,6 +33,7 @@ import {
   parsePolicyLevel,
   planHandoff,
   policyLevelLabel,
+  QUESTION_TYPES,
   questionDecider,
   questionsNeverAsk,
   type PolicyLevel,
@@ -54,6 +56,7 @@ import { loopCapStop } from "./loopCap";
 import { costSince } from "./loopCost";
 import {
   autoAnswerFor,
+  NOBODY_CAN_SUPPLY,
   autoAnsweredLine,
   NO_ONE_AVAILABLE,
 } from "./autoAnswer";
@@ -74,20 +77,7 @@ export const HOLD_QUESTION_TOOL_NAME = "hold_question";
 export const FINISH_ITEM_TOOL_NAME = "finish_item";
 export const REMIND_ME_TOOL_NAME = "remind_me";
 
-/**
- * What a wrong answer to a question would cost, as the agent labels it
- * (plans/policy-areas.md, "Questions are about who decides"). The consequence
- * types come first; a question on two axes takes the costlier one.
- */
-export const QUESTION_TYPES: readonly QuestionType[] = [
-  "access",
-  "irreversible",
-  "security",
-  "cost",
-  "scope",
-  "design",
-  "detail",
-];
+export { QUESTION_TYPES };
 
 /**
  * The names the prompts and tool results give the model for the loop's
@@ -393,8 +383,11 @@ export function answerHeldWithoutAsking(loop: LoopState, now: Date): LoopState {
   let next = loop;
   for (const q of loop.questions.filter((x) => !x.answerId)) {
     const refuse = q.kind === "approval";
-    const picked = autoAnswerFor(q.options);
-    const keeps = q.kind === "assumption" && q.assumption && !q.options?.length;
+    const picked = autoAnswerFor(q.options, undefined, q.type);
+    // Access: never an option, and no redo of work that went on without it
+    const access = q.type === "access";
+    const keeps =
+      !access && q.kind === "assumption" && q.assumption && !q.options?.length;
     const text = refuse
       ? "Not allowed."
       : keeps
@@ -406,6 +399,7 @@ export function answerHeldWithoutAsking(loop: LoopState, now: Date): LoopState {
         questionId: q.id,
         text,
         ...(refuse ? { approve: false } : {}),
+        ...(access && q.kind === "assumption" ? { confirm: true } : {}),
       },
       now,
     );
@@ -530,6 +524,8 @@ export const LOOP_LIMITS = {
   maxNotes: 12,
   /** The tail of a check's output that is kept and shown */
   maxCheckOutput: 2000,
+  /** The whole text of a held call that is kept for the inbox to show */
+  maxHeldDetailLength: 20_000,
 } as const;
 
 /**
@@ -610,12 +606,146 @@ export function itemTurnLimitReport(turns: number): {
   };
 }
 
-/** A held call, as the person reads it in the inbox: what would actually run. */
+/**
+ * A held call, as the person reads it in the inbox: what would actually run.
+ * A blank `command` is no command to loopGrantKey. With no file path either,
+ * the grant is keyed on every argument, so every argument is shown.
+ */
 export function describeHeldCall(name: string, args: unknown): string {
   const a = (args ?? {}) as Record<string, unknown>;
-  if (typeof a.command === "string") return a.command;
+  if (typeof a.command === "string" && a.command.trim()) return a.command;
   const json = JSON.stringify(a);
   return json && json !== "{}" ? `${name} ${json}` : name;
+}
+
+/** Characters of a held call its question shows before it says there is more. */
+export const HELD_SUMMARY_LENGTH = 300;
+
+/**
+ * Where the rest of a held call that its question cut can be read:
+ * - "unseen": nowhere, and Allow still covers all of it (no detail is kept);
+ * - "below": in the box under the question, in full;
+ * - "too-long": nowhere, and the call cannot be allowed from the inbox.
+ */
+export type HeldCallRest = "unseen" | "below" | "too-long";
+
+/**
+ * The mark is stored in the question, which is also quoted where no box
+ * follows it (the model's prompts), so it says nothing about where to read.
+ */
+const HELD_CUT_MARK: Record<HeldCallRest, string> = {
+  unseen: "more characters not shown; Allow covers the whole call",
+  below: "more characters",
+  "too-long": "more characters; too long to show in full",
+};
+
+/**
+ * What a held call's question shows of it. A text that was cut says so and
+ * says by how much: without the mark a long command reads as if it ended at
+ * the cut.
+ */
+export function heldCallSummary(
+  text: string,
+  max: number = HELD_SUMMARY_LENGTH,
+  rest: HeldCallRest = "unseen",
+): string {
+  if (text.length <= max) return text;
+  const hidden = (text.length - max).toLocaleString("en-US");
+  return `${text.slice(0, max)}… [${hidden} ${HELD_CUT_MARK[rest]}]`;
+}
+
+/**
+ * A held call for its approval question, from its whole text as the person
+ * may read it (secrets already masked): the short `summary` for the question,
+ * and, when the summary is cut, the whole text as `detail` for the inbox to
+ * show in full. A text over LOOP_LIMITS.maxHeldDetailLength is kept up to
+ * that length and marked `detailCut`: nobody can read all of it, so it
+ * cannot be allowed from the inbox (answerLoop).
+ */
+export function heldCallText(text: string): {
+  summary: string;
+  detail?: string;
+  detailCut?: true;
+} {
+  if (text.length <= HELD_SUMMARY_LENGTH) return { summary: text };
+  const cap = LOOP_LIMITS.maxHeldDetailLength;
+  if (text.length <= cap) {
+    return {
+      summary: heldCallSummary(text, HELD_SUMMARY_LENGTH, "below"),
+      detail: text,
+    };
+  }
+  return {
+    summary: heldCallSummary(text, HELD_SUMMARY_LENGTH, "too-long"),
+    detail: text.slice(0, cap),
+    detailCut: true,
+  };
+}
+
+/** What an "Allow once" grant is keyed on; see loopGrantKey. */
+export type LoopGrantScope = "command" | "file" | "call";
+
+/** The shape of the key loopGrantKey makes for these arguments. */
+export function loopGrantScope(args: unknown): LoopGrantScope {
+  const a = (args ?? {}) as Record<string, unknown>;
+  if (typeof a.command === "string" && a.command.trim()) return "command";
+  for (const key of ["filepath", "file_path", "path"]) {
+    const value = a[key];
+    if (typeof value === "string" && value.trim()) return "file";
+  }
+  return "call";
+}
+
+/**
+ * What "Allow once" covers, said under the buttons. A file grant is keyed on
+ * the tool and the path, not the content, is used once and belongs to the
+ * loop, not to the item that asked.
+ */
+export const LOOP_GRANT_SENTENCE: Record<LoopGrantScope, string> = {
+  command: "Allow once runs exactly this command, once.",
+  file: "Allow once covers this tool's next call on this file by this loop, whatever it writes.",
+  call: "Allow once runs this call with exactly these arguments, once.",
+};
+
+const HELD_CAP_TEXT = `${LOOP_LIMITS.maxHeldDetailLength.toLocaleString("en-US")} characters`;
+
+/**
+ * Why a held call whose text was cut at the cap has no "Allow once". A loop
+ * check is the plan's command, not a call the item chose, so what to change is
+ * the check.
+ */
+export function heldCallTooLong(check?: boolean): string {
+  return check
+    ? `This check command is longer than ${HELD_CAP_TEXT}, too long to show in full, so it cannot be allowed here. Choose "Don't allow", then shorten the item's check in the plan, such as by moving its commands into a script file.`
+    : `This call is longer than ${HELD_CAP_TEXT}, too long to show in full, so it cannot be allowed here. Choose "Don't allow": the item can then do the same with a shorter call, such as a script file it writes first.`;
+}
+
+/** The answer for "Don't allow", with no words, on a call nobody could read. */
+const HELD_TOO_LONG_DENIED = `Not allowed: the call was longer than ${HELD_CAP_TEXT}, too long to show in full. A shorter call that does the same, such as running a script file you write first, can be asked for.`;
+
+/** The recorded output of a check refused because nobody could read it. */
+const HELD_TOO_LONG_CHECK_REFUSED = `Not allowed: the command is longer than ${HELD_CAP_TEXT}, too long to show in full. Shorten the item's check in the plan, such as by moving its commands into a script file.`;
+
+/** An approval once answered: nothing shows its `detail` again, so it is dropped. */
+function withoutDetail(
+  approval: LoopQuestion["approval"],
+): LoopQuestion["approval"] {
+  if (!approval) return approval;
+  const { detail: _detail, ...kept } = approval;
+  return kept;
+}
+
+/** An approval as it is stored: its detail never longer than the cap. */
+function boundedApproval(
+  approval: LoopQuestion["approval"],
+): LoopQuestion["approval"] {
+  const cap = LOOP_LIMITS.maxHeldDetailLength;
+  if (!approval?.detail || approval.detail.length <= cap) return approval;
+  return {
+    ...approval,
+    detail: approval.detail.slice(0, cap),
+    detailCut: true,
+  };
 }
 
 /** What the model sees when a re-plan turn tries a call that would ask. */
@@ -1175,6 +1305,8 @@ export function decideNext(
   if (loop.parallel?.length) {
     return { kind: "none" };
   }
+  // The person rejected a re-plan: only this item of the kept plan still runs
+  if (loop.lastItemId) return lastItemStep(loop, plan, ctx);
   if (loop.replanRequested) {
     return replanOrStop(loop);
   }
@@ -1205,11 +1337,7 @@ export function decideNext(
   }
   const open = live.filter((i) => i.status !== "done");
   if (open.every((i) => waitsOnPerson(loop, plan, i))) {
-    const { waitTimeoutMs } = loopAutonomy(loop);
-    if (waitTimeoutMs <= 0) return { kind: "wait" };
-    const since = new Date(loop.waitingSince ?? ctx.now).getTime();
-    if (ctx.now.getTime() - since >= waitTimeoutMs) return { kind: "proceed" };
-    return { kind: "wait", until: iso(new Date(since + waitTimeoutMs)) };
+    return waitStep(loop, ctx);
   }
   return replanOrStop(loop);
 }
@@ -1261,6 +1389,45 @@ function strategyReplan(
   }
 }
 
+/**
+ * After a rejected re-plan (rejectReplan): the one item of the kept plan that
+ * still runs, retries and all, and then the loop stops. No re-plan, no wave.
+ */
+function lastItemStep(
+  loop: LoopState,
+  plan: TaskPlan,
+  ctx: LoopContext,
+): LoopAction {
+  const id = loop.lastItemId!;
+  const state = itemState(loop, id);
+  const task = plan.items.find((t) => t.id === id);
+  if (
+    state &&
+    task &&
+    (state.status === "pending" || state.status === "redo") &&
+    unmetDependencies(loop, plan, task).length === 0
+  ) {
+    return { kind: "run", itemId: id };
+  }
+  if (state && task && waitsOnPerson(loop, plan, state)) {
+    return waitStep(loop, ctx);
+  }
+  return {
+    kind: "stop",
+    reason: "stopped",
+    detail: `You rejected the re-plan. The loop kept the previous plan, ran item ${id} and stopped.`,
+  };
+}
+
+/** Every open item waits on the person: for as long as the level says. */
+function waitStep(loop: LoopState, ctx: LoopContext): LoopAction {
+  const { waitTimeoutMs } = loopAutonomy(loop);
+  if (waitTimeoutMs <= 0) return { kind: "wait" };
+  const since = new Date(loop.waitingSince ?? ctx.now).getTime();
+  if (ctx.now.getTime() - since >= waitTimeoutMs) return { kind: "proceed" };
+  return { kind: "wait", until: iso(new Date(since + waitTimeoutMs)) };
+}
+
 function replanOrStop(loop: LoopState): LoopAction {
   if (loop.round >= loop.budget.maxRounds) {
     return {
@@ -1288,6 +1455,7 @@ export function stopLoop(
   reason: LoopStopReason,
   detail: string,
   budget?: LoopStopBudget,
+  now: Date = new Date(),
 ): LoopState {
   // The inline run and every worker of a wave go back to pending: the
   // harness ends them, and their next run checks what is already done
@@ -1317,6 +1485,8 @@ export function stopLoop(
     stopRequested: undefined,
     leaveRequested: undefined,
     waitingSince: undefined,
+    lastItemId: undefined,
+    stoppedAt: iso(now),
     stopReason: reason,
     stopDetail: detail,
     stopBudget: budget,
@@ -1340,6 +1510,8 @@ export function resumeLoop(
     stopReason: undefined,
     stopDetail: undefined,
     stopBudget: undefined,
+    stoppedAt: undefined,
+    lastItemId: undefined,
     startedAt: iso(ctx.now),
     waitedMs: undefined,
     tokensAtStart: ctx.sessionTokens,
@@ -1638,6 +1810,7 @@ export function endReplan(
       planTexts,
       ...(current?.checkIn ? { checkIn: current.checkIn } : {}),
       ...repairOf,
+      ...(current?.previous ? { previous: current.previous } : {}),
     },
   };
   // Accepted without a card: say what changed, where nobody has to look
@@ -1909,12 +2082,24 @@ export function startReplan(
   loop: LoopState,
   historyIndex: number,
   now: Date,
-  scope: { plan?: TaskPlan; checkIn?: string; itemId?: string } = {},
+  scope: {
+    plan?: TaskPlan;
+    checkIn?: string;
+    itemId?: string;
+    /** The plan file as it is now, so a rejected re-plan can put it back */
+    file?: LoopPlanFile;
+  } = {},
 ): LoopState {
-  const { plan, checkIn, itemId } = scope;
+  const { plan, checkIn, itemId, file } = scope;
   const itemText = itemId
     ? plan?.items.find((t) => t.id === itemId)?.text
     : undefined;
+  // The notes about the plan this re-plan is the first to be given
+  const answerIds = itemId
+    ? []
+    : loop.answers
+        .filter((a) => a.route === "replan" && !a.delivered)
+        .map((a) => a.id);
   const base: LoopState = itemId
     ? {
         ...withItem(loop, itemId, {
@@ -1951,6 +2136,18 @@ export function startReplan(
       ...(checkIn ? { checkIn } : {}),
       ...(itemId ? { itemId } : {}),
       ...(itemText !== undefined ? { itemText } : {}),
+      // What Reject on the re-plan's card goes back to (rejectReplan)
+      ...(plan
+        ? {
+            previous: {
+              plan,
+              historyIndex,
+              startedAt: iso(now),
+              ...(answerIds.length ? { answerIds } : {}),
+              ...(file ? { file } : {}),
+            },
+          }
+        : {}),
     },
   };
 }
@@ -2589,7 +2786,7 @@ function decideAlone(
   now: Date,
 ): HoldResult {
   const { itemId, question, assumption, type, options } = input;
-  const answer = autoAnswerFor(options);
+  const answer = autoAnswerFor(options, undefined, type);
   const source = loop.policy
     ? `Questions: ${policyLevelLabel("questions", loop.policy.questions)}`
     : "Autonomy: IDGAF";
@@ -2663,7 +2860,7 @@ function refuseWithoutAsking(
     decidedAlone: true,
     answerId: "self",
     autoAnswer: { text, by: "system", source },
-    ...(input.approval ? { approval: input.approval } : {}),
+    ...(input.approval ? { approval: withoutDetail(input.approval) } : {}),
   };
   const kept =
     loop.questions.length < LOOP_LIMITS.maxQuestions
@@ -2748,7 +2945,7 @@ export function holdQuestion(
     return refuseWithoutAsking(loop, {
       itemId: input.itemId,
       question,
-      approval: input.approval,
+      approval: boundedApproval(input.approval),
       now,
     });
   }
@@ -2808,7 +3005,7 @@ export function holdQuestion(
     ...(questionOptions(input.options)
       ? { options: questionOptions(input.options) }
       : {}),
-    ...(input.approval ? { approval: input.approval } : {}),
+    ...(input.approval ? { approval: boundedApproval(input.approval) } : {}),
     askedAt: iso(now),
   };
   return {
@@ -2860,7 +3057,9 @@ function answerText(
     return `Keep the assumption: ${question.assumption}`;
   }
   if (question?.kind === "approval" && input.approve !== undefined) {
-    return input.approve ? "Allowed." : "Not allowed.";
+    if (input.approve) return "Allowed.";
+    const { detailCut, check } = question.approval ?? {};
+    return detailCut && !check ? HELD_TOO_LONG_DENIED : "Not allowed.";
   }
   return "";
 }
@@ -2936,6 +3135,11 @@ export function answerLoop(
   if (question?.answerId) {
     return { ok: false, error: `${question.id} is already answered` };
   }
+  // A grant covers only what was shown: a call nobody could read in full
+  // is not allowed from here
+  if (input.approve && question?.approval?.detailCut) {
+    return { ok: false, error: heldCallTooLong(question.approval.check) };
+  }
   const text = answerText(question, input);
   if (!text) return { ok: false, error: "The answer is empty" };
   if (text.length > LOOP_LIMITS.maxAnswerLength) {
@@ -2973,7 +3177,13 @@ export function answerLoop(
     ...loop,
     answers: [...loop.answers, answer],
     questions: loop.questions.map((q) =>
-      q.id === question?.id ? { ...q, answerId: answer.id } : q,
+      q.id !== question?.id
+        ? q
+        : {
+            ...q,
+            answerId: answer.id,
+            ...(q.approval ? { approval: withoutDetail(q.approval) } : {}),
+          },
     ),
   };
   if (itemId && itemChange) next = withItem(next, itemId, itemChange);
@@ -2983,7 +3193,9 @@ export function answerLoop(
       {
         status: "refused",
         command: question?.approval?.summary ?? "",
-        output: "Not allowed.",
+        output: question?.approval?.detailCut
+          ? HELD_TOO_LONG_CHECK_REFUSED
+          : "Not allowed.",
       },
       now,
       itemId,
@@ -3892,6 +4104,9 @@ export function formatLoopStatus(
   if (waiting) parts.push(`${waiting} waiting on you`);
   if (checking) parts.push(`${checking} checking`);
   if (open) parts.push(`${open} open question${open === 1 ? "" : "s"}`);
+  if (loop.lastItemId && loop.status !== "stopped") {
+    parts.push(`stops after item ${loop.lastItemId}`);
+  }
   if (loop.stopRequested) {
     parts.push(
       loop.leaveRequested
@@ -4030,6 +4245,9 @@ export function holdQuestionResult(
 ): string {
   if (question.decidedAlone) {
     const auto = question.autoAnswer;
+    if (auto?.text === NOBODY_CAN_SUPPLY) {
+      return `Not answered (${auto.source}). ${NOBODY_CAN_SUPPLY}. Skip what needs it and say so in your summary. Do not report "waiting".`;
+    }
     if (auto && auto.text !== NO_ONE_AVAILABLE) {
       return `Answered automatically (${auto.source}): ${auto.text}. Go on with it, even if the decision is important, and say so in your summary. Do not report "waiting".`;
     }
@@ -4050,6 +4268,11 @@ export function approvalHeldResult(
 ): string {
   if (question.decidedAlone) {
     return `This call was not run, and nobody was asked: Questions is Delegate, so a call that would need approval is refused. Do not report "waiting", and do not try to reach the same result another way; do what you can without it and say so in your summary.`;
+  }
+  // What "Don't allow" will mean for a call nobody can read; a check is the
+  // plan's command, and the model did not choose it
+  if (question.approval?.detailCut && !question.approval.check) {
+    return `This call needs the person's approval, so it was not run. It is held as question ${question.id} in their inbox. It is longer than ${HELD_CAP_TEXT}, too long to show in full, so they cannot allow it as it is. Do not try to reach the same result another way until they answer; if they do not allow it, a shorter call that does the same can be asked for, such as running a script file you write first. Do what you can without it, then call ${names.finishItem} with outcome "waiting"; the item will run again once they answer.`;
   }
   return `This call needs the person's approval, so it was not run. It is held as question ${question.id} in their inbox. Do not try to reach the same result another way. Do what you can without it, then call ${names.finishItem} with outcome "waiting"; the item will run again once they answer.`;
 }

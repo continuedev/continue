@@ -19,6 +19,7 @@ import {
 import { setAssistantEnvironmentDetail } from "../environmentContext.js";
 import { isSafeMode } from "../safeMode.js";
 import { logger } from "../util/logger.js";
+import { getAnthropicModels } from "../util/yamlConfigUpdater.js";
 
 import { BaseService, ServiceWithDependencies } from "./BaseService.js";
 import { serviceContainer } from "./ServiceContainer.js";
@@ -216,7 +217,14 @@ export class ConfigService
     const hasChatModel = !!config.models?.find(
       (m) => !!m && (!m.roles || m.roles.includes("chat")),
     );
-    if (!hasChatModel) {
+    const environmentKey = process.env.ANTHROPIC_API_KEY;
+    if (!hasChatModel && environmentKey) {
+      // Held in memory only: a key from the environment is never written
+      const models = getAnthropicModels(environmentKey) as NonNullable<
+        AssistantUnrolled["models"]
+      >;
+      config.models = [...(config.models || []), ...models];
+    } else if (!hasChatModel) {
       try {
         const modelConfig = await unrollPackageIdentifiersAsConfigYaml(
           [DEFAULT_MODEL_IDENTIFIER],

@@ -9,6 +9,7 @@ import {
 import { useRef, useState } from "react";
 import { useAppSelector } from "../../redux/hooks";
 import { selectCurrentToolCalls } from "../../redux/selectors/selectToolCalls";
+import { selectTurnBusy } from "../../redux/thunks/turnWaits";
 import { QueuedMessage } from "../../redux/slices/sessionSlice";
 import { isTerminalToolCall } from "../../util/backgroundedTerminals";
 import { queuedMessagePreview } from "./util/queuedMessages";
@@ -56,7 +57,8 @@ export function QueuedMessages(props: QueuedMessagesProps) {
   const callingTools = useAppSelector((s) =>
     selectCurrentToolCalls(s).filter((tc) => tc.status === "calling"),
   );
-  const isWorking = isStreaming || isToolBusy;
+  const isBusy = useAppSelector(selectTurnBusy);
+  const isWorking = isBusy || isToolBusy;
   // A file edit or other non-terminal tool is never cut short. A running
   // terminal command can be moved to the background so Steer now can go.
   const nonTerminalToolCalling = callingTools.some(

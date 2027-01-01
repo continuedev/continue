@@ -1,3 +1,10 @@
+import { recoveryLine } from "core/tools/callRecovery.js";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask.js";
+import {
+  isBoundaryReport,
+  reportSummaryLine,
+} from "core/util/boundaryReports.js";
+import { revealHidden } from "core/util/hiddenCharacters.js";
 import { Box, Text } from "ink";
 import React, { memo } from "react";
 
@@ -46,6 +53,21 @@ function formatMessageContentForDisplay(
   return displayText;
 }
 
+/** Control and bidi characters in the model's text are written out. */
+function revealForDisplay(value: unknown): unknown {
+  if (typeof value === "string") return revealHidden(value).text;
+  if (Array.isArray(value)) return value.map(revealForDisplay);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, nested]) => [
+        revealHidden(key).text,
+        revealForDisplay(nested),
+      ]),
+    );
+  }
+  return value;
+}
+
 interface MemoizedMessageProps {
   item: ChatHistoryItem;
   index: number;
@@ -74,6 +96,17 @@ export const MemoizedMessage = memo<MemoizedMessageProps>(
         expanded={thinkingDisplay === "expanded"}
       />
     ) : null;
+
+    // What the agent was told at the start of a request: one dim line
+    if (isUser && isBoundaryReport(message)) {
+      return (
+        <Box key={index} marginBottom={1}>
+          <Text color="dim" italic>
+            {reportSummaryLine(message)}
+          </Text>
+        </Box>
+      );
+    }
 
     // Handle system messages
     if (isSystem) {
@@ -121,10 +154,14 @@ export const MemoizedMessage = memo<MemoizedMessageProps>(
           {toolCallStates.map((toolState) => {
             const toolName = toolState.toolCall.function.name;
             const toolArgs = toolState.parsedArgs;
+            const displayArgs =
+              toolArgs && typeof toolArgs === "object"
+                ? revealForDisplay(maskNamedForDisplay(toolArgs))
+                : toolArgs;
             const isCompleted = toolState.status === "done";
             const isErrored =
               toolState.status === "errored" || toolState.status === "canceled";
-            const titleShown = titleArgText(toolArgs);
+            const titleShown = titleArgText(displayArgs);
 
             return (
               <Box
@@ -156,14 +193,22 @@ export const MemoizedMessage = memo<MemoizedMessageProps>(
                   </Box>
                 </Box>
 
-                {leftoverDisplayRows(toolName, toolArgs, titleShown).length >
+                {leftoverDisplayRows(toolName, displayArgs, titleShown).length >
                   0 && (
                   <Box marginLeft={2}>
                     <ToolArgRows
                       toolName={toolName}
-                      toolArgs={toolArgs}
+                      toolArgs={displayArgs}
                       alreadyShown={titleShown}
                     />
+                  </Box>
+                )}
+
+                {!!toolState.recoveries?.length && (
+                  <Box marginLeft={2}>
+                    <Text dimColor wrap="truncate-end">
+                      {recoveryLine(toolState.recoveries)}
+                    </Text>
                   </Box>
                 )}
 

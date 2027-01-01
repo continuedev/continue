@@ -1,4 +1,5 @@
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
+import { pinToShown } from "../../../redux/thunks/sendSessionInput";
 import { ClipboardDocumentListIcon } from "@heroicons/react/24/outline";
 import { ToolCallState } from "core";
 import {
@@ -119,12 +120,17 @@ export function PlanCard({ toolCallState, historyIndex }: PlanCardProps) {
   }
 
   const awaitingLoop = loopStatus === "awaiting_plan" && isLatestPlanCard;
+  // Loop mode: the person rejected the re-plan this card presented
+  const rejected = !!loop?.rejectedPlanCalls?.includes(
+    toolCallState.toolCallId,
+  );
   const diff =
     awaitingLoop && loop && taskPlan ? replanDiff(loop, taskPlan) : undefined;
   const loopActive = !!loopStatus && loopStatus !== "stopped";
   // Loop mode: the to-dos are the plan tree, not the plain list. A loop that
   // has ended keeps its tree while this card is still its plan.
   const treeMode =
+    !rejected &&
     !!loop &&
     !!taskPlan &&
     isLatestPlanCard &&
@@ -132,7 +138,7 @@ export function PlanCard({ toolCallState, historyIndex }: PlanCardProps) {
       loop.items.some((i) => taskPlan.items.some((t) => t.id === i.id)));
 
   const showActions =
-    (!answered && !isStreaming && !loopActive) || awaitingLoop;
+    !rejected && ((!answered && !isStreaming && !loopActive) || awaitingLoop);
   // The Questions panel above the input answers the latest plan's decisions
   const panelAnswers = useContext(QuestionPanelContext) && showActions;
 
@@ -328,7 +334,15 @@ export function PlanCard({ toolCallState, historyIndex }: PlanCardProps) {
           {planCheckSummary(args.items)}
         </div>
       )}
-      {loopActive && !awaitingLoop && isLatestPlanCard && (
+      {rejected && (
+        <div
+          data-testid="plan-card-rejected"
+          className="mt-2 text-2xs text-description-muted"
+        >
+          You rejected this plan. The loop kept the previous one.
+        </div>
+      )}
+      {loopActive && !rejected && !awaitingLoop && isLatestPlanCard && (
         <div
           data-testid="plan-card-loop-started"
           className="mt-2 text-2xs text-description-muted"
@@ -369,7 +383,9 @@ export function PlanCard({ toolCallState, historyIndex }: PlanCardProps) {
           <Button
             data-testid="plan-card-build"
             title="Switch to Agent mode and implement the plan, reading the file again first"
-            onClick={() => void dispatch(buildPlan({ planFile: fileUri }))}
+            onClick={() =>
+              void dispatch(pinToShown(buildPlan({ planFile: fileUri })))
+            }
           >
             Build
           </Button>

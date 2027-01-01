@@ -1,7 +1,7 @@
 import { useDispatch } from "react-redux";
 import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
 import { useAppDispatch } from "../../redux/hooks";
-import { saveCurrentSession } from "../../redux/thunks/session";
+import { switchTo } from "../../redux/sessions/switch";
 import type { CacheLoss } from "../../util/cacheSafeguards";
 import { formatRereadCost } from "../../util/cacheNotices";
 import { Button } from "../ui/Button";
@@ -51,11 +51,14 @@ export function ModelSwitchConfirm(props: {
           onClick={() => {
             close();
             void appDispatch(
-              saveCurrentSession({
-                openNewSession: true,
+              switchTo({
+                action: "newSession",
+                stopsUnasked: true,
                 generateTitle: false,
               }),
-            ).then(() => props.onSwitchInNewSession());
+            ).then((outcome) => {
+              if (outcome === "switched") props.onSwitchInNewSession();
+            });
           }}
         >
           Switch in a new session

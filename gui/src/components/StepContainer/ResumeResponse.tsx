@@ -1,4 +1,5 @@
 import { ArrowPathIcon } from "@heroicons/react/24/outline";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { selectPendingToolCalls } from "../../redux/selectors/selectToolCalls";
 import { resumeTurn } from "../../redux/thunks/resumeTurn";
@@ -37,7 +38,7 @@ export default function ResumeResponse() {
         aria-label="Resume response"
         data-testid="resume-response"
         className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-solid border-description bg-transparent px-1.5 py-0.5 text-xs text-description hover:bg-input hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-border-focus"
-        onClick={() => void dispatch(resumeTurn())}
+        onClick={() => void dispatch(pinToShown(resumeTurn()))}
       >
         <ArrowPathIcon className="h-3.5 w-3.5" aria-hidden="true" />
         Resume

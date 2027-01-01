@@ -1,13 +1,13 @@
 import type { PromptProgress } from "core/index.js";
+import { readingStatus, type OutputReading } from "core/llm/outputRate.js";
 import { formatPromptProgress } from "core/llm/promptProgressText.js";
 import { Box, Text } from "ink";
-import React from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 
+import type { OutputReadingStore } from "../../stream/outputMeter.js";
+import { READING_REPLY_MESSAGE } from "../activityStatus.js";
 import { LoadingAnimation } from "../LoadingAnimation.js";
 import { Timer } from "../Timer.js";
-
-/** The spinner text while a reply is held for tool call recovery. */
-const READING_REPLY_MESSAGE = "Checking the reply for a tool request...";
 
 /**
  * The spinner text while a reply is awaited: the recovery hold, else how far
@@ -24,15 +24,53 @@ function spinnerMessage(
   return "";
 }
 
+/** The rate and the silence are read from the clock this often. */
+const OUTPUT_TICK_MS = 1000;
+
 interface ActionStatusProps {
   visible: boolean;
   startTime: number;
   message: string;
+  /**
+   * The streaming reply's output, for its rate and for a silence
+   * (core/llm/outputRate.ts): a reading, or the store that holds the latest
+   */
+  output?: OutputReading | OutputReadingStore;
   showSpinner?: boolean;
   color?: string;
   loadingColor?: string;
   additionalHint?: string;
 }
+
+const noStore = {
+  subscribe: () => () => {},
+  get: () => undefined,
+};
+
+/**
+ * "about 42 tok/s" while the reply streams, "no data for 15 s" when it has
+ * gone quiet: the IDE's words and numbers (core/llm/outputRate.ts). It ticks
+ * on its own clock, so the rate falls and goes between readings and is never
+ * the last one kept. Text only: nothing moves, so there is no motion to
+ * reduce.
+ */
+const OutputRate: React.FC<{ output: OutputReading | OutputReadingStore }> = ({
+  output,
+}) => {
+  const store = "subscribe" in output ? output : noStore;
+  const held = useSyncExternalStore(store.subscribe, store.get);
+  const reading = "subscribe" in output ? held : output;
+  const [, tick] = useState(0);
+  const active = !!reading;
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => tick((n) => n + 1), OUTPUT_TICK_MS);
+    return () => clearInterval(id);
+  }, [active]);
+  const status = readingStatus(reading, Date.now());
+  const text = status.noData ?? status.rate;
+  return text ? <Text color="dim">{text}</Text> : null;
+};
 
 const ActionStatus: React.FC<ActionStatusProps> = ({
   visible,
@@ -42,6 +80,7 @@ const ActionStatus: React.FC<ActionStatusProps> = ({
   color = "dim",
   loadingColor = "green",
   additionalHint,
+  output,
 }) => {
   if (!visible) return null;
 
@@ -54,8 +93,11 @@ const ActionStatus: React.FC<ActionStatusProps> = ({
       <Text color="dim">• esc to interrupt</Text>
       {additionalHint && <Text color="dim">• {additionalHint}</Text>}
       <Text color="dim">)</Text>
+      {/* Last on the row: it comes, goes and changes width, and nothing
+          after it can move */}
+      {output && <OutputRate output={output} />}
     </Box>
   );
 };
 
-export { ActionStatus, READING_REPLY_MESSAGE, spinnerMessage };
+export { ActionStatus, OUTPUT_TICK_MS, READING_REPLY_MESSAGE, spinnerMessage };

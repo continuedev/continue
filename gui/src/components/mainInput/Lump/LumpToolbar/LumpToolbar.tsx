@@ -1,3 +1,4 @@
+import { pinToShown } from "../../../../redux/thunks/sendSessionInput";
 import { useEffect } from "react";
 import { useAppDispatch, useAppSelector } from "../../../../redux/hooks";
 import {
@@ -8,6 +9,7 @@ import {
 import { callToolById } from "../../../../redux/thunks/callToolById";
 import { askToStopResponse } from "../../../../redux/thunks/interruptConfirm";
 import { stopResponseThunk } from "../../../../redux/thunks/paletteCommands";
+import { selectTurnBusy } from "../../../../redux/thunks/turnWaits";
 import {
   isTerminalToolCall,
   useLiveBackgroundedTerminalIds,
@@ -46,7 +48,10 @@ export type LumpToolbarKind =
  */
 export function useLumpToolbarKind(): LumpToolbarKind {
   const ttsActive = useAppSelector((state) => state.ui.ttsActive);
-  const isStreaming = useAppSelector((state) => state.session.isStreaming);
+  // Not while a pause holds a retry: the paused notice stands for that
+  const isBusy = useAppSelector(
+    (state) => selectTurnBusy(state) && state.session.run?.resumeAs !== "retry",
+  );
   const isInEdit = useAppSelector((state) => state.session.isInEdit);
   const pendingToolCalls = useAppSelector(selectPendingToolCalls);
   const editApplyStatus = useAppSelector(
@@ -70,7 +75,7 @@ export function useLumpToolbarKind(): LumpToolbarKind {
   if (isInEdit) return editApplyStatus === "done" ? "edit-outcome" : "edit";
   if (ttsActive) return "tts";
   if (hasRunningTerminalCommand) return "terminal";
-  if (isStreaming) return "streaming";
+  if (isBusy) return "streaming";
   if (pendingToolCalls.length > 0) return "pending-tool-calls";
   if (applyStates.some((state) => state.status === "done")) {
     return "pending-apply";
@@ -109,12 +114,16 @@ export function LumpToolbar() {
   // (NI8), and so does a click while a tool runs, which can be left to
   // finish; a click with only a reply streaming stops at once.
   const handleStopAction = (fromKeyboard: boolean) => {
+    // The session on screen at the click, also when the question is answered
+    // after a switch
     void dispatch(
-      fromKeyboard ||
-        runningToolCalls.length > 0 ||
-        liveBackgroundedIds.length > 0
-        ? askToStopResponse()
-        : stopResponseThunk(),
+      pinToShown(
+        fromKeyboard ||
+          runningToolCalls.length > 0 ||
+          liveBackgroundedIds.length > 0
+          ? askToStopResponse()
+          : stopResponseThunk(),
+      ),
     );
   };
 
@@ -129,7 +138,9 @@ export function LumpToolbar() {
         event.stopPropagation();
 
         void dispatch(
-          callToolById({ toolCallId: firstPendingToolCall.toolCallId }),
+          pinToShown(
+            callToolById({ toolCallId: firstPendingToolCall.toolCallId }),
+          ),
         );
       }
     };

@@ -11,12 +11,14 @@ import {
   guardInstructionFile,
   type InstructionFileNotice,
   recordInstructionFilesState,
+  SUPPORTED_AGENT_FILES,
 } from "./instructionFiles";
 
-export const SUPPORTED_AGENT_FILES = ["AGENTS.md", "AGENT.md", "CLAUDE.md"];
+export { SUPPORTED_AGENT_FILES };
+
 /**
  * Loads rules from markdown files in the .continuous/rules and .continuous/prompts directories
- * and agent files (AGENTS.md, AGENT.md, CLAUDE.md) at workspace root.
+ * and agent files (SUPPORTED_AGENT_FILES) at workspace root.
  *
  * Every file goes through `guardInstructionFile` (hidden characters removed,
  * a secret warned about, cut at 32 KiB). In a workspace the IDE does not

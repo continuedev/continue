@@ -4,7 +4,7 @@ import path from "path";
 import type { ChatHistoryItem, MessageContent, Session } from "core/index.js";
 import { clipMasked } from "core/tools/permissions/audit/mask.js";
 import {
-  maskArgsForDisplay,
+  maskNamedForDisplay,
   maskCommandForDisplay,
 } from "core/tools/permissions/displayMask.js";
 
@@ -61,7 +61,7 @@ class Masker {
 
   args<T>(value: T): T {
     if (this.raw) return value;
-    const out = maskArgsForDisplay(value);
+    const out = maskNamedForDisplay(value);
     this.count += Math.max(
       0,
       marks(JSON.stringify(out) ?? "") - marks(JSON.stringify(value) ?? ""),

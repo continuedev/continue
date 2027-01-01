@@ -1,10 +1,10 @@
 import {
   DEFAULT_AGENT_DECIDES,
   DEFAULT_MAX_NEW_PLAN_ITEMS,
-  DEFAULT_YOU_DECIDE,
   QUESTION_TYPE_DESCRIPTIONS,
   QUESTION_TYPES,
   type QuestionType,
+  youDecideTypes,
 } from "core/tools/permissions/policy";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { changePolicyExtras } from "../../redux/thunks/policySettings";
@@ -30,7 +30,7 @@ function whoDecides(
 export function PlansAndQuestions() {
   const dispatch = useAppDispatch();
   const extras = useAppSelector((s) => s.ui.policyExtras);
-  const youDecide = extras.questions?.youDecide ?? DEFAULT_YOU_DECIDE;
+  const youDecide = youDecideTypes(extras.questions?.youDecide);
   const agentDecides = extras.questions?.agentDecides ?? DEFAULT_AGENT_DECIDES;
   const counts = whoDecidesCounts(extras);
 
@@ -93,15 +93,19 @@ export function PlansAndQuestions() {
               {QUESTION_TYPE_DESCRIPTIONS[type]}
             </span>
           </span>
-          <select
-            value={whoDecides(type, youDecide, agentDecides)}
-            onChange={(e) => setWho(type, e.target.value as WhoDecides)}
-            className="box-border max-w-full shrink-0 cursor-pointer rounded border border-solid border-border bg-input px-1 text-xs text-foreground"
-          >
-            <option value="you">You decide</option>
-            <option value="agent">Agent may decide</option>
-            <option value="level">Questions level decides</option>
-          </select>
+          {type === "access" ? (
+            <span className="shrink-0 text-description">Always you</span>
+          ) : (
+            <select
+              value={whoDecides(type, youDecide, agentDecides)}
+              onChange={(e) => setWho(type, e.target.value as WhoDecides)}
+              className="box-border max-w-full shrink-0 cursor-pointer rounded border border-solid border-border bg-input px-1 text-xs text-foreground"
+            >
+              <option value="you">You decide</option>
+              <option value="agent">Agent may decide</option>
+              <option value="level">Questions level decides</option>
+            </select>
+          )}
         </label>
       ))}
     </div>

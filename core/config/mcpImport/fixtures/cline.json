@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "hooks": {
+      "type": "sse",
+      "url": "https://hooks.example.com/services/ghp_FixtureInPath0123456789abcdefABCDEF/sse",
+      "headers": { "X-Deploy-Pwd": "Fx9!qLm2#Zt7vB4n" }
+    },
+    "legacy": {
+      "type": "sse",
+      "url": "https://admin:FixtureUrlPassword1@legacy.example.com/sse"
+    }
+  }
+}

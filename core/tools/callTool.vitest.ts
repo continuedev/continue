@@ -1,28 +1,40 @@
 import { describe, expect, test, vi } from "vitest";
 
 import type { Tool, ToolCall, ToolExtras } from "..";
+import type { McpHealthRecorder } from "../context/mcp/mcpHealth";
 import { validateMultiEdit } from "../edit/searchAndReplace/multiEditValidation";
 import { callTool, encodeMCPToolUri } from "./callTool";
 import { multiEditTool } from "./definitions/multiEdit";
 
 const mcpCalls = vi.hoisted(() => [] as unknown[]);
-vi.mock("../context/mcp/MCPManagerSingleton", () => ({
-  MCPManagerSingleton: {
-    getInstance: () => ({
-      getConnection: () => ({
-        options: {},
-        status: "connected",
-        recordToolUse: async () => {},
-        client: {
-          callTool: async (request: unknown) => {
-            mcpCalls.push(request);
-            return { content: [{ type: "text", text: "done" }] };
-          },
-        },
-      }),
-    }),
-  },
+const mcpServer = vi.hoisted(() => ({
+  health: undefined as unknown as McpHealthRecorder,
+  answer: undefined as (() => unknown) | undefined,
 }));
+vi.mock("../context/mcp/MCPManagerSingleton", async () => {
+  const { McpHealthRecorder } = await import("../context/mcp/mcpHealth");
+  mcpServer.health = new McpHealthRecorder();
+  return {
+    MCPManagerSingleton: {
+      getInstance: () => ({
+        getConnection: () => ({
+          options: {},
+          status: "connected",
+          health: mcpServer.health,
+          recordToolUse: async () => {},
+          client: {
+            callTool: async (request: unknown) => {
+              mcpCalls.push(request);
+              return mcpServer.answer
+                ? mcpServer.answer()
+                : { content: [{ type: "text", text: "done" }] };
+            },
+          },
+        }),
+      }),
+    },
+  };
+});
 
 const multiEditArgs = vi.hoisted(() => [] as unknown[]);
 vi.mock("./implementations/exactEdits", () => ({
@@ -89,6 +101,41 @@ describe("callTool reads strings as the schema's type", () => {
       },
       { kind: "string-to-literal", argument: "count", from: "3", to: 3 },
     ]);
+  });
+
+  test("an MCP call is counted by how it ended, and the counts hold neither its arguments nor its result", async () => {
+    const before = mcpServer.health.snapshot();
+    try {
+      mcpServer.answer = () => ({
+        content: [{ type: "text", text: "result-text-91bc" }],
+      });
+      await callTool(
+        mcpTool,
+        toolCall("toggle", { label: "argument-value-7f3a" }),
+        extras(mcpTool),
+      );
+      mcpServer.answer = () => ({
+        isError: true,
+        content: [{ type: "text", text: "no such label argument-value-7f3a" }],
+      });
+      const failed = await callTool(
+        mcpTool,
+        toolCall("toggle", { label: "argument-value-7f3a" }),
+        extras(mcpTool),
+      );
+      expect(failed.errorMessage).toContain("argument-value-7f3a");
+    } finally {
+      mcpServer.answer = undefined;
+    }
+
+    const after = mcpServer.health.snapshot();
+    expect(after.calls - before.calls).toBe(2);
+    expect(after.callsFailed - before.callsFailed).toBe(1);
+    expect(after.callsTimedOut - before.callsTimedOut).toBe(0);
+    expect(after.lastCallMs).toBeTypeOf("number");
+    expect(JSON.stringify(after)).not.toContain("argument-value-7f3a");
+    expect(JSON.stringify(after)).not.toContain("result-text-91bc");
+    expect(after.lastError).toBeUndefined();
   });
 
   test("a call whose arguments already fit records no repair", async () => {

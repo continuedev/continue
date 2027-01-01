@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/b1tninja/continuous/blob/main/extensions/cli/spec/stream-json.schema.json",
-  "title": "continuous -p --format stream-json, schemaVersion 1",
+  "title": "continuous -p --format stream-json, schemaVersion 2",
   "description": "One line of the event stream. A reader must ignore fields and event types it does not know: adding an optional field or an event type does not raise schemaVersion.",
   "oneOf": [
     { "$ref": "#/$defs/init" },
@@ -36,7 +36,7 @@
         "type": { "const": "init" },
         "seq": { "type": "integer", "minimum": 1 },
         "time": { "type": "string" },
-        "schemaVersion": { "const": 1 },
+        "schemaVersion": { "const": 2 },
         "sessionId": { "type": "string" },
         "cliVersion": { "type": "string" },
         "model": { "type": "string" },
@@ -191,8 +191,18 @@
         "outputTokens": { "type": "integer", "minimum": 0 },
         "cacheReadTokens": { "type": "integer", "minimum": 0 },
         "cacheWriteTokens": { "type": "integer", "minimum": 0 },
-        "costUsd": { "type": "number", "minimum": 0 },
-        "totalCostUsd": { "type": "number", "minimum": 0 },
+        "costUsd": {
+          "anyOf": [
+            { "type": "number", "minimum": 0 },
+            { "const": "unspecified" }
+          ]
+        },
+        "totalCostUsd": {
+          "anyOf": [
+            { "type": "number", "minimum": 0 },
+            { "const": "unspecified" }
+          ]
+        },
         "costEstimated": { "type": "boolean" },
         "priceSource": {
           "description": "Where a price came from and as of when. kind: user (a price the person entered), provider (a list the provider publishes, downloaded), curated (a table in Continuous checked against the provider pricing page), community (the models.dev catalogue, a third-party estimate and the last resort).",
@@ -270,7 +280,7 @@
         "type": { "const": "result" },
         "seq": { "type": "integer", "minimum": 1 },
         "time": { "type": "string" },
-        "schemaVersion": { "const": 1 },
+        "schemaVersion": { "const": 2 },
         "status": {
           "enum": ["success", "error", "refused", "stopped", "interrupted"]
         },
@@ -297,7 +307,12 @@
             "cacheWriteTokens": { "type": "integer", "minimum": 0 }
           }
         },
-        "totalCostUsd": { "type": "number", "minimum": 0 },
+        "totalCostUsd": {
+          "anyOf": [
+            { "type": "number", "minimum": 0 },
+            { "const": "unspecified" }
+          ]
+        },
         "costEstimated": { "type": "boolean" },
         "priceSources": {
           "type": "array",

@@ -13,8 +13,8 @@
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
-    "@types/node": "^24.19.4",
-    "mintlify": "^4.3.116",
+    "@types/node": "^24.19.5",
+    "mintlify": "^4.3.205",
     "typescript": "^5.9.3"
   },
   "dependencies": {

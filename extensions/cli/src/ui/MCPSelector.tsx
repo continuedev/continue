@@ -1,5 +1,5 @@
 import { Box, Text, useInput } from "ink";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { quote } from "shell-quote";
 
 import { useServices } from "../hooks/useService.js";
@@ -11,6 +11,7 @@ import {
 } from "../services/types.js";
 import { logger } from "../util/logger.js";
 
+import { mcpDetailLines, mcpStateLine } from "./mcpDetailsText.js";
 import { defaultBoxStyles } from "./styles.js";
 
 // Utility function to get status icon and color based on server connection
@@ -19,7 +20,7 @@ const getServerStatusDisplay = (conn: MCPConnectionInfo) => {
   let color: "green" | "yellow" | "red" | "white" | "dim" = "white";
   let statusText = conn.status;
 
-  if (conn.status === "connecting") {
+  if (conn.status === "connecting" || conn.status === "reconnecting") {
     icon = "🟡";
     color = "yellow";
   } else if (conn.status === "error") {
@@ -66,8 +67,17 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
   const { services } = useServices<{ mcp: MCPServiceState }>([
     SERVICE_NAMES.MCP,
   ]);
-  const connections = services.mcp?.connections ?? [];
   const mcpService = services.mcp?.mcpService;
+  // A server's page shows counts and seconds: read them again each second
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (menuState !== "server-detail") return;
+    const timer = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [menuState]);
+  // The published state, with the counts of now when the service is there
+  const connections =
+    mcpService?.getState?.().connections ?? services.mcp?.connections ?? [];
 
   const backItem = { label: "Back", value: "back" };
 
@@ -92,6 +102,7 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
         const { icon } = getServerStatusDisplay(conn);
 
         let serverLabel = `${icon} ${conn.config.name}`;
+        if (conn.status === "reconnecting") serverLabel += " (reconnecting)";
 
         // Add tools and prompts count if server is connected
         if (conn.status === "connected") {
@@ -159,8 +170,22 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
     );
     if (!serverInfo) return null;
 
+    const stateLine = mcpStateLine(serverInfo);
+
     return (
       <Box flexDirection="column">
+        {stateLine && (
+          <Box marginBottom={1}>
+            <Text color="yellow">{stateLine}</Text>
+          </Box>
+        )}
+        <Box flexDirection="column" marginBottom={1}>
+          {mcpDetailLines(serverInfo).map((line, index) => (
+            <Text key={index} color="dim">
+              {line}
+            </Text>
+          ))}
+        </Box>
         {/* Add error if server has error status */}
         {serverInfo.status === "error" && serverInfo.error && (
           <Box flexDirection="column" marginBottom={1}>

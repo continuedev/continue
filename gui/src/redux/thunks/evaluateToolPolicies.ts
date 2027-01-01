@@ -12,6 +12,7 @@ import { userTextForReview } from "core/tools/permissions/auto/history";
 import type { ReviewHistory } from "core/tools/permissions/auto/prompt";
 import { isFlaggedOutput } from "core/tools/permissions/injection";
 import type { DecisionSource } from "core/tools/permissions/decide";
+import { isGuardSource } from "core/tools/permissions/guardSources";
 import { planModeVerdict } from "core/tools/permissions/planMode";
 import { builtinIsOn } from "core/tools/permissions/policy";
 import { refusalText } from "core/tools/refusalText";
@@ -172,10 +173,11 @@ async function evaluateBasePolicy(
 
   // Edit tools are reviewed as a diff the user accepts or rejects, so they
   // are not asked about up front. They still go through core so a deny rule
-  // (for example writeFile(.github/**)) can refuse them, and so an edit to a
-  // protected file (a workflow, a git hook, .env) is held for approval instead
-  // of being applied as soon as the diff is ready. An ordinary ask or allow
-  // rule changes nothing here: the diff review already is the ask.
+  // (for example writeFile(.github/**)) can refuse them, and so an edit a
+  // built-in guard asks about (a policy file, a workflow, a git hook, .env) is
+  // held for approval instead of being applied as soon as the diff is ready.
+  // An ordinary ask or allow rule changes nothing here: the diff review
+  // already is the ask.
   if (isEditTool(toolName)) {
     try {
       const result = await requestWithin(
@@ -199,11 +201,14 @@ async function evaluateBasePolicy(
         );
       }
       if (result.status === "success") {
-        const { policy, source } = result.content;
+        const { policy, source, taintSink } = result.content;
         if (policy === "disabled") {
           return { ...result.content, toolCallState };
         }
-        if (source === "protected-path" || source === "plan-mode") {
+        // Set only in a session with untrusted content or a secret read: the
+        // tainted-session rule leaves an earlier ask's source as it was
+        const guarded = isGuardSource(source) || !!taintSink;
+        if (policy !== "allowedWithoutPermission" && guarded) {
           return { ...result.content, toolCallState };
         }
       } else {
@@ -351,6 +356,8 @@ async function reviewOpenCalls(
         !isEditTool(toolName) &&
         r.source !== "ask-rule" &&
         r.source !== "protected-path" &&
+        // The locked floors (policy files, runtime write targets)
+        r.source !== "floor" &&
         // The tainted-session rule's ask is the person's, not the reviewer's
         r.source !== "tainted-session" &&
         // So is the secret-read plus network pair's (B92)
@@ -486,6 +493,13 @@ export function refusalMessage(
         description: "Rules not checked in time",
         content: `${command} was not run: ${reason ?? "your rules were not checked in time"}, and a call is never run unchecked. Nothing ran. Carry on with steps that do not need this call, or stop and report that tool calls are not being checked.`,
       };
+    case "web-secret":
+      // The reason says what to change. The call's own text is left out: it
+      // holds the secret
+      return {
+        description: "Not sent: it holds a secret",
+        content: reason ?? "The call was not run: it holds a credential.",
+      };
     case "shell-hint":
       return {
         description: "Command was not run",
@@ -563,6 +577,7 @@ export async function evaluateToolPolicies(
       policy === "allowedWithPermission" &&
       reason &&
       (source === "protected-path" ||
+        source === "floor" ||
         source === "tainted-session" ||
         source === "secret-egress" ||
         source === "ask-rule" ||
@@ -632,16 +647,20 @@ export async function evaluateToolPolicies(
         },
       }),
     );
+    // A call refused for a secret is listed without its own text, which holds it
+    const holdsSecret = blockedSource === "web-secret";
     dispatch(
       addBlockedCall({
         id: toolCallState.toolCallId,
         toolName: toolCallState.toolCall.function.name,
-        summary: displayValue || toolCallState.toolCall.function.name,
+        summary:
+          (!holdsSecret && displayValue) ||
+          toolCallState.toolCall.function.name,
         source: blockedSource,
         ...(reason ? { reason } : {}),
         ...(category ? { category } : {}),
         ...(protection ? { protection } : {}),
-        parsedArgs: toolCallState.parsedArgs ?? {},
+        parsedArgs: holdsSecret ? {} : (toolCallState.parsedArgs ?? {}),
         at: Date.now(),
       }),
     );
@@ -663,7 +682,7 @@ export async function evaluateToolPolicies(
           {
             icon: "problems",
             name:
-              source === "shell-hint"
+              source === "shell-hint" || source === "web-secret"
                 ? description
                 : "Security Policy Violation",
             description,

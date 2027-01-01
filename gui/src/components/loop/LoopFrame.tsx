@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { usePanelVisible } from "../../util/panelVisibility";
 import { useReducedMotion } from "../../util/reducedMotion";
 import "./loopFrame.css";
 
@@ -10,7 +11,7 @@ export interface LoopFrameProps {
   state: LoopFrameState;
   /**
    * Let the highlight arc turn. The caller says so only for the one focused
-   * loop; it still stays still unless the state is running, the page is
+   * loop; it still stays still unless the state is running, the panel is
    * visible and the person has not asked for reduced motion.
    */
   animate?: boolean;
@@ -19,24 +20,11 @@ export interface LoopFrameProps {
   testId?: string;
 }
 
-function usePageVisible(): boolean {
-  const [visible, setVisible] = useState(
-    () =>
-      typeof document === "undefined" || document.visibilityState !== "hidden",
-  );
-  useEffect(() => {
-    const update = () => setVisible(document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
-  return visible;
-}
-
 /**
  * The gradient loop frame (loopFrame.css): a 2 px ring that hugs what it
  * holds and takes the loop's state colour. Decoration plus redundancy, so it
  * announces nothing (it has no role). Static by default; `animate` turns the
- * highlight arc only for a running loop on a visible page without reduced
+ * highlight arc only for a running loop on a visible panel without reduced
  * motion. The border is always 2 px, so a state change never moves layout.
  */
 export function LoopFrame({
@@ -47,7 +35,7 @@ export function LoopFrame({
   testId = "loop-frame",
 }: LoopFrameProps) {
   const reduced = useReducedMotion();
-  const visible = usePageVisible();
+  const visible = usePanelVisible();
   const sweep = animate && state === "running" && visible && !reduced;
   return (
     <div

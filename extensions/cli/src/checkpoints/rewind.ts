@@ -7,6 +7,8 @@ import path from "path";
 
 import type { ChatHistoryItem } from "core/index.js";
 
+import { forgetWrittenFiles } from "../tools/writtenFiles.js";
+
 import type {
   CheckpointTurn,
   RewindItem,
@@ -196,6 +198,7 @@ export function applyRewind(
   });
   const lines = describeResult(result, cwd);
   if (cut !== undefined) {
+    forgetWrittenFiles();
     lines.push(
       `Conversation rewound to before "${entry.label}" (${history.length - cut} message(s) removed).`,
     );

@@ -100,7 +100,15 @@ describe("what counts as running work", () => {
         running: 0,
         loop: false,
       }),
-    ).toBe("A tool call is waiting for your approval.");
+    ).toBe("An action is waiting for your approval.");
+    expect(
+      describeRunningWork({
+        streaming: false,
+        awaitingApproval: 0,
+        running: 1,
+        loop: false,
+      }),
+    ).toBe("An action is running.");
   });
 });
 

@@ -399,9 +399,13 @@ export function usageFromCompletionUsage(raw: unknown): Usage | undefined {
   // The Anthropic adapter sends cached_tokens: 0 next to its cache_read_tokens.
   const cached = d?.cached_tokens || d?.cache_read_tokens;
   const written = d?.cache_write_tokens;
+  // openai-adapters' Bedrock adapter says which model ID it sent
+  const sentModelId = (raw as { x_continue_sent_model_id?: unknown })
+    .x_continue_sent_model_id;
   return {
     promptTokens: u.prompt_tokens,
     completionTokens: u.completion_tokens ?? 0,
+    ...(typeof sentModelId === "string" ? { response: { sentModelId } } : {}),
     ...(cached || written
       ? {
           promptTokensDetails: {

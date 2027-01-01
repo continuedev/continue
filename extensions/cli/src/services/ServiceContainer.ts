@@ -151,7 +151,7 @@ export class ServiceContainer extends EventEmitter {
 
       return value;
     } catch (error: any) {
-      logger.debug(`Failed to load service '${serviceName}':`, error);
+      logger.warn(`Failed to load service '${serviceName}':`, error);
       this.setServiceError(serviceName, error);
       throw error;
     }

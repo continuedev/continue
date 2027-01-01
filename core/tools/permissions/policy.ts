@@ -86,20 +86,26 @@ export function parseWebLevel(value: unknown): WebLevel | undefined {
   return level === "delegate" ? undefined : level;
 }
 
-/** What a question is about. The agent names it when it asks. */
-export type QuestionType =
-  "scope" | "irreversible" | "security" | "cost" | "design" | "detail";
-
-export const QUESTION_TYPES: readonly QuestionType[] = [
-  "scope",
+/**
+ * What a question is about, as the agent labels it when it asks: what a wrong
+ * answer would cost, the costliest first. This is the one list; the loop, the
+ * tools, the plan file and the settings forms take theirs from it.
+ */
+export const QUESTION_TYPES = [
+  "access",
   "irreversible",
   "security",
   "cost",
+  "scope",
   "design",
   "detail",
-];
+] as const;
+
+export type QuestionType = (typeof QUESTION_TYPES)[number];
 
 export const QUESTION_TYPE_DESCRIPTIONS: Record<QuestionType, string> = {
+  access:
+    "Something only you can supply: a login, a key, output the agent cannot get. At Delegate nobody is asked, and the agent goes on without it",
   scope: "What to build, add or drop",
   irreversible: "Deleting, publishing, migrating, anything hard to undo",
   security: "Credentials, permissions, exposure",
@@ -113,6 +119,7 @@ export type QuestionDelivery = "inbox" | "wait";
 
 export type BuiltinRuleId =
   | "protect-secrets"
+  | "protect-web-queries"
   | "protect-config"
   | "protect-network-paths"
   | "refuse-dangerous-commands"
@@ -131,7 +138,30 @@ export type BuiltinRuleId =
   | "ask-odd-paths"
   | "refuse-unsafe-urls"
   | "approve-mcp-tools"
-  | "ask-runtime-writes";
+  | "ask-runtime-writes"
+  | "show-whole-command";
+
+/** Changed lines above which `ask-large-change` asks, unless the person sets their own. */
+export const LARGE_CHANGE_LINES = 300;
+
+/** What `ask-large-change` says it does, with the threshold in use. */
+function largeChangeDescription(configured?: number): string {
+  const limit =
+    configured === undefined
+      ? `${LARGE_CHANGE_LINES} lines (the default; set toolPermissions.auto.environment.largeChangeLines in your config.yaml to change it)`
+      : `${configured} lines (your largeChangeLines; the default is ${LARGE_CHANGE_LINES})`;
+  return `Asks before one edit that changes more than ${limit}. Turning this off is a loosening.`;
+}
+
+/** A built-in rule's description, with the person's own numbers in it. */
+export function builtinRuleDescription(
+  rule: { id: BuiltinRuleId; description: string },
+  largeChangeLines?: number,
+): string {
+  return rule.id === "ask-large-change"
+    ? largeChangeDescription(largeChangeLines)
+    : rule.description;
+}
 
 export const BUILTIN_RULES: readonly {
   id: BuiltinRuleId;
@@ -143,6 +173,12 @@ export const BUILTIN_RULES: readonly {
     label: "Ask before touching credentials",
     description:
       "Key files, tokens and credentials, for every tool and command.",
+  },
+  {
+    id: "protect-web-queries",
+    label: "Never send a secret in a web search or URL",
+    description:
+      "A web search query or a fetch URL the agent wrote that carries a known key shape, or a secret from your environment, is not sent. Turning this off is a loosening.",
   },
   {
     id: "protect-config",
@@ -174,8 +210,7 @@ export const BUILTIN_RULES: readonly {
   {
     id: "ask-large-change",
     label: "Ask before a large change",
-    description:
-      "Asks before one edit that changes more than 300 lines. Turning this off is a loosening.",
+    description: largeChangeDescription(),
   },
   {
     id: "ask-dependency-change",
@@ -255,6 +290,12 @@ export const BUILTIN_RULES: readonly {
     description:
       "Off unless you turn it on. On, a command that writes or deletes at a path only known when it runs (`$dir`, a wildcard, a path after `cd` into the home folder) asks, because the path guards cannot read it. Off, it runs as the level allows.",
   },
+  {
+    id: "show-whole-command",
+    label: "Never hide part of a command in an approval",
+    description:
+      "On, every command is shown, so a secret that contains a character such as `;`, `&` or `|` may be partly visible. Off, secrets are masked whole, so part of a command can be hidden from you. Either way, masking can miss a case where quoting is unusual.",
+  },
 ];
 
 /**
@@ -285,12 +326,24 @@ export interface PolicySettings {
 
 export const DEFAULT_MAX_NEW_PLAN_ITEMS = 5;
 export const DEFAULT_YOU_DECIDE: readonly QuestionType[] = [
+  "access",
   "scope",
   "irreversible",
   "security",
   "cost",
 ];
 export const DEFAULT_AGENT_DECIDES: readonly QuestionType[] = ["detail"];
+
+/**
+ * The types the person decides, from their saved list or the default one.
+ * `access` is always among them: nobody else can supply what it asks for.
+ */
+export function youDecideTypes(
+  saved: readonly QuestionType[] | undefined,
+): QuestionType[] {
+  const list = saved ?? DEFAULT_YOU_DECIDE;
+  return list.includes("access") ? [...list] : ["access", ...list];
+}
 
 export const DEFAULT_POLICY_LEVELS: PolicyLevels = {
   context: "permissive",
@@ -477,19 +530,48 @@ export const POLICY_LEVEL_DESCRIPTIONS: Record<
   questions: {
     manual: "You decide every question.",
     cautious: "You decide, except types a rule gives the agent.",
-    permissive: "The agent decides, except types a rule gives you.",
+    permissive:
+      "The agent decides, except access questions and types a rule gives you.",
     automatic:
       "A second model reviews the agent's answers and sends you the ones it is unsure about. Not built yet: works as Permissive.",
     delegate:
-      "The agent decides every question for you and your list is ignored.",
+      "The agent decides every question for you and your list is ignored. An access question is not answered: the agent goes on without it.",
   },
 };
 
-function questionTypes(value: unknown): QuestionType[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return value.filter((v): v is QuestionType =>
-    QUESTION_TYPES.includes(v as QuestionType),
-  );
+function isQuestionType(value: unknown): value is QuestionType {
+  return (QUESTION_TYPES as readonly unknown[]).includes(value);
+}
+
+/** A saved list of question types; what cannot be used is added to `problems`. */
+function questionTypes(
+  value: unknown,
+  key: "youDecide" | "agentDecides",
+  problems: string[],
+): QuestionType[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  const use = `Use ${QUESTION_TYPES.join(", ")}.`;
+  if (!Array.isArray(value)) {
+    problems.push(
+      `questions.${key}: write a list of question types, such as [scope]. ${use}`,
+    );
+    return undefined;
+  }
+  return value.filter((v): v is QuestionType => {
+    if (!isQuestionType(v)) {
+      problems.push(
+        `questions.${key}: "${String(v)}" is not a question type, so it was ignored. ${use}`,
+      );
+      return false;
+    }
+    if (key === "agentDecides" && v === "access") {
+      problems.push(
+        "questions.agentDecides: access is always yours, so it was ignored. Remove it from the list.",
+      );
+      return false;
+    }
+    return true;
+  });
 }
 
 export interface NormalizedPolicy {
@@ -562,8 +644,16 @@ export function normalizePolicy(raw: unknown): NormalizedPolicy {
   if (delivery !== undefined && delivery !== "inbox" && delivery !== "wait") {
     problems.push(`questions.delivery: "${String(delivery)}" is not valid`);
   }
-  const youDecide = questionTypes(input.questions?.youDecide);
-  const agentDecides = questionTypes(input.questions?.agentDecides);
+  const youDecide = questionTypes(
+    input.questions?.youDecide,
+    "youDecide",
+    problems,
+  );
+  const agentDecides = questionTypes(
+    input.questions?.agentDecides,
+    "agentDecides",
+    problems,
+  );
   return {
     policy: {
       levels,
@@ -594,13 +684,40 @@ export const OPT_IN_RULES: ReadonlySet<BuiltinRuleId> = new Set([
 
 /**
  * Rules no preset sets: they are the person's own choice, so Careful, IDGAF and
- * the others leave them as they are. The opt-in rules, and the rule that only
- * adds a note to a result.
+ * the others leave them as they are. The opt-in rules, the rule that only adds
+ * a note to a result, and the one that sets how a command is shown.
  */
 export const PRESET_FREE_RULES: ReadonlySet<BuiltinRuleId> = new Set([
   ...OPT_IN_RULES,
   "steer-repeated-calls",
+  "show-whole-command",
 ]);
+
+/** Built-in rules and the areas they act in: where the Permissions page lists each. */
+export const BUILTIN_AREAS: Record<BuiltinRuleId, PolicyArea[]> = {
+  "protect-secrets": ["context", "tools", "edits"],
+  "protect-web-queries": ["tools"],
+  "protect-config": ["tools", "edits"],
+  "protect-network-paths": ["context", "tools"],
+  "refuse-dangerous-commands": ["tools"],
+  "no-fetch-and-run": ["tools"],
+  "check-shell-commands": ["tools"],
+  "steer-repeated-calls": ["context", "tools", "edits"],
+  "ask-destructive-commands": ["tools"],
+  "ask-large-change": ["edits"],
+  "ask-dependency-change": ["tools", "edits"],
+  "ask-unknown-host": ["tools"],
+  "ask-outside-paths": ["context", "edits"],
+  "plan-keeps-checks": ["plan"],
+  "apply-rules": ["context", "tools", "edits"],
+  "protect-policy-files": ["tools", "edits"],
+  "hold-plan-mode": ["tools", "edits"],
+  "ask-odd-paths": ["context", "tools", "edits"],
+  "refuse-unsafe-urls": ["tools"],
+  "approve-mcp-tools": ["tools"],
+  "ask-runtime-writes": ["tools"],
+  "show-whole-command": ["context", "tools", "edits"],
+};
 
 /** Whether a rule is on, given the `builtin` map as the person has it. */
 export function builtinIsOn(
@@ -774,9 +891,9 @@ export function questionDecider(
   if (level === "manual") return "person";
   // Delegate: the person's own list does not apply
   if (level === "delegate") return "agent";
-  const known = QUESTION_TYPES.includes(type as QuestionType)
-    ? (type as QuestionType)
-    : undefined;
+  const known = isQuestionType(type) ? type : undefined;
+  // Only the person can supply it, whatever the level and the lists say
+  if (known === "access") return "person";
   // Automatic is review and no reviewer for questions is built: as Permissive
   if (level === "permissive" || level === "automatic") {
     // The person opted out of being asked: the agent's choice stands, whatever

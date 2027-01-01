@@ -6,6 +6,7 @@ import {
   subagentRunToNode,
 } from "core/agents/fromRuns";
 import type { AgentNode } from "core/agents/types";
+import { bedrockExpectedModelId } from "core/llm/utils/calculateRequestCost";
 import { costMarkOf, costSince } from "core/util/loopCost";
 import type { RootState } from "../store";
 
@@ -31,7 +32,13 @@ export const selectAgentNodes = createSelector(
       if (!title) return undefined;
       for (const models of Object.values(modelsByRole)) {
         const m = models.find((candidate) => candidate.title === title);
-        if (m) return { provider: m.provider, model: m.model };
+        if (m) {
+          return {
+            provider: m.provider,
+            model: m.model,
+            sentModelId: bedrockExpectedModelId(m),
+          };
+        }
       }
       return undefined;
     };

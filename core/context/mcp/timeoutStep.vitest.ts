@@ -1,9 +1,16 @@
 import { tmpdir } from "node:os";
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { InternalMcpOptions } from "../..";
+import { getEnvPathFromUserShell } from "../../util/shellPath";
 import MCPConnection from "./MCPConnection";
+
+// The real one starts a login shell, which can take longer than these timeouts
+vi.mock("../../util/shellPath", async (original) => ({
+  ...(await original<object>()),
+  getEnvPathFromUserShell: vi.fn(),
+}));
 
 const options = {
   id: "s",
@@ -11,6 +18,8 @@ const options = {
   command: "node",
   args: ["-e", "setInterval(() => {}, 1000)"],
   timeout: 400,
+  // no node process is started to ask about the certificate flag
+  requestOptions: { useSystemCa: false },
 } as InternalMcpOptions;
 
 const never = () => new Promise<never>(() => {});
@@ -33,6 +42,20 @@ async function failure(conn: MCPConnection) {
 }
 
 describe("a timeout names the step it was stuck on", () => {
+  beforeEach(() => {
+    vi.mocked(getEnvPathFromUserShell).mockResolvedValue(undefined);
+  });
+
+  it("the login shell not giving its PATH", async () => {
+    vi.mocked(getEnvPathFromUserShell).mockReturnValue(never());
+    const conn = new MCPConnection(
+      { ...options, cwd: tmpdir() } as InternalMcpOptions,
+      // on Windows the shell is asked only for a WSL remote
+      { ide: ide({ getIdeInfo: { remoteName: "wsl" } }) },
+    );
+    expect(await failure(conn)).toContain("your login shell to give its PATH");
+  });
+
   it("the editor not answering for the working folder", async () => {
     const conn = new MCPConnection(options, { ide: ide() });
     const text = await failure(conn);

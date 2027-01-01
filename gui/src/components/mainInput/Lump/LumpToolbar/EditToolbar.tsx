@@ -19,7 +19,10 @@ export function EditToolbar() {
   };
 
   return (
-    <div className="flex items-center justify-between gap-3 text-xs text-description-muted">
+    <div
+      className="flex items-center justify-between gap-3 text-xs text-description-muted"
+      data-testid="edit-toolbar"
+    >
       <span
         className="flex cursor-pointer items-center whitespace-nowrap hover:brightness-125"
         onClick={handleBackClick}

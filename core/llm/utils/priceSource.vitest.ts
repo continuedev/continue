@@ -15,6 +15,32 @@ const plain = { promptTokens: 1000, completionTokens: 500 };
 
 afterEach(() => setOpenRouterCatalog(undefined));
 
+describe("the offer file a Bedrock row was read from", () => {
+  it.each([
+    "openai.gpt-daybreak-blue-5.6-sol",
+    "openai.gpt-5.6-sol",
+    "openai.gpt-6.2-sol",
+    "openai.gpt-6.2-astra",
+    "openai.gpt-6.3-astra",
+  ])("is AmazonBedrockFoundationModels, read 2026-12-25, for %s", (name) => {
+    const source = calculateRequestCost(
+      "bedrock",
+      `us.${name}`,
+      plain,
+    )?.priceSource;
+    expect(source?.url).toBe(
+      "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
+    );
+    expect(source?.asOf).toBe("2026-12-25");
+  });
+
+  it("stays AmazonBedrock for the other rows", () => {
+    expect(
+      calculateRequestCost("bedrock", "us.xai.grok-4.7", plain)?.priceSource,
+    ).toBe(AWS_PRICE_LIST_SOURCE);
+  });
+});
+
 describe("price source on every priced cost", () => {
   it("names Anthropic's list for Claude on the Anthropic API, Vertex and Bedrock", () => {
     for (const [provider, model] of [

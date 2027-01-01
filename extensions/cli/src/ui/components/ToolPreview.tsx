@@ -1,4 +1,5 @@
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask.js";
+import { revealHidden } from "core/util/hiddenCharacters.js";
 import { Box, Text } from "ink";
 import React from "react";
 
@@ -42,12 +43,12 @@ export const ToolPreview: React.FC<ToolPreviewProps> = ({
           <Text color="dim">Will run:</Text>
         </Box>
         <Box paddingLeft={2}>
-          <Text wrap="wrap">{command}</Text>
+          <Text wrap="wrap">{revealHidden(command).text}</Text>
         </Box>
         {meta.map((row) => (
           <Box key={row.label} paddingLeft={2}>
             <Text color="dim" wrap="wrap">
-              {row.label}: {row.value}
+              {row.label}: {revealHidden(row.value).text}
             </Text>
           </Box>
         ))}
@@ -70,7 +71,7 @@ export const ToolPreview: React.FC<ToolPreviewProps> = ({
               <Box key={index} paddingLeft={preview.paddingLeft ?? 0}>
                 {index === 0 && !terminalBlock && <Text color="dim">⎿ </Text>}
                 <Text color={preview.color ?? "dim"} wrap="wrap">
-                  {maskCommandForDisplay(preview.content)}
+                  {revealHidden(maskCommandForDisplay(preview.content)).text}
                 </Text>
               </Box>
             );

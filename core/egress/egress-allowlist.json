@@ -15,6 +15,7 @@
         "192.168.1.50",
         "api.example.com",
         "api.example.io",
+        "bucket.internal",
         "cdn.example.org",
         "collect.example.io",
         "dl.toolbox.example",
@@ -137,12 +138,12 @@
     },
     {
       "class": "D",
-      "reason": "OpenRouter's public model list (openrouter.ai/api/v1/models), a plain GET with no key and a fixed user-agent: refreshed in the background when the local copy is older than modelCatalogRefreshHours (model information updates `automatic`, the default), and on Pull now, Refresh now or `continuous models refresh`. `modelCatalog: manual` stops the background refresh; `off` stops every request.",
+      "reason": "OpenRouter's public model list (openrouter.ai/api/v1/models), a plain GET with no key and a fixed user-agent: refreshed in the background when the local copy is older than modelCatalogRefreshHours (model information updates `automatic`, the default; in the terminal agent only while a configured model uses the openrouter provider), and on Pull now, Refresh now or `continuous models refresh`. `modelCatalog: manual` stops the background refresh; `off` stops every request.",
       "hosts": ["openrouter.ai"]
     },
     {
       "class": "D",
-      "reason": "The community model catalogue (models.dev/api.json), a plain GET with no key and the same fixed user-agent: only while a selected model (the IDE's chat or reviewer model, the terminal agent's model) has no price from a price the person entered, a provider list or the curated tables. With model information updates `automatic` (the default) the background refresher fetches it when the local copy is missing or older than modelCatalogRefreshHours; with `manual` only on Refresh now in the IDE; `off` stops every request. Reachable without opting in, so class D.",
+      "reason": "The community model catalogue (models.dev/api.json), a plain GET with no key and the same fixed user-agent: only while a selected model (the IDE's chat or reviewer model, the terminal agent's model) has no price from a price the person entered, a provider list or the curated tables, and is one the catalogue could price (a provider it maps, not a server on this machine or the local network). With model information updates `automatic` (the default) the background refresher fetches it when the local copy is missing or older than modelCatalogRefreshHours; with `manual` only on Refresh now in the IDE; `off` stops every request. Reachable without opting in, so class D.",
       "hosts": ["models.dev"]
     },
     {

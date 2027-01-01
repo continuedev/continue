@@ -17,10 +17,12 @@ export class NextEditActions {
       "Continuous: Accept Next Edit Suggestion",
     );
 
-    // Check if HELLO is written into the editor.
-    const editorText = await editor.getTextAtLine(2);
-
-    return editorText === "HELLO";
+    // Wait until HELLO is written into the editor. This must throw while it is
+    // missing: waitForSuccess counts any return value, false too, as success.
+    await TestUtils.waitForSuccess(async () => {
+      expect(await editor.getTextAtLine(2)).to.equal("HELLO");
+    });
+    return true;
   }
 
   /**
@@ -35,9 +37,8 @@ export class NextEditActions {
     );
 
     // Check if the editor text didn't change.
-    const editorText = await editor.getText();
-
-    return editorText === "def main():\n   s";
+    expect(await editor.getText()).to.equal("def main():\n   s");
+    return true;
   }
 
   /**

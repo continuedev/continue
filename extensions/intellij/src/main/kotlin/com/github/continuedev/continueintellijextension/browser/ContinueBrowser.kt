@@ -12,6 +12,7 @@ import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.jcef.*
+import com.intellij.util.concurrency.AppExecutorUtil
 import org.cef.CefApp
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
@@ -19,6 +20,7 @@ import org.cef.handler.CefLoadHandlerAdapter
 import org.cef.handler.CefRequestHandlerAdapter
 import org.cef.network.CefRequest
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 import javax.swing.JComponent
 
 class ContinueBrowser(
@@ -29,6 +31,13 @@ class ContinueBrowser(
     private val log = Logger.getInstance(ContinueBrowser::class.java.simpleName)
     private val browser: JBCefBrowser = JBCefBrowser.createBuilder().setOffScreenRendering(true).build()
     private val myJSQueryOpenInBrowser = JBCefJSQuery.create(browser as JBCefBrowserBase)
+    private val outbox = WebviewOutbox(
+        deliver = { post(it.messageType, it.data, it.messageId) },
+        warn = { log.warn(it) },
+        schedule = { delayMs, task ->
+            AppExecutorUtil.getAppScheduledExecutorService().schedule(task, delayMs, TimeUnit.MILLISECONDS)
+        },
+    )
 
     init {
         CefApp.getInstance().registerSchemeHandlerFactory("http", "continue", CustomSchemeHandlerFactory())
@@ -39,11 +48,16 @@ class ContinueBrowser(
             val data = json.data
             val messageId = json.messageId
 
+            if (messageType == "gui/ready") {
+                outbox.ready()
+                return@addHandler null
+            }
+
             when (WebviewIdeGate.route(messageType)) {
                 WebviewIdeGate.Route.CORE -> {
                     val forward = {
                         project.service<ContinuePluginService>().coreMessenger?.request(messageType, data, messageId) { response ->
-                            sendToWebview(messageType, response, messageId ?: uuid())
+                            respondToWebview(messageType, response, messageId ?: uuid())
                         }
                     }
                     // Core asks in the IDE's own notification before a save that
@@ -72,7 +86,7 @@ class ContinueBrowser(
                         )
                     } else if (msg != null) {
                         project.service<ContinuePluginService>().ideProtocolClient?.handleMessage(msg) { response ->
-                            sendToWebview(
+                            respondToWebview(
                                 messageType,
                                 mapOf(
                                     "status" to "success",
@@ -97,6 +111,17 @@ class ContinueBrowser(
         browser.jbCefClient.addLoadHandler(OnPageLoad { frameUrl ->
             if (ContinueBrowserSecurity.shouldInjectBridge(frameUrl, getGuiUrl())) {
                 executeJavaScript(myJSQueryOpenInBrowser)
+            }
+        }, browser.cefBrowser)
+
+        // A page that loads again does not listen until it says so again
+        browser.jbCefClient.addLoadHandler(object : CefLoadHandlerAdapter() {
+            override fun onLoadStart(
+                browser: CefBrowser?,
+                frame: CefFrame?,
+                transitionType: CefRequest.TransitionType?,
+            ) {
+                if (frame?.isMain == true) outbox.loading()
             }
         }, browser.cefBrowser)
 
@@ -138,14 +163,24 @@ class ContinueBrowser(
     }
 
     private fun sendError(messageType: String, error: String, messageId: String?) {
-        sendToWebview(
+        respondToWebview(
             messageType,
             mapOf("status" to "error", "error" to error, "done" to true),
             messageId ?: uuid()
         )
     }
 
+    /** Sends once the page listens (WebviewOutbox). */
     fun sendToWebview(messageType: String, data: Any? = null, messageId: String = uuid()) {
+        outbox.send(WebviewOutbox.Message(messageType, data, messageId))
+    }
+
+    /** Answers what the page asked: it is listening. */
+    private fun respondToWebview(messageType: String, data: Any?, messageId: String) {
+        post(messageType, data, messageId)
+    }
+
+    private fun post(messageType: String, data: Any?, messageId: String) {
         if (browser.cefBrowser.isClosed) {
             log.warn("Attempted to send message to disposed browser: $messageType")
             return

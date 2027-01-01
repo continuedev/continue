@@ -60,7 +60,7 @@ describe("formatPriceSourceLines", () => {
     }
   });
 
-  it("adds the served-tier note, and says nothing for an unpriced session", async () => {
+  it("adds the served-tier note, and only how to set a price for an unpriced session", async () => {
     const { formatPriceSourceLines } = await import("./sessionCost.js");
     const lines = formatPriceSourceLines(
       session({
@@ -79,7 +79,9 @@ describe("formatPriceSourceLines", () => {
         session({ "p/m": priced({ pricedRequests: 0, cost: 0 }) }),
         NOW,
       ),
-    ).toEqual([]);
+    ).toEqual([
+      "No price for p/m: set pricing: (input and output, US dollars per million tokens) on the model in config.yaml",
+    ]);
   });
 });
 

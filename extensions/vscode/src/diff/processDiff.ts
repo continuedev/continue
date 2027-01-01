@@ -55,7 +55,15 @@ export async function processDiff(
     return;
   }
 
+  // How the diff's own close reports this, read before the diff is cleared:
+  // the two closes race, so they must agree
+  const outcomeOf = (uri: string) =>
+    verticalDiffManager
+      .getHandlerForFile(uri)
+      ?.closeOutcome(action === "accept", action === "reject");
+
   const pendingEditor = pendingEditorForFilepath(newOrCurrentUri);
+  let outcome = pendingEditor ? outcomeOf(pendingEditor) : undefined;
   if (pendingEditor) {
     if (!streamId) {
       streamId = verticalDiffManager.getStreamIdForFile(pendingEditor);
@@ -104,6 +112,8 @@ export async function processDiff(
   if (!streamId) {
     streamId = verticalDiffManager.getStreamIdForFile(newOrCurrentUri);
   }
+
+  outcome ??= outcomeOf(newOrCurrentUri);
 
   // Clear vertical diffs depending on action
   verticalDiffManager.clearForfileUri(
@@ -163,7 +173,11 @@ export async function processDiff(
       numDiffs: 0,
       toolCallId,
       autoFormattingDiff, // Include autoformatting diff
-      ...(action === "reject" ? { rejected: true } : {}),
+      ...(outcome ?? (action === "reject" ? { rejected: true } : {})),
+      // A reject that follows an accepted block leaves that block written
+      ...(action !== "reject" || outcome?.partlyRejected
+        ? { fileWritten: true }
+        : {}),
     });
   } else {
     // Save the file even if no streamId

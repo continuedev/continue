@@ -197,6 +197,59 @@ describe("evaluateToolPolicies: edit tools", () => {
     expect(result.source).toBe("protected-path");
   });
 
+  it("a write to a policy file is held, though only the locked floor caught it", async () => {
+    for (const name of [
+      "edit_existing_file",
+      "single_find_and_replace",
+      "multi_edit",
+    ]) {
+      const { result, dispatch } = await run(name, {
+        policy: ASK,
+        source: "floor",
+        reason: "This would change your permission or policy files.",
+      });
+      expect(result.policy).toBe(ASK);
+      expect(result.source).toBe("floor");
+      expect(JSON.stringify(dispatch.mock.calls)).toContain(
+        "This would change your permission or policy files.",
+      );
+    }
+  });
+
+  it("every built-in guard holds an edit, and so does a source it does not know", async () => {
+    for (const source of [
+      "floor",
+      "safety-floor",
+      "tainted-session",
+      "secret-egress",
+      "shell-hint",
+      "a-guard-added-later",
+      undefined,
+    ]) {
+      const { result } = await run("multi_edit", { policy: ASK, source });
+      expect({ source, policy: result.policy }).toEqual({
+        source,
+        policy: ASK,
+      });
+    }
+  });
+
+  it("holds an edit a tainted session marked as a sink, whatever made it ask first", async () => {
+    const { result } = await run("edit_existing_file", {
+      policy: ASK,
+      source: "ask-rule",
+      taintSink: { class: "outside-write", detail: "outside" },
+    });
+    expect(result.policy).toBe(ASK);
+  });
+
+  it("an ask that is a level or a tool setting leaves the diff as the ask", async () => {
+    for (const source of ["manual", "tool-setting", "default"]) {
+      const { result } = await run("multi_edit", { policy: ASK, source });
+      expect(result.policy).toBe(ALLOW);
+    }
+  });
+
   it("the protected reason survives, so the prompt can show it", async () => {
     const { result } = await run("create_new_file", {
       policy: ASK,

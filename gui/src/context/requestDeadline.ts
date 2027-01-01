@@ -14,6 +14,8 @@ export const SHORT_REQUEST_DEADLINE_MS = 60_000;
 const SHORT_REQUEST_TYPES = new Set([
   "config/getSerializedProfileInfo",
   "getIdeSettings",
+  // JetBrains sends no reply when git cannot be started
+  "getGitRootPath",
 ]);
 
 export function defaultRequestDeadlineMs(

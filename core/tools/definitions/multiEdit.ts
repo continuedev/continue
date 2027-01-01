@@ -2,6 +2,7 @@ import { Tool } from "../..";
 import { validateMultiEdit } from "../../edit/searchAndReplace/multiEditValidation";
 import { executeMultiFindAndReplace } from "../../edit/searchAndReplace/performReplace";
 import { validateSearchAndReplaceFilepath } from "../../edit/searchAndReplace/validateArgs";
+import { resolveInputPath } from "../../util/pathResolver";
 import { BUILT_IN_GROUP_NAME, BuiltInToolNames } from "../builtIn";
 import { NO_PARALLEL_TOOL_CALLING_INSTRUCTION } from "./editFile";
 import {
@@ -74,6 +75,12 @@ export const multiEditTool: Tool = {
       extras.ide,
       { allowOutside: extras.allowOutsideWorkspace },
     );
+    // Where the file really is (links and short names followed), so the path
+    // checks judge the file that is written and not the name the model used
+    const resolvedPath = await resolveInputPath(
+      extras.ide,
+      args.filepath as string,
+    );
 
     const editingFileContents = await extras.ide.readFile(fileUri);
     const newFileContents = executeMultiFindAndReplace(
@@ -87,6 +94,7 @@ export const multiEditTool: Tool = {
       fileUri,
       editingFileContents,
       newFileContents,
+      ...(resolvedPath ? { resolvedPath } : {}),
     };
   },
 };

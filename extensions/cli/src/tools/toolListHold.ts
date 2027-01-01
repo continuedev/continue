@@ -52,7 +52,14 @@ export function heldToolsLifetimeMs(ttl: unknown): number | undefined {
 }
 
 interface HoldState {
-  warm?: { at: number; tokens: number; model: string; lifetimeMs: number };
+  warm?: {
+    at: number;
+    tokens: number;
+    model: string;
+    /** The ID that request carried, which decides its price */
+    sentModelId?: string;
+    lifetimeMs: number;
+  };
   sent?: HeldToolList<ChatCompletionFunctionTool>;
   applyNext: boolean;
   /** What is waiting as of the last request */
@@ -87,6 +94,7 @@ export function noteToolHoldRequest(args: {
     at: args.at ?? Date.now(),
     tokens,
     model: args.model,
+    sentModelId: args.usage.response?.sentModelId,
     lifetimeMs: args.lifetimeMs ?? TOOL_HOLD_DEFAULT_LIFETIME_MS,
   };
 }
@@ -95,8 +103,9 @@ export function noteToolHoldRequest(args: {
 export function rereadLoss(
   model: string,
   tokens: number,
+  sentModelId?: string,
 ): { tokens: number; extraUsd?: number } {
-  const pricing = findModelPricing(model, tokens);
+  const pricing = findModelPricing(model, tokens, sentModelId);
   return {
     tokens,
     ...(pricing && {
@@ -175,7 +184,9 @@ export function cliToolListForRequest(args: {
   const w = hold.warm;
   const warm =
     !!w && w.model === args.model && now - w.at <= w.lifetimeMs ? w : undefined;
-  const loss = warm ? rereadLoss(args.model, warm.tokens) : undefined;
+  const loss = warm
+    ? rereadLoss(args.model, warm.tokens, warm.sentModelId)
+    : undefined;
   const holdOn =
     !hold.applyNext &&
     toolChangeTiming({

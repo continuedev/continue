@@ -1,13 +1,15 @@
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
 import Anser, { AnserJsonEntry } from "anser";
 import { ToolCallState } from "core";
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
+import { builtinIsOn } from "core/tools/permissions/policy";
 import { escapeCarriageReturn } from "escape-carriage";
 import { type JSX, useContext, useMemo, useState } from "react";
 import styled, { keyframes } from "styled-components";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useKeptOpenState } from "../../hooks/useKeptOpenState";
-import { useAppDispatch } from "../../redux/hooks";
+import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { updateToolCallOutput } from "../../redux/slices/sessionSlice";
 import { moveTerminalProcessToBackground } from "../../redux/thunks/moveTerminalProcessToBackground";
 import {
@@ -413,11 +415,20 @@ export function UnifiedTerminalCommand({
   // What is shown and copied is masked (the value of a secret variable
   // assignment or a credential-shaped string); "run in terminal" keeps the
   // real command, because it is an action and not a display.
-  const command = useMemo(
-    () => maskCommandForDisplay(rawCommand),
-    [rawCommand],
+  // Only a command still arriving hides from an open quote to its end
+  const arriving = toolCallState?.status === "generating";
+  // Masked again when the person changes what the masker may hide
+  const showWhole = useAppSelector((s) =>
+    builtinIsOn(s.ui.policyExtras?.builtin, "show-whole-command"),
   );
-  const output = useMemo(() => maskCommandForDisplay(rawOutput), [rawOutput]);
+  const command = useMemo(
+    () => maskCommandForDisplay(rawCommand, { open: arriving }),
+    [rawCommand, arriving, showWhole],
+  );
+  const output = useMemo(
+    () => maskCommandForDisplay(rawOutput),
+    [rawOutput, showWhole],
+  );
   // What is drawn: the coloured text, when there is some and nothing in the
   // output needed hiding. Masking works on the text, and a secret split by an
   // escape sequence could get past it in the coloured copy, so once the plain
@@ -427,7 +438,7 @@ export function UnifiedTerminalCommand({
       displayOutput !== undefined && output === rawOutput
         ? maskCommandForDisplay(displayOutput)
         : output,
-    [displayOutput, output, rawOutput],
+    [displayOutput, output, rawOutput, showWhole],
   );
   const [isExpanded, setIsExpanded] = useKeptOpenState("terminal", true);
   const [outputExpanded, setOutputExpanded] = useKeptOpenState(
@@ -488,9 +499,11 @@ export function UnifiedTerminalCommand({
   const handleMoveToBackground = () => {
     if (toolCallId) {
       void dispatch(
-        moveTerminalProcessToBackground({
-          toolCallId,
-        }),
+        pinToShown(
+          moveTerminalProcessToBackground({
+            toolCallId,
+          }),
+        ),
       );
     }
   };

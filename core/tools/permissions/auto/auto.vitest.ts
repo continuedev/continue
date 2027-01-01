@@ -486,6 +486,25 @@ describe("autoReviewToolCall: rules come first", () => {
     expect(llm.chat).not.toHaveBeenCalled();
   });
 
+  it("a locked floor's ask is the person's, not the reviewer's", async () => {
+    // A tool check that asks nothing and a tool set to run on its own, so
+    // only the floor makes this an ask
+    const { llm, deps } = setup(allow, { tool: fileTool });
+    const r = await run(deps, 'echo x > "$TARGET"', {
+      basePolicy: "allowedWithoutPermission",
+      approval: {
+        ...auto({}),
+        builtin: { "ask-runtime-writes": true },
+      },
+    });
+    expect(r).toMatchObject({
+      decision: "ask",
+      by: "rules",
+      ruleSource: "floor",
+    });
+    expect(llm.chat).not.toHaveBeenCalled();
+  });
+
   it("an ask rule still asks", async () => {
     const { llm, deps } = setup(allow, {
       permissions: { ask: ["runTerminalCommand(git push*)"] },

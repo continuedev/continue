@@ -1,4 +1,5 @@
 import { BuiltInToolNames } from "core/tools/builtIn";
+import { pinToShown } from "../../../../redux/thunks/sendSessionInput";
 import { proposalLine } from "core/tools/permissions/decisionTimer";
 import { useLayoutEffect, useRef } from "react";
 
@@ -6,7 +7,11 @@ import { useAppDispatch, useAppSelector } from "../../../../redux/hooks";
 import { selectPendingToolCalls } from "../../../../redux/selectors/selectToolCalls";
 import { callToolById } from "../../../../redux/thunks/callToolById";
 import { setToolCallTimer } from "../../../../redux/slices/sessionSlice";
+import { isPaused } from "../../../../redux/sessions/runControl";
 import { cancelToolCallThunk } from "../../../../redux/thunks/cancelToolCall";
+import { KeptOpenScope } from "../../../../hooks/useKeptOpenState";
+import { ToolCallArguments } from "../../../../pages/gui/ToolCallDiv/ToolCallArguments";
+import { RemovedNote } from "../../../PolicyControls/RemovedProtections";
 import { useApprovalFocus } from "../../../a11y/useApprovalFocus";
 import { useRestoreFocusOnResolve } from "../../../a11y/useRestoreFocusOnResolve";
 import { getMetaKeyLabel, isJetBrains } from "../../../../util";
@@ -45,6 +50,7 @@ export function PendingToolCallToolbar() {
   const pendingToolCalls = useAppSelector(selectPendingToolCalls);
   // The decision timer's countdowns, for the asks that have one
   const now = useToolTimers();
+  const paused = useAppSelector((s) => isPaused(s.session));
   const editor = useMainEditor();
   // "command" only when every waiting call is one: an edit, a fetch or an MCP
   // tool is not a command, and the card above already names each kind.
@@ -89,7 +95,7 @@ export function PendingToolCallToolbar() {
   }
 
   const handleAccept = (toolCallId: string) => {
-    void dispatch(callToolById({ toolCallId }));
+    void dispatch(pinToShown(callToolById({ toolCallId })));
   };
 
   const handleReject = (toolCallId: string) => {
@@ -97,7 +103,7 @@ export function PendingToolCallToolbar() {
     if (pendingToolCalls.length === 1) {
       editor.mainEditor?.commands.focus();
     }
-    void dispatch(cancelToolCallThunk({ toolCallId }));
+    void dispatch(pinToShown(cancelToolCallThunk({ toolCallId })));
   };
 
   return (
@@ -132,6 +138,7 @@ export function PendingToolCallToolbar() {
           </Button>
         )}
       </div>
+      <RemovedNote calls={pendingToolCalls} />
       {/* In a short panel the list takes what the chat (100 px), the prompt
           with its rows (153 px at 300 wide) and the lines above (35 px)
           leave, and never under 96 px, a call with a one-line command. A
@@ -153,9 +160,16 @@ export function PendingToolCallToolbar() {
               args={toolCall.parsedArgs}
               tool={toolCall.tool}
               note={toolCall.policyNote}
+              changedNote={toolCall.changedNote}
               rule={toolCall.policyRule}
               pinNote={index === 0}
             />
+            {/* Every argument and the raw text, where the person decides */}
+            <div className="min-w-0 basis-full">
+              <KeptOpenScope id={`pending/${toolCall.toolCallId}`}>
+                <ToolCallArguments toolCallState={toolCall} inset="px-1" />
+              </KeptOpenScope>
+            </div>
 
             {/* The first call's buttons stay in sight when the list is
                 shorter than the call: its text scrolls under them */}
@@ -176,15 +190,19 @@ export function PendingToolCallToolbar() {
                   }`}
                   data-testid={`ask-timer-${toolCall.toolCallId}`}
                 >
+                  {paused && "Countdown paused until you resume. "}
                   {proposalLine(
                     toolCall.askTimer.proposed,
                     Math.ceil(
-                      Math.max(
-                        0,
-                        toolCall.askTimer.startedAt +
-                          toolCall.askTimer.seconds * 1000 -
-                          now,
-                      ) / 1000,
+                      Math.min(
+                        toolCall.askTimer.seconds,
+                        Math.max(
+                          0,
+                          toolCall.askTimer.startedAt / 1000 +
+                            toolCall.askTimer.seconds -
+                            now / 1000,
+                        ),
+                      ),
                     ),
                     toolCall.askTimer.override,
                   )}

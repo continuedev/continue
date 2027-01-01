@@ -5,10 +5,20 @@ export interface Tab {
   title: string;
   isActive: boolean;
   sessionId?: string;
+  /**
+   * Added while tabs show by themselves (two or more live sessions, with the
+   * tabs setting off): it goes when its session is no longer live.
+   */
+  auto?: boolean;
 }
 
 interface TabsState {
   tabs: Tab[];
+  /**
+   * Live sessions whose tab the person closed while they worked: they go on, and
+   * the tab does not come back by itself. Opening one gives it a tab again.
+   */
+  closedLive?: string[];
 }
 
 export const INITIAL_TABS_STATE: TabsState = {
@@ -48,6 +58,10 @@ export const tabsSlice = createSlice({
     removeTab: (state, action: PayloadAction<string>) => {
       state.tabs = state.tabs.filter((tab) => tab.id !== action.payload);
     },
+    /** The person closed this session's tab, whatever becomes of the session */
+    noteTabClosed: (state, { payload }: PayloadAction<string>) => {
+      state.closedLive = [...(state.closedLive ?? []), payload];
+    },
     setActiveTab: (state, action: PayloadAction<string>) => {
       state.tabs = state.tabs.map((tab) => ({
         ...tab,
@@ -60,10 +74,17 @@ export const tabsSlice = createSlice({
         currentSessionId: string;
         currentSessionTitle: string;
         newTabId?: string;
+        auto?: boolean;
       }>,
     ) => {
-      const { currentSessionId, currentSessionTitle, newTabId } =
+      const { currentSessionId, currentSessionTitle, newTabId, auto } =
         action.payload;
+
+      if (state.closedLive?.includes(currentSessionId)) {
+        state.closedLive = state.closedLive.filter(
+          (id) => id !== currentSessionId,
+        );
+      }
 
       const activeTab = state.tabs.find((tab) => tab.isActive);
       if (!activeTab) return;
@@ -122,7 +143,47 @@ export const tabsSlice = createSlice({
             title: currentSessionTitle,
             isActive: true,
             sessionId: currentSessionId,
+            ...(auto && { auto }),
           });
+      }
+    },
+    /**
+     * The sessions that are alive but not on screen: each has a tab, unless the
+     * person closed it, with its present title. With `auto`, tabs that were
+     * added by themselves go when their session is not `live` any more.
+     */
+    syncLiveTabs: (
+      state,
+      {
+        payload: { hidden, live, auto },
+      }: PayloadAction<{
+        hidden: { id: string; title: string }[];
+        live: string[];
+        auto: boolean;
+      }>,
+    ) => {
+      if (state.closedLive?.some((id) => !live.includes(id))) {
+        state.closedLive = state.closedLive.filter((id) => live.includes(id));
+      }
+      for (const { id, title } of hidden) {
+        const tab = state.tabs.find((t) => t.sessionId === id);
+        if (tab) {
+          tab.title = title;
+        } else if (!state.closedLive?.includes(id)) {
+          state.tabs.push({
+            id: `live-${id}`,
+            title,
+            isActive: false,
+            sessionId: id,
+            ...(auto && { auto }),
+          });
+        }
+      }
+      if (!auto) return;
+      const gone = (t: Tab) =>
+        t.auto && !t.isActive && !(t.sessionId && live.includes(t.sessionId));
+      if (state.tabs.some(gone)) {
+        state.tabs = state.tabs.filter((t) => !gone(t));
       }
     },
   },
@@ -135,6 +196,8 @@ export const {
   removeTab,
   setActiveTab,
   handleSessionChange,
+  noteTabClosed,
+  syncLiveTabs,
 } = tabsSlice.actions;
 
 export default tabsSlice.reducer;

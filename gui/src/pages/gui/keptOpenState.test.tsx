@@ -10,7 +10,6 @@ import { clearKeptOpenState } from "../../hooks/useKeptOpenState";
 import { newSession } from "../../redux/slices/sessionSlice";
 import { setupStore } from "../../redux/store";
 import { renderWithProviders } from "../../util/test/render";
-import { MAX_LINGER_MS } from "../../util/thinkingLinger";
 import { ChatTranscript, useScrollBox } from "./ChatTranscript";
 import { ToolCallDiv } from "./ToolCallDiv";
 
@@ -143,12 +142,13 @@ const codeRow = (expanded?: boolean) => (
 );
 const codeBody = () => screen.queryByTestId("code-body");
 
-const thinkingRow = (inProgress: boolean) => (
+const thinkingRow = (inProgress: boolean, isLatest = false) => (
   <ThinkingBlockPeek
     content="Reading the parser"
     index={0}
     prevItem={null}
     inProgress={inProgress}
+    isLatest={isLatest}
   />
 );
 const thinkingToggle = () => screen.getByTestId("thinking-block-peek");
@@ -189,19 +189,12 @@ describe("open or closed state across the transcript window", () => {
     const { rerender } = await renderTranscript(thinkingRow(true));
     expect(thinkingToggle()).toHaveAttribute("aria-expanded", "true");
 
-    // Untouched, it stays open for a reading time when the answer starts,
-    // then folds, and stays folded after a remount
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      await rerender(thinkingRow(false));
-      expect(thinkingToggle()).toHaveAttribute("aria-expanded", "true");
-      await act(async () => {
-        vi.advanceTimersByTime(MAX_LINGER_MS);
-      });
-      expect(thinkingToggle()).toHaveAttribute("aria-expanded", "false");
-    } finally {
-      vi.useRealTimers();
-    }
+    // Untouched, it stays open while it is the latest thought and folds when
+    // something newer replaces it; the fold survives a remount
+    await rerender(thinkingRow(false, true));
+    expect(thinkingToggle()).toHaveAttribute("aria-expanded", "true");
+    await rerender(thinkingRow(false, false));
+    expect(thinkingToggle()).toHaveAttribute("aria-expanded", "false");
     await leaveAndReturn();
     expect(thinkingToggle()).toHaveAttribute("aria-expanded", "false");
 

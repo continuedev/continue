@@ -19,6 +19,10 @@ import { noteCliToolResult } from "../../permissions/cliTaint.js";
 import { suggestRuleForCall } from "../../permissions/explainAsk.js";
 import { toolPermissionManager } from "../../permissions/permissionManager.js";
 import { PERMISSIONS_YAML_PATH } from "../../permissions/permissionsYamlLoader.js";
+import {
+  resetPolicyLevels,
+  setPolicyBuiltin,
+} from "../../permissions/policyLevels.js";
 import { resolvePermissionPrecedence } from "../../permissions/precedenceResolver.js";
 import type { ToolPermissions } from "../../permissions/types.js";
 import { checkToolPermissionApproval } from "../../stream/streamChatResponse.helpers.js";
@@ -328,6 +332,36 @@ describe("the detail key previews the rule that would allow the call", () => {
     const open = flat(lastFrame() ?? "");
     expect(open).toContain(why!.reason);
     expect(open).toContain("this rule alone would not stop the ask");
+    unmount();
+  });
+});
+
+describe("the prompt says which protections the settings remove", () => {
+  afterEach(() => resetPolicyLevels());
+
+  it("says nothing with every check on", async () => {
+    const call = bash("cat .env", { evaluateToolCallPolicy: bashCheck });
+    const why = await askedWith(allowAll, call);
+    expect(flat(frameOf(call, why))).not.toContain("Removed by your settings");
+  });
+
+  it("names the switched-off checks of this call, and lists them in the detail", async () => {
+    // An edits-only check says nothing about a command that reads
+    setPolicyBuiltin({ "ask-large-change": false, "ask-odd-paths": false });
+    state.columns = 200;
+    const call = bash("cat .env", { evaluateToolCallPolicy: bashCheck });
+    const why = await askedWith(allowAll, call);
+    const { lastFrame, stdin, unmount } = prompt(call, why, 200);
+    expect(flat(lastFrame() ?? "")).toContain(
+      "Removed by your settings: safety check: Ask before an oddly spelled file name.",
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    stdin.write("r");
+    await vi.waitFor(() =>
+      expect(flat(lastFrame() ?? "")).toContain(
+        "no level or preset skips a question because a command is sandboxed",
+      ),
+    );
     unmount();
   });
 });

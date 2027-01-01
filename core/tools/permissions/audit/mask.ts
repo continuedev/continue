@@ -1,6 +1,12 @@
 import { scanText } from "../../../util/secretScan";
 import { sha256Hex } from "../../../util/secretScan/sha256";
 import { looksSecret } from "../secretCommands";
+import { isSecretFieldName } from "../secretFields";
+import {
+  maskableEnd,
+  replaceValues,
+  showsWholeCommand,
+} from "./commandBoundaries";
 
 /**
  * Masking for the audit trail (plans/reviewer-audit.md, section 6). Text is
@@ -17,6 +23,11 @@ import { looksSecret } from "../secretCommands";
  * A masked value becomes `«masked:<kind>»`, so a reader still sees what kind
  * of thing was there. Masking is idempotent: running it again on its own
  * output changes nothing.
+ *
+ * A mask never reaches past a command boundary (`commandBoundaries.ts`): the
+ * same text is what a person reads before approving a command. The person can
+ * turn that off (`show-whole-command`): the patterns marked GREEDY then apply
+ * and a value is masked whole.
  */
 export interface MaskResult {
   text: string;
@@ -27,12 +38,34 @@ export interface MaskResult {
 const mark = (kind: string) => `«masked:${kind}»`;
 const MASK_PREFIX = "«masked:";
 
+/** The words that stop a command, and the names a field is shown by. */
+function namesSecret(name: string, value: string): boolean {
+  return looksSecret(name) || isSecretFieldName(name, unquoted(value).v);
+}
+
+/**
+ * A private key, header to footer. Its lines are separate lines to a shell
+ * too, so the body must look like one: armor headers, then base64 lines, and
+ * only the line before the footer may be short. Text that stops looking like
+ * that is shown.
+ */
+const PEM_BREAK = String.raw`(?:[ \t]*(?:(?:\\+r)?\\+n|\r?\n)[ \t]*|[ \t]+(?![ \t\r\n]))`;
+// A header line, or the empty line that follows the headers
+const PEM_HEADERS = String.raw`(?:${PEM_BREAK}(?:(?:Proc-Type|DEK-Info|Version|Comment|Charset|MessageID|Hash):[^\r\n"'\\;&|$\x60]*|(?=${PEM_BREAK})))*`;
+const PEM_LINES = String.raw`(?:${PEM_BREAK}[A-Za-z0-9+/=]{16,}(?![A-Za-z0-9+/=]))*`;
+const PEM_FOOTER = String.raw`(?:${PEM_BREAK}[A-Za-z0-9+/=]+)?(?:${PEM_BREAK})?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----`;
+// A key written on one line, with nothing between the header and the body
+const PEM_INLINE = String.raw`(?:[A-Za-z0-9+/=]{16,}(?![A-Za-z0-9+/=])|[A-Za-z0-9+/=]+(?=-----END ))?`;
+const PRIVATE_KEY = new RegExp(
+  String.raw`-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----${PEM_INLINE}${PEM_HEADERS}${PEM_LINES}(?:${PEM_FOOTER})?`,
+  "g",
+);
+const GREEDY_PRIVATE_KEY =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+
 /** Credential shapes that are recognisable on their own */
 const SHAPES: [kind: string, re: RegExp][] = [
-  [
-    "private-key",
-    /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  ],
+  ["private-key", PRIVATE_KEY],
   ["anthropic-key", /\bsk-ant-[A-Za-z0-9_-]{16,}/g],
   ["api-key", /\bsk[-_](?:live|proj|test)?[-_]?[A-Za-z0-9_-]{20,}/g],
   ["aws-access-key", /\b(?:AKIA|ASIA|AGPA|AIDA|AROA)[A-Z0-9]{16}\b/g],
@@ -48,17 +81,46 @@ const SHAPES: [kind: string, re: RegExp][] = [
 
 /** `Authorization: Bearer x`, `Cookie: a=b`, `X-Api-Key: x` */
 const HEADER =
+  /\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)(\s*:\s*)((?:bearer|basic|token|digest)\s+)?([^\s"'\\;]+(?:[ \t]*;[ \t]*[^\s"'\\;]+)*)/gi;
+
+const GREEDY_HEADER =
   /\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)(\s*:\s*)((?:bearer|basic|token|digest)\s+)?([^\s"'\\]+(?:[ \t]*;[ \t]*[^\s"'\\;]+)*)/gi;
 
 /** `scheme://user:password@host` */
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@"']+:)([^\s/@"']+)(@)/gi;
 
-/** `"api_key": "value"` in a JSON argument */
-const JSON_PAIR = /("([^"\\]{1,60})"\s*:\s*)"((?:[^"\\]|\\.)*)"/g;
+/**
+ * The patterns for a quoted value, in two forms. A value is normally masked
+ * only when its closing quote is there: a quote of the other kind, inside a
+ * whole command (`echo "--password 'x" ; rm -rf ~`), would otherwise hide
+ * the rest of it from the person approving it. The `open` form, for text
+ * that is still arriving, also hides from an opening quote to the end.
+ */
+function quotedPatterns(open: boolean) {
+  const end = (quote: string, escape = "") =>
+    open ? `(?:${quote}|${escape}$)` : quote;
+  const double = `"(?:[^"\\\\]|\\\\.)*${end('"', "\\\\?")}`;
+  return {
+    /** `"api_key": "value"` in a JSON argument */
+    jsonPair: new RegExp(
+      `("([^"\\\\]{1,60})"\\s*:\\s*)"((?:[^"\\\\]|\\\\.)*)${end('"', "\\\\?")}`,
+      "g",
+    ),
+    /** `NAME=value`, with the value quoted or bare */
+    assign: new RegExp(
+      `(\\b[A-Za-z_][A-Za-z0-9_.-]*=)(${double}|'[^']*${end("'")}|[^\\s;&|"'\`)]+)`,
+      "g",
+    ),
+    /** `--password hunter2`, `--api-key=x`, `-H` is handled by HEADER */
+    flag: new RegExp(
+      `(--[A-Za-z][A-Za-z0-9-]*)([= ]+)("[^"]*${end('"')}|'[^']*${end("'")}|[^\\s"';&|-][^\\s"';&|]*)`,
+      "g",
+    ),
+  };
+}
 
-/** `NAME=value`, with the value quoted or bare */
-const ASSIGN =
-  /(\b[A-Za-z_][A-Za-z0-9_.-]*=)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s;&|"'`)]+)/g;
+const CLOSED = quotedPatterns(false);
+const OPEN = quotedPatterns(true);
 
 /** `$env:NAME = 'value'` and `${env:NAME} += "value"` (PowerShell) */
 export const PS_ENV_ASSIGN =
@@ -72,9 +134,12 @@ export const PS_SET_ENV =
 export const SETX =
   /(\bsetx\s+(?:\/\w+\s+\S+\s+)*([A-Za-z_]\w*)\s+)("[^"]*"|[^\s&|;]+)/gi;
 
-/** `--password hunter2`, `--api-key=x`, `-H` is handled by HEADER */
-const FLAG =
-  /(--[A-Za-z][A-Za-z0-9-]*)([= ]+)("[^"]*"|'[^']*'|[^\s"';&|-][^\s"';&|]*)/g;
+/** `https://token@host`: a web address has no user name worth showing */
+const WEB_USERINFO = /(\bhttps?:\/\/)([^\s/?#:@"'«»*]+)(@)/gi;
+
+/** `curl -u user:password` */
+const CURL_USER =
+  /(\bcurl(?:\.exe)?\b[^\n|;&]*?\s(?:-u|--user|--proxy-user)(?:\s+|=)?["']?[^\s:"']+:)([^\s"'«]+)/g;
 
 /** `?token=abc&x=1` */
 const QUERY = /([?&])([A-Za-z0-9_.-]{1,40})=([^&\s"'#]+)/g;
@@ -91,90 +156,101 @@ function unquoted(value: string): { q: string; v: string } {
   };
 }
 
+export interface MaskOptions {
+  /** The text is still arriving: a quote left open hides what follows it */
+  open?: boolean;
+}
+
 /** Mask the credentials in `text`. */
-export function maskText(text: string): MaskResult {
+export function maskText(
+  text: string,
+  { open = false }: MaskOptions = {},
+): MaskResult {
+  const patterns = open ? OPEN : CLOSED;
   const kinds: string[] = [];
   const seen = (k: string) => {
     if (!kinds.includes(k)) kinds.push(k);
   };
   let out = text;
 
+  const whole = showsWholeCommand();
   for (const [kind, re] of SHAPES) {
-    out = out.replace(re, () => {
+    const shape = !whole && kind === "private-key" ? GREEDY_PRIVATE_KEY : re;
+    out = out.replace(shape, () => {
       seen(kind);
       return mark(kind);
     });
   }
 
-  out = out.replace(
-    HEADER,
-    (
-      m,
-      name: string,
-      sep: string,
-      scheme: string | undefined,
-      value: string,
-    ) => {
-      if (alreadyMasked(value)) return m;
-      seen("header");
-      return `${name}${sep}${scheme ?? ""}${mark("header")}`;
-    },
-  );
-
-  out = out.replace(URL_USERINFO, (m, head: string, pw: string, at: string) => {
-    if (alreadyMasked(pw)) return m;
-    seen("url-password");
-    return `${head}${mark("url-password")}${at}`;
-  });
-
-  out = out.replace(
-    JSON_PAIR,
-    (m, head: string, key: string, value: string) => {
-      if (!looksSecret(key) || alreadyMasked(value)) return m;
-      seen("secret-field");
-      return `${head}"${mark("secret-field")}"`;
-    },
-  );
-
-  out = out.replace(ASSIGN, (m, head: string, value: string) => {
-    const name = head.slice(0, -1);
-    if (!looksSecret(name) || alreadyMasked(value)) return m;
-    seen("secret-variable");
-    const { q } = unquoted(value);
-    return `${head}${q}${mark("secret-variable")}${q}`;
-  });
-
-  const maskNamed = (m: string, head: string, name: string, value: string) => {
-    if (!looksSecret(name) || alreadyMasked(value)) return m;
-    seen("secret-variable");
-    const { q } = unquoted(value);
-    return `${head}${q}${mark("secret-variable")}${q}`;
+  /** The mask of one kind, unless the value needs none */
+  const masked = (kind: string, needed: boolean) => () => {
+    if (!needed) return undefined;
+    seen(kind);
+    return mark(kind);
   };
-  out = out.replace(
-    PS_ENV_ASSIGN,
-    (
-      m,
-      head: string,
-      a: string | undefined,
-      b: string | undefined,
-      value: string,
-    ) => maskNamed(m, head, a ?? b ?? "", value),
+  /** A value that is a secret because of the name it is given */
+  const named = (kind: string, head: string, name: string, value: string) => ({
+    head,
+    value,
+    mask: masked(kind, namesSecret(name, value) && !alreadyMasked(value)),
+  });
+
+  out = replaceValues(
+    out,
+    whole ? HEADER : GREEDY_HEADER,
+    ([, name, sep, scheme, value]) => ({
+      head: `${name}${sep}${scheme}`,
+      value,
+      mask: masked("header", !alreadyMasked(value)),
+    }),
   );
-  out = out.replace(PS_SET_ENV, maskNamed);
-  out = out.replace(SETX, maskNamed);
 
-  out = out.replace(FLAG, (m, flag: string, sep: string, value: string) => {
-    if (!looksSecret(flag.slice(2)) || alreadyMasked(value)) return m;
-    seen("secret-flag");
-    const { q } = unquoted(value);
-    return `${flag}${sep}${q}${mark("secret-flag")}${q}`;
-  });
+  out = replaceValues(out, URL_USERINFO, ([, head, pw]) => ({
+    head,
+    value: pw,
+    // A user name that is itself a mask (`WEB_USERINFO`) ends in no password
+    mask: masked(
+      "url-password",
+      !alreadyMasked(pw) && !head.includes(MASK_PREFIX),
+    ),
+  }));
 
-  out = out.replace(QUERY, (m, lead: string, name: string, value: string) => {
-    if (!looksSecret(name) || alreadyMasked(value)) return m;
-    seen("secret-query");
-    return `${lead}${name}=${mark("secret-query")}`;
-  });
+  out = replaceValues(out, WEB_USERINFO, ([, head, user]) => ({
+    head,
+    value: user,
+    mask: masked("url-password", true),
+  }));
+
+  out = replaceValues(out, CURL_USER, ([, head, pw]) => ({
+    head,
+    value: pw,
+    mask: masked("url-password", true),
+  }));
+
+  out = replaceValues(out, patterns.jsonPair, ([all, head, key]) =>
+    named("secret-field", head, key, all.slice(head.length)),
+  );
+
+  out = replaceValues(out, patterns.assign, ([, head, value]) =>
+    named("secret-variable", head, head.slice(0, -1), value),
+  );
+
+  out = replaceValues(out, PS_ENV_ASSIGN, ([, head, a, b, value]) =>
+    named("secret-variable", head, a || b, value),
+  );
+  for (const re of [PS_SET_ENV, SETX]) {
+    out = replaceValues(out, re, ([, head, name, value]) =>
+      named("secret-variable", head, name, value),
+    );
+  }
+
+  out = replaceValues(out, patterns.flag, ([, flag, sep, value]) =>
+    named("secret-flag", `${flag}${sep}`, flag.slice(2), value),
+  );
+
+  out = replaceValues(out, QUERY, ([, lead, name, value]) =>
+    named("secret-query", `${lead}${name}=`, name, value),
+  );
 
   out = maskWithRuleSet(out, seen);
 
@@ -189,8 +265,10 @@ function maskWithRuleSet(text: string, seen: (kind: string) => void): string {
   for (const f of findings) {
     // Never mask a mask: the passes above already did their part.
     if (text.slice(f.start, f.end).includes("«")) continue;
+    const end = maskableEnd(text, f.start, f.end);
+    if (end === f.start) continue;
     out += text.slice(at, f.start) + mark(f.kind);
-    at = f.end;
+    at = end;
     seen(f.kind);
   }
   return out + text.slice(at);
@@ -233,12 +311,13 @@ const DEEP_CACHE = new Map<string, string>();
 const DEEP_CACHE_MAX = 4000;
 
 function maskCached(text: string): string {
-  const hit = DEEP_CACHE.get(text);
+  const key = `${showsWholeCommand() ? 1 : 0}${text}`;
+  const hit = DEEP_CACHE.get(key);
   if (hit !== undefined) return hit;
   const out = maskText(text).text;
   if (text.length <= 20000) {
     if (DEEP_CACHE.size >= DEEP_CACHE_MAX) DEEP_CACHE.clear();
-    DEEP_CACHE.set(text, out);
+    DEEP_CACHE.set(key, out);
   }
   return out;
 }

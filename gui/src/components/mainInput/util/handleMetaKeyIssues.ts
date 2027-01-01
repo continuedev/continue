@@ -44,6 +44,34 @@ export const handleJetBrainsOSRMetaKeyIssues = (
 };
 
 /**
+ * Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y: the chords the editor's undo and redo keymap binds, and no others. The caller checks the Ctrl/Cmd modifier.
+ * With Shift held the key arrives as a capital.
+ */
+export function isUndoRedoKey(
+  e: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey">,
+): boolean {
+  if (e.altKey) return false;
+  const key = e.key.toLowerCase();
+  return key === "z" || (key === "y" && !e.shiftKey);
+}
+
+/**
+ * Undo and redo in the VS Code chat input. The editor's own keymap has
+ * already taken the step on this same event, so nothing is undone here: the
+ * event is only kept from VS Code, which answers these keys by sending an
+ * undo or redo back to the page, and that took a second step.
+ *
+ * Answers whether the event was one of these keys pressed in the editor.
+ */
+export function keepUndoRedoInEditor(e: KeyboardEvent, editor: Editor) {
+  if (!isUndoRedoKey(e) || !editor.view.dom.contains(e.target as Node)) {
+    return false;
+  }
+  e.stopPropagation();
+  return true;
+}
+
+/**
  * This handles reported issues with cut/copy/paste in .ipynb files in VSC
  */
 export const handleVSCMetaKeyIssues = async (
@@ -59,11 +87,6 @@ export const handleVSCMetaKeyIssues = async (
     x: () => handleCutOperation(text, editor),
     c: () => handleCopyOperation(text),
     v: () => handlePasteOperation(editor),
-    z: () => {
-      return e.shiftKey
-        ? handleRedoOperation(editor)
-        : handleUndoOperation(editor);
-    },
   };
 
   if (e.key in handlers) {
@@ -146,12 +169,4 @@ export const handlePasteOperation = async (editor: Editor) => {
   } else {
     document.execCommand("paste");
   }
-};
-
-export const handleUndoOperation = async (editor: Editor) => {
-  editor.commands.undo();
-};
-
-export const handleRedoOperation = async (editor: Editor) => {
-  editor.commands.redo();
 };

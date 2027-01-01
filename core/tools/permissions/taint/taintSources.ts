@@ -1,12 +1,14 @@
 import * as nodePath from "node:path";
 import { BuiltInToolNames } from "../../builtIn";
 import { commandCandidateSet } from "../candidates";
-import { effectsOfCommand } from "../commandSpecs";
+import { anyGate, programGate, TOO_LARGE } from "../candidateStore";
+import { effectsOfCommand, hasCommandSpec } from "../commandSpecs";
 import { programName } from "../destinations";
 import { isSecretPath } from "../protectedPaths";
 import {
   credentialCommandLabel,
   jqEnvironmentLabel,
+  mayPrintSecret,
   secretWordLabel,
 } from "../secretCommands";
 import type { ShellKind } from "../../../util/shell";
@@ -108,8 +110,14 @@ const WEB_PROGRAMS = new Set([
 const ISSUE_VERBS = new Set(["view", "list", "diff", "checks", "status"]);
 const ISSUE_NOUNS = new Set(["issue", "pr", "release", "gist", "run"]);
 
+const FETCH_GATE = programGate((program) => {
+  const name = programName(program);
+  return WEB_PROGRAMS.has(name) || name === "gh";
+});
+
 function commandSource(command: string, shell?: ShellKind) {
-  for (const c of commandCandidateSet(command, shell).list) {
+  const { list, tooLarge } = commandCandidateSet(command, shell, FETCH_GATE);
+  for (const c of list) {
     const words = c.trim().split(/\s+/).filter(Boolean);
     if (words.length === 0) continue;
     const program = programName(words[0]);
@@ -122,7 +130,8 @@ function commandSource(command: string, shell?: ShellKind) {
       }
     }
   }
-  return undefined;
+  // What was not read may fetch: the session is marked, not passed
+  return tooLarge ? ("web-fetch" as const) : undefined;
 }
 
 /** Tools that read a file's content (a folder listing is not a read of a secret). */
@@ -274,11 +283,27 @@ function wordsReadSecret(words: string[]): SecretSource | undefined {
  * Read from the command candidates (candidates.ts), so a pipeline, a list,
  * `bash -c` and PowerShell aliases are seen as the shell sees them.
  */
+/** The first words that can print a credential or read or send a secret file. */
+const SECRET_GATE = anyGate(
+  programGate(mayPrintSecret),
+  programGate((program) => {
+    const name = programName(program);
+    return (
+      CONTENT_READERS.has(name) ||
+      NETWORK_PROGRAMS.has(name) ||
+      hasCommandSpec(name)
+    );
+  }),
+  // An input redirect reads the file whatever the program is
+  (start) => /^\d?</.test(start.head),
+);
+
 function commandSecretSource(
   command: string,
   shell?: ShellKind,
 ): SecretSource | undefined {
-  for (const c of commandCandidateSet(command, shell).list) {
+  const { list, tooLarge } = commandCandidateSet(command, shell, SECRET_GATE);
+  for (const c of list) {
     const words = c.trim().split(/\s+/).filter(Boolean);
     if (words.length === 0) continue;
     const printed =
@@ -293,7 +318,7 @@ function commandSecretSource(
     const read = wordsReadSecret(words);
     if (read) return read;
   }
-  return undefined;
+  return tooLarge ? { text: TOO_LARGE } : undefined;
 }
 
 function secretSourceParts(call: SourceCall): SecretSource | undefined {

@@ -37,6 +37,41 @@ describe("ToolArgsDetail", () => {
     expect(out).not.toContain(FAKE);
   });
 
+  it("shows ordinary values under bare generic names", () => {
+    const out = frameOf(
+      <ToolArgsDetail
+        toolArgs={{
+          key: "prod/users",
+          keys: ["ctrl", "c"],
+          pwd: "/home/ada/project",
+          session: "main",
+          auth: "none",
+          cookie: "consent",
+        }}
+      />,
+    );
+    for (const value of [
+      "prod/users",
+      "ctrl",
+      "/home/ada/project",
+      "main",
+      "none",
+      "consent",
+    ]) {
+      expect(out).toContain(value);
+    }
+    expect(out).not.toContain("masked");
+  });
+
+  it("hides a value under a secret-named key, whatever its shape", () => {
+    const out = frameOf(
+      <ToolArgsDetail toolArgs={{ password: "hunter2", note: "plain" }} />,
+    );
+    expect(out).toContain("password:");
+    expect(out).not.toContain("hunter2");
+    expect(out).toContain("plain");
+  });
+
   it("says how long a very long value is instead of printing it", () => {
     const out = frameOf(
       <ToolArgsDetail toolArgs={{ contents: "y".repeat(5000) }} />,
@@ -247,5 +282,25 @@ describe("the permission prompt and the transcript show the command in full", ()
     expect(out).toContain("cwd:");
     expect(out).toContain("packages/cli");
     expect(out).not.toMatch(/\bApply\b/);
+  });
+});
+
+describe("ToolArgsDetail: secrets under common names", () => {
+  it("hides them, whatever their type or depth", () => {
+    const out = frameOf(
+      <ToolArgsDetail
+        toolArgs={{
+          headers: { Authorization: "Bearer zq7opaqueTok3n" },
+          clientSecret: "zq7client",
+          password: 90817263,
+          credentials: { value: "zq7child" },
+          tokenCount: 12,
+        }}
+      />,
+    );
+    expect(out).not.toContain("zq7");
+    expect(out).not.toContain("90817263");
+    expect(out).toContain("Authorization");
+    expect(out).toContain("12");
   });
 });

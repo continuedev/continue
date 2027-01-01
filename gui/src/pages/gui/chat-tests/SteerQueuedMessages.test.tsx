@@ -9,6 +9,7 @@ import {
   getMainEditor,
   sendInputWithMockedResponse,
 } from "../../../util/test/utils";
+import { warmUpChat } from "../../../util/test/warmChat";
 import { Chat } from "../Chat";
 
 const READ_FILE_CALL: ChatMessage[] = [
@@ -100,15 +101,19 @@ async function startTurnWithRunningTool() {
 
   await sendInputWithMockedResponse(ideMessenger, "read it", READ_FILE_CALL);
   await waitFor(() => expect(toolStatus(store)).toBe("generated"));
-  void store.dispatch(callToolById({ toolCallId: "tool-call-1" }));
+  const call = store.dispatch(callToolById({ toolCallId: "tool-call-1" }));
   await toolStarted;
   return {
     ...rendered,
     streamChat,
     requests,
     release: () => releaseTool(),
+    // Resolves after the call and anything it goes on to send
+    call,
   };
 }
+
+warmUpChat();
 
 /** A turn whose terminal command is approved and then held until released */
 async function startTurnWithRunningTerminal() {
@@ -378,7 +383,8 @@ describe("Steering with queued messages", () => {
   });
 
   test("Stop cancels steering and pauses the queue", async () => {
-    const { store, streamChat, release } = await startTurnWithRunningTool();
+    const { store, streamChat, release, call } =
+      await startTurnWithRunningTool();
 
     await typeAndPressEnter("steer me");
     await act(async () => {
@@ -391,7 +397,7 @@ describe("Steering with queued messages", () => {
     });
     await act(async () => {
       release();
-      await new Promise((r) => setTimeout(r, 300));
+      await call;
     });
 
     expect(streamChat).toHaveBeenCalledTimes(1);

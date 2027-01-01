@@ -22,7 +22,7 @@ import type {
   McpWizardScopesResponse,
 } from "core/config/mcpWizard/protocolHandlers";
 import type { McpServerDraft } from "core/config/mcpWizard/types";
-import { useContext, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import ConfirmationDialog from "../../../components/dialogs/ConfirmationDialog";
 import Alert from "../../../components/gui/Alert";
 import { ToolTip } from "../../../components/gui/Tooltip";
@@ -42,9 +42,10 @@ import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { updateConfig } from "../../../redux/slices/configSlice";
 import { setDialogMessage, setShowDialog } from "../../../redux/slices/uiSlice";
 import { describeMcpFailure } from "./mcpFailure";
-import { describeMcpStatus } from "./mcpServerStatus";
+import { describeMcpStatus, mcpCardSentence } from "./mcpServerStatus";
 import { openTargetFor } from "./openMcpFile";
 import { ToolPoliciesGroup } from "./ToolPoliciesGroup";
+import { McpServerDetails } from "./McpServerDetails";
 import { McpServerInfo } from "./McpServerInfo";
 import { McpPanelKind, McpServerLog } from "./McpServerLog";
 
@@ -395,6 +396,16 @@ export function McpServerCard({
   };
 
   const displayStatus = describeMcpStatus(server.status, pendingTools.length);
+  // The sentence counts seconds, so it is read again each second while shown
+  const [now, setNow] = useState(() => Date.now());
+  const stateSentence = mcpCardSentence(server.status, server.health, now);
+  const hasSentence = stateSentence !== undefined;
+  useEffect(() => {
+    if (!hasSentence) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [hasSentence, server.status]);
   const approveAll = () =>
     onApprove(
       pendingTools.map((t) => t.originalFunctionName ?? t.function.name),
@@ -521,8 +532,8 @@ export function McpServerCard({
               </h3>
               <ToolTip
                 content={
-                  displayStatus.detail
-                    ? `${displayStatus.label}. ${displayStatus.detail}`
+                  (displayStatus.detail ?? stateSentence)
+                    ? `${displayStatus.label}. ${displayStatus.detail ?? stateSentence}`
                     : displayStatus.label
                 }
               >
@@ -717,34 +728,48 @@ export function McpServerCard({
                 </ListboxOption>
               )}
 
-              {server.status !== "connecting" && (
-                <ListboxOption
-                  value="reconnect"
-                  onClick={onRefresh}
-                  className="justify-start gap-x-1.5"
-                >
-                  <span
-                    className="flex items-center gap-x-1.5"
-                    title={
-                      warmCacheNote
-                        ? `A server that comes back with different tools changes the prompt. ${warmCacheNote}`
-                        : undefined
-                    }
+              {/* While an automatic restart only waits for its time, the
+                  person can start it now */}
+              {server.status !== "connecting" &&
+                (server.status !== "reconnecting" ||
+                  server.health?.reconnect?.at !== undefined) && (
+                  <ListboxOption
+                    value="reconnect"
+                    onClick={onRefresh}
+                    className="justify-start gap-x-1.5"
                   >
-                    {server.status === "disabled" ? (
-                      <PlayCircleIcon className="h-4 w-4 shrink-0" />
-                    ) : (
-                      <ArrowPathIcon className="h-4 w-4 shrink-0" />
-                    )}
-                    Reload
-                  </span>
-                </ListboxOption>
-              )}
+                    <span
+                      className="flex items-center gap-x-1.5"
+                      title={
+                        warmCacheNote
+                          ? `A server that comes back with different tools changes the prompt. ${warmCacheNote}`
+                          : undefined
+                      }
+                    >
+                      {server.status === "disabled" ? (
+                        <PlayCircleIcon className="h-4 w-4 shrink-0" />
+                      ) : (
+                        <ArrowPathIcon className="h-4 w-4 shrink-0" />
+                      )}
+                      Reload
+                    </span>
+                  </ListboxOption>
+                )}
             </ListboxOptions>
           </Listbox>
         </div>
       </div>
 
+      {server.status === "reconnecting" && stateSentence && (
+        <div
+          role="status"
+          data-testid="mcp-state-sentence"
+          className="mx-2 my-1 text-xs break-words text-description"
+        >
+          <span className="font-medium">{displayStatus.label}.</span>{" "}
+          {stateSentence}
+        </div>
+      )}
       {fileNote && (
         <div
           role={fileNote.tone === "error" ? "alert" : "status"}
@@ -839,7 +864,9 @@ export function McpServerCard({
           data-testid="mcp-failed-start"
         >
           <span className="min-w-0 break-words">
-            This server did not start. The reason it gave is below.
+            {stateSentence
+              ? `${stateSentence} The reason it gave is below.`
+              : "This server did not start. The reason it gave is below."}
           </span>
           {saved && (
             <Button
@@ -861,6 +888,7 @@ export function McpServerCard({
           </Button>
         </div>
       )}
+      <McpServerDetails server={server} />
       <McpServerLog serverId={server.id} kind={McpPanelKind.History} />
       <McpServerLog serverId={server.id} />
       {server.errors && server.errors.length > 0 && (

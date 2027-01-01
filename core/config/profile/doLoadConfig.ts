@@ -31,6 +31,7 @@ import { btwSlashCommand } from "../../promptFiles/btwPrompt";
 import { initSlashCommand } from "../../promptFiles/initPrompt";
 import { getConfigDependentToolDefinitions } from "../../tools";
 import { encodeMCPToolUri } from "../../tools/callTool";
+import { toolParts } from "../../context/mcp/mcpToolPins";
 import { limitMcpTool } from "../../tools/mcpDescriptionLimits";
 import { assignMcpToolNames, getMCPToolName } from "../../tools/mcpToolName";
 import { readPolicyFile } from "../../tools/permissions/settingsFile";
@@ -274,9 +275,24 @@ export default async function doLoadConfig(options: {
   const mcpManager = MCPManagerSingleton.getInstance();
   const mcpServerStatuses = mcpManager.getStatuses();
 
+  // The server list gets each server as it is now (reconnecting, stopped),
+  // with its counts. The tools below are built from `mcpServerStatuses`,
+  // which reads "connected" for a server inside its grace, so what the model
+  // is offered does not depend on any of this.
+  const shown = new Map(mcpManager.shownStates().map((s) => [s.id, s]));
   const serializableStatuses = mcpServerStatuses.map((server) => {
     const { client, held, ...rest } = server;
-    return rest;
+    const now = shown.get(rest.id);
+    return now
+      ? {
+          ...rest,
+          status: now.status,
+          errors: now.errors,
+          infos: now.infos,
+          health: now.health,
+          statusSince: now.statusSince,
+        }
+      : rest;
   });
   newConfig.mcpServerStatuses = serializableStatuses;
 
@@ -354,6 +370,7 @@ export default async function doLoadConfig(options: {
           group: server.name,
           originalFunctionName: tool.name,
           mcpMeta: tool._meta,
+          mcpDefinition: toolParts(tool),
           ...(fromWorkspace
             ? { mcpFromWorkspace: true }
             : trustContext.trustedServers?.includes(server.name)

@@ -11,6 +11,7 @@ import { EditActions } from "../actions/Edit.actions";
 import { GlobalActions } from "../actions/Global.actions";
 import { GUIActions } from "../actions/GUI.actions";
 import { DEFAULT_TIMEOUT } from "../constants";
+import { EditSelectors } from "../selectors/Edit.selectors";
 import { GUISelectors } from "../selectors/GUI.selectors";
 import { TestUtils } from "../TestUtils";
 
@@ -45,10 +46,12 @@ describe("Edit Test", () => {
 
     await view.switchBack();
 
+    // This must throw while the edit is missing: waitForSuccess treats any
+    // return value, including false, as success.
     await TestUtils.waitForSuccess(async () => {
       const editorText = await editor.getText();
-      return editorText.includes(llmResponse);
-    });
+      expect(editorText).to.include(llmResponse);
+    }, DEFAULT_TIMEOUT.MD);
   });
 
   afterEach(async function () {
@@ -112,7 +115,10 @@ describe("Edit Test", () => {
   /**
    * Cmd+I is dropped when keyboard focus is stuck in a hidden webview, and the
    * webview takes a moment to show and render its input. Press the shortcut and
-   * wait until the visible Continuous webview has its input; press again if not.
+   * wait until the visible Continuous webview is in edit mode (its edit toolbar
+   * is showing); press again if not. The chat input exists before edit mode is
+   * entered, so finding an input is not enough: a message sent while the
+   * webview was still a chat went to the model as chat and no edit ever came.
    */
   async function openEditInputWithRetry(attempts = 3) {
     const driver = VSBrowser.instance.driver;
@@ -125,6 +131,7 @@ describe("Edit Test", () => {
           const result = await GUIActions.switchToReactIframe({
             requireDisplayed: true,
           });
+          await EditSelectors.getEditToolbar(result.view);
           await GUISelectors.getMessageInputFieldAtIndex(result.view, 0);
           return result;
         }, DEFAULT_TIMEOUT.SM);

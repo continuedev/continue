@@ -1,6 +1,6 @@
 import type { ToolCallState, ToolStatus } from "core";
 import {
-  maskArgsForDisplay,
+  maskNamedForDisplay,
   maskCommandForDisplay,
 } from "core/tools/permissions/displayMask";
 import { revealHidden } from "../mainInput/Lump/LumpToolbar/hiddenCharacters";
@@ -21,7 +21,7 @@ export function toolLabel(state: ToolCallState): string {
 
 /** The one argument that says what the call does, masked for display. */
 export function toolDetail(state: ToolCallState): string {
-  const args = maskArgsForDisplay(state.parsedArgs ?? {}) as Record<
+  const args = maskNamedForDisplay(state.parsedArgs ?? {}) as Record<
     string,
     unknown
   >;

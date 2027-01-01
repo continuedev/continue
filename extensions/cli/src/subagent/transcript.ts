@@ -1,4 +1,5 @@
 import type { ToolStatus } from "core/index.js";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask.js";
 
 export type SubAgentStatus = "completed" | "partial" | "failed" | "cancelled";
 
@@ -31,7 +32,8 @@ function shorten(text: string, max: number): string {
 /** The argument that says what a call is about, or "" when none does. */
 export function summarizeToolArgs(args: unknown): string {
   if (!args || typeof args !== "object") return "";
-  const record = args as Record<string, unknown>;
+  // A person reads the summary: nothing under a secret name is in it
+  const record = maskNamedForDisplay(args) as Record<string, unknown>;
   const key =
     SUMMARY_KEYS.find((k) => typeof record[k] === "string") ??
     Object.keys(record).find((k) => typeof record[k] === "string");

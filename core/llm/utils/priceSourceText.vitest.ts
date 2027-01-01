@@ -21,7 +21,7 @@ describe("formatPriceSource: one line per source kind", () => {
       "Prices: Anthropic list prices, as of 2026-11-02",
     );
     expect(formatPriceSource(AWS_PRICE_LIST_SOURCE, NOW)).toBe(
-      "Prices: AWS Price List, us-east-1 on-demand, as of 2026-11-08",
+      "Prices: AWS Price List, us-east-1 on-demand, as of 2026-12-23",
     );
   });
 

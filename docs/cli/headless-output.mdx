@@ -53,11 +53,13 @@ A `tool_result` output is cut at 4000 characters and a string argument of `tool_
 
 A price source is `{ kind, label, url?, asOf? }`, where `kind` is `user` (a price you entered), `provider` (a list the provider publishes, downloaded, such as OpenRouter's), `curated` (a price table in Continuous checked against the provider's pricing page on `asOf`) or `community` (the models.dev catalogue: a third-party estimate, used only when nothing else prices the model). With a `servedTier` such as `flex` or `priority`, the cost is the standard-tier price.
 
+`costUsd` and `totalCostUsd` are numbers, or the string `"unspecified"` when a request they cover was on a model with no known price. No rate is assumed for such a model. `costEstimated` is true when part of the total was priced from token counts made by the CLI because the provider reported none.
+
 The counts (`usage`, `numRequests`, `totalCostUsd`) are for this run only. Spend and calls restored with `--resume` or `--fork` are not counted.
 
 ### Versioning
 
-`schemaVersion` is `1`. It goes up when a field changes meaning, or a field or an event type is removed. Adding an optional field or a new event type does not raise it, so a reader must ignore fields and types it does not know.
+`schemaVersion` is `2`. It goes up when a field changes meaning, or a field or an event type is removed. Adding an optional field or a new event type does not raise it, so a reader must ignore fields and types it does not know.
 
 ## How it compares
 

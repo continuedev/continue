@@ -149,7 +149,7 @@ OpenRouter publishes a public list of its models: names, ids, context sizes, whe
 
 | Value | What happens |
 | --- | --- |
-| **Automatic** (default) | When the copy is missing or older than the refresh interval (24 hours unless you change it), Continuous downloads the list in the background: about 15 to 60 seconds after the IDE starts (1 to 3 seconds for the terminal agent), then again once the interval has passed while it keeps running. Nothing waits for it, and provider setup does not ask first. |
+| **Automatic** (default) | When the copy is missing or older than the refresh interval (24 hours unless you change it), Continuous downloads the list in the background: about 15 to 60 seconds after the IDE starts (1 to 3 seconds for the terminal agent), then again once the interval has passed while it keeps running. The terminal agent does this only while one of your configured models uses the `openrouter` provider. Nothing waits for it, and provider setup does not ask first. |
 | **Only when I ask** | The behaviour of 2.16.0 and 2.16.1: the list is downloaded only when you choose **Pull now** or **Refresh now**, or run `continuous models refresh`. Provider setup asks "Pull the latest model information from OpenRouter?". |
 | **Off** | `openrouter.ai` is never contacted. A downloaded copy is not used either: model names, sizes and prices come from the data bundled with Continuous. |
 

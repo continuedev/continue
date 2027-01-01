@@ -111,6 +111,31 @@ describe("multiEditImpl GUI specific", () => {
       });
     });
 
+    it("refuses to rewrite a file the editor could only read the first 100 KB of", async () => {
+      const cut = "a".repeat(100_000);
+      mockExtras.ideMessenger.ide.readFile = vi.fn().mockResolvedValue(cut);
+      mockExtras.ideMessenger.ide.openFile = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      mockExtras.ideMessenger.ide.getFileStats = vi.fn().mockResolvedValue({
+        "file:///dir/test/file.txt": { lastModified: 0, size: 229_380 },
+      });
+
+      await expect(
+        multiEditImpl(
+          {
+            filepath: "file.txt",
+            edits: [{ old_string: "aaa", new_string: "bbb" }],
+          },
+          "id",
+          mockExtras,
+        ),
+      ).rejects.toThrowError(
+        expect.objectContaining({ reason: ContinueErrorReason.FileTooLarge }),
+      );
+      expect(mockApplyForEditTool).not.toHaveBeenCalled();
+    });
+
     it("should wrap IDE readFile errors", async () => {
       mockExtras.ideMessenger.ide.readFile = vi
         .fn()

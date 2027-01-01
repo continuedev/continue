@@ -1,3 +1,4 @@
+import { decodeFQSN, getTemplateVariables } from "@continuedev/config-yaml";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 
 /**
@@ -40,4 +41,19 @@ export function modernProbeHeaders(
     ...config.requestOptions?.headers,
     ...((config.apiKey || cachedApiKey) && { Authorization: `Bearer ${key}` }),
   };
+}
+
+/**
+ * What to say when a server's entry still has `secrets.` references that
+ * were not filled in, or undefined when it has none.
+ */
+export function unresolvedSecretsMessage(serverConfig: {
+  name: string;
+}): string | undefined {
+  const unrendered = getTemplateVariables(JSON.stringify(serverConfig))
+    .filter((v) => v.startsWith("secrets."))
+    .map((v) => decodeFQSN(v.replace("secrets.", "")).secretName);
+  if (unrendered.length === 0) return undefined;
+  return `${serverConfig.name} MCP Server has unresolved secrets: ${unrendered.join(", ")}
+Set each secret as an environment variable or in a .env file (~/.continuous/.env, .continuous/.env, .continue/.env or .env in the project). Secrets are never fetched from a server.`;
 }

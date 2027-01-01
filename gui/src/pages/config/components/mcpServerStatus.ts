@@ -1,4 +1,5 @@
-import type { MCPConnectionStatus } from "core";
+import type { MCPConnectionStatus, MCPServerHealth } from "core";
+import { mcpStateSentence } from "core/context/mcp/mcpStateWords";
 
 /*
   What the card says about one MCP server. "Connected" alone misled: a server
@@ -31,7 +32,26 @@ const BASE: Record<MCPConnectionStatus, { label: string; dotClass: string }> = {
   disabled: { label: "Off", dotClass: "bg-description-muted" },
   authenticating: { label: "Authenticating", dotClass: "bg-warning" },
   error: { label: "Error", dotClass: "bg-error" },
+  reconnecting: { label: "Reconnecting", dotClass: "bg-warning" },
 };
+
+/**
+ * The sentence the card shows under a server's name: for one that is
+ * reconnecting, and for one that was connected and is not any more. In
+ * core's words and from core's times (mcpStateWords.ts). A server that never
+ * started keeps the card's own line about its start.
+ */
+export function mcpCardSentence(
+  status: MCPConnectionStatus,
+  health: MCPServerHealth | undefined,
+  now: number,
+): string | undefined {
+  if (status === "reconnecting") return mcpStateSentence(status, health, now);
+  if (status === "error" && health?.lastDisconnectedAt !== undefined) {
+    return mcpStateSentence(status, health, now);
+  }
+  return undefined;
+}
 
 export function describeMcpStatus(
   status: MCPConnectionStatus,

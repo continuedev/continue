@@ -24,6 +24,7 @@ import historyManager, {
   type TrashSessionResult,
 } from "core/util/history.js";
 import { restoreLoop } from "core/util/loopMode.js";
+import { ensureGlobalSubdir } from "core/util/privateFiles.js";
 import {
   groupSessionsByWorkspace,
   isCaseInsensitivePlatform,
@@ -37,12 +38,13 @@ import { DEFAULT_SESSION_TITLE } from "./constants/session.js";
 import { env } from "./env.js";
 import { noteResumedSession } from "./permissions/idgafNotices.js";
 import { resetCliToolListHold } from "./tools/toolListHold.js";
+import { forgetWrittenFiles } from "./tools/writtenFiles.js";
 import { logger } from "./util/logger.js";
 import { userNotice } from "./util/userNotice.js";
 
 /** How a request was priced, for `trackUsage`. */
 export interface TrackHow {
-  /** Priced at the fallback rate: the session total becomes an estimate */
+  /** Priced from token counts made here: the total becomes an estimate */
   estimated?: boolean;
   /** The price used, so the per-model price source matches the total */
   pricedAs?: CostBreakdown | null;
@@ -89,14 +91,7 @@ function getSessionDir(): string {
   }
 
   // ~/.continuous, or CONTINUOUS_GLOBAL_DIR / CONTINUE_GLOBAL_DIR
-  const sessionDir = path.join(env.continueHome, "sessions");
-
-  // Create directory if it doesn't exist
-  if (!fs.existsSync(sessionDir)) {
-    fs.mkdirSync(sessionDir, { recursive: true });
-  }
-
-  return sessionDir;
+  return ensureGlobalSubdir(env.continueHome, "sessions");
 }
 
 /**
@@ -163,6 +158,9 @@ class SessionManager {
 
   setSession(session: Session): void {
     closeWebPages(this.currentSession, session);
+    if (this.currentSession?.sessionId !== session.sessionId) {
+      forgetWrittenFiles();
+    }
     // A loop saved mid-run comes back stopped, so a resumed session never
     // starts work by itself (core/util/loopMode.ts restoreLoop).
     if (session.loop !== undefined) {
@@ -254,8 +252,8 @@ class SessionManager {
    * Bedrock request whose whole prompt was a cache write reports
    * `inputTokens` 0 and still counts its write here. Without a provider the
    * provider's count is taken as the whole input. `estimated` marks a cost
-   * priced at the fallback rate (no price table for the model): the session
-   * total is then an estimate and is shown as one.
+   * priced from token counts made here: the session total is then an estimate
+   * and is shown as one. A model with no price passes `pricedAs: null`.
    */
   trackUsage(
     cost: number,
@@ -263,7 +261,7 @@ class SessionManager {
     provider?: string,
     model?: string,
     /**
-     * `true` (or `estimated`): priced at the fallback rate. `pricedAs`: the
+     * `true` (or `estimated`): the total is an estimate. `pricedAs`: the
      * price the caller used, so the per-model source matches the total.
      */
     how: boolean | TrackHow = false,
@@ -1041,6 +1039,8 @@ export function restoreTrashedSessionById(
  */
 export function loadSessionById(sessionId: string): Session | null {
   resetCliToolListHold();
+  // /resume shows this conversation in place of the one that wrote the files
+  forgetWrittenFiles();
   try {
     const result = historyManager.loadWithStatus(sessionId);
     if (result.damaged) userNotice(damagedSessionNotice(result.damaged));
@@ -1133,10 +1133,15 @@ export function startNewSession(history: ChatHistoryItem[] = []): Session {
  * starts with the same bytes and can read the parent's cache. The parent's
  * file is not touched. Permission levels are the process's, not the
  * session's, so a fork keeps them (an IDGAF set for this run stays set).
+ * `upTo` is the last history item the fork keeps ("Fork from before this
+ * prompt" in the /rewind picker); absent, it keeps them all.
  */
-export function forkIntoNewSession(parent: Session): Session {
+export function forkIntoNewSession(parent: Session, upTo?: number): Session {
   const manager = SessionManager.getInstance();
-  const fork = forkSession(parent, { sessionId: uuidv4() });
+  const fork = forkSession(parent, {
+    sessionId: uuidv4(),
+    ...(upTo !== undefined && { upTo }),
+  });
   fork.workspaceDirectory = process.cwd();
 
   manager.clear();
@@ -1158,6 +1163,8 @@ export const BEFORE_EDIT_SUFFIX = " (before edit)";
 export function keepCopyBeforeEdit(
   history: ChatHistoryItem[],
 ): Session | undefined {
+  // The edit cuts the conversation, and with it what was written after
+  forgetWrittenFiles();
   try {
     const current = SessionManager.getInstance().getCurrentSession();
     const parent: Session = { ...current, history };

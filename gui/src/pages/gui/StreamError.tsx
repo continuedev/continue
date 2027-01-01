@@ -5,8 +5,17 @@ import {
   Cog6ToothIcon,
   KeyIcon,
 } from "@heroicons/react/24/outline";
+import { shortChatTitle } from "core/util/attention";
+import { useShowSession } from "../../hooks/useShowSession";
+import {
+  selectRuntime,
+  selectScopedRoot,
+  withSession,
+} from "../../redux/sessions/scope";
+import { shownTitle } from "../../redux/sessions/sessionView";
 import { latestToolCallEvidence } from "../../redux/thunks/toolCallEvidence";
 import { useContext, useEffect, useMemo, useState } from "react";
+import { useStore } from "react-redux";
 import { useNavigate } from "react-router-dom";
 
 import { parseContextOverflow } from "core/llm/contextOverflow";
@@ -22,8 +31,10 @@ import { useAuth } from "../../context/Auth";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { selectSelectedChatModel } from "../../redux/slices/configSlice";
-import { newSession } from "../../redux/slices/sessionSlice";
+import { setMainEditorContentTrigger } from "../../redux/slices/sessionSlice";
 import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
+import { switchTo } from "../../redux/sessions/switch";
+import type { RootState } from "../../redux/store";
 import {
   inputHasText,
   retryFailedRequest,
@@ -60,6 +71,8 @@ interface StreamErrorProps {
   error: unknown;
   /** What was already tried, in a sentence (capacityRecovery.ts). */
   detail?: string;
+  /** The session whose request failed. Absent: the one on screen. */
+  sessionId?: string;
 }
 
 /**
@@ -124,10 +137,37 @@ function RetryCountdown({
   );
 }
 
-const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
+const StreamErrorDialog = ({ error, detail, sessionId }: StreamErrorProps) => {
   const dispatch = useAppDispatch();
+  const store = useStore<RootState>();
   const ideMessenger = useContext(IdeMessengerContext);
-  const selectedModel = useAppSelector(selectSelectedChatModel);
+  // The session that failed, on screen or not: its model is the one named, and
+  // its chat is the one the buttons act on
+  const failedState = (s: RootState) =>
+    selectScopedRoot(s, sessionId ?? s.session.id);
+  const selectedModel = useAppSelector((s) =>
+    selectSelectedChatModel(failedState(s)),
+  );
+  const isHidden = useAppSelector(
+    (s) => !!sessionId && s.session.id !== sessionId,
+  );
+  const hiddenTitle = useAppSelector((s) => {
+    if (!isHidden) return undefined;
+    const runtime = selectRuntime(s, sessionId!);
+    return shortChatTitle(
+      (runtime && shownTitle(runtime)) ||
+        s.session.allSessionMetadata.find((m) => m.sessionId === sessionId)
+          ?.title ||
+        "",
+    );
+  });
+  const showSession = useShowSession();
+  /** The chat that failed is still open here, but not on screen */
+  const isParked = () =>
+    isHidden && !!selectRuntime(store.getState(), sessionId!);
+  // Before an action of the chat page: the chat that failed takes the screen.
+  // One that was closed does not: the action is for the chat on screen
+  const showFailed = async () => !isParked() || showSession(sessionId!);
   const { refreshProfiles } = useAuth();
   const { mainEditor } = useMainEditor();
 
@@ -157,8 +197,6 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
       evidence ? `${parsedError}\n\n${evidence}` : parsedError,
     );
   };
-
-  const history = useAppSelector((store) => store.session.history);
 
   const checkKeysButton = apiKeyUrl ? (
     <GhostButton
@@ -209,12 +247,30 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
   };
 
   // Sends what failed again without rewriting the conversation
-  // (retryFailedRequest): a failed new message is back in the input
+  // (retryFailedRequest): a failed new message is back in the input. The
+  // session that failed may not be the one on screen. The input on screen is
+  // not its input then: its message waits in its own state until it is shown.
   const resubmit = () => {
-    const input = mainEditor?.getJSON();
-    const plan = retryPlanFor(history, inputHasText(input));
-    void dispatch(retryFailedRequest({ input }));
-    if (plan.kind === "send-input") mainEditor?.commands.clearContent(false);
+    const state = store.getState();
+    const failedId = sessionId ?? state.session.id;
+    const isShown = failedId === state.session.id;
+    const failed = selectScopedRoot(state, failedId).session;
+    const input = isShown
+      ? mainEditor?.getJSON()
+      : failed.mainEditorContentTrigger;
+    const plan = retryPlanFor(failed.history, inputHasText(input));
+    void dispatch(withSession(failedId, retryFailedRequest({ input })));
+    if (plan.kind === "send-input") {
+      if (isShown) {
+        mainEditor?.commands.clearContent(false);
+      } else if (!failed.isStreaming) {
+        dispatch(
+          withSession(failedId, (d) =>
+            d(setMainEditorContentTrigger(undefined)),
+          ),
+        );
+      }
+    }
     closeDialog();
   };
 
@@ -401,9 +457,19 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
           </GhostButton>
           <GhostButton
             className="flex items-center"
-            onClick={() => {
+            onClick={async () => {
               closeDialog();
-              dispatch(newSession());
+              // In place of the chat that failed, if it is still open, with
+              // its mode and model
+              if (!(await showFailed())) return;
+              await dispatch(
+                switchTo({
+                  action: "newSession",
+                  stopsUnasked: true,
+                  save: false,
+                  freshTab: true,
+                }),
+              );
             }}
           >
             <span>New session</span>
@@ -458,12 +524,15 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
           </GhostButton>
           <GhostButton
             className="flex items-center"
-            onClick={() => {
+            onClick={async () => {
               closeDialog();
-              // The picker in the input toolbar, after the dialog has gone
+              const wasHidden = isParked();
+              if (!(await showFailed())) return;
+              // The picker in the input toolbar, after the dialog has gone, and
+              // after a chat that was not on screen has rendered and has the focus
               setTimeout(
                 () => window.dispatchEvent(new Event(OPEN_MODEL_SELECT_EVENT)),
-                0,
+                wasHidden ? 100 : 0,
               );
             }}
           >
@@ -513,6 +582,12 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
       <h3 className="m-0 p-0 text-lg font-medium text-error">
         Error handling model response
       </h3>
+
+      {isHidden && (
+        <span data-testid="stream-error-session">
+          {`This happened in the chat “${hiddenTitle}”, which is not on screen.`}
+        </span>
+      )}
 
       {errorContent}
 

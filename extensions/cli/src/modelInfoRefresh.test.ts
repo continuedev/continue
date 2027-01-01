@@ -47,6 +47,110 @@ describe("startModelInfoRefresh", () => {
   });
 });
 
+describe("terminal agent: openrouter.ai only while an OpenRouter model is configured", () => {
+  let dir: string;
+  let urls: string[];
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-openrouter-wanted-"));
+    urls = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(String(url));
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: "a/b",
+                name: "B",
+                pricing: { prompt: "0.000001", completion: "0.000002" },
+              },
+            ],
+          }),
+        );
+      }),
+    );
+    vi.useFakeTimers({ now: Date.parse("2026-11-13T12:00:00Z") });
+  });
+  afterEach(() => {
+    stopModelInfoRefresh();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** The run as `chat` starts it, with the cache file and setting in `dir`. */
+  const run = async (
+    providers: () => string[] | undefined,
+    forMs = STARTUP_DELAY_MS + 48 * HOUR,
+  ) => {
+    const create = ((opts: Parameters<typeof createOpenRouterRefresher>[0]) =>
+      createOpenRouterRefresher({
+        ...opts,
+        requestOptions: undefined,
+        file: path.join(dir, "openrouter.json"),
+        settings: () => ({ policy: "automatic", refreshHours: 24 }),
+      })) as typeof createOpenRouterRefresher;
+    startModelInfoRefresh(create, {}, { configuredProviders: providers });
+    await vi.advanceTimersByTimeAsync(forMs);
+    stopModelInfoRefresh();
+    return urls;
+  };
+
+  it("Bedrock models only: never contacts openrouter.ai, in two days of running", async () => {
+    expect(await run(() => ["bedrock", "bedrock"])).toEqual([]);
+  });
+
+  it("Bedrock models and a local OpenAI-compatible one: never contacts it either", async () => {
+    expect(await run(() => ["bedrock", "openai"])).toEqual([]);
+  });
+
+  it("an OpenRouter model among the configured ones: downloads the list", async () => {
+    const got = await run(() => ["bedrock", "OpenRouter"]);
+    expect(got.length).toBeGreaterThanOrEqual(1);
+    expect(got.every((u) => new URL(u).host === "openrouter.ai")).toBe(true);
+  });
+
+  it("waits for the configuration to load before deciding, then checks at once", async () => {
+    // The first check fires 1 to 3 seconds after start-up; here the
+    // configuration takes 10 seconds to load
+    let providers: string[] | undefined;
+    setTimeout(() => (providers = ["openrouter"]), 10_000);
+    const got = await run(() => providers, 15_000);
+    expect(got).toEqual(["https://openrouter.ai/api/v1/models"]);
+  });
+
+  it("a configuration that never loads: no request", async () => {
+    expect(await run(() => undefined)).toEqual([]);
+  });
+});
+
+describe("modelUnpriced: when models.dev could not price the model, it is not asked", () => {
+  it("is false for a local server and for a provider models.dev does not map", () => {
+    const local = {
+      provider: "openai",
+      model: "qwen4-coder",
+      apiBase: "http://127.0.0.1:8080/v1/",
+    };
+    expect(modelUnpriced({ provider: "openai", model: "qwen4-coder" })).toBe(
+      true,
+    );
+    expect(modelUnpriced(local)).toBe(false);
+    expect(modelUnpriced({ provider: "lmstudio", model: "qwen4-coder" })).toBe(
+      false,
+    );
+  });
+
+  it("is false for the Bedrock model whose missing price sent a run to models.dev", () => {
+    expect(
+      modelUnpriced({
+        provider: "bedrock",
+        model: "mistral.ministral-3-8b-instruct",
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("terminal agent parity: the shared setting", () => {
   let dir: string;
   let urls: string[];

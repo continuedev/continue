@@ -6,6 +6,7 @@ import { addAndSelectMockLlm } from "../../../util/test/config";
 import { renderWithProviders } from "../../../util/test/render";
 import { sendInputWithMockedResponse } from "../../../util/test/utils";
 import { RESUME_PROMPT } from "../../../util/resumeTurn";
+import { warmUpChat } from "../../../util/test/warmChat";
 import { Chat } from "../Chat";
 
 // The messages of the last request, as handed to compileChat
@@ -29,6 +30,8 @@ async function setup() {
   rendered.ideMessenger.responses["context/getSymbolsForFiles"] = {};
   return rendered;
 }
+
+warmUpChat();
 
 test("Stop mid-answer offers Resume, which continues from the partial answer", async () => {
   const { ideMessenger, store, user } = await setup();

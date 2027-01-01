@@ -23,11 +23,14 @@ export interface EmptyReplyState {
  * of 10, 2026-12-20).
  */
 export function repliedToToolResult(history: readonly TurnItem[]): boolean {
-  const last = history[history.length - 1];
+  // A `system` item is a notice for the person (a failed hook, say) that can
+  // be added mid-turn. The model is not sent it, so it changes nothing here.
+  const sent = history.filter((item) => item.message.role !== "system");
+  const last = sent[sent.length - 1];
   const calls = (item: TurnItem | undefined) =>
     item?.message.role === "assistant" &&
     (item.toolCallStates?.length ?? 0) > 0;
-  if (last?.message.role === "user") return calls(history[history.length - 2]);
+  if (last?.message.role === "user") return calls(sent[sent.length - 2]);
   return calls(last);
 }
 
@@ -85,6 +88,8 @@ export function retryEmptyReply(
     content: string;
     toolCalls: number;
     finishReason?: string;
+    /** Already shown to the person, and says more than finish_reason does */
+    stopDetail?: string;
     history: readonly TurnItem[];
     /** A compaction request or a Loop run: the Loop driver has its own nudge. */
     skip: boolean;
@@ -107,8 +112,9 @@ export function retryEmptyReply(
     });
     return true;
   }
-  // An output-limit stop has its own notice (noteTruncation); say nothing more
-  if (!isOutputLimitStop(input.finishReason)) {
+  // An output-limit stop has its own notice (noteTruncation), and a stop
+  // with a detail has been said; say nothing more
+  if (!input.stopDetail && !isOutputLimitStop(input.finishReason)) {
     input.onStatusMessage?.(emptyReplyMessage(input.finishReason));
   }
   return false;

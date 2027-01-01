@@ -6,6 +6,7 @@ import {
 import { useContext, useState } from "react";
 import { Button } from "../ui";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
+import { lookedAt } from "./useLocalServerDetection";
 
 interface LocalServerPickerProps {
   /** The address in the form now, to mark the matching choice. */
@@ -72,8 +73,8 @@ export function LocalServerPicker({ apiBase, onPick }: LocalServerPickerProps) {
 
       {found && found.length === 0 && (
         <span className="text-xs text-warning">
-          No server answered on the usual ports. Start one, or enter its address
-          below.
+          No server answered. Looked at {lookedAt()}. Start one, or enter its
+          address below.
         </span>
       )}
       {found && found.length > 0 && (

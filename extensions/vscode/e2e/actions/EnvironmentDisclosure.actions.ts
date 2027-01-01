@@ -224,10 +224,12 @@ export class EnvironmentDisclosureActions {
   static async detailSetting(): Promise<ComboSetting> {
     await VSBrowser.instance.driver.switchTo().defaultContent();
     const editor = await new Workbench().openSettings();
-    return (await TestUtils.waitForSuccess(
-      () => editor.findSettingByID(DETAIL_SETTING),
-      DEFAULT_TIMEOUT.MD,
-    )) as ComboSetting;
+    return (await TestUtils.waitForSuccess(async () => {
+      // Resolves undefined, rather than throwing, while the row is not there
+      const setting = await editor.findSettingByID(DETAIL_SETTING);
+      if (!setting) throw new Error(`no settings row for ${DETAIL_SETTING}`);
+      return setting;
+    }, DEFAULT_TIMEOUT.MD)) as ComboSetting;
   }
 
   static async closeEditors() {

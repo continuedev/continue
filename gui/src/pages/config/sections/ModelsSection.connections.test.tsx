@@ -289,7 +289,7 @@ describe("Providers merged into Models", () => {
     expect(await row("bedrock")).toBeTruthy();
   });
 
-  it("shows In use, then Connections, then four folds, and no card that links away", async () => {
+  it("shows In use, then Connections, then five folds, and no card that links away", async () => {
     await renderWithProviders(<ModelsSection />, {
       mockIdeMessenger: messenger().m,
     });
@@ -303,9 +303,14 @@ describe("Providers merged into Models", () => {
       "fold-toggle-roles",
       "fold-toggle-accounts",
       "fold-toggle-model-information",
+      "fold-toggle-usage-speed",
     ]);
     for (const f of folds)
       expect(f.getAttribute("aria-expanded")).toBe("false");
+    // The record's state reads in the closed fold's header
+    expect(
+      (await screen.findByTestId("fold-summary-usage-speed")).textContent,
+    ).toBe("No model request since the editor started");
     // In use comes before Connections, which comes before the folds
     const inUse = screen.getByRole("heading", { name: "In use" });
     const connections = screen.getByTestId("models-connections");

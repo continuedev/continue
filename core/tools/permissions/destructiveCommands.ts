@@ -1,5 +1,6 @@
 import type { ShellKind } from "../../util/shell";
 import { commandCandidateSet } from "./candidates";
+import { programGate, TOO_LARGE } from "./candidateStore";
 import { programName } from "./destinations";
 import { infraCommandHit } from "./infraCommands";
 
@@ -257,7 +258,22 @@ function hitOfSegment(words: string[]): string | undefined {
   return undefined;
 }
 
-const SEGMENT_BREAK = /\s*(?:&&|\|\||[|;&\n])\s*/;
+/** The programs `hitOfSegment` has a rule for; every other first word hits nothing. */
+const JUDGED = new Set(
+  (
+    "git find shred wipe truncate dropdb dropuser docker podman docker-compose " +
+    "kubectl oc helm terraform tofu terragrunt pulumi aws az gcloud " +
+    "remove-item rd rmdir del erase"
+  ).split(" "),
+);
+const GATE = programGate(
+  (program, { head }) =>
+    JUDGED.has(program) ||
+    DB_CLIENTS.has(program) ||
+    JUDGED.has(programName(head).toLowerCase()),
+);
+
+const SEGMENT_BREAK = /&&|\|\||[|;&\n]/;
 const strip = (w: string) => w.replace(/^['"({]+|['")}]+$/g, "");
 
 /** What makes the command destructive, or undefined. Asks on any candidate. */
@@ -265,12 +281,13 @@ export function destructiveCommandHit(
   command: string,
   shell?: ShellKind,
 ): string | undefined {
-  for (const candidate of commandCandidateSet(command, shell).list) {
+  const { list, tooLarge } = commandCandidateSet(command, shell, GATE);
+  for (const candidate of list) {
     for (const segment of candidate.split(SEGMENT_BREAK)) {
       const words = segment.trim().split(/\s+/).map(strip).filter(Boolean);
       const hit = words.length ? hitOfSegment(words) : undefined;
       if (hit) return hit;
     }
   }
-  return undefined;
+  return tooLarge ? TOO_LARGE : undefined;
 }

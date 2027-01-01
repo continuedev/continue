@@ -7,7 +7,7 @@
  * raises STREAM_JSON_SCHEMA_VERSION. Adding an optional field or a new event
  * type does not, so a reader must ignore what it does not know.
  */
-export const STREAM_JSON_SCHEMA_VERSION = 1;
+export const STREAM_JSON_SCHEMA_VERSION = 2;
 
 /** Every event type, in the order a run can first produce them. */
 export const STREAM_JSON_EVENT_TYPES = [
@@ -167,6 +167,9 @@ export interface PriceSourceJson {
   asOf?: string;
 }
 
+/** US dollars, or the word for a cost that has no known price. */
+export type Usd = number | "unspecified";
+
 /** One model request's tokens and price, after the provider reported them. */
 export interface UsageEvent extends EventBase<"usage"> {
   /** 1 for the run's first model request. */
@@ -176,11 +179,11 @@ export interface UsageEvent extends EventBase<"usage"> {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  /** List price in US dollars; 0 for a model with no price. */
-  costUsd: number;
-  /** The run's spend so far, this request included. */
-  totalCostUsd: number;
-  /** True when a fallback rate priced part of the total. */
+  /** List price in US dollars; "unspecified" for a model with no price. */
+  costUsd: Usd;
+  /** The run's spend so far; "unspecified" once a request had no price. */
+  totalCostUsd: Usd;
+  /** True when part of the total was priced from token counts made here. */
   costEstimated: boolean;
   /** Where this request's price came from; absent when it was not priced. */
   priceSource?: PriceSourceJson;
@@ -238,7 +241,7 @@ export interface ResultEvent extends EventBase<"result"> {
     cacheReadTokens: number;
     cacheWriteTokens: number;
   };
-  totalCostUsd: number;
+  totalCostUsd: Usd;
   costEstimated: boolean;
   /** Where the prices of the run's priced requests came from, one per source. */
   priceSources?: PriceSourceJson[];

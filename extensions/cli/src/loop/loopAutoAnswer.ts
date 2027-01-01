@@ -4,6 +4,7 @@ import type { LoopState } from "core/index.js";
 import {
   policyLevelLabel,
   questionsAutoAnswer,
+  questionsNeverAsk,
 } from "core/tools/permissions/policy.js";
 import { autoAnsweredLine } from "core/util/autoAnswer.js";
 import { autoAnswerPlanText } from "core/util/autoAnswerPlan.js";
@@ -25,7 +26,10 @@ export function autoAnswerOpenDecisions(
     return loop;
   }
   try {
-    const result = autoAnswerPlanText(fs.readFileSync(file, "utf8"));
+    const result = autoAnswerPlanText(
+      fs.readFileSync(file, "utf8"),
+      questionsNeverAsk(loop.policy.questions),
+    );
     if (!result.ok || result.answers.length === 0) return loop;
     fs.writeFileSync(file, result.text);
     reloadPlanFile(file);

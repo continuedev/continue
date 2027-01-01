@@ -136,7 +136,7 @@ describe("Add a model: the start screen", () => {
     expect(screen.getByTestId("found-servers").textContent).toBe("Looking…");
     await advance(1);
     expect(screen.getByTestId("found-servers").textContent).toContain(
-      "None found.",
+      "No answer after 5 seconds",
     );
     await act(async () => answer([OLLAMA]));
     await settle();

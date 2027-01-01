@@ -2,6 +2,7 @@ import {
   BUILTIN_RULES,
   LOCKED_FLOOR_RULES,
   builtinIsOn,
+  builtinRuleDescription,
 } from "core/tools/permissions/policy";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { changePolicyExtras } from "../../redux/thunks/policySettings";
@@ -43,7 +44,7 @@ export function BuiltinRulesCard() {
                 text={rule.label}
               />
               <div className="text-2xs text-description">
-                {rule.description}
+                {builtinRuleDescription(rule, extras.largeChangeLines)}
               </div>
             </div>
           ))}

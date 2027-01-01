@@ -5,14 +5,7 @@ import {
 import { Editor, JSONContent } from "@tiptap/react";
 import { ChatHistoryItem, InputModifiers } from "core";
 import { renderChatMessage } from "core/util/messageContent";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import styled from "styled-components";
 import { useFindWidget } from "../../components/find/FindWidget";
@@ -23,6 +16,7 @@ import { MessageTime } from "../../components/StepContainer/MessageTime";
 import ContinueInputBox from "../../components/mainInput/ContinueInputBox";
 import { CacheMissNotice } from "../../components/mainInput/CacheMissNotice";
 import { CompactionHoldNotice } from "../../components/mainInput/CompactionHoldNotice";
+import { PausedNotice } from "../../components/mainInput/PausedNotice";
 import { CompactionPreparedNotice } from "../../components/mainInput/CompactionPreparedNotice";
 import { CachingOffNotice } from "../../components/mainInput/CachingOffNotice";
 import { ToolDialectNotice } from "../../components/mainInput/ToolDialectNotice";
@@ -34,6 +28,7 @@ import { SmallWindowNotice } from "../../components/mainInput/SmallWindowNotice"
 import { EditUndoLine } from "../../components/mainInput/EditUndoLine";
 import { IdgafNotice } from "../../components/mainInput/IdgafNotice";
 import { InstructionFileNotice } from "../../components/mainInput/InstructionFileNotice";
+import { BackgroundCommandsIdleNotice } from "../../components/mainInput/BackgroundCommandsIdleNotice";
 import { AgentsList } from "../../components/BackgroundMode/AgentsList";
 import { InterruptConfirm } from "../../components/InterruptConfirm";
 import { NeedsYouTray } from "../../components/loop/NeedsYouTray";
@@ -44,64 +39,54 @@ import {
   QuestionPanelContext,
 } from "../../components/QuestionPanel";
 import { TaskListPanel } from "../../components/mainInput/TaskListPanel";
-import { useLoopDriver } from "../../hooks/useLoopDriver";
+import {
+  countMainTextEntry,
+  RuntimeDrivers,
+} from "../../hooks/useRuntimeDrivers";
 import { LargeMessageNotice } from "../../components/mainInput/LargeMessageNotice";
 import { PendingToolChangesNotice } from "../../components/mainInput/PendingToolChangesNotice";
 import { SideQuestionNotice } from "../../components/mainInput/SideQuestionNotice";
 import { QueuedMessages } from "../../components/mainInput/QueuedMessages";
 import { useMainEditor } from "../../components/mainInput/TipTapEditor";
-import {
-  mergeQueuedMessages,
-  queuedMessagesToSend,
-} from "../../components/mainInput/util/queuedMessages";
 import { useOnboardingCard } from "../../components/OnboardingCard";
+import { HiddenSessionsNotice } from "../../components/sessions/HiddenSessionsNotice";
+import { StoppedChatsNotice } from "../../components/sessions/StoppedChatsNotice";
 import StepContainer from "../../components/StepContainer";
 import { TabBar } from "../../components/TabBar/TabBar";
-import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useApplyModeModel } from "../../hooks/useApplyModeModel";
 import { usePlannedCompaction } from "../../redux/thunks/prepareCompaction";
 import { useWebviewListener } from "../../hooks/useWebviewListener";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
+import { selectCurrentToolCalls } from "../../redux/selectors/selectToolCalls";
 import {
-  selectCurrentToolCalls,
-  selectDoneApplyStates,
-  selectPendingToolCalls,
-} from "../../redux/selectors/selectToolCalls";
-import {
-  cancelToolCall,
   ChatHistoryItemWithMessageId,
-  clearQueuedMessagesSendRequest,
   enqueueMessage,
-  newSession,
-  pauseQueuedMessages,
   QueuedMessage,
   moveQueuedMessage,
   removeQueuedMessage,
-  setEditUndo,
-  setLoadingSessionId,
-  setQueuePaused,
   steerQueuedMessages,
-  takeQueuedMessages,
-  updateToolCallOutput,
 } from "../../redux/slices/sessionSlice";
-import { streamEditThunk } from "../../redux/thunks/edit";
 import { loadLastSession } from "../../redux/thunks/session";
-import { streamResponseThunk } from "../../redux/thunks/streamResponse";
 import { askSideQuestion } from "../../redux/thunks/askSideQuestion";
 import { isSideQuestion, parseSideQuestion } from "../../util/sideQuestion";
-import { keepReplacedTurns } from "../../redux/thunks/editCopy";
+import {
+  pinToShown,
+  sendQueuedSessionMessages,
+  sendSessionInput,
+} from "../../redux/thunks/sendSessionInput";
+import { selectTurnBusy } from "../../redux/thunks/turnWaits";
 import ResumeResponse from "../../components/StepContainer/ResumeResponse";
 import { ToolCallDiv } from "./ToolCallDiv";
 import { McpAppTurn } from "./ToolCallDiv/McpAppTurn";
+import { isBoundaryReport } from "core/util/boundaryReports";
+import { BoundaryReportNotice } from "./BoundaryReportNotice";
 import { isMcpAppTurn } from "./ToolCallDiv/mcpAppTurnContent";
 
 import { useStore } from "react-redux";
-import FeedbackDialog from "../../components/dialogs/FeedbackDialog";
 
 import { FatalErrorIndicator } from "../../components/config/FatalErrorNotice";
 import InlineErrorMessage from "../../components/mainInput/InlineErrorMessage";
 import { resolveEditorContent } from "../../components/mainInput/TipTapEditor/utils/resolveEditorContent";
-import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
 import { RootState } from "../../redux/store";
 import {
   findChatHistoryItemByToolCallId,
@@ -110,7 +95,7 @@ import {
 import { isTerminalToolCall } from "../../util/backgroundedTerminals";
 import { interruptStream } from "../../redux/thunks/cancelStream";
 import { moveTerminalProcessToBackground } from "../../redux/thunks/moveTerminalProcessToBackground";
-import { getLocalStorage, setLocalStorage } from "../../util/localStorage";
+import { isLatestThought } from "../../util/latestThought";
 import {
   currentWorkspaceDirs,
   lastSessionCandidates,
@@ -135,12 +120,9 @@ function findLatestSummaryIndex(history: ChatHistoryItem[]): number {
   return -1; // No summary found
 }
 
-/** Whether a send from the queue started a turn, parked, or was refused. */
-type SendInputOutcome = "queued" | "started" | "held" | "rejected";
-
 function agentIsWorking(state: RootState): boolean {
   return (
-    state.session.isStreaming ||
+    selectTurnBusy(state) ||
     selectCurrentToolCalls(state).some(
       (tc) =>
         tc.status === "calling" ||
@@ -175,48 +157,6 @@ function waitForState(
   });
 }
 
-/**
- * Resolves when streamResponseThunk has accepted the message (history grew
- * or a stream started), parked it in the compaction hold, or returned
- * without starting a turn. Does not wait for the reply to finish.
- */
-function waitForSendOutcome(
-  store: {
-    getState: () => RootState;
-    subscribe: (listener: () => void) => () => void;
-  },
-  thunkPromise: Promise<unknown>,
-  historyLengthBefore: number,
-): Promise<SendInputOutcome> {
-  const read = (): SendInputOutcome | undefined => {
-    const session = store.getState().session;
-    if (session.compactionHold) return "held";
-    if (session.isStreaming || session.history.length > historyLengthBefore) {
-      return "started";
-    }
-    return undefined;
-  };
-  const immediate = read();
-  if (immediate) return Promise.resolve(immediate);
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (outcome: SendInputOutcome) => {
-      if (settled) return;
-      settled = true;
-      unsub();
-      resolve(outcome);
-    };
-    const unsub = store.subscribe(() => {
-      const outcome = read();
-      if (outcome) finish(outcome);
-    });
-    void thunkPromise.finally(() => {
-      finish(read() ?? "rejected");
-    });
-  });
-}
-
 const StepsDiv = styled.div`
   position: relative;
   background-color: transparent;
@@ -233,18 +173,19 @@ const StepsDiv = styled.div`
 export const MAIN_EDITOR_INPUT_ID = "main-editor-input";
 
 export function Chat() {
-  // Loop mode: take the next step whenever nothing is running
-  useLoopDriver();
   const hasLoop = useAppSelector((state) => !!state.session.loop);
   useApplyModeModel();
   // Planned compaction: the summary is prepared while the person is idle
   usePlannedCompaction();
   const dispatch = useAppDispatch();
-  const ideMessenger = useContext(IdeMessengerContext);
   const reduxStore = useStore<RootState>();
   const onboardingCard = useOnboardingCard();
   const showSessionTabs = useAppSelector(
     (store) => store.config.config.ui?.showSessionTabs,
+  );
+  // Tabs come by themselves while another session is alive beside this one
+  const hasHiddenSession = useAppSelector(
+    (state) => Object.keys(state.runtimes.parked).length > 0,
   );
   const isStreaming = useAppSelector((state) => state.session.isStreaming);
   // A send found no model: said above the input until one is selected
@@ -326,15 +267,9 @@ export function Chat() {
       modifiers: InputModifiers,
       index?: number,
       editorToClearOnSend?: Editor,
-    ): Promise<SendInputOutcome> => {
+    ) => {
       const stateSnapshot = reduxStore.getState();
-      const latestPendingToolCalls = selectPendingToolCalls(stateSnapshot);
-      const latestPendingApplyStates = selectDoneApplyStates(stateSnapshot);
       const isCurrentlyInEdit = stateSnapshot.session.isInEdit;
-      const codeToEditSnapshot = stateSnapshot.editModeState.codeToEdit;
-      const selectedModelByRole =
-        stateSnapshot.config.config.selectedModelByRole;
-      const currentMode = stateSnapshot.session.mode;
 
       // `/btw` is a side question: answer it now, even while the agent works,
       // and do not queue it or write it to the history.
@@ -347,7 +282,7 @@ export function Chat() {
         const question = parsed.kind === "question" ? parsed.question : "";
         void dispatch(askSideQuestion({ question }));
         editorToClearOnSend?.commands.clearContent(false);
-        return "started";
+        return;
       }
 
       // Typed while the agent works: queue it for when the turn ends, and
@@ -358,150 +293,48 @@ export function Chat() {
         if (index === undefined && !isCurrentlyInEdit) {
           dispatch(enqueueMessage({ editorState, modifiers }));
           editorToClearOnSend?.commands.clearContent(false);
-          return "queued";
         }
-        return "rejected";
+        return;
       }
 
-      // Sent while a saved session is still loading: the person has moved
-      // on, so the load is dropped and cannot replace what they sent. With
-      // an empty chat the current id may be the session being loaded, so
-      // the message goes to a fresh session rather than over it. (Typing
-      // already dropped it, useDropSessionLoadOnTyping; this is the backstop.)
-      if (stateSnapshot.session.loadingSessionId && !isCurrentlyInEdit) {
-        if (stateSnapshot.session.history.length === 0) {
-          dispatch(newSession());
-        } else {
-          dispatch(setLoadingSessionId(undefined));
-        }
-      }
-
-      // Cancel all pending tool calls
-      latestPendingToolCalls.forEach((toolCallState) => {
-        dispatch(
-          cancelToolCall({
-            toolCallId: toolCallState.toolCallId,
-          }),
-        );
-      });
-
-      // Reject all pending apply states
-      latestPendingApplyStates.forEach((applyState) => {
-        if (applyState.status !== "closed") {
-          ideMessenger.post("rejectDiff", applyState);
-        }
-      });
-      const model = isCurrentlyInEdit
-        ? (selectedModelByRole.edit ?? selectedModelByRole.chat)
-        : selectedModelByRole.chat;
-
-      if (!model) {
+      // The session on screen now: the turn goes on in it, whatever the
+      // person does next (redux/thunks/sendSessionInput.ts)
+      const outcome = dispatch(
+        sendSessionInput(reduxStore.getState().session.id, {
+          editorState,
+          modifiers,
+          index,
+        }),
+      );
+      // A message that waits is cleared too: the queue holds it now
+      if (outcome === "queued") {
+        editorToClearOnSend?.commands.clearContent(false);
+      } else if (outcome === "no-model") {
         // The editor is left as it is, so the message is not lost
         setSentWithNoModel(true);
-        return "rejected";
+      } else if (outcome === "sent") {
+        editorToClearOnSend?.commands.clearContent(false);
       }
-
-      if (isCurrentlyInEdit && codeToEditSnapshot.length === 0) {
-        return "rejected";
+      if (outcome === "sent" || outcome === "edit-sent") {
+        countMainTextEntry(dispatch);
       }
-
-      let outcome: SendInputOutcome = "started";
-      if (isCurrentlyInEdit) {
-        void dispatch(
-          streamEditThunk({
-            editorState,
-            codeToEdit: codeToEditSnapshot,
-          }),
-        );
-      } else {
-        // An earlier message edited: what it replaces is kept (NI7). Any
-        // other message ends the last edit's undo line.
-        const before = stateSnapshot.session.history;
-        if (index !== undefined && index < before.length) {
-          void dispatch(keepReplacedTurns({ index, before }));
-        } else if (stateSnapshot.session.editUndo) {
-          dispatch(setEditUndo(undefined));
-        }
-        const historyLengthBefore =
-          reduxStore.getState().session.history.length;
-        const pending = dispatch(
-          streamResponseThunk({
-            editorState,
-            modifiers,
-            index,
-            // A new message from the input may wait before a forced re-read
-            holdBeforeForcedReread: index === undefined,
-          }),
-        );
-        outcome = await waitForSendOutcome(
-          reduxStore,
-          pending,
-          historyLengthBefore,
-        );
-
-        if (editorToClearOnSend && outcome !== "rejected") {
-          editorToClearOnSend.commands.clearContent(false);
-        }
-      }
-
-      // Increment localstorage counter for popup
-      const currentCount = getLocalStorage("mainTextEntryCounter");
-      if (currentCount) {
-        setLocalStorage("mainTextEntryCounter", currentCount + 1);
-        if (currentCount === 300) {
-          dispatch(setDialogMessage(<FeedbackDialog />));
-          dispatch(setShowDialog(true));
-        }
-      } else {
-        setLocalStorage("mainTextEntryCounter", 1);
-      }
-      return outcome;
     },
-    [dispatch, ideMessenger, reduxStore],
+    [dispatch, reduxStore],
   );
 
   // Messages queued while the agent worked (see QueuedMessages)
   const { mainEditor } = useMainEditor();
-  const isQueueSendRequested = useAppSelector(
-    (state) => state.session.isQueueSendRequested,
-  );
-  const isQueuePaused = useAppSelector((state) => state.session.isQueuePaused);
-  const compactionHold = useAppSelector(
-    (state) => state.session.compactionHold,
-  );
-  // Queue chips kept while a compaction hold shows the same text
-  const heldQueueIdsRef = useRef<string[] | null>(null);
-
   const sendQueuedMessages = useCallback(
     async (ids?: string[]) => {
-      // Loop answers are steered into the item's run (or kept for its next
-      // one by the loop), never sent as a turn of their own. Without ids one
-      // message goes and the rest wait for the end of its turn.
-      const all = reduxStore.getState().session.queuedMessages;
-      const chosen = queuedMessagesToSend(all, ids);
-      const merged = mergeQueuedMessages(chosen);
-      if (!merged) return;
-
-      const outcome = await sendInput(merged.editorState, merged.modifiers);
-      if (outcome === "started") {
-        if (chosen.length === all.length) {
-          dispatch(takeQueuedMessages());
-        } else {
-          chosen.forEach((m) => dispatch(removeQueuedMessage(m.id)));
-          // This request is answered; the end of the turn it starts asks again
-          dispatch(clearQueuedMessagesSendRequest());
-        }
-        return;
-      }
-      // Busy, no model, or a compaction hold: keep the chips. The hold also
-      // carries the text until Compact now or Continue anyway starts the turn.
-      dispatch(clearQueuedMessagesSendRequest());
-      dispatch(pauseQueuedMessages());
-      if (outcome === "held") {
-        heldQueueIdsRef.current = chosen.map((m) => m.id);
+      const outcome = dispatch(
+        sendQueuedSessionMessages(reduxStore.getState().session.id, ids),
+      );
+      if (outcome === "no-model") setSentWithNoModel(true);
+      else if (outcome === "sent" || outcome === "edit-sent") {
+        countMainTextEntry(dispatch);
       }
     },
-    [dispatch, reduxStore, sendInput],
+    [dispatch, reduxStore],
   );
 
   // "Send now" while the agent works steers: the messages go in after the
@@ -511,7 +344,7 @@ export function Chat() {
     (ids: string[]) => {
       const state = reduxStore.getState();
       const isAgentWorking =
-        state.session.isStreaming ||
+        selectTurnBusy(state) ||
         selectCurrentToolCalls(state).some(
           (tc) =>
             tc.status === "generating" ||
@@ -548,7 +381,9 @@ export function Chat() {
         await Promise.all(
           callingTerminals.map((tc) =>
             dispatch(
-              moveTerminalProcessToBackground({ toolCallId: tc.toolCallId }),
+              pinToShown(
+                moveTerminalProcessToBackground({ toolCallId: tc.toolCallId }),
+              ),
             ),
           ),
         );
@@ -587,40 +422,16 @@ export function Chat() {
         return;
       }
       if (reduxStore.getState().session.isStreaming) {
-        await dispatch(interruptStream());
+        await dispatch(pinToShown(interruptStream()));
       }
       await sendQueuedMessages(ids);
     },
     [dispatch, reduxStore, sendNowOrSteer, sendQueuedMessages],
   );
 
-  useEffect(() => {
-    if (isQueuePaused || !isQueueSendRequested || isStreaming) return;
-    // Approval wait and a running tool are not a turn end: sending would
-    // cancel pending calls or start a second request
-    if (agentIsWorking(reduxStore.getState())) return;
-    void sendQueuedMessages();
-  }, [
-    isQueuePaused,
-    isQueueSendRequested,
-    isStreaming,
-    sendQueuedMessages,
-    reduxStore,
-  ]);
-
-  // Hold took the queued text; once Compact now or Continue anyway starts
-  // the turn, those chips can leave the queue
-  useEffect(() => {
-    const ids = heldQueueIdsRef.current;
-    if (!ids || compactionHold || !isStreaming) return;
-    ids.forEach((id) => dispatch(removeQueuedMessage(id)));
-    heldQueueIdsRef.current = null;
-    if (reduxStore.getState().session.queuedMessages.length === 0) {
-      dispatch(takeQueuedMessages());
-    } else {
-      dispatch(setQueuePaused(false));
-    }
-  }, [compactionHold, isStreaming, dispatch, reduxStore]);
+  // The queue is sent at the turn end by a driver (hooks/useRuntimeDrivers.tsx),
+  // which runs for the session whether or not it is on screen
+  const onQueuedSendNoModel = useCallback(() => setSentWithNoModel(true), []);
 
   const editQueuedMessage = useCallback(
     (message: QueuedMessage) => {
@@ -649,21 +460,6 @@ export function Chat() {
     [mainTextInputRef],
   );
 
-  // Handle partial tool call output for streaming updates
-  useWebviewListener(
-    "toolCallPartialOutput",
-    async (data) => {
-      // Update tool call output in Redux store
-      dispatch(
-        updateToolCallOutput({
-          toolCallId: data.toolCallId,
-          contextItems: data.contextItems,
-        }),
-      );
-    },
-    [dispatch],
-  );
-
   const isLastUserInput = useCallback(
     (index: number): boolean => {
       return !history
@@ -689,6 +485,9 @@ export function Chat() {
         latestSummaryIndex !== -1 && index < latestSummaryIndex;
 
       if (message.role === "user") {
+        if (isBoundaryReport(message)) {
+          return <BoundaryReportNotice text={renderChatMessage(message)} />;
+        }
         if (isMcpAppTurn(message)) {
           const serverName =
             typeof message.metadata?.mcpServerName === "string"
@@ -779,6 +578,7 @@ export function Chat() {
               prevItem={index > 0 ? history[index - 1] : null}
               inProgress={thinkingInProgress}
               signature={message.signature}
+              isLatest={isLatestThought(history, index)}
             />
           </div>
         );
@@ -820,7 +620,11 @@ export function Chat() {
 
   return (
     <QuestionPanelContext.Provider value={true}>
-      {!!showSessionTabs && !isInEdit && <TabBar ref={tabsRef} />}
+      {/* What goes on in each session without anyone looking: its queue, its Loop, its decision timers */}
+      <RuntimeDrivers onNoModel={onQueuedSendNoModel} />
+      {(!!showSessionTabs || hasHiddenSession) && !isInEdit && (
+        <TabBar ref={tabsRef} onlyLive={!showSessionTabs} />
+      )}
       {widget}
 
       <StepsDiv
@@ -879,6 +683,9 @@ export function Chat() {
           className={givesWay("shrink-[9999]")}
         >
           <SideQuestionNotice />
+          <HiddenSessionsNotice />
+          <StoppedChatsNotice />
+          <PausedNotice />
           <CompactionHoldNotice />
           <CompactionPreparedNotice />
           <IdgafNotice />
@@ -898,6 +705,7 @@ export function Chat() {
           {/* A loop shows its own plan in its panel */}
           {!hasLoop && <TaskListPanel />}
           <LoopInbox />
+          <BackgroundCommandsIdleNotice />
           <AgentsList />
         </div>
         {/* An MCP server's form: oldest first, the rest wait behind it */}

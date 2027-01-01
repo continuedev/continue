@@ -391,6 +391,8 @@ export interface CostPlan {
 export interface PlanModel {
   provider: string;
   model: string;
+  /** The ID requests are expected to carry, which decides the price. */
+  sentModelId?: string;
   /** The model's own reasoning setting, when the config states one. */
   reasoning?: boolean;
 }

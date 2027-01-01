@@ -1,3 +1,10 @@
+import type { TimedValue } from "core";
+import {
+  describeRequestInput,
+  requestFigures,
+  type RequestInputRow,
+} from "core/llm/ioRecord";
+import { formatOutputRate } from "core/llm/outputRate";
 import {
   calculateRequestCost,
   CostBreakdown,
@@ -71,6 +78,10 @@ export default function useLLMSummary(interaction: LLMInteraction) {
       promptTokens,
       generatedTokens,
       thinkingTokens;
+    // The rate with its source: only the record says whether it was counted
+    let outputRate: string | undefined;
+    // The input side, each value or "unspecified" (core/llm/ioRecord.ts)
+    let input: RequestInputRow | undefined;
     // The request's own record when it has ended (J21): first token from the
     // first output, not a local server's first prompt-progress update
     const timing = interaction.end?.timing;
@@ -87,13 +98,34 @@ export default function useLLMSummary(interaction: LLMInteraction) {
       promptTokens = interaction.end.promptTokens;
       generatedTokens = interaction.end.generatedTokens;
       thinkingTokens = interaction.end.thinkingTokens;
-      if (timing?.outputRate) {
-        tokensPerSecond = timing.outputRate.value;
+      let rate: TimedValue | undefined = timing?.outputRate;
+      if (rate) {
+        tokensPerSecond = rate.value;
       } else if (toFirstToken != undefined) {
         tokensPerSecond =
           (generatedTokens + thinkingTokens) /
           ((totalTime - toFirstToken) / 1000);
+        // This client's own count of the text, not the provider's
+        rate = { value: tokensPerSecond, source: "estimate" };
       }
+      if (rate && Number.isFinite(rate.value)) {
+        outputRate = formatOutputRate(rate);
+      }
+      const figures = requestFigures(
+        {
+          provider: interaction.start.provider ?? "",
+          model: interaction.start.options?.model ?? "",
+          outcome: "success",
+          usage: interaction.end.usage,
+          timing,
+        },
+        interaction.end.timestamp,
+      );
+      input = describeRequestInput({
+        ...figures,
+        // The log's own first-token time when the record has none
+        firstTokenMs: figures.firstTokenMs ?? toFirstToken,
+      });
     } else {
       const lastGroup = interaction.results[interaction.results.length - 1];
       const lastItem = lastGroup ? lastGroup[lastGroup.length - 1] : undefined;
@@ -121,6 +153,8 @@ export default function useLLMSummary(interaction: LLMInteraction) {
       totalTime,
       toFirstToken,
       tokensPerSecond,
+      outputRate,
+      input,
       promptTokens,
       generatedTokens,
       thinkingTokens,

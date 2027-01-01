@@ -1,3 +1,4 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import * as os from "node:os";
 import type { ShellKind } from "../../util/shell";
 import {
@@ -5,8 +6,14 @@ import {
   LEGACY_GLOBAL_DIR_NAME,
 } from "../../util/productPaths";
 import { commandCandidateSet } from "./candidates";
+import { parseCommand } from "./command";
+import { programGate, TOO_LARGE } from "./candidateStore";
 import { isLockedProductPath } from "./lockedPaths";
-import { normalizeProtectedPath } from "./protected";
+import {
+  askedInPlace,
+  canonicalProtectedPath,
+  normalizeProtectedPath,
+} from "./protected";
 import {
   isPowerShellProfilePath,
   POWERSHELL_PROFILE_VARIABLE,
@@ -40,8 +47,13 @@ import { classifyReadOnly } from "./readOnlyCommand";
 export interface PolicyFileHit {
   /** The path as it was matched, for the message. */
   path: string;
-  /** The scan gave up (too large or too deep): the call asks, and is not refused. */
+  /**
+   * The scan gave up (too large or too deep): the call asks. It is refused at
+   * Automatic, where nobody can be asked (evaluate.ts).
+   */
   capped?: boolean;
+  /** The command is past what is checked (candidateStore.ts). */
+  tooLarge?: boolean;
 }
 
 export const POLICY_FILE_REASON =
@@ -64,8 +76,9 @@ export function isPolicyFilePath(
   globalDirs?: string[],
   cwd?: string,
   roots?: string[],
+  guessShortNames?: boolean,
 ): boolean {
-  return isLockedProductPath(p, { globalDirs, cwd, roots });
+  return isLockedProductPath(p, { globalDirs, cwd, roots, guessShortNames });
 }
 
 function policyPathHit(
@@ -73,15 +86,28 @@ function policyPathHit(
   home: string,
   cwd?: string,
   roots?: readonly string[],
+  mayMove?: boolean,
 ): PolicyFileHit | undefined {
   if (!raw) return undefined;
-  const path = normalizeProtectedPath(raw, home, cwd);
+  // One spelling (protected.ts): a short name that exists is the file it
+  // names. Only a path with a short name left unresolved is read as any long
+  // name it could stand for.
+  const { path, unresolved } = canonicalProtectedPath(raw, home, cwd);
   if (!path) return undefined;
-  const globalDirs = globalDirsFor(home);
-  const normCwd = cwd ? normalizeProtectedPath(cwd, home) : undefined;
-  const normRoots = roots?.map((r) => normalizeProtectedPath(r, home));
-  return isPolicyFilePath(path, globalDirs, normCwd, normRoots)
-    ? { path }
+  const globalDirs = globalDirsFor(home).map(
+    (d) => canonicalProtectedPath(d, home).path,
+  );
+  const normCwd = cwd ? canonicalProtectedPath(cwd, home).path : undefined;
+  const normRoots = roots?.map((r) => canonicalProtectedPath(r, home).path);
+  if (isPolicyFilePath(path, globalDirs, normCwd, normRoots, unresolved)) {
+    return { path };
+  }
+  if (askedInPlace(raw, home, cwd, mayMove)) return undefined;
+  // The name was not looked up where it will be used (askedInPlace), so the
+  // lock reads it as written, as any long name it could stand for.
+  const written = normalizeProtectedPath(raw, home, normCwd);
+  return isPolicyFilePath(written, globalDirs, normCwd, normRoots, true)
+    ? { path: written }
     : undefined;
 }
 
@@ -110,6 +136,8 @@ type PathMatch = (
   home: string,
   cwd?: string,
   roots?: readonly string[],
+  /** A word of a command or an MCP argument; see askedInPlace. */
+  mayMove?: boolean,
 ) => PolicyFileHit | undefined;
 
 /** D-012: a PowerShell profile, as a path or as `$PROFILE`. */
@@ -156,7 +184,13 @@ function terminalHit(
 ): PolicyFileHit | undefined {
   // A command the parser vouched as only reading cannot write.
   if (classifyReadOnly(command, { cwd, shell }).vouched) return undefined;
-  const { list } = commandCandidateSet(command, shell);
+  // Only git and the readers make a candidate one that writes nothing
+  const { list, heads, tooLarge } = commandCandidateSet(
+    command,
+    shell,
+    programGate((program) => program === "git" || readers.has(program)),
+  );
+  if (tooLarge) return { path: TOO_LARGE, capped: true, tooLarge };
   const reading = new Set(
     wordsOf(list).flatMap((w, i) =>
       (w[0] === "git" && GIT_NOT_WRITING.has(w[1] ?? "")) ||
@@ -169,18 +203,165 @@ function terminalHit(
   // command without `git`, its path argument alone) are not writes either.
   // (PowerShell's candidates are also lower-cased, so the test folds case.)
   const readingLow = [...reading].map((r) => r.toLowerCase());
-  const considered = list.filter(
-    (c) => !readingLow.some((r) => r.includes(c.toLowerCase())),
+  // Past this much searching every candidate is taken as a write
+  const searched = readingLow.join("\u0001");
+  const considered =
+    searched.length * list.length > COMMAND_LIMITS.selfProtectSearch
+      ? list
+      : list.filter((c) => {
+          const low = c.toLowerCase();
+          // One holding the separator could match across two entries
+          return low.includes("\u0001")
+            ? !readingLow.some((r) => r.includes(low))
+            : !searched.includes(low);
+        });
+  const firstHit = (words: string[]) => {
+    for (const word of words) {
+      const hit = match(word, home, cwd, roots, true);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  const hit = firstHit(pathWords([...considered, ...heads]));
+  if (hit) return hit;
+  // The text test above also drops a write that happens to read like part of a
+  // reading command (the whole of `git status && truncate x` starts with
+  // `git status`). So the parts that are not reads are read again by
+  // themselves, and nothing of theirs is dropped.
+  const rest = besideReads(command, shell, readers);
+  if (!rest) return undefined;
+  const own = commandCandidateSet(
+    rest.command,
+    shell,
+    programGate((program) => program === "git" || readers.has(program)),
   );
-  for (const word of pathWords(considered)) {
-    const hit = match(word, home, cwd, roots);
-    if (hit) return hit;
-  }
-  return undefined;
+  if (own.tooLarge) return { path: TOO_LARGE, capped: true, tooLarge: true };
+  return firstHit([
+    ...pathWords([...own.list, ...own.heads]),
+    ...rest.redirects,
+  ]);
 }
 
-const MCP_MAX_DEPTH = 12;
-const MCP_MAX_STRINGS = 2000;
+const CAT_MESSAGE = /\$\(cat[ \t]+<<-?[ \t]*(['"])(\w+)\1[ \t]*$/;
+const COMMIT_MESSAGE =
+  /^([ \t]*git commit\b[^|;&<]*)<<-?[ \t]*(['"])(\w+)\2[ \t]*$/;
+
+/**
+ * The command without a commit message given as a quoted heredoc, which is
+ * text that nothing runs. Read line by line, in time that grows with the size.
+ */
+function withoutMessageHeredocs(command: string): string {
+  if (!command.includes("<<")) return command;
+  const lines = command.split(/\r?\n/);
+  const out: string[] = [];
+  /** The next line goes on from the last one, after the `)` of `$(cat` */
+  let joining = false;
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    if (joining) {
+      line = out.pop()! + line.replace(/^[ \t]*\)/, "");
+      joining = false;
+    }
+    const cat = CAT_MESSAGE.exec(line);
+    const commit = cat ? undefined : COMMIT_MESSAGE.exec(line);
+    const tag = cat?.[2] ?? commit?.[3];
+    if (!tag) {
+      out.push(line);
+      continue;
+    }
+    let end = i + 1;
+    while (end < lines.length && lines[end].trim() !== tag) end++;
+    const closes = !cat || /^[ \t]*\)/.test(lines[end + 1] ?? "");
+    // Unfinished: everything from here stays as it is
+    if (end === lines.length || !closes) {
+      return [...out, line, ...lines.slice(i + 1)].join("\n");
+    }
+    out.push(cat ? line.slice(0, cat.index) : commit![1]);
+    joining = !!cat;
+    i = end;
+  }
+  return out.join("\n");
+}
+
+/** Flags with which a git command that reads writes a file or runs a program. */
+const GIT_WRITING_FLAG =
+  /(^|\s)(--output\b|--open-files-in-pager|-O|--ext-diff)/;
+
+/** Quoted text blanked, keeping every index; `$(` and a backtick stay live in `"`. */
+function unquotedText(part: string): string {
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < part.length; i++) {
+    const c = part[i];
+    if (!quote) {
+      if (c === "'" || c === '"') quote = c;
+      out += c;
+    } else if (c === quote) {
+      quote = "";
+      out += c;
+    } else if (quote === '"' && c === "`") {
+      out += c;
+    } else if (quote === '"' && c === "$" && part[i + 1] === "(") {
+      out += "$(";
+      i++;
+    } else {
+      out += " ";
+    }
+  }
+  return out;
+}
+
+/** The files a part redirects its output to. */
+function redirectTargets(part: string, bare: string): string[] {
+  const out: string[] = [];
+  for (const m of bare.matchAll(/>+\|?[ \t]*/g)) {
+    const at = m.index! + m[0].length;
+    const target = /^("[^"]*"|'[^']*'|[^\s;&|<>]+)/.exec(part.slice(at))?.[0];
+    if (target && !target.startsWith("&")) {
+      out.push(target.replace(/^["']|["']$/g, ""));
+    }
+  }
+  return out;
+}
+
+/**
+ * The command without the parts that only read, by the part's place and not by
+ * its text, and the files those parts redirect into. Undefined when no part
+ * starts as a read, so nothing was dropped.
+ */
+function besideReads(
+  command: string,
+  shell: ShellKind | undefined,
+  readers: ReadonlySet<string>,
+): { command: string; redirects: string[] } | undefined {
+  const parts = parseCommand(withoutMessageHeredocs(command)).parts;
+  const words = wordsOf(parts);
+  const kept: string[] = [];
+  const redirects: string[] = [];
+  let someRead = false;
+  parts.forEach((part, i) => {
+    const w = words[i];
+    const reads =
+      (w[0] === "git" &&
+        GIT_NOT_WRITING.has(w[1] ?? "") &&
+        !GIT_WRITING_FLAG.test(part)) ||
+      readers.has((w[0] ?? "").toLowerCase());
+    if (!reads) {
+      kept.push(part);
+      return;
+    }
+    someRead = true;
+    const bare = unquotedText(part);
+    // A substitution, a group or a script block can run anything
+    if (/[`({]/.test(bare)) {
+      kept.push(part);
+      return;
+    }
+    redirects.push(...redirectTargets(part, bare));
+  });
+  if (!someRead) return undefined;
+  return { command: kept.join("\n"), redirects };
+}
 
 /**
  * Every string in an MCP call's arguments, keys included. `capped` is set when
@@ -193,10 +374,10 @@ function stringArgs(root: unknown): { strings: string[]; capped: boolean } {
   while (stack.length > 0) {
     const [value, depth] = stack.pop()!;
     if (typeof value === "string") {
-      if (strings.length >= MCP_MAX_STRINGS) capped = true;
+      if (strings.length >= COMMAND_LIMITS.mcpArgStrings) capped = true;
       else strings.push(value);
     } else if (value && typeof value === "object") {
-      if (depth >= MCP_MAX_DEPTH) {
+      if (depth >= COMMAND_LIMITS.mcpArgDepth) {
         capped = true;
         continue;
       }
@@ -262,7 +443,7 @@ function writeTargetHit(
     for (const value of strings) {
       // A string may be a path or a sentence that holds one (`type x > C:/...`).
       for (const word of [value, ...value.split(/[\s"'`=<>|;&,()]+/)]) {
-        const hit = match(word, home, cwd, args.roots);
+        const hit = match(word, home, cwd, args.roots, true);
         if (hit) return hit;
       }
     }

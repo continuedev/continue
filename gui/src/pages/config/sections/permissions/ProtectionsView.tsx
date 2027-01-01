@@ -9,6 +9,7 @@ import { Fold } from "../../../../components/ui";
 import { useAppSelector } from "../../../../redux/hooks";
 import { ShadowReviewControl } from "../ShadowReviewControl";
 import { TerminalEnvironmentControl } from "../TerminalEnvironmentControl";
+import { WebSpotlightControl } from "../WebSpotlightControl";
 import { LocksSection } from "./Locks";
 
 /** Shown until a folded control has read its own state. */
@@ -26,6 +27,7 @@ export function ProtectionsView() {
   const timer = decisionTimerSummary(extras);
   const [secrets, setSecrets] = useState({ text: READING, warning: false });
   const [shadow, setShadow] = useState(READING);
+  const [web, setWeb] = useState({ text: READING, warning: false });
 
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="protections">
@@ -57,6 +59,16 @@ export function ProtectionsView() {
         <TerminalEnvironmentControl
           folded
           onSummary={(text, warning) => setSecrets({ text, warning })}
+        />
+      </Fold>
+      <Fold
+        id="web-results"
+        title="Web results"
+        summary={web.text}
+        tone={web.warning ? "warning" : undefined}
+      >
+        <WebSpotlightControl
+          onSummary={(text, warning) => setWeb({ text, warning })}
         />
       </Fold>
       <Fold id="decision-timer" title="Decision timer" summary={timer.text}>

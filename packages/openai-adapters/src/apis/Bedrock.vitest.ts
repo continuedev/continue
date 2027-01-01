@@ -226,6 +226,7 @@ describe("BedrockApi usage", () => {
         cache_read_tokens: 5000,
         cache_write_tokens: 700,
       },
+      x_continue_sent_model_id: "anthropic.claude-sonnet-4-6",
     });
     // The usage chunk comes after the text
     expect(chunks[chunks.length - 1]).toBe(usageChunks[0]);
@@ -279,6 +280,7 @@ describe("BedrockApi usage", () => {
         cache_read_tokens: 0,
         cache_write_tokens: 0,
       },
+      x_continue_sent_model_id: "anthropic.claude-sonnet-4-6",
     });
   });
 });

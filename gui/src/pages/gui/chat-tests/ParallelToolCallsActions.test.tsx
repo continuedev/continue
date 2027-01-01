@@ -1,11 +1,14 @@
-import { act } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
 import { ChatMessage } from "core";
 import { renderWithProviders } from "../../../util/test/render";
 import { sendInputWithMockedResponse } from "../../../util/test/utils";
+import { warmUpChat } from "../../../util/test/warmChat";
 import { Chat } from "../Chat";
 import { findAllCurToolCallsByStatus } from "../../../redux/util";
 import { cancelToolCall } from "../../../redux/slices/sessionSlice";
 import { updateConfig } from "../../../redux/slices/configSlice";
+
+warmUpChat();
 
 describe("Parallel Tool Calls - Actions", () => {
   const PARALLEL_TOOL_CALL_RESPONSE: ChatMessage[] = [
@@ -84,10 +87,17 @@ describe("Parallel Tool Calls - Actions", () => {
       PARALLEL_TOOL_CALL_RESPONSE,
     );
 
-    // Wait for streaming to complete
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    });
+    // The calls are pending once the stream has ended
+    await waitFor(
+      () =>
+        expect(
+          findAllCurToolCallsByStatus(
+            store.getState().session.history,
+            "generated",
+          ),
+        ).toHaveLength(2),
+      { timeout: 5000 },
+    );
 
     // Verify we have multiple pending tool calls
     let state = store.getState();

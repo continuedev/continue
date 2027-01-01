@@ -169,7 +169,7 @@ describe("editFailureResult: one fixture per cause", () => {
         notApplied: EditNotAppliedReason.NoApplyModel,
       }),
     ).toMatch(
-      /Nothing was written\.\nedit_existing_file needs a model to merge the change, and none is available\. Make the change with single_find_and_replace, which needs no model/,
+      /Nothing was written\.\nedit_existing_file needs a model to merge the change, and none is available\. If single_find_and_replace is among your tools, make the change with it, as it needs no model/,
     );
     expect(
       editFailureResult({
@@ -257,6 +257,25 @@ describe("every edit failure result", () => {
     // Not a refusal: the stuck detector must not count it as one
     expect(isBlocked({ tool: failure.tool, result: text, error: true })).toBe(
       false,
+    );
+  });
+});
+
+describe("a next step that names another edit tool", () => {
+  it.each([
+    { fileState: "unchanged" as const },
+    { notApplied: EditNotAppliedReason.NoApplyModel },
+  ])("does not assume that tool is offered", (failure) => {
+    const result = editFailureResult({
+      tool: "edit_existing_file",
+      file: "src/a.ts",
+      cause: "apply-failed",
+      ...failure,
+    });
+
+    expect(result).toContain("If single_find_and_replace is among your tools");
+    expect(result).toContain(
+      "otherwise tell the person that the edit could not be applied",
     );
   });
 });

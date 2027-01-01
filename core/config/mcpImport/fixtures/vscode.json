@@ -1,0 +1,14 @@
+{
+  "servers": {
+    "asks": {
+      "type": "http",
+      "url": "https://asks.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${input:asks-token}" }
+    },
+    "plain": {
+      "type": "http",
+      "url": "https://plain.example.com/mcp",
+      "headers": { "Authorization": "Bearer FixtureVsCodeValue12345" }
+    }
+  }
+}

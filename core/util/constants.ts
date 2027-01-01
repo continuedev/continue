@@ -30,3 +30,10 @@ export const SHOW_MESSAGE_TIMES_DEFAULT = true;
  * and the chat panel is hidden, the IDE shows a notice naming the tool.
  */
 export const NOTIFY_ON_APPROVAL_DEFAULT = true;
+
+/**
+ * The default for `ui.notifyWhenWaiting`: off, the person opts in. On, the
+ * editor raises a notification when an approval, a question or a loop has
+ * waited while the person is away, and when a long turn or a loop ends.
+ */
+export const NOTIFY_WHEN_WAITING_DEFAULT = false;

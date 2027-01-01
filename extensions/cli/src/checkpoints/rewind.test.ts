@@ -5,6 +5,8 @@ import path from "path";
 import type { ChatHistoryItem } from "core/index.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { fileSeenState, markFileAsWritten } from "../tools/readFile.js";
+
 import { promptHash, promptLabel } from "./model.js";
 import {
   applyRedo,
@@ -21,6 +23,7 @@ let work: string;
 let store: CheckpointStore;
 
 beforeEach(() => {
+  // native: the store keys a file by its real name (a Windows 8.3 temp folder such as RUNNER~1 as its long name), so the paths asserted here are built the same way
   tmp = fs.realpathSync.native(
     fs.mkdtempSync(path.join(os.tmpdir(), "cn-rewind-")),
   );
@@ -136,6 +139,16 @@ describe("buildRewindEntries", () => {
 });
 
 describe("applyRewind and applyRedo", () => {
+  it("cutting the conversation drops the written-file record", () => {
+    const { history } = setup();
+    const c = path.join(fs.realpathSync(work), "c.txt");
+    fs.writeFileSync(c, "c\n");
+    markFileAsWritten(c, "c\n");
+    const entries = buildRewindEntries(history, store.turns());
+    applyRewind(store, history, entries[1], "conversation");
+    expect(fileSeenState(c)).toBe("no");
+  });
+
   function setup() {
     const a = path.join(work, "a.txt");
     const b = path.join(work, "b.txt");

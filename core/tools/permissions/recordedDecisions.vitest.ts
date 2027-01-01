@@ -59,6 +59,12 @@ describe("core.ts holds loop/runCheck to the decision it recorded", () => {
     expect(body).toContain("auditPolicyOf(clampPolicy(basePolicy, result))");
   });
 
+  it("tools/evaluatePolicy notes the MCP definition the call was checked against", () => {
+    expect(handler("tools/evaluatePolicy")).toContain(
+      "noteCheckedTool(callId, tool, sessionId)",
+    );
+  });
+
   it("loop/runCheck is given the store, and audit/answer is the approval it sees", () => {
     expect(handler("loop/runCheck")).toContain("decisions: recordedDecisions");
     expect(handler("audit/answer")).toContain(

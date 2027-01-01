@@ -13,7 +13,7 @@
  */
 import { ContextItemWithId } from "core";
 import { securityPatternHit } from "core/indexing/securityPatterns";
-import { scanText } from "core/util/secretScan/scan";
+import { REUSED_TEXT_RULES, scanText } from "core/util/secretScan/scan";
 import { sanitizeDroppedText } from "./sanitizeDroppedText";
 
 /** Largest file read for a snapshot. Checked before reading. */
@@ -133,10 +133,18 @@ export function isSecretName(path: string): boolean {
 
 /**
  * The kinds of secret the shared scanner finds in `text` (the at-rest rule
- * set, without its low-confidence entropy rule). Kinds only: never values.
+ * set for text that is used again, without its low-confidence findings).
+ * Kinds only: never values. The scanner raises a name-based finding one step
+ * in a credential file that the name check above lets through (`secrets.yaml`,
+ * `credentials.json`, `.npmrc`, `*.tfvars`), so the entropy rule does count
+ * there.
  */
 export function secretKindsIn(text: string, name: string): string[] {
-  const findings = scanText(text, "at-rest", { path: name, allowMarker: "" });
+  const findings = scanText(text, "at-rest", {
+    path: name,
+    allowMarker: "",
+    rules: REUSED_TEXT_RULES,
+  });
   const kinds = new Set<string>();
   for (const f of findings) {
     if (f.confidence !== "low") kinds.add(f.kind);

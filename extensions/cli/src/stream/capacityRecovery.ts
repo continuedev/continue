@@ -43,6 +43,8 @@ export interface CapacityRecoveryOptions {
   isHeadless: boolean;
   isCompacting: boolean;
   callbacks?: StreamCallbacks;
+  /** The turn's stop, which also ends the summary request */
+  abortController?: AbortController;
   systemMessage: string;
   tools?: ChatCompletionFunctionTool[];
   persistSession?: boolean;
@@ -165,8 +167,13 @@ export async function recoverFromCapacityOverflow(
       tools,
       persistSession,
       force: true,
+      abortController: options.abortController,
     },
   );
+  // Stopped: no failure to note; the caller sees the stop and ends the turn
+  if (options.abortController?.signal.aborted) {
+    return { retry: true, chatHistory };
+  }
   if (!compacted.wasCompacted) {
     return stop(
       "compaction-failed",

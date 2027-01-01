@@ -8,6 +8,11 @@ import { safeStderr, safeStdout } from "../init.js";
 import { services } from "../services/index.js";
 import { effortOfModel, onModelInUse } from "../services/modelInUse.js";
 import { getSessionUsage } from "../session.js";
+import {
+  TEXT_CALL_ASKED_MESSAGE,
+  textCallTurn,
+  unrunTextCallMessage,
+} from "../stream/leakedCallNudge.js";
 import { refusalCapReached } from "../stream/refusalCap.js";
 import type { StreamChatResponseOptions } from "../stream/streamChatResponse.js";
 import type { StreamCallbacks } from "../stream/streamChatResponse.types.js";
@@ -182,7 +187,7 @@ export function noteHeadlessAnswer(
   return isStreamJson(format);
 }
 
-/** The problem that makes a finished run fail: the refusal cap, or an answer that does not match the schema. */
+/** The problem that makes a finished run fail: the refusal cap, a call left in text, or an answer that does not match the schema. */
 function finishedRunProblem():
   | { kind: "refused" | "output_schema"; message: string; exitCode: number }
   | undefined {
@@ -191,6 +196,13 @@ function finishedRunProblem():
       kind: "refused",
       message:
         "The run ended because tool calls kept being refused (the refusal cap).",
+      exitCode: HEADLESS_EXIT_CODES.refused,
+    };
+  }
+  if (textCallTurn().unrun) {
+    return {
+      kind: "refused",
+      message: unrunTextCallMessage(),
       exitCode: HEADLESS_EXIT_CODES.refused,
     };
   }
@@ -246,6 +258,7 @@ export function endHeadlessRun(format: string | undefined): number {
     });
     return problem.exitCode;
   }
+  if (textCallTurn().asked) safeStderr(`${TEXT_CALL_ASKED_MESSAGE}\n`);
   const exitCode = hadUnhandledError() ? HEADLESS_EXIT_CODES.error : 0;
   finishStreamJson({
     status: exitCode === 0 ? "success" : "error",

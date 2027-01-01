@@ -11,6 +11,22 @@ import {
   refuseFromWebview,
 } from "./extension/webviewMessageGuard";
 import { handleLLMError } from "./util/errorHandling";
+import { HeldMessage, WebviewOutbox } from "./webviewOutbox";
+
+/**
+ * Questions about what is on screen. They are never held: a later answer would
+ * describe another moment. A page is on screen before it says `gui/ready` (it
+ * loads the config first), so one that has not is still asked, briefly.
+ */
+const ON_SCREEN_QUERIES: string[] = [
+  "isContinueInputFocused",
+  "getWebviewHistoryLength",
+];
+/** How long a page that has not said it listens gets to answer one. */
+const ON_SCREEN_ANSWER_MS = 1_000;
+
+/** The sidebar's view or an editor tab: what holds a page and shows it. */
+type WebviewHolder = Pick<vscode.WebviewView, "webview" | "visible">;
 
 export class VsCodeWebviewProtocol implements IMessenger<
   FromWebviewProtocol,
@@ -52,6 +68,96 @@ export class VsCodeWebviewProtocol implements IMessenger<
   /** Called when an existing webview is replaced, so core can abort in-flight work. */
   onWebviewReplaced?: () => void;
 
+  private outbox = new WebviewOutbox();
+  /** Webviews whose page has said it listens */
+  private readyWebviews = new WeakSet<vscode.Webview>();
+  private watchedWebviews = new WeakSet<vscode.Webview>();
+
+  /**
+   * Hears the page's `gui/ready`, once per load. Kept for the webview's life,
+   * not only while it is the current one: the sidebar can finish loading while
+   * the full screen chat is in front, and it does not say so again.
+   */
+  private watchReady(webview: vscode.Webview): void {
+    if (this.watchedWebviews.has(webview)) return;
+    this.watchedWebviews.add(webview);
+    webview.onDidReceiveMessage((msg) => {
+      if (msg?.messageType !== "gui/ready") return;
+      this.readyWebviews.add(webview);
+      this.sendVisibility(webview);
+      this.flushHeld();
+    });
+  }
+
+  /** Each page's view, asked whether the person can see it */
+  private views = new WeakMap<vscode.Webview, WebviewHolder>();
+
+  /**
+   * Tells the page of `view` whether the person can see it, when it starts to
+   * listen and on every change. Each page hears about its own view, also while
+   * another one is the current webview, so this does not go through `request`.
+   */
+  trackVisibility(
+    view: WebviewHolder,
+    onDidChange: vscode.Event<unknown> | undefined,
+  ): void {
+    this.views.set(view.webview, view);
+    this.watchReady(view.webview);
+    onDidChange?.(() => this.sendVisibility(view.webview));
+  }
+
+  /** A page that does not listen yet is told when it says it does. */
+  private sendVisibility(webview: vscode.Webview): void {
+    const view = this.views.get(webview);
+    if (!view || !this.readyWebviews.has(webview)) {
+      return;
+    }
+    const data: ToWebviewProtocol["panelVisibility"][0] = {
+      visible: view.visible,
+    };
+    void webview.postMessage({
+      messageType: "panelVisibility",
+      data,
+      messageId: uuidv4(),
+    });
+  }
+
+  private flushHeld(): void {
+    const webview = this.webview;
+    if (!webview || !this.readyWebviews.has(webview)) return;
+    this.outbox.flush((message) => this.deliver(message));
+  }
+
+  private deliver({ messageType, data, messageId, resolvers }: HeldMessage) {
+    this.send(messageType, data, messageId);
+    const disposable = this.webview?.onDidReceiveMessage((msg: Message) => {
+      if (msg.messageId === messageId) {
+        resolvers.forEach((resolve) => resolve(msg.data));
+        disposable?.dispose();
+      }
+    });
+    return disposable;
+  }
+
+  /** Posts a question now; undefined when the page does not answer soon. */
+  private askUnready(message: HeldMessage): void {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const [resolve] = message.resolvers;
+    const disposable = this.deliver({
+      ...message,
+      resolvers: [
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+      ],
+    });
+    timer = setTimeout(() => {
+      disposable?.dispose();
+      resolve(undefined);
+    }, ON_SCREEN_ANSWER_MS);
+  }
+
   get webview(): vscode.Webview | undefined {
     return this._webview;
   }
@@ -66,6 +172,8 @@ export class VsCodeWebviewProtocol implements IMessenger<
       if (!("messageType" in msg) || !("messageId" in msg)) {
         throw new Error(`Invalid webview protocol msg: ${JSON.stringify(msg)}`);
       }
+      // watchReady has it
+      if (msg.messageType === "gui/ready") return;
 
       const respond = (message: any) =>
         this.send(msg.messageType, message, msg.messageId);
@@ -141,7 +249,10 @@ export class VsCodeWebviewProtocol implements IMessenger<
       }
     };
 
+    this.watchReady(webView);
     this._webviewListener = this._webview.onDidReceiveMessage(handleMessage);
+    this.outbox.webviewAttached();
+    this.flushHeld();
   }
 
   constructor() {}
@@ -168,39 +279,35 @@ export class VsCodeWebviewProtocol implements IMessenger<
     return true;
   }
 
+  /**
+   * Sends to the chat once its page listens. `retry: false` sends only to a
+   * panel that already exists. Resolves undefined when the message was not
+   * delivered (WebviewOutbox logs why).
+   */
   public request<T extends keyof ToWebviewProtocol>(
     messageType: T,
     data: ToWebviewProtocol[T][0],
     retry: boolean = true,
   ): Promise<ToWebviewProtocol[T][1]> {
-    const messageId = uuidv4();
-    return new Promise(async (resolve) => {
-      if (retry) {
-        let i = 0;
-        while (!this.webview) {
-          if (i >= 10) {
-            resolve(undefined);
-            return;
-          } else {
-            await new Promise((res) => setTimeout(res, i >= 5 ? 1000 : 500));
-            i++;
-          }
-        }
-      }
-
-      this.send(messageType, data, messageId);
-
-      if (this.webview) {
-        const disposable = this.webview.onDidReceiveMessage(
-          (msg: Message<ToWebviewProtocol[T][1]>) => {
-            if (msg.messageId === messageId) {
-              resolve(msg.data);
-              disposable?.dispose();
-            }
-          },
-        );
-      } else if (!retry) {
-        resolve(undefined);
+    return new Promise((resolve) => {
+      const message: HeldMessage = {
+        messageType,
+        data,
+        messageId: uuidv4(),
+        resolvers: [resolve],
+      };
+      const webview = this.webview;
+      if (webview && this.readyWebviews.has(webview)) {
+        this.deliver(message);
+      } else if (webview && ON_SCREEN_QUERIES.includes(messageType)) {
+        this.askUnready(message);
+      } else if (
+        !webview &&
+        (!retry || ON_SCREEN_QUERIES.includes(messageType))
+      ) {
+        resolve(undefined as ToWebviewProtocol[T][1]);
+      } else {
+        this.outbox.add(message, !!webview);
       }
     });
   }

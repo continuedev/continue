@@ -149,26 +149,31 @@ describe("commandLintGate", () => {
 
   it("lets a clean command through", () => {
     resetCommandLintGate();
-    expect(commandLintGate("git status", "bash", {})).toBeUndefined();
+    expect(commandLintGate("git status", "bash", {}, true)).toBeUndefined();
   });
 
   it("lets a likely mistake run, every time, with nothing to resend", () => {
     resetCommandLintGate();
-    expect(commandLintGate(heredocWrite, "bash", {})).toBeUndefined();
-    expect(commandLintGate(heredocWrite, "bash", {})).toBeUndefined();
+    expect(commandLintGate(heredocWrite, "bash", {}, true)).toBeUndefined();
+    expect(commandLintGate(heredocWrite, "bash", {}, true)).toBeUndefined();
   });
 
   it("always stops a certain mistake", () => {
     resetCommandLintGate();
     const bad = "cat <<EOF\nnever ends";
-    expect(commandLintGate(bad, "bash", {})).toContain("was not run");
-    expect(commandLintGate(bad, "bash", {})).toContain("was not run");
+    expect(commandLintGate(bad, "bash", {}, true)).toContain("was not run");
+    expect(commandLintGate(bad, "bash", {}, true)).toContain("was not run");
   });
 
   it("is off with CONTINUE_COMMAND_LINT=off", () => {
     resetCommandLintGate();
     expect(
-      commandLintGate(heredocWrite, "bash", { CONTINUE_COMMAND_LINT: "off" }),
+      commandLintGate(
+        heredocWrite,
+        "bash",
+        { CONTINUE_COMMAND_LINT: "off" },
+        true,
+      ),
     ).toBeUndefined();
   });
 });

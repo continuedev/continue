@@ -1,4 +1,5 @@
 import { isSecretName } from "../../util/secretScan/secretNames";
+import { replaceValues, type SecretMatch } from "./audit/commandBoundaries";
 import { maskText, PS_ENV_ASSIGN, PS_SET_ENV, SETX } from "./audit/mask";
 import { looksSecret } from "./secretCommands";
 
@@ -27,35 +28,26 @@ function shouldMask(name: string, value: string): boolean {
   );
 }
 
-function wrap(value: string): string {
-  const q = value[0] === '"' || value[0] === "'" ? value[0] : "";
-  return `${q}${MASK}${q}`;
+function read(head: string, name: string, value: string): SecretMatch {
+  return {
+    head,
+    value,
+    mask: () => (shouldMask(name, value) ? MASK : undefined),
+  };
 }
 
 /** The command with the values of secret-looking assignments masked. */
 export function maskAssignmentValues(command: string): string {
-  let out = command;
-  out = out.replace(
-    POSIX_ASSIGN,
-    (m, lead: string, name: string, op: string, value: string) =>
-      shouldMask(name, value) ? `${lead}${name}${op}${wrap(value)}` : m,
+  let out = replaceValues(command, POSIX_ASSIGN, ([, lead, name, op, value]) =>
+    read(`${lead}${name}${op}`, name, value),
   );
-  out = out.replace(
-    PS_ENV_ASSIGN,
-    (
-      m,
-      head: string,
-      a: string | undefined,
-      b: string | undefined,
-      value: string,
-    ) => (shouldMask(a ?? b ?? "", value) ? `${head}${wrap(value)}` : m),
+  out = replaceValues(out, PS_ENV_ASSIGN, ([, head, a, b, value]) =>
+    read(head, a || b, value),
   );
-  out = out.replace(
-    PS_SET_ENV,
-    (m, head: string, name: string, value: string) =>
-      shouldMask(name, value) ? `${head}${wrap(value)}` : m,
-  );
-  return out.replace(SETX, (m, head: string, name: string, value: string) =>
-    shouldMask(name, value) ? `${head}${wrap(value)}` : m,
-  );
+  for (const re of [PS_SET_ENV, SETX]) {
+    out = replaceValues(out, re, ([, head, name, value]) =>
+      read(head, name, value),
+    );
+  }
+  return out;
 }

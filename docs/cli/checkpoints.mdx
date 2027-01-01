@@ -36,8 +36,9 @@ Press Enter on a prompt. The next screen lists the files a restore would change,
 1. **Restore files (keep the conversation)**: every file the agent wrote from that prompt on goes back to its state before the prompt. A file the agent created is removed.
 2. **Rewind the conversation (keep the files)**: the prompt and everything after it leave the conversation.
 3. **Restore files and rewind the conversation**: both.
+4. **Fork from before this prompt**: the conversation before the prompt is copied into a new session and you carry on there. The prompt and its answer are not in the new session (the editor's **Fork from here**, which sits under a response, keeps that turn). This session keeps every message, `/resume` opens it, and no file is restored. It is offered for a prompt that is still in the conversation and has something before it, and there is nothing for redo to undo.
 
-Keys: `↑`/`↓` (or `j`/`k`) to move, Enter or `1`-`3` to choose, Esc to go back or close. `/rewind` is refused while the agent is working.
+Keys: `↑`/`↓` (or `j`/`k`) to move, Enter or the number of a choice to choose, Esc to go back or close. `/rewind` is refused while the agent is working.
 
 A compaction keeps every prompt in the session, so a prompt before the summary can still be rewound to; rewinding past the summary removes it, and the turns it summarised are sent again in full. A prompt that an earlier version's compaction removed from the conversation is still listed, marked `not in the conversation`, and can still restore files.
 
@@ -99,6 +100,8 @@ Each file's contents are stored once, by hash, and only the files the agent writ
 
 - A file of 2 MiB or more is listed but not copied, and shown as `cannot restore (too large to keep)`.
 - Secret files (`.env`, keys) are never copied.
+- When a file the agent is about to change is not copied (too large, secret, unreadable, or the store cannot be written), the agent says so once for that file, with the reason and what to do, and still makes the change.
+- On Windows a path written with an 8.3 short name (`C:\Users\RUNNER~1\project`) is the same folder as its long name, and its files are copied like any other.
 - A session keeps at most 100 prompts with checkpoints and 64 MiB of copies. Past that the oldest prompts drop off; restoring to any prompt still listed stays exact.
 - Checkpoints of a deleted session, including one removed by `continuous clean`, are removed the next time the agent writes a file.
 - Restores write through a temporary file and a rename, so a crash leaves either the old or the new file, never half of one. Bytes are restored exactly, including line endings.

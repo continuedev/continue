@@ -29,7 +29,7 @@ Learn more in the [rules deep dive](./deep-dives/rules.mdx), and view [`rules`](
 
 ## How instruction files are read
 
-`AGENTS.md` (or `AGENT.md`, `CLAUDE.md`) at the workspace root and the rule files are read the same way in the IDE and in the terminal agent:
+`AGENTS.md` (or `AGENT.md`, `CLAUDE.md`, `CODEX.md`) at the workspace root and the rule files are read the same way in the IDE and in the terminal agent:
 
 - **Hidden characters are removed.** Zero-width characters, text-direction controls (bidi), tag characters and other characters that show as nothing are taken out before the text reaches the model, and a notice names the file and the lines that held them. The removed text is never shown. Characters that change what you see stay: a zero-width joiner or non-joiner between two letters or emoji, one emoji variation selector after a character, and the tags of a flag such as England's.
 - **A secret gives a warning.** A value that looks like a provider key, a token or a private key gives a notice naming the file and the line. The file is still loaded as written, so move the value out of it.

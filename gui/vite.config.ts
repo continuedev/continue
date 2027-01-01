@@ -1,10 +1,30 @@
 import react from "@vitejs/plugin-react-swc";
+import { availableParallelism, cpus } from "os";
 import { resolve } from "path";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
+import { budgetApplies, idleThreads, workerBudget } from "./vitestWorkers";
+
+/**
+ * Workers for a single test run: the threads that are idle now, within the
+ * bounds of vitestWorkers.ts. A quarter of a second of measuring, once, and
+ * only on a machine with more than 8 threads. Undefined leaves vitest's own
+ * default, or the number given on the command line or in VITEST_MAX_WORKERS.
+ */
+async function testWorkers(): Promise<number | undefined> {
+  const threads = availableParallelism();
+  const bounded =
+    workerBudget(threads, threads).workers !== workerBudget(threads, 0).workers;
+  if (!bounded || !budgetApplies(process.argv, process.env)) return undefined;
+  const before = cpus();
+  await new Promise((done) => setTimeout(done, 250));
+  const budget = workerBudget(threads, idleThreads(before, cpus()));
+  if (budget.note) console.warn(budget.note);
+  return budget.workers;
+}
 
 // https://vitejs.dev/config/
-export default defineConfig({
+export default defineConfig(async ({ mode }) => ({
   plugins: [react(), tailwindcss()],
   build: {
     sourcemap: true,
@@ -41,6 +61,7 @@ export default defineConfig({
     ],
     // vitest's default, stated so the timeout rule is visible
     testTimeout: 5000,
+    maxWorkers: mode === "test" ? await testWorkers() : undefined,
     globals: true,
     environment: "jsdom",
     setupFiles: "./src/util/test/setupTests.ts",
@@ -73,4 +94,4 @@ export default defineConfig({
       return true;
     },
   },
-});
+}));

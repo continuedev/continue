@@ -17,7 +17,9 @@ import type { ModelCatalog } from "./openRouterCatalog.js";
  * with backoff while the copy already on disk stays in use.
  *
  * Only openrouter.ai is contacted here. Ollama's list is never fetched by
- * this module: that stays a choice made in Ollama's own setup.
+ * this module: that stays a choice made in Ollama's own setup. The terminal
+ * agent asks for the list only while an OpenRouter model is configured
+ * (`wanted`); the IDE core keeps it current whatever the providers are.
  */
 
 /** The first check waits this long after start-up, plus up to the jitter. */
@@ -258,6 +260,14 @@ export function createOpenRouterRefresher(
       Promise<RequestOptions | undefined> | RequestOptions | undefined;
     onRefreshed?: (catalog: ModelCatalog) => void;
     log?: (message: string) => void;
+    /**
+     * Whether the list is of use right now, asked at each check. The
+     * terminal agent passes whether an OpenRouter model is configured: it
+     * reads the list only for OpenRouter prices, so without one the request
+     * would serve nothing. Absent (the IDE core, whose model and provider
+     * setup screens list OpenRouter's models): always.
+     */
+    wanted?: () => boolean | Promise<boolean>;
     /** Tests: the cache file and the setting, instead of the global folder. */
     file?: string;
     settings?: () => ModelCatalogSettings;
@@ -266,6 +276,7 @@ export function createOpenRouterRefresher(
   const settings = opts.settings ?? (() => readModelCatalogSettings());
   return new ModelCatalogRefresher({
     settings,
+    wanted: opts.wanted,
     fetchedAt: () => readOpenRouterCatalog(opts.file)?.fetchedAt,
     pull: async () => {
       // Read again at the moment of the request: the setting may have

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getContinueGlobalPath } from "../../util/paths";
+import { setShowWholeCommandSource } from "./audit/commandBoundaries";
 import { builtinIsOn, OPT_IN_RULES, type BuiltinRuleId } from "./policy";
 import { readPolicyFile } from "./settingsFile";
 
@@ -46,7 +47,22 @@ export function builtinSwitchOff(id: BuiltinRuleId, file?: string): boolean {
   }
 }
 
+/**
+ * The "Check shell commands" setting as it resolves now (off unless turned on,
+ * OPT_IN_RULES). Every caller of the lint and the missing-program check passes
+ * this: the gates themselves have no default.
+ */
+export function shellCheckOn(): boolean {
+  return !builtinSwitchOff("check-shell-commands");
+}
+
 /** The "Commands and secrets" switch, for the secret-file filter. */
 export function secretSwitchOff(file?: string): boolean {
   return builtinSwitchOff("protect-secrets", file);
+}
+
+// Node processes (core, the extension host, cn): the masker asks the file. The
+// chat page has a window and sets the source from its store instead.
+if (typeof window === "undefined") {
+  setShowWholeCommandSource(() => !builtinSwitchOff("show-whole-command"));
 }

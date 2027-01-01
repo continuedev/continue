@@ -160,18 +160,63 @@ describe("registerRuntimeCase", () => {
     );
   });
 
-  it("takes one case per action type, so import order cannot matter", () => {
-    const first = (state: SessionState) => {
-      state.title = "first";
-    };
-    cleanups.push(registerRuntimeCase(setTitle, first));
-    expect(() =>
-      registerRuntimeCase(setTitle, (state) => {
-        state.title = "second";
+  it("runs every case registered for one type, in registration order", () => {
+    const seen: string[] = [];
+    cleanups.push(
+      registerRuntimeCase(setTitle, (state, action) => {
+        seen.push("first");
+        state.title = `${action.payload}:first`;
       }),
-    ).toThrow(/already registered/);
-    // The same reducer again is harmless (a module evaluated twice)
-    expect(() => registerRuntimeCase(setTitle, first)).not.toThrow();
+      registerRuntimeCase(setTitle, (state) => {
+        seen.push("second");
+        state.title = `${state.title}:second`;
+      }),
+    );
+    const s = sessionSlice.reducer(sparseState(), setTitle("t"));
+    expect(seen).toEqual(["first", "second"]);
+    expect(s.title).toBe("t:first:second");
+  });
+
+  it("runs after the slice's own case for the same type", () => {
+    const own = sessionSlice.actions.updateSessionTitle;
+    cleanups.push(
+      registerRuntimeCase(own, (state) => {
+        state.title = `${state.title} (seen by a case)`;
+      }),
+    );
+    expect(sessionSlice.reducer(sparseState(), own("mine")).title).toBe(
+      "mine (seen by a case)",
+    );
+  });
+
+  it("adds the same function only once, and removes one case alone", () => {
+    let runs = 0;
+    const counted = () => {
+      runs += 1;
+    };
+    const other = (state: SessionState) => {
+      state.title = "other";
+    };
+    cleanups.push(registerRuntimeCase(setTitle, counted));
+    const again = registerRuntimeCase(setTitle, counted);
+    const removeOther = registerRuntimeCase(setTitle, other);
+    sessionSlice.reducer(sparseState(), setTitle("x"));
+    expect(runs).toBe(1);
+
+    removeOther();
+    const s = sessionSlice.reducer(sparseState(), setTitle("x"));
+    expect(runs).toBe(2);
+    expect(s.title).toBe(INITIAL_SESSION_STATE.title);
+    again();
+  });
+
+  it("refuses a creator read before its module loaded (no type)", () => {
+    expect(() =>
+      registerRuntimeCase(
+        undefined as unknown as typeof setTitle,
+        (state: SessionState) => state,
+      ),
+    ).toThrow(/import cycle/);
   });
 
   it("runs cases of different types independently", () => {

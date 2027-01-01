@@ -26,6 +26,7 @@ export function answerIfIdgaf(input: {
   question: string;
   options?: readonly string[];
   pick?: string;
+  type?: string;
 }): QuestionAnsweredForYou | undefined {
   const level = getPolicyLevels().questions;
   if (!questionsNeverAsk(level)) return undefined;

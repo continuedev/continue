@@ -3,12 +3,26 @@ import { isModelInstaller } from "core/llm";
 import { localServerFixFor } from "core/llm/localServerError";
 import * as vscode from "vscode";
 
+const notified = new WeakSet<Error>();
+
+/**
+ * Marks an error the person has already been told about, so that passing it
+ * on (to the webview protocol, for the tool result) does not notify again.
+ */
+export function alreadyNotified<T>(error: T): T {
+  if (error instanceof Error) notified.add(error);
+  return error;
+}
+
 /**
  * @param error Handles common LLM errors. Currently handles Ollama and Lemonade-related errors.
  * @returns true if error is handled, false otherwise
  */
 export async function handleLLMError(error: unknown): Promise<boolean> {
   if (!error || !(error instanceof Error) || !error.message) {
+    return false;
+  }
+  if (notified.has(error)) {
     return false;
   }
 

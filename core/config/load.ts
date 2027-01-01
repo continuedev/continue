@@ -67,8 +67,10 @@ import {
 import { beginTrustCheck } from "./projectTrust";
 import CustomContextProviderClass from "../context/providers/CustomContextProvider";
 import { getBaseToolDefinitions, serializeTool } from "../tools";
+import { webLevelOptions } from "../tools/permissions/webLevel";
 import { historyAgeingEnabled } from "../util/contextAgeing";
 import { resolveRelativePathInDir } from "../util/ideUtils";
+import { getWebConfig } from "../util/webConfig";
 import { getWorkspaceRcConfigs } from "./json/loadRcConfigs";
 import { loadConfigContextProviders } from "./loadContextProviders";
 import { modifyAnyConfigWithSharedConfig } from "./sharedConfig";
@@ -531,19 +533,39 @@ async function intermediateToFinalConfig({
   const mcpManager = MCPManagerSingleton.getInstance();
 
   {
-    const mcpOptions: InternalMcpOptions[] = (
-      config.experimental?.modelContextProtocolServers ?? []
-    ).map((server, index) => ({
-      id: `continue-mcp-server-${index + 1}`,
-      name: `MCP Server`,
-      requestOptions: mergeConfigYamlRequestOptions(
-        server.transport.type !== "stdio"
-          ? server.transport.requestOptions
-          : undefined,
-        config.requestOptions,
-      ),
-      ...server.transport,
-    }));
+    const jsonServers = config.experimental?.modelContextProtocolServers ?? [];
+    // A list of CA bundles is for model connections: a local server takes one
+    // file, and is given the first rather than refused over the global setting
+    const globalBundles = [config.requestOptions?.caBundlePath ?? []]
+      .flat()
+      .filter((entry) => entry);
+    const severalBundles = globalBundles.length > 1;
+    const stdioGlobalOptions = severalBundles
+      ? { ...config.requestOptions, caBundlePath: globalBundles[0] }
+      : config.requestOptions;
+    if (
+      severalBundles &&
+      jsonServers.some((server) => server.transport.type === "stdio")
+    ) {
+      errors.push({
+        fatal: false,
+        message: `config.json: requestOptions.caBundlePath lists ${globalBundles.length} files and a local MCP server takes one, so local MCP servers are given only the first, ${globalBundles[0]}. To give them all of the certificates, put them in one PEM file and name that file in requestOptions.caBundlePath.`,
+      });
+    }
+    const mcpOptions: InternalMcpOptions[] = jsonServers.map(
+      (server, index) => ({
+        id: `continue-mcp-server-${index + 1}`,
+        name: `MCP Server`,
+        requestOptions:
+          server.transport.type === "stdio"
+            ? stdioGlobalOptions
+            : mergeConfigYamlRequestOptions(
+                server.transport.requestOptions,
+                config.requestOptions,
+              ),
+        ...server.transport,
+      }),
+    );
     const { errors: jsonMcpErrors, mcpServers } = await loadJsonMcpConfigs(
       ide,
       true,
@@ -646,6 +668,10 @@ export function llmToSerializedModelDescription(llm: ILLM): ModelDescription {
     isFromAutoDetect: llm.isFromAutoDetect,
     toolOverrides: llm.toolOverrides,
     ...(llm.routeNames && { routes: llm.routeNames }),
+    ...(llm.crossRegionInference && {
+      crossRegionInference: llm.crossRegionInference,
+    }),
+    ...(llm.providerName === "bedrock" && llm.region && { region: llm.region }),
     ...((llm.contextManagement?.plannedCompaction !== undefined ||
       llm.contextManagement?.autoCompactTokens !== undefined ||
       llm.contextManagement?.prewarm !== undefined) && {
@@ -686,6 +712,8 @@ async function finalToBrowserConfig(
     tools: final.tools.map(serializeTool),
     // CONTINUE_HISTORY_AGEING, which only this process can read
     ...(historyAgeingEnabled() && { historyAgeing: true }),
+    // `web:` is read by this process too (removals.ts)
+    webLevel: webLevelOptions(getWebConfig()),
     mcpServerStatuses: final.mcpServerStatuses.map(mcpStatusForWebview),
     tabAutocompleteOptions: final.tabAutocompleteOptions,
     modelsByRole: Object.fromEntries(

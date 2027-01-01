@@ -1,5 +1,6 @@
 import { Tool } from "../..";
 import { EDIT_CODE_INSTRUCTIONS } from "../../llm/defaultSystemMessages";
+import { resolveInputPath } from "../../util/pathResolver";
 import { BUILT_IN_GROUP_NAME, BuiltInToolNames } from "../builtIn";
 import { EDIT_EXISTING_EXAMPLE_CHANGES } from "./editToolText";
 
@@ -47,6 +48,15 @@ ${EDIT_CODE_INSTRUCTIONS}\n${NO_PARALLEL_TOOL_CALLING_INSTRUCTION}`,
     },
   },
   defaultToolPolicy: "allowedWithPermission",
+  // Where the file really is (links and short names followed), so the path
+  // checks judge the file that is written and not the name the model used
+  preprocessArgs: async (args, { ide }) => {
+    const resolvedPath =
+      typeof args.filepath === "string" && args.filepath
+        ? await resolveInputPath(ide, args.filepath)
+        : null;
+    return resolvedPath ? { ...args, resolvedPath } : args;
+  },
   systemMessageDescription: {
     prefix: `To edit an EXISTING file, use the ${BuiltInToolNames.EditExistingFile} tool with
 - filepath: the relative filepath to the file.

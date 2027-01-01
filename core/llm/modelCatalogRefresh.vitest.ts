@@ -309,6 +309,25 @@ describe("createOpenRouterRefresher (real cache file, mocked network)", () => {
     }
   });
 
+  it("while the list is not wanted (no OpenRouter model configured), never contacts openrouter.ai", async () => {
+    const file = path.join(dir, "model-catalog", "openrouter.json");
+    let wanted = false;
+    const r = createOpenRouterRefresher({
+      file,
+      settings: () => ({ policy: "automatic", refreshHours: 24 }),
+      wanted: () => wanted,
+    });
+    r.start();
+    await vi.advanceTimersByTimeAsync(STARTUP_DELAY_MS + 72 * HOUR);
+    expect(urls).toEqual([]);
+    expect(readOpenRouterCatalog(file)).toBeUndefined();
+    // An OpenRouter model is added: the next check downloads the list
+    wanted = true;
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    r.stop();
+    expect(urls).toEqual(["https://openrouter.ai/api/v1/models"]);
+  });
+
   it("with a fresh copy on disk, start-up makes no request", async () => {
     const file = path.join(dir, "openrouter.json");
     writeOpenRouterCatalog(catalogAt(new Date(NOW - HOUR).toISOString()), file);

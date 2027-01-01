@@ -8,9 +8,14 @@
 
 import { services } from "../services/index.js";
 import { getCurrentSession } from "../session.js";
+import { logger } from "../util/logger.js";
+import { userNotice } from "../util/userNotice.js";
 
+import { projectHooksChangedSinceLoad } from "./hookConfig.js";
+import { BLOCKING_EVENTS, HOOKS_NOT_RUN } from "./types.js";
 import type {
   HookEventResult,
+  HookInput,
   NotificationInput,
   PostToolUseFailureInput,
   PermissionRequestInput,
@@ -80,6 +85,117 @@ function isHookServiceReady(): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Project hooks are checked again before every event (ROADMAP DS6)
+// ---------------------------------------------------------------------------
+
+/** The lock generation the service's loaded hooks were last matched to. */
+let syncedGeneration: number | undefined;
+/** The last reload left the project's hooks out because they had changed. */
+let projectHooksDropped = false;
+/** The changed content the person was last told about, until it is settled. */
+let noticedContent: string | undefined;
+let noticeCount = 0;
+
+/** For tests. */
+export function resetProjectHooksSync(): void {
+  syncedGeneration = undefined;
+  projectHooksDropped = false;
+  noticedContent = undefined;
+  noticeCount = 0;
+}
+
+/** The folder the hook service loaded its settings for. */
+function hookServiceCwd(): string {
+  try {
+    return services.hooks.getCommonFields("", "").cwd || process.cwd();
+  } catch {
+    return process.cwd();
+  }
+}
+
+/** True with `--safe` or `disableAllHooks`: nothing runs, so nothing to check. */
+function hooksSwitchedOff(): boolean {
+  try {
+    return services.hooks.getState().disabled === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fire an event, after checking that the project's hooks and the scripts they
+ * run are still what was trusted when they were loaded. The service keeps the
+ * loaded hooks for the whole session, so without this a script edited after
+ * the start, by the agent or by a `git pull`, would run on the old trust.
+ *
+ * When they differ the service reloads: that drops the project's hooks unless
+ * the new content has been trusted in the meantime (`continuous hooks trust`),
+ * and keeps the user's own. While they still differ, an event that can block
+ * is blocked without running anything, and other events run the user's hooks
+ * only. Putting the trusted content back ends it.
+ */
+async function fireChecked(input: HookInput): Promise<HookEventResult> {
+  if (hooksSwitchedOff()) return services.hooks.fireEvent(input);
+
+  const cwd = hookServiceCwd();
+  const canBlock = BLOCKING_EVENTS.includes(input.hook_event_name);
+  let check = projectHooksChangedSinceLoad(cwd);
+  syncedGeneration ??= check.generation;
+  if (
+    check.changed ||
+    projectHooksDropped ||
+    check.generation !== syncedGeneration
+  ) {
+    try {
+      await services.hooks.reloadConfig();
+    } catch (error) {
+      // The service may still hold hooks that are no longer trusted.
+      logger.warn("Could not reload hooks after a change:", error);
+      const detail = error instanceof Error ? error.message : String(error);
+      const lead =
+        input.hook_event_name === "UserPromptSubmit" ? `${HOOKS_NOT_RUN} ` : "";
+      return canBlock
+        ? {
+            blocked: true,
+            blockReason: `${lead}Hooks changed and could not be reloaded (${detail}). The action was blocked because hooks fail closed. Fix the hook settings files, or start with --safe to run without hooks.`,
+            results: [],
+          }
+        : NOOP_RESULT;
+    }
+    check = projectHooksChangedSinceLoad(cwd);
+    syncedGeneration = check.generation;
+    projectHooksDropped = check.changed;
+  }
+  if (!check.changed) {
+    noticedContent = undefined;
+    return services.hooks.fireEvent(input);
+  }
+
+  const where = check.files.length
+    ? ` (${check.files.join(", ")}, or a script run from there)`
+    : "";
+  const scripts = check.scripts.length
+    ? ` Changed script files: ${check.scripts.join(", ")}. If a hook writes one of them itself, have it write outside the project instead.`
+    : "";
+  const settle =
+    "put the trusted content back, or review the change with `continuous hooks` and accept it with `continuous hooks trust`";
+  if (noticedContent !== check.content) {
+    noticedContent = check.content;
+    userNotice(
+      `This project's hooks changed after they were trusted${where}, so they are not running, and tool calls and prompts are blocked until that is settled. To settle it, ${settle}. If the hooks were removed on purpose, start a new session.${scripts}`,
+      `project-hooks-changed:${cwd}:${++noticeCount}`,
+    );
+  }
+  if (!canBlock) return services.hooks.fireEvent(input);
+  // A prompt's reason is read by the person, any other by the model.
+  const blockReason =
+    input.hook_event_name === "UserPromptSubmit"
+      ? `${HOOKS_NOT_RUN} This project's hooks changed since they were trusted${where}, and prompts are held because hooks fail closed. To go on, ${settle} (from another terminal), then send your message. If the hooks were removed on purpose, start a new session.${scripts}`
+      : `This project's hooks changed since they were trusted${where}. They were not run, and the action was blocked because hooks fail closed. Calling again will not help: the person has to ${settle}.${scripts}`;
+  return { blocked: true, blockReason, results: [] };
+}
+
+// ---------------------------------------------------------------------------
 // Tool events
 // ---------------------------------------------------------------------------
 
@@ -100,7 +216,7 @@ export async function firePreToolUse(
     tool_use_id: toolUseId,
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 export async function firePostToolUse(
@@ -122,7 +238,7 @@ export async function firePostToolUse(
     tool_use_id: toolUseId,
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 export async function firePostToolUseFailure(
@@ -145,7 +261,7 @@ export async function firePostToolUseFailure(
     is_interrupt: options.isInterrupt,
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 // ---------------------------------------------------------------------------
@@ -163,7 +279,7 @@ export async function fireUserPromptSubmit(
     prompt,
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 export async function fireSessionStart(
@@ -179,7 +295,7 @@ export async function fireSessionStart(
     ...(model ? { model } : {}),
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 export async function fireSessionEnd(
@@ -193,7 +309,7 @@ export async function fireSessionEnd(
     reason,
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 export async function fireStop(
@@ -209,7 +325,7 @@ export async function fireStop(
     last_assistant_message: lastAssistantMessage,
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 // ---------------------------------------------------------------------------
@@ -231,7 +347,7 @@ export async function firePermissionRequest(
     ...(server ? { server } : {}),
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 // ---------------------------------------------------------------------------
@@ -253,7 +369,7 @@ export async function fireNotification(
     notification_type: notificationType,
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 // ---------------------------------------------------------------------------
@@ -273,7 +389,7 @@ export async function firePreCompact(
     custom_instructions: customInstructions,
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 // ---------------------------------------------------------------------------
@@ -299,7 +415,7 @@ export async function fireSubagentStart(
     agent_type: agentType,
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }
 
 export async function fireSubagentStop(options: {
@@ -321,5 +437,5 @@ export async function fireSubagentStop(options: {
     last_assistant_message: options.lastAssistantMessage,
   };
 
-  return services.hooks.fireEvent(input);
+  return fireChecked(input);
 }

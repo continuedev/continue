@@ -1,3 +1,4 @@
+import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
@@ -13,8 +14,9 @@ describe("the scenario folder", () => {
   it("is this worker's own, under the temp folder", () => {
     expect(SCENARIO_DIR).toBe(scenarioDirFor(process.pid));
     expect(path.basename(SCENARIO_DIR)).toContain(String(process.pid));
-    expect(path.relative(os.tmpdir(), SCENARIO_DIR).startsWith("..")).toBe(
-      false,
-    );
+    // The folder is built on the resolved temp folder, so compare with that:
+    // os.tmpdir() is a link on macOS (/var) and an 8.3 name on a Windows runner
+    const tmp = fs.realpathSync.native(os.tmpdir());
+    expect(path.relative(tmp, SCENARIO_DIR).startsWith("..")).toBe(false);
   });
 });

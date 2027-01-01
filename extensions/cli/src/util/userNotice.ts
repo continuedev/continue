@@ -1,3 +1,5 @@
+import { safeStderr } from "../init.js";
+
 import { logger } from "./logger.js";
 
 /**
@@ -27,7 +29,7 @@ export function userNotice(text: string, key: string = text): void {
   } else if (held) {
     waiting.push(text);
   } else {
-    process.stderr.write(`${text}\n`);
+    safeStderr(`${text}\n`);
   }
 }
 
@@ -45,7 +47,7 @@ export function setUserNoticeSink(next: Sink | undefined): void {
   if (!next) held = false;
   for (const text of waiting.splice(0)) {
     if (next) next(text);
-    else process.stderr.write(`${text}\n`);
+    else safeStderr(`${text}\n`);
   }
 }
 

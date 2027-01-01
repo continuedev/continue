@@ -201,7 +201,7 @@ describe("the step from the end of the reply to the tool starting", () => {
     // Held: still streaming, the call written and not run, the line says why
     expect(t.read().session.isStreaming).toBe(true);
     expect(t.call()?.status).toBe("generated");
-    expect.soft(t.line()).toBe("Checking the tool call's arguments");
+    expect.soft(t.line()).toBe("Checking the action's arguments");
 
     await Promise.race([t.run, tick(5_000)]);
     expect(t.call()?.status).toBe("errored");
@@ -224,7 +224,7 @@ describe("the step from the end of the reply to the tool starting", () => {
     await tick(150);
     expect(t.read().session.isStreaming).toBe(true);
     expect(t.call()?.status).toBe("generated");
-    expect.soft(t.line()).toBe("Checking your rules for the tool call");
+    expect.soft(t.line()).toBe("Checking your rules for the action");
 
     await Promise.race([t.run, tick(5_000)]);
     expect(t.call()?.status).toBe("errored");

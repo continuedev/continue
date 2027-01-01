@@ -35,6 +35,7 @@ import {
 } from "core/util/checkpoints.js";
 import { diffLines } from "diff";
 
+import { refuseLink } from "./links.js";
 import {
   DEFAULT_CHECKPOINT_CAPS,
   isSafeSessionId,
@@ -327,6 +328,17 @@ export class CheckpointStore {
     return this.load().turns;
   }
 
+  /** Every file key the store holds an entry for, in whatever spelling. */
+  storedKeys(): string[] {
+    const index = this.load();
+    const keys = new Set<string>(Object.keys(index.lastWritten));
+    const add = (f: FileSnapshot) => keys.add(f.uri);
+    index.turns.forEach((t) => t.files.forEach(add));
+    index.redo?.files.forEach(add);
+    index.redo?.removedTurns.forEach((t) => t.files.forEach(add));
+    return [...keys];
+  }
+
   /**
    * What restoring to before `targetTurnId` would change, compared with the
    * files now. Files that already match are left out.
@@ -443,6 +455,7 @@ export class CheckpointStore {
         continue;
       }
       try {
+        if (action !== "delete") refuseLink(uri);
         const before = this.capture(uri);
         if (before.skipped) {
           throw new Error(
@@ -543,6 +556,7 @@ export class CheckpointStore {
           fs.rmSync(uri, { force: true });
           result.deleted.push(uri);
         } else {
+          refuseLink(uri);
           fs.mkdirSync(path.dirname(uri), { recursive: true });
           writeFileAtomicSync(uri, this.readBlob(snapshot.blob!));
           result.restored.push(uri);

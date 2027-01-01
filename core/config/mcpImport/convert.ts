@@ -5,10 +5,15 @@ import {
   SkippedServer,
 } from "../importClineMcp";
 
-import { NeutralServer } from "./adapter";
+import { ImportScope, NeutralServer } from "./adapter";
 
 export interface NeutralConversion {
-  servers: (ConvertedServer & { references: string[]; notes: string[] })[];
+  servers: (ConvertedServer & {
+    references: string[];
+    notes: string[];
+    scope: ImportScope;
+    sourcePath: string;
+  })[];
   skipped: SkippedServer[];
 }
 
@@ -34,7 +39,7 @@ export function convertNeutral(
     if (n.attention.length > 0) {
       skipped.push({
         name: n.name,
-        reason: "invalid",
+        reason: "needs-attention",
         detail: n.attention.join("; "),
       });
       continue;
@@ -45,7 +50,13 @@ export function convertNeutral(
       continue;
     }
     seen.add(key);
-    servers.push({ ...result, references: n.references, notes: n.notes });
+    servers.push({
+      ...result,
+      references: n.references,
+      notes: n.notes,
+      scope: n.scope,
+      sourcePath: n.sourcePath,
+    });
   }
   return { servers, skipped };
 }

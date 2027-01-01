@@ -345,6 +345,22 @@ describe("the settings beside the levels", () => {
     expect(saved.at(-1).builtin).toEqual({ "protect-secrets": false });
   });
 
+  it("'show whole command' is listed with its default, on", async () => {
+    const { store } = await renderWithProviders(<BuiltinRulesCard />);
+    const row = screen.getByTestId("builtin-show-whole-command");
+    expect(row).toHaveTextContent(
+      "Never hide part of a command in an approval",
+    );
+    expect(row).toHaveTextContent("Off, secrets are masked whole");
+    expect(row.querySelector("[aria-checked]")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(
+      store.getState().ui.policyExtras.builtin?.["show-whole-command"],
+    ).toBeUndefined();
+  });
+
   it("the confirmation skip is off until it is switched on, and the change is saved", async () => {
     const ideMessenger = new MockIdeMessenger();
     const saved: any[] = [];
@@ -383,6 +399,18 @@ describe("the settings beside the levels", () => {
     expect(store.getState().ui.policyExtras.questions?.youDecide).not.toContain(
       "design",
     );
+  });
+
+  it("shows access as always yours, with nothing to change", async () => {
+    const ideMessenger = new MockIdeMessenger();
+    const store = setupStore({ ideMessenger });
+    await renderWithProviders(<PolicyCard />, {
+      store,
+      mockIdeMessenger: ideMessenger,
+    });
+    const row = screen.getByTestId("question-type-access");
+    expect(row.textContent).toContain("Always you");
+    expect(row.querySelector("select")).toBeNull();
   });
 
   it("loads the shared file at startup: levels, switches and the floor", async () => {

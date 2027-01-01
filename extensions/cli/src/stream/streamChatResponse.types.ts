@@ -4,6 +4,7 @@ import type {
   PromptProgress,
   ToolStatus,
 } from "core/index.js";
+import type { OutputReading } from "core/llm/outputRate.js";
 import type { ChatCompletionCreateParamsStreaming } from "openai/resources.mjs";
 
 import { ToolCallPreview } from "../tools/types.js";
@@ -68,6 +69,13 @@ export interface StreamCallbacks {
    */
   onPromptProgress?: (progress: PromptProgress | undefined) => void;
   /**
+   * What the reply has delivered so far, for the live output rate on the
+   * status row (core/llm/outputRate.ts): counts and arrival times, never
+   * text. At most once a second while output arrives, and `undefined` once
+   * the reply has ended. Never called for a reply without output.
+   */
+  onOutputReading?: (reading: OutputReading | undefined) => void;
+  /**
    * Called after a round of tool calls has finished and before the next model
    * request. A returned item (a user message the person asked to steer with)
    * is appended to the conversation, so the model reads it in the same turn.
@@ -79,6 +87,18 @@ export interface StreamCallbacks {
    * running tool is never cut short.
    */
   onModelStreaming?: (streaming: boolean) => void;
+  /**
+   * A piece of a tool call's arguments arrived: its size in characters, and
+   * the tool's name once it is known. The spinner row counts what has
+   * arrived, so a long file write is not mistaken for a stalled stream.
+   */
+  onToolCallDelta?: (chars: number, name?: string) => void;
+  /**
+   * A chunk of the stream arrived, whatever it carried: a prompt-reading
+   * update, a signature, a usage count or a part of the reply. The spinner
+   * row counts silence from the last one, as the output meter does.
+   */
+  onChunk?: () => void;
 }
 
 export function getDefaultCompletionOptions(

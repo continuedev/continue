@@ -31,6 +31,9 @@ Each code section in the AI response includes action buttons:
 - **Apply to current file** - Replace selected code
 - **Insert at cursor** - Add code at cursor position
 - **Copy** - Copy code to clipboard
+- **Open in editor** - Open the block as an unsaved document in its language. Nothing is written to disk until you save it.
+
+A card that shows a file edit also has **Copy as patch**: a unified diff of the whole change, with the file's path in its repository, that `git apply` accepts. It appears once the card holds the file as it was and as it is after the change: at once for a find-and-replace edit and for a new file, and for other edits once the diff has been accepted. An edit that failed or was rejected has no patch, and neither has an overwrite or an append. In JetBrains the patch's lines end in LF: apply it to a file with CRLF line endings with `git apply --ignore-whitespace`, which leaves the added lines ending in LF.
 
 ## What the agent is doing
 
@@ -39,16 +42,43 @@ While the agent works, the line beside **Stop** above the input says what it is 
 - **Waiting for the first token**, with the seconds since the request was sent (from 3 s on). A local server that reports it shows how far it is in reading the prompt instead.
 - **Thinking**, with how long the thinking has gone on.
 - **Writing a reply**, with how many characters have arrived.
-- **Writing** a tool call: its name, the file or command once that part has arrived, and how many lines (or characters) so far. A call that arrived in one piece says **Received** instead.
-- **Running** a tool, with how long it has run; when several run at once, the one that started first and how many more. `read_command_output` says how long it may wait for the command.
-- **Checking the tool calls** before they run, and **Sending the tool results to the model** after.
+- **Receiving an action** while the model writes a tool call, with how long. A call that arrived in one piece says **Received** instead.
+- **Running an action**, with how long it has run; when several run at once, how many, timed from the one that started first. `read_command_output` says how long it may wait for the command.
+- **Checking the actions** before they run, and **Sending the results to the model** after.
 - **Compacting the conversation** when the conversation is being summarised mid-turn.
 
 When a request is refused with a rate limit (HTTP 429), an overloaded server (503 or 529) or a dropped connection, Continuous waits and tries again on its own, a few times. While it waits the line says why, counts down the wait and names the attempt that comes next, for example **Rate limited: retrying in 8 s (attempt 2 of 5)**; when that attempt starts, the line goes back to the phases above. The wait is the one Continuous computed, or the one the server asked for with Retry-After. Providers reached through the OpenAI SDK (OpenAI and OpenAI-compatible servers, Azure, Gemini) first retry a refused request inside the SDK, briefly and without this line; a dropped connection shows it for every provider. If every attempt fails, the error says how many were made and the last status, and that waiting, another model or more quota on the account may get a different answer.
 
 Every number is counted or timed by Continuous; nothing is estimated. When nothing has arrived for 15 seconds, a short note says so: the server may be busy or stalled, and the reply ends on its own after the stream's silence limit. Ollama and Gemini send a tool call only when it is complete, so for them the note says the model may be writing one: there is no size to show until it arrives.
 
-While a tool call's arguments arrive, its card shows the same: the target and the size so far, and it redraws the contents a few times a second, not on every token. **Stop** stays in place and works in every phase. The line is not read out on every change: a screen reader hears a phase change (thinking, writing a tool call, a silence) politely, at most once every 5 seconds.
+Under that line, the actions line names each action of the turn, in the same place for the whole turn. An entry is a glyph for the kind of action and three parts: the kind, what it acts on, and its state.
+
+| State | Example |
+| ----- | ------- |
+| The model is writing it | `Terminal · writing a command`, then `New file · src/foo.ts · 340 lines so far` |
+| It is being checked | `Terminal · npm test · checking your rules` |
+| It waits for your answer | `Terminal · npm test · waiting for you` |
+| It runs | `Terminal · npm test · running 12 s` |
+| It ended | `Read · src/foo.ts · done`, `failed`, `not run` or `cancelled`, for a moment; a command that ended with a non-zero code says `exit code 2` |
+
+The kinds are Terminal, Edit, New file, Read, Search, List, Web, Subagent and Plan. An MCP tool shows its server's name and the tool, and any other tool its title. Two actions fit on the line; more show as a count, with the rest in its tooltip. Press an entry to open that call's arguments above the line; the conversation keeps its scroll position.
+
+While a tool call's arguments arrive, its card shows the target and the size so far, and it redraws the contents a few times a second, not on every token. **Stop** stays in place and works in every phase. The line is not read out on every change: a screen reader hears a phase change (thinking, writing a tool call, a silence) politely, at most once every 5 seconds.
+
+## See a tool call's arguments
+
+Every tool call card has **Arguments** under it, in every state of the call. Open, it lists each argument with its value. Text keeps its line breaks in a box that scrolls; a long value shows its first 40 lines and **Show all**. While the call streams, the argument being written is marked "still arriving".
+
+- **Raw** shows the argument text as the model sent it, spacing included, with the same values hidden. Read it when the arguments are malformed or cut off.
+- When the tool ran with something other than what the model sent (a value read as the tool's schema declares it, or a resolved path), the view has **Sent by the model** and **Used**.
+- **Copy** copies what is shown.
+
+Values that look like credentials are hidden in the view, in **Raw** and in the copy, and in `cn` in the approval prompt and under `Ctrl+O`. A value is hidden in two cases:
+
+- Its name says it is a secret. The last word of the name decides (`password`, `clientSecret`, `refresh_token`, `SecretAccessKey`, `Authorization`, `cookie`, `credentials`, `api_key`), and everything under such a name is hidden, numbers included. Names such as `max_tokens`, `tokenCount`, `sessionId`, `sort_key`, `passwordPolicy` and `author` are shown.
+- It has the shape of one: a known provider key, `Authorization:` and `Cookie:` headers, `NAME=value` and `--flag value` with a secret name, `curl -u`, and a password or token in a web address.
+
+This is best effort. A secret under an ordinary name and in no known shape is shown, so read an argument before you share a screenshot of it. A call that waits for approval has the same **Arguments** beside Accept and Reject.
 
 ## Copy a reply
 
@@ -72,7 +102,17 @@ A small line under each reply names the model that answered and the reasoning th
 
 ## The model's thinking
 
-When the model thinks before it answers, its thinking streams into a block above the reply, open while it thinks. When the answer or a tool call starts, the block folds to one line, "Thought for 4.2s"; click it to read the thinking again. Turn on **Keep Thinking Expanded** in Settings > User (off by default) to leave every block open. With **Format Markdown** off, the thinking is still shown in its block.
+When the model thinks before it answers, its thinking streams into a block above the reply, open while it thinks, with the newest lines in view; scroll up inside the block to read earlier lines, and it stops following until you scroll back to the bottom. The block stays open while it is the latest thought. When the next thought or your next message replaces it, it folds to one line, "Thought for 4.2s" and the first words of the thinking; click it, or press Enter or Space on it, to read the thinking again. Older thoughts stay folded, so only the latest one is open by itself. With **Format Markdown** off, the thinking is still shown in its block.
+
+**Thinking Display** in Settings > User chooses how the blocks behave:
+
+| Choice | While the model thinks | While it is the latest thought | After something newer |
+| --- | --- | --- | --- |
+| Live, then fold (default) | Open, newest lines in view | Open | Folded to one line |
+| Always folded | One line, "Thinking..." | Folded to one line | Folded to one line |
+| Always expanded | Open, newest lines in view | Open | Stays open |
+
+Opening or closing a block yourself always wins for that block, until you switch to another chat. The setting is `ui.thinkingDisplay` (`live`, `collapsed` or `expanded`); the older **Keep Thinking Expanded** switch (`ui.keepThinkingExpanded: true`) still counts as `expanded` when `thinkingDisplay` is not set. A screen reader is not read the thinking as it streams; it hears "Thought for 4.2s" once when the thinking ends.
 
 The thinking shows only when the server returns it: as `reasoning_content` or `reasoning` beside the answer, or inside `<think>` tags in the answer. A reply that starts without `<think>` but closes with `</think>` (the chat template opened the block in the prompt) is split the same way. To get the thinking controls next to the model selector for a model Continuous does not recognise, set `reasoning: true` under its `defaultCompletionOptions`. For a local server, see [Thinking on a local server](/customize/model-providers/more/local-servers#thinking-on-a-local-server).
 

@@ -7,12 +7,15 @@ import { IdeMessengerProvider } from "../../context/IdeMessenger";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { useCompactConversation } from "../../util/compactConversation";
 import { createMockStore, getEmptyRootState } from "../../util/test/mockStore";
+import { updateConfig } from "../slices/configSlice";
 import {
+  newSession,
   setActive,
   setInactive,
   updateHistoryItemAtIndex,
 } from "../slices/sessionSlice";
-import type { AppThunkDispatch, RootState } from "../store";
+import { switchSession } from "../sessions/runtimesSlice";
+import { type AppThunkDispatch, type RootState, setupStore } from "../store";
 import {
   type CompactionPreparer,
   currentCompactionPlan,
@@ -74,12 +77,36 @@ function stateWith(
 
 type Summarize = (data: any) => Promise<unknown>;
 
-function setup(opts: { model?: ModelDescription; firstRequest?: string } = {}) {
-  const messenger = new MockIdeMessenger();
-  const store = createMockStore(
-    stateWith(opts.model, opts.firstRequest),
-    messenger,
+/** The product's store, which can hold a chat that is not on screen */
+function storeWithSwitching(
+  messenger: MockIdeMessenger,
+): ReturnType<typeof createMockStore> {
+  const { config, session } = stateWith();
+  const store = setupStore({ ideMessenger: messenger });
+  store.dispatch(updateConfig(config.config));
+  store.dispatch(
+    newSession({
+      sessionId: session.id,
+      title: "",
+      workspaceDirectory: "",
+      mode: session.mode,
+      history: session.history,
+    }),
   );
+  return store as unknown as ReturnType<typeof createMockStore>;
+}
+
+function setup(
+  opts: {
+    model?: ModelDescription;
+    firstRequest?: string;
+    switching?: boolean;
+  } = {},
+) {
+  const messenger = new MockIdeMessenger();
+  const store = opts.switching
+    ? storeWithSwitching(messenger)
+    : createMockStore(stateWith(opts.model, opts.firstRequest), messenger);
   const posts: [string, unknown, string | undefined][] = [];
   vi.spyOn(messenger, "post").mockImplementation(((
     type: string,
@@ -326,6 +353,33 @@ describe("planned compaction: the background summary", () => {
       );
     },
   );
+
+  it("leaving the chat ends its summary there, and coming back makes it again", async () => {
+    const t = setup({ switching: true });
+    preparer = t.preparer;
+    const first = deferred();
+    t.answerWith(() => first.promise);
+    await vi.advanceTimersByTimeAsync(PREPARE_IDLE_MS);
+    const { requestId } = t.calls[0];
+    t.store.dispatch(switchSession({}));
+    expect(t.posts).toContainEqual(["abort", undefined, requestId]);
+    const left = () => t.getState().runtimes.parked["s1"];
+    expect(left()).toBeDefined();
+    expect(left().preparedCompaction).toBeUndefined();
+    first.resolve({ summary: "partial", aborted: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(left().preparedCompaction).toBeUndefined();
+    expect(t.getState().session.preparedCompaction).toBeUndefined();
+
+    t.answerWith(async () => ({ summary: "Second try." }));
+    t.store.dispatch(switchSession({ to: "s1" }));
+    await vi.advanceTimersByTimeAsync(PREPARE_IDLE_MS);
+    await vi.waitFor(() =>
+      expect(t.getState().session.preparedCompaction?.summary).toBe(
+        "Second try.",
+      ),
+    );
+  });
 
   it("a failed summary is not retried until something happens", async () => {
     const t = setup();

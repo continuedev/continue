@@ -240,16 +240,22 @@ describe("a server that stops after it connected", () => {
     conn.onToolsChanged = changed;
 
     process.kill((conn as any).transport.pid);
-    await until(() => conn.status === "error");
+    // "Reconnecting" at once: core starts it again by itself (autoReconnect)
+    await until(() => conn.errors.length > 0);
 
     expect(conn.errors).toHaveLength(1);
     expect(conn.errors[0]).toContain("The server stopped.");
     expect(conn.errors[0]).toContain("log line 1999");
     expect(conn.errors[0].length).toBeLessThan(2000);
     expect(changed).toHaveBeenCalledTimes(1);
-    // No reconnect on its own
+    // Not yet started again, and says which try it waits for
     await settle();
-    expect(conn.status).toBe("error");
+    expect(conn.status).toBe("reconnecting");
+    expect(conn.shownState().health.reconnect).toMatchObject({
+      attempt: 1,
+      of: 3,
+    });
+    await conn.dispose();
   }, 40_000);
 
   it("masks the server's own environment values in what it last wrote", async () => {
@@ -264,10 +270,11 @@ describe("a server that stops after it connected", () => {
     expect(conn.status).toBe("connected");
 
     process.kill((conn as any).transport.pid);
-    await until(() => conn.status === "error");
+    await until(() => conn.errors.length > 0);
 
     expect(conn.errors[0]).toContain("log line 1999");
     expect(conn.errors[0]).not.toContain(secret);
+    await conn.dispose();
   }, 40_000);
 
   it("says nothing when the connection was closed on purpose or replaced", async () => {
@@ -319,7 +326,7 @@ describe("a server that stops after it connected", () => {
 
     // The second one closing is still news
     secondTransport.onclose();
-    expect(conn.status).toBe("error");
+    expect(conn.status).toBe("reconnecting");
     expect(conn.errors.at(-1)).toContain("The server stopped.");
   });
 

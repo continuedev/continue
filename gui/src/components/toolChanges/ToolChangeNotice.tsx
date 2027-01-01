@@ -12,7 +12,7 @@ import {
   applyToolChangesNow,
   keepToolChangesQueued,
 } from "../../redux/slices/sessionSlice";
-import { saveCurrentSession } from "../../redux/thunks/session";
+import { switchTo } from "../../redux/sessions/switch";
 import { formatRereadCost } from "../../util/cacheNotices";
 
 function ChoiceButton(props: {
@@ -102,8 +102,9 @@ export function ToolChangeNotice() {
                 title="Saves this session and starts an empty one with the new tool list"
                 onClick={() =>
                   void dispatch(
-                    saveCurrentSession({
-                      openNewSession: true,
+                    switchTo({
+                      action: "newSession",
+                      stopsUnasked: true,
                       generateTitle: false,
                     }),
                   )

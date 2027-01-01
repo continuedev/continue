@@ -229,6 +229,13 @@ describe("stream-json events", () => {
     });
   });
 
+  it("keeps the values and types of ordinary arguments", () => {
+    const h = harness();
+    const args = { key: "user:1", session: 3, auth: true, useToken: false };
+    h.run.observeHistory([call("c", args, "generated")]);
+    expect(h.events()[0].args).toEqual(args);
+  });
+
   it("writes nothing after result, and result only once", () => {
     const h = harness();
     h.run.finish({ status: "interrupted", exitCode: 130 });

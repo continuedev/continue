@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "tickets": {
+      "type": "http",
+      "url": "https://tickets.example.com/mcp?access_token=FixtureQueryValue12345&region=eu",
+      "headers": {
+        "Authorization": "Bearer FixtureBearerValue12345",
+        "X-Team": "platform"
+      }
+    }
+  }
+}

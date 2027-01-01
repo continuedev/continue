@@ -82,6 +82,7 @@ describe("Bedrock stream response facts", () => {
       stopReason: "tool_use",
       latencyMs: 812,
       requestId: "req-abc",
+      sentModelId: "anthropic.claude-sonnet-4-6",
     });
   });
 
@@ -89,7 +90,10 @@ describe("Bedrock stream response facts", () => {
     const chunks = await usageOf(
       new StreamBedrock([text, { metadata: { usage } }], null),
     );
-    expect((chunks[0] as any).usage.response).toBeUndefined();
+    // Nothing from the provider; the ID this client sent is always known
+    expect((chunks[0] as any).usage.response).toEqual({
+      sentModelId: "anthropic.claude-sonnet-4-6",
+    });
   });
 
   it("keeps a latency of zero", async () => {

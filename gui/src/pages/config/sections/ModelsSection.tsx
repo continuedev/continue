@@ -1,5 +1,6 @@
 import { ModelRole } from "@continuedev/config-yaml";
 import { ModelDescription } from "core";
+import type { IoSnapshot } from "core/llm/ioRecord";
 import { useContext, useState } from "react";
 import Shortcut from "../../../components/gui/Shortcut";
 import { useProviderSetupDialog } from "../../../components/ProviderSetup/useProviderSetupDialog";
@@ -22,9 +23,11 @@ import {
   modeModelsSummary,
   modelInformationSummary,
   rolesSummary,
+  usageAndSpeedSummary,
   type ModelInformationStatus,
 } from "../modelsSummaries";
 import { ModelInformationControl } from "./ModelInformationControl";
+import { ModelUsageRecord } from "./ModelUsageRecord";
 
 const MODEL_DOCS_URLS = {
   chat: {
@@ -64,6 +67,7 @@ export function ModelsSection() {
   // The folds whose state is read by the control inside them
   const [accounts, setAccounts] = useState<string[]>();
   const [modelInfo, setModelInfo] = useState<ModelInformationStatus>();
+  const [ioRecord, setIoRecord] = useState<IoSnapshot>();
   const connectionsRef = useSectionLink<HTMLDivElement>("connections");
 
   function handleRoleUpdate(role: ModelRole, model: ModelDescription | null) {
@@ -302,6 +306,14 @@ export function ModelsSection() {
         summary={modelInformationSummary(modelInfo)}
       >
         <ModelInformationControl onStatus={setModelInfo} />
+      </Fold>
+
+      <Fold
+        id="usage-speed"
+        title="Usage and speed"
+        summary={usageAndSpeedSummary(ioRecord)}
+      >
+        <ModelUsageRecord onStatus={setIoRecord} />
       </Fold>
     </div>
   );

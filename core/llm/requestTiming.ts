@@ -43,6 +43,25 @@ export function twoFigures(n: number): number {
   return Number(n.toPrecision(2));
 }
 
+/**
+ * The rate of the characters that arrived in the live window, as tokens per
+ * second at CHARS_PER_TOKEN: an estimate, to two figures. `samples` are those
+ * of the window; `sinceFirst` is how long ago the first output arrived, so a
+ * stream younger than the window is not averaged over time it did not run.
+ */
+export function estimatedRate(
+  samples: readonly { chars: number }[],
+  sinceFirst: number,
+): TimedValue | undefined {
+  const chars = samples.reduce((n, s) => n + s.chars, 0);
+  if (!chars || sinceFirst <= 0) return undefined;
+  const span = Math.min(LIVE_WINDOW_MS, sinceFirst) / 1000;
+  return {
+    value: twoFigures(chars / CHARS_PER_TOKEN / span),
+    source: "estimate",
+  };
+}
+
 interface Delta {
   phase?: RequestPhase;
   chars: number;
@@ -94,6 +113,15 @@ function deltaOf(m: ChatMessage): Delta | undefined {
     toolArgBytes,
     toolName,
   };
+}
+
+/**
+ * Characters of output one chunk adds (reasoning, text, tool-call arguments);
+ * 0 for a chunk that is not part of the reply (progress, a hold, a retry
+ * notice, a usage alone). The live meters count with it (outputRate.ts).
+ */
+export function outputCharsOf(m: ChatMessage): number {
+  return deltaOf(m)?.chars ?? 0;
 }
 
 export interface FinishOptions {
@@ -203,13 +231,7 @@ export class RequestTimer {
     if (sinceFirst < MIN_LIVE_MS) return undefined;
     if (r.outputChars / CHARS_PER_TOKEN < MIN_RATE_TOKENS) return undefined;
     this.window = this.window.filter((s) => t - s.at <= LIVE_WINDOW_MS);
-    const chars = this.window.reduce((n, s) => n + s.chars, 0);
-    if (!chars) return undefined;
-    const span = Math.min(LIVE_WINDOW_MS, sinceFirst) / 1000;
-    return {
-      value: twoFigures(chars / CHARS_PER_TOKEN / span),
-      source: "estimate",
-    };
+    return estimatedRate(this.window, sinceFirst);
   }
 
   private stalledSince(t: number): number | undefined {

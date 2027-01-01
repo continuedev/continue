@@ -1,6 +1,6 @@
 import * as os from "node:os";
 import type { ProtectedHit } from "./protected";
-import { normalizeProtectedPath } from "./protected";
+import { askedInPlace, canonicalProtectedPath } from "./protected";
 import { hasWindowsShortName } from "./protectedPaths";
 
 /**
@@ -58,10 +58,14 @@ export interface DeputyInput {
    * relative paths.
    */
   roots?: readonly string[];
+  /** An MCP argument, which the server resolves itself; see askedInPlace. */
+  mayMove?: boolean;
   /** The tool's own answer: is the real path inside a workspace folder? */
   withinWorkspace?: boolean;
   /** Normalised global product folders (selfProtect.globalDirsFor). */
   globalDirs?: readonly string[];
+  /** Spelling reasons whose check is switched off: the path is then judged by where it is. */
+  off?: readonly DeputyKind[];
 }
 
 /** The host's flavor, for the one place that must pick one. */
@@ -90,6 +94,18 @@ function fileUriHost(p: string): string | undefined {
   return m[1] === "" || /^localhost$/i.test(m[1]) ? undefined : m[1];
 }
 
+/** A file URI on another host as the UNC path it names (`file://host/share/x` is `//host/share/x`). */
+function uncOfFileUri(p: string): string {
+  if (!fileUriHost(p.trim())) return p;
+  const unc = p.trim().replace(/^file:/i, "");
+  try {
+    return decodeURIComponent(unc);
+  } catch {
+    // Not valid percent-encoding: judge it as written.
+    return unc;
+  }
+}
+
 /** A local file URI's path (`file:///C:/x` is `C:/x`); anything else as written. */
 function localPathOf(p: string): string {
   if (!/^file:\/\//i.test(p)) return p;
@@ -106,7 +122,7 @@ function localPathOf(p: string): string {
 function spellingHit(
   raw: string,
   flavor: PathFlavor,
-): { why: DeputyKind; text: string } | undefined {
+): { why: DeputyKind; text: string; shortName?: true } | undefined {
   const host = fileUriHost(raw);
   if (host) return { why: "network", text: `a file URI on ${host}` };
   if (/^~[^/\\]/.test(raw)) {
@@ -134,7 +150,11 @@ function spellingHit(
     };
   }
   if (hasWindowsShortName(p)) {
-    return { why: "alias", text: `${p}, an 8.3 short name` };
+    return {
+      why: "alias",
+      text: `${p}, an 8.3 short name that was not matched to a full name`,
+      shortName: true,
+    };
   }
   return undefined;
 }
@@ -154,6 +174,47 @@ function insideFolder(p: string, root: string, flavor: PathFlavor): boolean {
 const comparable = (p: string) =>
   p.startsWith("~") || p.startsWith("/") || /^[a-zA-Z]:\//.test(p);
 
+/** `~` written out, so that a path can be placed on a drive */
+const withHome = (p: string, home: string) =>
+  p === "~" || p.startsWith("~/")
+    ? fwd(home).replace(/\/+$/, "") + p.slice(1)
+    : p;
+
+/** The drive a normalised full path is on (`c:`), or `/` for one on no drive */
+function driveOf(p: string, home: string): string | undefined {
+  const full = withHome(p, home);
+  const drive = /^[a-zA-Z]:/.exec(full);
+  if (drive) return drive[0].toLowerCase();
+  return full.startsWith("/") ? "/" : undefined;
+}
+
+/** A normalised folder that is a whole drive or the whole file system (`D:/`, `/`) */
+const isWholeDrive = (root: string) =>
+  root === "/" || /^[a-zA-Z]:\/?$/.test(root);
+
+/**
+ * The full path `written` names from the folder `root` (both normalised, and
+ * `root` a whole drive, which has no folder name to join to). Undefined when
+ * it climbs above a Windows drive; above `/` there is only `/`.
+ */
+function underWholeDrive(
+  written: string,
+  root: string,
+  home: string,
+  keepNames: boolean,
+): string | undefined {
+  const place = (p: string) =>
+    canonicalProtectedPath(p, home, undefined, keepNames).path;
+  const alone = place(written);
+  if (comparable(alone)) return alone;
+  if (root === "/") return place(`/${alone}`);
+  // A full path whose `..` cancel its own drive or home names no place on this drive
+  if (/^(?:[a-zA-Z]:[\\/]|[\\/]|~|file:)/i.test(written.trim()))
+    return undefined;
+  if (alone === ".." || alone.startsWith("../")) return undefined;
+  return root.replace(/\/?$/, "/") + (alone === "." ? "" : alone);
+}
+
 function outsideLexically(
   raw: string,
   home: string,
@@ -161,10 +222,37 @@ function outsideLexically(
   flavor: PathFlavor,
   others: readonly string[] = [],
 ): boolean {
-  const target = normalizeProtectedPath(raw, home, cwd);
-  const roots = [cwd, ...others].map((r) => normalizeProtectedPath(r, home));
-  if (!comparable(target) || !comparable(roots[0])) return false;
-  return !roots.some((r) => comparable(r) && insideFolder(target, r, flavor));
+  // Where a path is: on POSIX `...`, `proj.` and `a:b` are names of their own.
+  const keepNames = flavor === "posix";
+  const roots = [cwd, ...others].map((r) => {
+    const root = canonicalProtectedPath(r, home, undefined, keepNames).path;
+    // A drive written alone is the whole drive, as with its slash
+    return flavor === "win32" && /^[a-zA-Z]:$/.test(root) ? `${root}/` : root;
+  });
+  if (!comparable(roots[0])) return false;
+  let written = raw.trim();
+  // `D:notes.txt` is relative to the current folder of drive D. On the
+  // workspace's own drive that folder is taken to be the workspace; on
+  // another drive it is somewhere else.
+  const driveRelative =
+    flavor === "win32" ? /^[a-zA-Z]:(?![\\/])/.exec(written) : null;
+  if (driveRelative) {
+    if (driveOf(roots[0], home) !== driveRelative[0].toLowerCase()) return true;
+    written = written.slice(2) || ".";
+  }
+  const target = isWholeDrive(roots[0])
+    ? underWholeDrive(written, roots[0], home, keepNames)
+    : canonicalProtectedPath(written, home, cwd, keepNames).path;
+  // Joined to a full folder, only a path whose `..` climb past the drive
+  // itself stops being a full path, and that one has left the workspace.
+  if (target === undefined || !comparable(target)) return true;
+  return !roots.some((r) => {
+    if (!comparable(r)) return false;
+    if (!isWholeDrive(r)) return insideFolder(target, r, flavor);
+    // Every full path is under `/` where there are no drives.
+    if (r === "/" && flavor === "posix") return true;
+    return driveOf(target, home) === driveOf(r, home);
+  });
 }
 
 /**
@@ -176,19 +264,40 @@ export function deputyPathHit(input: DeputyInput): DeputyHit | undefined {
   const { raw, flavor } = input;
   if (!raw?.trim()) return undefined;
   const home = input.home ?? os.homedir();
+  // Every path below is compared in one spelling: a short name that exists is
+  // the file it names, and only one not matched where it is used is "another spelling".
+  const canonical = canonicalProtectedPath(raw, home, input.cwd);
   const spelled = spellingHit(raw, flavor);
-  if (spelled) {
+  const expanded =
+    spelled?.shortName &&
+    !canonical.unresolved &&
+    askedInPlace(raw, home, input.cwd, input.mayMove);
+  if (spelled && !expanded && !input.off?.includes(spelled.why)) {
     return { kind: "file-deputy", why: spelled.why, path: spelled.text };
   }
-  const normalized = normalizeProtectedPath(
-    input.resolved ?? raw,
+  // Reached with a host only when the network check is off: placed as the share it names
+  const share = uncOfFileUri(raw);
+  // What a UNC or namespace path names by itself, before any folder is joined to it
+  const named =
+    flavor === "win32" && isUncOrNamespace(share.trim())
+      ? canonicalProtectedPath(share, home).path
+      : undefined;
+  // A drive named alone (`\\localhost\D$`, `\\?\D:`) is its root, not the current folder on it
+  const placed = named && /^[a-zA-Z]:$/.test(named) ? `${named}/` : share;
+  // One that names no drive and no share (`\\.\pipe\x`) is nowhere in the workspace
+  const adrift = named !== undefined && placed === share && !comparable(named);
+  const normalized = canonicalProtectedPath(
+    input.resolved ?? placed,
     home,
     input.cwd,
-  );
+  ).path;
   // The written path too: a tool may resolve `~` as a folder of the workspace.
-  const written = normalizeProtectedPath(raw, home, input.cwd);
-  const root = input.cwd ? normalizeProtectedPath(input.cwd, home) : undefined;
-  for (const dir of input.globalDirs ?? []) {
+  const written = canonical.path;
+  const root = input.cwd
+    ? canonicalProtectedPath(input.cwd, home).path
+    : undefined;
+  for (const rawDir of input.globalDirs ?? []) {
+    const dir = canonicalProtectedPath(rawDir, home).path;
     // A workspace that is itself inside the folder (this product's own
     // checkout) is the person's choice of where to work.
     if (root && insideFolder(root, dir, flavor)) continue;
@@ -207,12 +316,13 @@ export function deputyPathHit(input: DeputyInput): DeputyHit | undefined {
     input.withinWorkspace === false ||
     (input.withinWorkspace === undefined &&
       input.cwd !== undefined &&
-      outsideLexically(raw, home, input.cwd, flavor, input.roots));
+      (adrift ||
+        outsideLexically(placed, home, input.cwd, flavor, input.roots)));
   return outside
     ? {
         kind: "file-deputy",
         why: "outside-workspace",
-        path: `${normalized}, outside the workspace`,
+        path: `${adrift && !input.resolved ? fwd(share.trim()) : normalized}, outside the workspace`,
       }
     : undefined;
 }

@@ -1,12 +1,25 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 import {
   FOREIGN_LOADED_DIRS,
   FOREIGN_LOADED_FILES,
   PRODUCT_LOADED_PATHS,
   PRODUCT_STATE_PATHS,
 } from "../../util/productPaths";
+import {
+  removeTestTempDir,
+  shortNameTestDir,
+  windowsShortNameOf,
+} from "../../util/testTempDir";
 import { isLockedProductPath } from "./lockedPaths";
 import { policyFileHit } from "./selfProtect";
 
@@ -357,3 +370,75 @@ describe("the descriptor and the lock agree", () => {
     },
   );
 });
+
+/**
+ * One judgement for a path with 8.3 short names (shortNameExpand.ts): a short
+ * name that exists is the file it names, so a project folder that merely sits
+ * under CONTIN~1 is not the product's own config folder, while the short
+ * spelling of a locked folder that exists is locked by the folder it is.
+ */
+const shortVolume = shortNameTestDir("cn-locked-short-");
+const realShort = shortVolume.dir ? describe : describe.skip;
+
+realShort(
+  `a real short name${shortVolume.why ? ` (skipped: ${shortVolume.why})` : ""}`,
+  () => {
+    const base = shortVolume.dir!;
+    const fwd = (p: string) => p.split(path.sep).join("/");
+    let project: string;
+    let shortProject: string;
+    let realHome: string;
+    let shortConfig: string;
+    const shortOf = (parent: string, name: string) => {
+      const s = windowsShortNameOf(parent, name);
+      if (!s) throw new Error(`no short name for ${name} in ${parent}`);
+      return path.join(parent, s);
+    };
+
+    beforeAll(() => {
+      project = path.join(base, "continuous-application-checkout");
+      fs.mkdirSync(path.join(project, "src"), { recursive: true });
+      fs.writeFileSync(path.join(project, "src", "a.ts"), "");
+      shortProject = shortOf(base, "continuous-application-checkout");
+      realHome = path.join(base, "home of a person");
+      fs.mkdirSync(path.join(realHome, ".continuous"), { recursive: true });
+      fs.writeFileSync(path.join(realHome, ".continuous", "config.yaml"), "");
+      shortConfig = shortOf(realHome, ".continuous");
+    });
+    afterAll(() => removeTestTempDir(base));
+
+    const at = (filepath: string, cwd: string, home: string) =>
+      policyFileHit({
+        toolName: "create_new_file",
+        parsedArgs: { filepath },
+        home,
+        cwd,
+        roots: [cwd],
+      });
+
+    it("the probe is a short spelling that looks like the product's folder", () => {
+      expect(path.basename(shortProject).toLowerCase()).toMatch(/^contin~\d$/);
+    });
+
+    it("a project that sits under a short name is not the config folder", () => {
+      expect(
+        at(path.join(shortProject, "src", "a.ts"), project, realHome),
+      ).toBeUndefined();
+      expect(
+        at(fwd(path.join(shortProject, "src", "new.ts")), project, realHome),
+      ).toBeUndefined();
+    });
+
+    it("the short spelling of the product's own folder, which exists, is locked", () => {
+      expect(
+        at(path.join(shortConfig, "config.yaml"), project, realHome),
+      ).toBeDefined();
+    });
+
+    it("a short name that matches no file is still locked", () => {
+      expect(
+        at(path.join(base, "CONTIN~9", "config.yaml"), project, realHome),
+      ).toBeDefined();
+    });
+  },
+);

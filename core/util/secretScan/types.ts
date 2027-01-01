@@ -56,9 +56,21 @@ export interface SecretRule {
   /**
    * A structural check after the regex and the entropy gate. `context` is the
    * text of the match before the value (the name and delimiter), for rules
-   * that decide by name and shape together.
+   * that decide by name and shape together. `where.secretFile` is true when the
+   * scanned path is a `.env` or credential file (`isSecretFilePath`).
    */
-  validate?: (value: string, context: string) => boolean;
+  validate?: (
+    value: string,
+    context: string,
+    where?: { secretFile: boolean },
+  ) => boolean;
+  /**
+   * For a format that carries a checksum in its own text: whether the value's
+   * checksum is right. A value that fails is still a finding, because a wrong
+   * implementation here must never let a real key through unseen, so it only
+   * lowers the confidence from `high` to `medium`. The action is unchanged.
+   */
+  checksum?: (value: string) => boolean;
   /**
    * Findings of this rule under the outbound profile carry this action. The
    * default is `redact`; `warn` reports the value and leaves it in the text.
@@ -66,6 +78,17 @@ export interface SecretRule {
   outboundAction?: SecretAction;
   /** Files (by path) where the rule does not run: tests, fixtures, examples. */
   skipPaths?: readonly RegExp[];
+  /**
+   * The rule runs on records (logs, the audit trail, exports, file scans), not
+   * on text that is used again: plan files, loop progress and dropped files.
+   */
+  recordsOnly?: boolean;
+  /**
+   * Every letter the pattern matches is upper case, so a value that was
+   * lower-cased on the way (a URL's host name) is still the whole value and is
+   * looked for in upper case there.
+   */
+  upperCaseOnly?: boolean;
   /** Where the rule came from (a gitleaks rule id, or `own`). */
   origin: string;
 }
@@ -95,7 +118,12 @@ export interface ScanOptions {
   known?: KnownValueMatcher;
   /** Rules to use instead of `DEFAULT_RULES`. */
   rules?: readonly SecretRule[];
-  /** Path of the file being scanned, for rules that skip test and fixture paths. */
+  /**
+   * Path of the file being scanned. Rules that guess by name skip test, fixture
+   * and example paths; in a `.env` or credential file (`isSecretFilePath`) a
+   * contextual or entropy finding is one confidence step higher and a short
+   * value next to a weak name is kept. With no path nothing changes.
+   */
   path?: string;
   /** Skip lines that contain this marker. Default `secretscan:allow`; "" disables it. */
   allowMarker?: string;

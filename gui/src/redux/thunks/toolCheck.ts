@@ -49,6 +49,32 @@ export const TOOL_CHECK_BOUND_MS: Record<ToolCheckStep, number> = {
   audit: 10_000,
 };
 
+/**
+ * The turn's other requests that had no limit.
+ *
+ * - compile (llm/compileChat) and call (tools/call): the request is never
+ *   given up. When the bound passes the person is told what is waiting and
+ *   chooses Keep waiting or Stop (thunks/turnWaits.ts). A tool has limits of
+ *   its own, so the bound for one is long.
+ * - cancel: what Stop asks of the extension. Stop goes on without the answer.
+ */
+export type OtherBound = "compile" | "call" | "cancel";
+
+export const OTHER_BOUND_MS: Record<OtherBound, number> = {
+  compile: 60_000,
+  call: 10 * 60_000,
+  cancel: 10_000,
+};
+
+export type BoundedStep = ToolCheckStep | OtherBound;
+
+/** Read at call time: a test shortens a bound in its own table */
+function boundMs(step: BoundedStep): number {
+  return step in OTHER_BOUND_MS
+    ? OTHER_BOUND_MS[step as OtherBound]
+    : TOOL_CHECK_BOUND_MS[step as ToolCheckStep];
+}
+
 /** A reply that did not come within the bound */
 export type TimedOutReply = ErrorWebviewMessage & { timedOut: true };
 
@@ -60,9 +86,10 @@ export function isTimedOut(reply: unknown): reply is TimedOutReply {
   );
 }
 
-/** "60 s" */
-export function boundText(step: ToolCheckStep): string {
-  return `${Math.round(TOOL_CHECK_BOUND_MS[step] / 1000)} s`;
+/** "60 s", "10 min" */
+export function boundText(step: BoundedStep): string {
+  const seconds = Math.round(boundMs(step) / 1000);
+  return seconds < 120 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
 }
 
 /**
@@ -72,11 +99,11 @@ export function boundText(step: ToolCheckStep): string {
  */
 export function requestWithin<T extends keyof FromWebviewProtocol>(
   messenger: IIdeMessenger,
-  step: ToolCheckStep,
+  step: ToolCheckStep | "cancel",
   messageType: T,
   data: FromWebviewProtocol[T][0],
 ): Promise<WebviewSingleProtocolMessage<T> | TimedOutReply> {
-  const ms = TOOL_CHECK_BOUND_MS[step];
+  const ms = boundMs(step);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<TimedOutReply>((resolve) => {
     timer = setTimeout(

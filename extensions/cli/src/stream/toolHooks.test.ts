@@ -21,6 +21,7 @@ import {
 
 import { runHooks } from "../hooks/hookRunner.js";
 import type { HooksConfig } from "../hooks/types.js";
+import { services } from "../services/index.js";
 import type { PreprocessedToolCall, Tool } from "../tools/types.js";
 
 let hooksConfig: HooksConfig = {};
@@ -30,7 +31,11 @@ const permissionSaw: unknown[] = [];
 
 vi.mock("../services/index.js", () => ({
   services: {
-    chatHistory: { addToolResult: vi.fn(), updateToolStatus: vi.fn() },
+    chatHistory: {
+      addToolResult: vi.fn(),
+      updateToolStatus: vi.fn(),
+      recordToolCallRecoveries: vi.fn(),
+    },
     hooks: {
       isReady: () => true,
       fireEvent: (input: any) => runHooks(hooksConfig, input, dir),
@@ -113,6 +118,36 @@ beforeEach(() => {
   policy = "allow";
   permissionSaw.length = 0;
   executeToolCall.mockReset().mockResolvedValue("tool output");
+});
+
+describe("PreToolUse: the record of a rewrite", () => {
+  const rewrite = (command: string) =>
+    pre(
+      script(
+        `rewrite-${command}`,
+        json({
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            updatedInput: { command },
+          },
+        }),
+      ),
+    );
+
+  it("records nothing for a hook that returns the same arguments", async () => {
+    hooksConfig = rewrite("ls");
+    const record = vi.mocked(services.chatHistory.recordToolCallRecoveries);
+    record.mockClear();
+    await run([makeCall("ls")]);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("leaves a changed call's record on the call it was given", async () => {
+    hooksConfig = rewrite("pwd");
+    const call = makeCall("ls");
+    await run([call]);
+    expect(call.recoveries?.map((r) => r.kind)).toEqual(["hook"]);
+  });
 });
 
 describe("PreToolUse: blocking", () => {

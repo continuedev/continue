@@ -32,6 +32,8 @@ export interface CostUsage {
 export interface CostModel {
   provider: string;
   model: string;
+  /** The ID requests carried or will carry, when known (Usage.response.sentModelId). */
+  sentModelId?: string;
 }
 
 /** A price the person entered, USD per million tokens. Zero is a real answer. */
@@ -149,7 +151,12 @@ export function costOf(
         }
       : {}),
   };
-  const priced = calculateRequestCost(model.provider, model.model, request);
+  const priced = calculateRequestCost(model.provider, model.model, {
+    ...request,
+    ...(model.sentModelId
+      ? { response: { sentModelId: model.sentModelId } }
+      : {}),
+  });
   if (!priced) {
     return {
       amount: "unknown",

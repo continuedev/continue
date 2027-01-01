@@ -1,5 +1,5 @@
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
-import { ContextItem, IDE, McpUiState, ToolCallState } from "core";
+import { ContextItem, McpUiState, ToolCallState } from "core";
 import {
   editFailureCauseOf,
   editFailureResult,
@@ -17,11 +17,15 @@ import { afterNewestSummary } from "core/tools/readDedupWindow";
 import {
   CHECKPOINT_TOOL_NAMES,
   resolveCheckpointTargets,
-  snapshotFile,
 } from "core/util/checkpoints";
 import { DEDUP_FILE_READS_DEFAULT } from "core/util/constants";
 import { ContinueError, ContinueErrorReason } from "core/util/errors";
 
+import {
+  announceEvictedCheckpoints,
+  snapshotForEditor,
+} from "../../util/editorCheckpoint";
+import { IIdeMessenger } from "../../context/IdeMessenger";
 import { callClientTool } from "../../util/clientTools/callClientTool";
 import {
   allowOutsideWorkspaceOf,
@@ -41,6 +45,7 @@ import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
 import { findToolCallById, logToolUsage } from "../util";
 import { requestContextStart } from "../util/buildChatRequest";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
+import { noteWait } from "./turnWaits";
 
 export const callToolById = createAsyncThunk<
   void,
@@ -103,7 +108,8 @@ export const callToolById = createAsyncThunk<
   // Snapshot the files this call may change, so the turn can be rolled back
   await snapshotBeforeEdit(toolCallState, state.session.history, {
     dispatch,
-    ide: extra.ideMessenger.ide,
+    getState,
+    ideMessenger: extra.ideMessenger,
     allowOutside: allowOutsideWorkspaceOf(state),
   });
 
@@ -140,7 +146,7 @@ export const callToolById = createAsyncThunk<
     endTurn = !!clientEndTurn && !clientToolError;
   } else {
     // Tool is called on core side
-    const result = await extra.ideMessenger.request("tools/call", {
+    const request = extra.ideMessenger.request("tools/call", {
       toolCall: toolCallState.toolCall,
       // The outside-paths check is off: the file tools may leave the workspace
       ...(allowOutsideWorkspaceOf(getState())
@@ -153,6 +159,7 @@ export const callToolById = createAsyncThunk<
       // The session whose fetched pages the web tools read
       sessionId: getState().session.id,
     });
+    const result = await noteWait(dispatch, toolCallId, "call", request);
     // Ended by the person while it ran (Stop): the call is cancelled, and
     // what comes back, an abort or a late result, is not used
     if (
@@ -324,9 +331,15 @@ async function snapshotBeforeEdit(
   history: RootState["session"]["history"],
   {
     dispatch,
-    ide,
+    getState,
+    ideMessenger,
     allowOutside,
-  }: { dispatch: AppThunkDispatch; ide: IDE; allowOutside?: boolean },
+  }: {
+    dispatch: AppThunkDispatch;
+    getState: () => RootState;
+    ideMessenger: IIdeMessenger;
+    allowOutside?: boolean;
+  },
 ) {
   const toolName = toolCallState.toolCall.function.name;
   if (!CHECKPOINT_TOOL_NAMES.includes(toolName)) {
@@ -341,14 +354,23 @@ async function snapshotBeforeEdit(
     const uris = await resolveCheckpointTargets(
       toolName,
       toolCallState.parsedArgs,
-      ide,
+      ideMessenger.ide,
       { allowOutside },
     );
+    const sessionId = getState().session.id;
     for (const uri of uris) {
       dispatch(
-        addCheckpointSnapshot({ turnId, file: await snapshotFile(ide, uri) }),
+        addCheckpointSnapshot({
+          turnId,
+          file: await snapshotForEditor(ideMessenger, uri, sessionId),
+        }),
       );
     }
+    announceEvictedCheckpoints(
+      getState().session.checkpoints,
+      (text) => ideMessenger.post("showToast", ["warning", text]),
+      sessionId,
+    );
   } catch (e) {
     console.warn("Failed to snapshot file before edit", e);
   }

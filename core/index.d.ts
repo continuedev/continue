@@ -357,6 +357,8 @@ export interface ModelUsage {
    * (`flex`, `priority`, ...). The cost is then the standard-tier price.
    */
   servedTier?: string;
+  /** The latest `Usage.response.sentModelId`, to price these totals again. */
+  sentModelId?: string;
 }
 
 export interface SessionUsage extends Usage {
@@ -511,11 +513,12 @@ export interface Session {
 /**
  * Where a session stands while sessions run side by side
  * (plans/multi-session.md, Design §2): working, waiting for the person
- * (an approval, a question, a held plan), ended well or badly, stopped by
- * someone, or paused.
+ * (an approval, a question, a held plan), queued (its next request waits:
+ * for a free request slot, or the person's queued messages wait to be sent
+ * as its next turn), ended well or badly, stopped by someone, or paused.
  */
 export type SessionStatus =
-  "working" | "needs-you" | "done" | "failed" | "stopped" | "paused";
+  "working" | "needs-you" | "queued" | "done" | "failed" | "stopped" | "paused";
 
 /** The session and tool call that started a session (a subagent's parent). */
 export interface SessionParent {
@@ -783,17 +786,10 @@ export type LoopQuestionKind = "blocking" | "assumption" | "approval";
 /**
  * What a wrong answer to a question would cost, as the agent labels it
  * (plans/policy-areas.md, "Questions are about who decides"). Recorded with
- * the question; the Questions level will route on it, with checks. The list
- * is QUESTION_TYPES in core/util/loopMode.ts.
+ * the question; the Questions level routes on it. The list is QUESTION_TYPES
+ * in core/tools/permissions/policy.ts.
  */
-export type QuestionType =
-  | "access"
-  | "irreversible"
-  | "security"
-  | "cost"
-  | "scope"
-  | "design"
-  | "detail";
+export type QuestionType = import("./tools/permissions/policy").QuestionType;
 
 /**
  * Something the loop decided for the person under the policy they set (a
@@ -832,7 +828,22 @@ export interface LoopQuestion {
   /** Two to four choices the agent offered, its default first */
   options?: string[];
   /** The held tool call (kind approval) */
-  approval?: { toolName: string; summary: string; grantKey: string };
+  approval?: {
+    toolName: string;
+    summary: string;
+    grantKey: string;
+    /**
+     * The whole held call as the person may read it (secrets masked), kept
+     * when `summary` is cut; at most LOOP_LIMITS.maxHeldDetailLength characters
+     */
+    detail?: string;
+    /** `detail` is only the start of the call: it cannot be allowed from the inbox */
+    detailCut?: boolean;
+    /** The call is the item's check (TaskItem.check), not one the item chose */
+    check?: boolean;
+    /** What "Allow once" is keyed on (loopGrantScope): the command, the file, or every argument */
+    scope?: "command" | "file" | "call";
+  };
   /** The item ran out of its own budget (limit policy Suggest): which limit, and the figures */
   overBudget?: {
     which: "turns" | "tokens" | "minutes" | "usd";
@@ -1021,8 +1032,29 @@ export type LoopCostMark = Record<
     output: number;
     cacheRead: number;
     cacheWrite: number;
+    sentModelId?: string;
   }
 >;
+
+/** The plan file's content, to put back when a re-plan is rejected. */
+export interface LoopPlanFile {
+  uri: string;
+  /** Missing when the file could not be read, so Reject cannot put it back */
+  markdown?: string;
+}
+
+/** The plan a re-plan started from. */
+export interface LoopPreviousPlan {
+  plan: TaskPlan;
+  /** The history index where the re-plan turn began */
+  historyIndex: number;
+  /** The session's plan file; missing when it had none */
+  file?: LoopPlanFile;
+  /** When the re-plan started: the reminders it took carry this time */
+  startedAt?: string;
+  /** The notes about the plan it was given, to hand back on Reject */
+  answerIds?: string[];
+}
 
 export interface LoopState {
   status: LoopStatus;
@@ -1113,6 +1145,8 @@ export interface LoopState {
     questionCap?: boolean;
     /** A re-plan: the to-dos it started from, to tell whether it adds scope */
     planTexts?: string[];
+    /** A re-plan: the plan it started from, to go back to on Reject */
+    previous?: LoopPreviousPlan;
     /**
      * A re-plan: the check of each to-do it started from, by item id, so a
      * re-plan that changes the check of an item that ended stuck (its check
@@ -1142,7 +1176,17 @@ export interface LoopState {
     checkIn?: string;
     itemId?: string;
     itemText?: string;
+    previous?: LoopPreviousPlan;
   };
+  /**
+   * A re-plan was rejected: the one item of the kept plan that still runs
+   * before the loop stops
+   */
+  lastItemId?: string;
+  /** The tool calls of the plans the person rejected, so their cards say so */
+  rejectedPlanCalls?: string[];
+  /** When the loop stopped, to say how long it has waited */
+  stoppedAt?: string;
   /** Check in: items done since the start or the last accepted re-plan */
   doneSinceReplan?: number;
   /** Check in: an event (a redo, a failed item) asks for a check-in now */
@@ -1324,6 +1368,28 @@ export interface TurnCheckpoint {
   files: FileCheckpoint[];
 }
 
+/**
+ * What a session did while it ran off screen in a window, for the window that
+ * starts after that one ended (plans/design/session-runtime.md, section 4.5).
+ * Kept in the session's entry in sessions.json only. An older build does not know
+ * it and leaves it as it is.
+ */
+export interface SessionBackground {
+  /** The window's workspace, as the IDE names it */
+  workspace: string;
+  title: string;
+  /** What was under way, or what it waited for, in the words of the IDE */
+  doing: string;
+  /** When it began doing that, epoch ms */
+  since: number;
+  /** When a later window found it, epoch ms: a newer status is not of its making */
+  checkedAt?: number;
+  /** The person had closed its tab */
+  noTab?: true;
+  /** Messages were queued behind what it was doing */
+  heldMessages?: true;
+}
+
 export interface BaseSessionMetadata {
   sessionId: string;
   title: string;
@@ -1355,6 +1421,8 @@ export interface BaseSessionMetadata {
   parent?: SessionParent;
   agent?: string;
   workspace?: SessionWorkspace;
+  /** Present while the session has something under way off screen in a window. */
+  background?: SessionBackground;
 }
 
 /** `json`: one `<id>.json` rewritten whole; `log`: an append-only `<id>.jsonl` with blobs. */
@@ -1512,6 +1580,11 @@ export interface Usage {
   response?: {
     /** Why generation stopped: `tool_use`, `end_turn`, `max_tokens`, ... */
     stopReason?: string;
+    /**
+     * What happened and what to do about it, when the provider stopped the
+     * reply for a reason its stop reason does not say (Gemini's filters)
+     */
+    stopDetail?: string;
     /** The provider's own timing for the request (Bedrock `metrics.latencyMs`). */
     latencyMs?: number;
     /** An ID that identifies this call in the provider's logs and billing. */
@@ -1522,6 +1595,12 @@ export interface Usage {
      * `reserved`). Prices in the tables are standard-tier prices.
      */
     serviceTier?: string;
+    /**
+     * The model ID the request carried, where it can differ from the
+     * configured one: Bedrock, after `crossRegionInference` added a profile
+     * prefix or its `auto` fallback dropped it. It decides the price.
+     */
+    sentModelId?: string;
   };
   promptTokensDetails?: {
     cachedTokens?: number;
@@ -1674,6 +1753,11 @@ export interface AssistantChatMessage {
   content: MessageContent;
   toolCalls?: ToolCallDelta[];
   usage?: Usage;
+  /**
+   * What the provider said about a stop it sent no token counts for. It is
+   * `usage.response` without a usage, so that no counts have to be made up.
+   */
+  response?: Usage["response"];
   /**
    * Set only on the progress updates a local server sends while it reads a
    * long prompt; such a message has no content and is not part of the reply.
@@ -1861,6 +1945,20 @@ export interface ToolArgRepair {
   to: unknown;
 }
 
+/** One thing the product changed about a call before running it. */
+export interface ToolCallRecovery {
+  kind:
+    | "text-call"
+    | "tool-name"
+    | "json"
+    | "argument-type"
+    | "argument-shape"
+    | "hook";
+  /** Display text, masked and clipped (core/tools/callRecovery.ts) */
+  before: string;
+  after: string;
+}
+
 // Will exist only on "assistant" messages with tool calls
 interface ToolCallState {
   toolCallId: string;
@@ -1874,7 +1972,16 @@ interface ToolCallState {
   parsedArgs: any;
   /** What was changed in the arguments to fit the tool's schema, when anything was */
   argRepairs?: ToolArgRepair[];
+  /** What was repaired or reinterpreted before the call ran, when anything was */
+  recoveries?: ToolCallRecovery[];
   processedArgs?: Record<string, any>; // Added in preprocesing step
+  /**
+   * The argument text as the model sent it, kept when the history's copy was
+   * replaced: a call that was cut off has its arguments emptied there, and a
+   * call bound to another tool has them rewritten. For the card's Arguments
+   * view only. Never sent to the model.
+   */
+  sentArguments?: string;
   /**
    * The shape of the reply this call came in, when the reply was malformed (a
    * call with no name, an unknown tool, arguments that are not an object, a
@@ -1884,6 +1991,8 @@ interface ToolCallState {
   evidence?: string;
   /** Why this call is waiting for approval, when a rule or protected path says so. */
   policyNote?: string;
+  /** Said on the card when the MCP tool changed after it was opened. */
+  changedNote?: string;
   /** The rule (as written in config.yaml) and the kind of check that made the call wait. */
   policyRule?: string;
   policySource?: string;
@@ -2023,6 +2132,11 @@ export interface ChatHistoryItem {
    * failed, or that a reload cut off. The chat offers Resume for it.
    */
   interrupted?: TurnInterruption;
+  /**
+   * Set on a reply that ended its turn as a tool call written as text: nothing
+   * ran, and the chat says so under it. Never part of a request.
+   */
+  textToolCallNotRun?: boolean;
   /**
    * Parts of this item the person took out of the context with "Choose what
    * to keep" (gui SelectiveCompactDialog). Nothing is deleted: the request
@@ -2763,6 +2877,12 @@ export interface ToolExtras {
    */
   allowSecretFiles?: boolean;
   /**
+   * Set when the caller knows whether the protect-web-queries check is off for
+   * this run: true sends a search query or URL without scanning it. Absent
+   * leaves it to the switch in permissions.yaml.
+   */
+  allowSecretQueries?: boolean;
+  /**
    * What run_terminal_command does when a command's output looks like a
    * runaway, from the Tools policy level ("stop" or "keep-running").
    */
@@ -2848,6 +2968,11 @@ export interface Tool {
    * `approve-mcp-tools` check off it is offered and its first call pins it.
    */
   mcpPendingApproval?: "new" | "added" | "changed";
+  /**
+   * Hashes of an MCP tool's definition as this config offers it, to tell that
+   * it changed after a call to it was made or approved.
+   */
+  mcpDefinition?: import("./context/mcp/mcpToolPins").ToolParts;
 }
 
 /**
@@ -2934,6 +3059,8 @@ export interface ModelCapability {
 }
 
 export interface ModelDescription {
+  /** Bedrock: the AWS region the model is called in */
+  region?: string;
   title: string;
   provider: string;
   underlyingProviderName: string;
@@ -2986,6 +3113,8 @@ export interface ModelDescription {
   capabilities?: ModelCapability;
   roles?: ModelRole[];
   configurationStatus?: LLMConfigurationStatuses;
+  /** Bedrock's inference profile setting, which an estimate's price follows. */
+  crossRegionInference?: string;
 
   sourceFile?: string;
   isFromAutoDetect?: boolean;
@@ -3096,7 +3225,73 @@ export type MCPConnectionStatus =
   | "connected"
   | "error"
   | "authenticating"
-  | "not-connected";
+  | "not-connected"
+  /**
+   * Connecting again after it was connected: a Refresh, a reload, or a start
+   * after the server went away. For MCP_RECONNECT_GRACE_MS from the moment it
+   * left "connected" its last tool list is still offered
+   * (`MCPServerHealth.toolsHeldUntil`).
+   */
+  | "reconnecting";
+
+/**
+ * What one MCP server did since the editor started (core/context/mcp/
+ * mcpHealth.ts). Counts, times in milliseconds since the epoch, lengths in
+ * milliseconds, tool names, and the text of the last connection error. Never a tool's
+ * arguments or its result. Held in memory only. A time or a length that does
+ * not exist yet is absent, not zero.
+ */
+export interface MCPServerHealth {
+  /** When the current state began */
+  since?: number;
+  /** Not connected, and its last tool list is offered until then */
+  toolsHeldUntil?: number;
+  /**
+   * Core is starting the server again by itself: this is try `attempt` of
+   * `of`, and it begins at `at` (absent while the try is running).
+   */
+  reconnect?: { attempt: number; of: number; at?: number };
+  /** The last connection error (a failed connect, a server that stopped) */
+  lastError?: string;
+  lastErrorAt?: number;
+  /** Times it reached "connected" */
+  connects: number;
+  /** Times it left "connected", for any reason */
+  disconnects: number;
+  /** Of those, the times it went away by itself */
+  drops: number;
+  lastConnectedAt?: number;
+  lastDisconnectedAt?: number;
+  /** The last successful connect, from its start to the lists loaded */
+  lastConnectMs?: number;
+  /** Calls sent to the server */
+  calls: number;
+  /** Of those, calls that ended in an error (a timeout included) */
+  callsFailed: number;
+  /** Of those, calls that ran out of time */
+  callsTimedOut: number;
+  /** Calls that waited for the server to finish connecting */
+  callsWaited: number;
+  /** Calls answered without reaching the server, because it was not connected */
+  callsNotSent: number;
+  /** The time all sent calls took together */
+  totalCallMs: number;
+  /** The time the last sent call took */
+  lastCallMs?: number;
+  /** The longest a call waited for the server to connect */
+  longestWaitMs?: number;
+  /** Of the latest calls; absent under five calls */
+  medianCallMs?: number;
+  /** Of all calls; absent under five calls */
+  slowestCallMs?: number;
+  /** The three tools called most */
+  topTools?: { name: string; calls: number }[];
+  /** Times the server said its tool list changed */
+  toolListChanges: number;
+  /** Of those, the times the config was reloaded for it */
+  toolListReloads: number;
+  lastToolListChangeAt?: number;
+}
 
 export type MCPPromptArgs = {
   name: string;
@@ -3245,6 +3440,11 @@ export type MCPServerStatus = InternalMcpOptions & {
    * form). A copy of the server starts those arguments empty.
    */
   maskedArgs?: number[];
+  /**
+   * In the settings page's copy of the status: what the server did since the
+   * editor started. Not part of what the config's tool list is built from.
+   */
+  health?: MCPServerHealth;
 };
 
 export interface ContinueUIConfig {
@@ -3263,6 +3463,12 @@ export interface ContinueUIConfig {
   /** Ask the model once to re-issue a tool call it wrote as text (H13). Default true. */
   nudgeLeakedToolCalls?: boolean;
   /**
+   * A background command ended while the agent is idle: false (the default)
+   * shows the person a line and tells the agent at their next message; true
+   * starts a turn so the agent can react.
+   */
+  wakeOnBackgroundCommandEnd?: boolean;
+  /**
    * A read of a file the conversation already holds unchanged returns a note
    * that points at that copy, or a diff when it changed (core/tools/readDedup.ts).
    * Default true.
@@ -3270,12 +3476,31 @@ export interface ContinueUIConfig {
   dedupFileReads?: boolean;
   /** The first-run overview on Settings > Permissions was dismissed. Never shown again. */
   permissionsIntroDismissed?: boolean;
-  /** Leave the model's thinking open after the answer starts, instead of folding it to "Thought for Ns". Default false. */
+  /**
+   * Older form of `thinkingDisplay: "expanded"`: leave every block of the model's thinking open. Read only when
+   * `thinkingDisplay` is unset; Settings writes both. Default false.
+   */
   keepThinkingExpanded?: boolean;
+  /**
+   * How the chat shows the model's thinking (core/util/thinkingDisplay.ts): `live` (default) streams it open and folds
+   * it to "Thought for Ns" once the next thought or the person's next message replaces it, `collapsed` keeps it folded, `expanded` keeps it open.
+   */
+  thinkingDisplay?: "live" | "collapsed" | "expanded";
+  /**
+   * What happens to the session you leave when you open another (core/util/sessionSwitch.ts): `keep` lets it run on in the
+   * background, `pause` stops it before its next model request, `stop` (default) stops it, `ask` asks each time.
+   */
+  sessionsOnSwitch?: "keep" | "pause" | "stop" | "ask";
   /** Show the time beside each message and tool call in the chat, with the full date on hover. Default true. */
   showMessageTimes?: boolean;
   /** Show a notice in the IDE window when a tool call waits for approval and the chat panel is hidden. Default true. */
   notifyOnApproval?: boolean;
+  /**
+   * Editor notifications when the chat is hidden or the window unfocused:
+   * something has waited 30 s on the person, or a long turn or a loop ended.
+   * Takes the place of `notifyOnApproval`'s notice. Default false.
+   */
+  notifyWhenWaiting?: boolean;
   /** Read `$…$` in a reply as a formula. `\(…\)` and `$$…$$` are formulas either way. Default true. */
   inlineMath?: boolean;
 }
@@ -3313,10 +3538,33 @@ export interface ApplyState {
   filepath?: string;
   fileContent?: string;
   originalFileContent?: string;
+  /**
+   * The edit is of a file that did not exist: its empty originalFileContent
+   * is not that of an empty file. Sent with the first update only.
+   */
+  createsFile?: boolean;
   toolCallId?: string;
   autoFormattingDiff?: string;
   /** With status "closed": the person rejected the diff, so the file is as it was. */
   rejected?: boolean;
+  /**
+   * With status "closed": the diff stopped with an error and was closed by the
+   * editor, not by an accept. `fileContent` is what the file holds now. The
+   * `applyToFile` response says why, so this status ends no tool call.
+   */
+  failed?: boolean;
+  /**
+   * With status "closed": the person accepted part of the diff and rejected
+   * the rest, so the file holds only some of the edit.
+   */
+  partlyRejected?: boolean;
+  /**
+   * With status "closed": the edit went into the file, and fileContent is the
+   * file as written, which holds only the accepted part of an edit that was
+   * partly rejected. A close without it (failed, discarded or rejected) says
+   * nothing about fileContent, which may still be the text that was asked for.
+   */
+  fileWritten?: boolean;
 }
 
 export type StreamDiffLinesType = "edit" | "apply";
@@ -3495,10 +3743,8 @@ export interface ExperimentalConfig {
   toolSearch?: "off" | "auto";
 
   /**
-   * Wrap `fetch_url_content` results in a boundary marked with a per-session
-   * token, with a sentence saying the text inside is untrusted. Off by default
-   * because it changes what the model reads. The environment variable
-   * CONTINUOUS_SPOTLIGHT_UNTRUSTED=1 turns it on too.
+   * @deprecated Not read. Web results are marked by default; `web.spotlight:
+   * false` in the person's own config.yaml turns it off.
    */
   spotlightUntrusted?: boolean;
 
@@ -3776,6 +4022,8 @@ export interface BrowserSerializedContinueConfig {
    * results may be masked in a request (util/contextAgeing.ts). Absent when off.
    */
   historyAgeing?: boolean;
+  /** `web.enabled: false` and the deprecated `web.policy`, which can set Web's level */
+  webLevel?: import("./tools/permissions/webLevel").WebLevelOptions;
   mcpServerStatuses: MCPServerStatus[];
   rules: RuleWithSource[];
   tabAutocompleteOptions?: Partial<TabAutocompleteOptions>;

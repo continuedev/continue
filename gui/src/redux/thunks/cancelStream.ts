@@ -3,6 +3,7 @@ import { noteStreamCancelled } from "../../util/chatDebugLog";
 import {
   abortStream,
   clearDanglingMessages,
+  endRetryWait,
   pauseQueuedMessages,
   setInactive,
 } from "../slices/sessionSlice";
@@ -19,6 +20,8 @@ import { commitLoop } from "../util/loopCommit";
 export interface CancelStreamOptions {
   loop?: "keep" | "error";
   detail?: string;
+  /** The history is left as it is: a retry drops the reply when it sends */
+  keepMessages?: boolean;
 }
 
 export const cancelStream = createAsyncThunk<
@@ -33,7 +36,12 @@ export const cancelStream = createAsyncThunk<
         ? "error"
         : "stopped",
   );
+  // Stopped before the person's message was added: the history holds only
+  // earlier turns, which this Stop must not mark or trim
+  const { preparing } = getState().session;
+  const nothingAdded = !!preparing && !preparing.messageAdded;
   dispatch(setInactive());
+  if (getState().session.retryNotice?.local) dispatch(endRetryWait());
   dispatch(abortStream());
   // Whoever stopped the agent decides what to send next
   if (getState().session.queuedMessages?.length) {
@@ -63,6 +71,7 @@ export const cancelStream = createAsyncThunk<
   // Clear any dangling incomplete tool calls, thinking messages, etc. A retry
   // or a run ended on purpose carries on, so only Stop and a failure mark the
   // turn for Resume.
+  if (options?.keepMessages || nothingAdded) return;
   dispatch(
     clearDanglingMessages(
       options?.loop === "keep"

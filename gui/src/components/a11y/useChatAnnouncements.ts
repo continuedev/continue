@@ -16,7 +16,10 @@ import {
  * approval. Mounted once, by <ChatAnnouncer/>.
  */
 export function useChatAnnouncements() {
-  const isStreaming = useAppSelector((s) => s.session.isStreaming);
+  // A wait to send again is part of the reply, not its end
+  const isStreaming = useAppSelector(
+    (s) => s.session.isStreaming || !!s.session.retryNotice?.local,
+  );
   const history = useAppSelector((s) => s.session.history);
   const wasStreaming = useRef(false);
   const seen = useRef(new Map<string, ToolStatus>());

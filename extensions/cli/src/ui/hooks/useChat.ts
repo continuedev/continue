@@ -1,6 +1,7 @@
 /* eslint-disable max-lines */
 /* eslint-disable max-statements   */
 import type { ChatHistoryItem, PromptProgress, Session } from "core/index.js";
+import { isBoundaryReport } from "core/util/boundaryReports.js";
 import { useApp } from "ink";
 import { useEffect, useRef, useState } from "react";
 
@@ -34,15 +35,23 @@ import {
   type SideQuestionState,
 } from "../../sideQuestion.js";
 import { handleSlashCommands } from "../../slashCommands.js";
+import { deliverJobReports } from "../../stream/backgroundReports.js";
+import { onWakeRequested } from "../../stream/jobEndWatch.js";
 import {
   isQueuedCommand,
   mergeQueuedMessages,
   messageQueue,
 } from "../../stream/messageQueue.js";
+import {
+  createOutputReadingStore,
+  type OutputReadingStore,
+} from "../../stream/outputMeter.js";
 import { telemetryService } from "../../telemetry/telemetryService.js";
 import { formatError } from "../../util/formatError.js";
 import { logger } from "../../util/logger.js";
 import { setUserNoticeSink, userNotice } from "../../util/userNotice.js";
+import { toolCallsArriveWhole } from "../activityStatus.js";
+import { ActivityStore } from "../activityStore.js";
 
 import {
   handleAutoCompaction,
@@ -186,8 +195,15 @@ export function useChat({
   const [promptProgress, setPromptProgress] = useState<
     PromptProgress | undefined
   >(undefined);
+  // What the streaming reply has delivered, for the status row's rate. A
+  // store, not state: a new reading redraws that row only
+  const outputReadingRef = useRef<OutputReadingStore | null>(null);
+  outputReadingRef.current ??= createOutputReadingStore();
+  const outputReading = outputReadingRef.current;
   // The reasoning of the reply now streaming, shown live; null when none
   const [liveReasoning, setLiveReasoning] = useState<string | null>(null);
+  // What the model's request has delivered, for the spinner row
+  const [activity] = useState(() => new ActivityStore());
   const [responseStartTime, setResponseStartTime] = useState<number | null>(
     null,
   );
@@ -391,11 +407,17 @@ export function useChat({
     };
   }, []);
 
+  // Which turn owns the screen: a turn that was stopped can still be running
+  // when the next one starts, and must not clear its state when it ends
+  const turnIdRef = useRef(0);
+
   const executeStreamingResponse = async (
     newHistory: ChatHistoryItem[],
     currentCompactionIndex: number | null,
   ) => {
     busyRef.current++;
+    const turnId = ++turnIdRef.current;
+    const isCurrentTurn = () => turnIdRef.current === turnId;
     // Clean up previous abort controller if it exists
     if (abortController && !abortController.signal.aborted) {
       abortController.abort();
@@ -417,6 +439,7 @@ export function useChat({
     const live = services.model?.getState?.();
     const turnModel = live?.model ?? model;
     const turnLlmApi = live?.llmApi ?? llmApi;
+    activity.begin(Date.now(), toolCallsArriveWhole(turnModel));
 
     let failed = false;
     try {
@@ -428,6 +451,7 @@ export function useChat({
         onShowStatusMessage,
         onRecoveryHold: setIsReadingReply,
         onPromptProgress: setPromptProgress,
+        onOutputReading: outputReading.set,
         onReasoning: (text: string) =>
           setLiveReasoning((prev) => (prev ?? "") + text),
         onReasoningDone: () => setLiveReasoning(null),
@@ -443,13 +467,24 @@ export function useChat({
       );
       streamCallbacks.onModelStreaming = (streaming: boolean) => {
         modelStreamingRef.current = streaming;
+        if (streaming) activity.begin();
+        else activity.end();
       };
+      const onReasoningChunk = streamCallbacks.onReasoning;
+      streamCallbacks.onReasoning = (text: string) => {
+        activity.data("thinking", text.length);
+        onReasoningChunk(text);
+      };
+      streamCallbacks.onToolCallDelta = (chars: number, name?: string) =>
+        activity.data("tool-call", chars, Date.now(), name);
+      streamCallbacks.onChunk = () => activity.heard();
       // What the request in flight has streamed, for Stop to keep; a reply
       // that completed is written to the history by the stream itself
       partialReplyRef.current = "";
       const onContent = streamCallbacks.onContent;
       streamCallbacks.onContent = (text: string) => {
         partialReplyRef.current += text;
+        activity.data("writing", text.length);
         onContent(text);
       };
       const onContentComplete = streamCallbacks.onContentComplete;
@@ -482,6 +517,7 @@ export function useChat({
       });
     } catch (error: any) {
       failed = true;
+      if (!isCurrentTurn()) return;
       const errorMessage = `Error: ${formatError(error)}`;
       setChatHistory((prev) => [
         ...prev,
@@ -494,41 +530,48 @@ export function useChat({
         },
       ]);
     } finally {
-      // Stop active time tracking
-      telemetryService.stopActiveTime();
-
-      setAbortController(null);
-      setIsWaitingForResponse(false);
-      setIsReadingReply(false);
-      setPromptProgress(undefined);
-      setLiveReasoning(null);
-      setResponseStartTime(null);
-      setInputMode(true);
-
-      // Stop and errors pause the queue: what was queued stays visible but
-      // is not sent until the person resumes or sends a new message. "Steer
-      // now" also aborts, but to send the queue right away.
-      const steeredNow = steerNowRef.current;
-      steerNowRef.current = false;
-      modelStreamingRef.current = false;
-      if (failed || (controller.signal.aborted && !steeredNow)) {
-        messageQueue.pause();
-      }
-      // A turn that failed during a loop step stops the loop, as Stop does
-      if (failed && getSessionLoop()?.current) {
-        interruptRunningLoop(
-          "A turn failed while the loop was running. Resume to go on.",
-        );
-      }
-
+      // A turn another one replaced leaves the screen and the queue to it
       try {
-        await drainQueue();
+        if (isCurrentTurn()) await endTurn(controller, failed);
       } finally {
         busyRef.current--;
       }
       flushModelNote();
       loopRunnerRef.current?.kick();
     }
+  };
+
+  /** Put the screen back after a turn, then send what is queued. */
+  const endTurn = async (controller: AbortController, failed: boolean) => {
+    // Stop active time tracking
+    telemetryService.stopActiveTime();
+
+    setAbortController(null);
+    setIsWaitingForResponse(false);
+    setIsReadingReply(false);
+    setPromptProgress(undefined);
+    outputReading.set(undefined);
+    setLiveReasoning(null);
+    setResponseStartTime(null);
+    setInputMode(true);
+
+    // Stop and errors pause the queue: what was queued stays visible but
+    // is not sent until the person resumes or sends a new message. "Steer
+    // now" also aborts, but to send the queue right away.
+    const steeredNow = steerNowRef.current;
+    steerNowRef.current = false;
+    modelStreamingRef.current = false;
+    if (failed || (controller.signal.aborted && !steeredNow)) {
+      messageQueue.pause();
+    }
+    // A turn that failed during a loop step stops the loop, as Stop does
+    if (failed && getSessionLoop()?.current) {
+      interruptRunningLoop(
+        "A turn failed while the loop was running. Resume to go on.",
+      );
+    }
+
+    await drainQueue();
   };
 
   /** Loop mode: send the loop's prompt as the next user message. */
@@ -811,6 +854,8 @@ export function useChat({
           setCompactionIndex,
           abortController: compactionController,
         });
+        // Stopped: the message compaction ran for is not sent
+        if (compactionController.signal.aborted) return;
         currentChatHistory = result.currentChatHistory;
         currentCompactionIndex = result.currentCompactionIndex;
       } catch (error) {
@@ -818,9 +863,13 @@ export function useChat({
         setPendingMessage(null);
         throw error; // Re-throw to maintain error handling
       } finally {
-        setIsCompacting(false);
-        setCompactionStartTime(null);
-        setCompactionAbortController(null);
+        // After a stop, handleInterrupt has cleared these, and they may be
+        // the next message's by now
+        if (!compactionController.signal.aborted) {
+          setIsCompacting(false);
+          setCompactionStartTime(null);
+          setCompactionAbortController(null);
+        }
       }
 
       // Add the formatted queued message to history after compaction completes
@@ -869,6 +918,8 @@ export function useChat({
           setCompactionIndex,
           abortController: compactionController,
         });
+        // Stopped: the message compaction ran for is not sent
+        if (compactionController.signal.aborted) return;
         currentChatHistory = result.currentChatHistory;
         currentCompactionIndex = result.currentCompactionIndex;
       } catch (error) {
@@ -876,9 +927,13 @@ export function useChat({
         setPendingMessage(null);
         throw error; // Re-throw to maintain error handling
       } finally {
-        setIsCompacting(false);
-        setCompactionStartTime(null);
-        setCompactionAbortController(null);
+        // After a stop, handleInterrupt has cleared these, and they may be
+        // the next message's by now
+        if (!compactionController.signal.aborted) {
+          setIsCompacting(false);
+          setCompactionStartTime(null);
+          setCompactionAbortController(null);
+        }
       }
 
       // Add the formatted user message to history
@@ -1301,12 +1356,32 @@ export function useChat({
     services.quiz.answerQuestion(requestId, answer);
   };
 
+  // A background job ended while the agent was idle and the person's setting
+  // asks for the agent to react: start a turn on the report (jobEndWatch.ts)
+  const wakeRef = useRef<() => void>(() => {});
+  wakeRef.current = () => {
+    if (isWaitingForResponse || isRemoteMode) return;
+    const svc = services.chatHistory;
+    const current =
+      typeof svc?.isReady === "function" && svc.isReady()
+        ? svc.getHistory()
+        : chatHistory;
+    const next = deliverJobReports(current, true);
+    const last = next.at(-1)?.message;
+    if (!last || !isBoundaryReport(last)) return;
+    setChatHistory(next);
+    void executeStreamingResponse(next, compactionIndex);
+  };
+  useEffect(() => onWakeRequested(() => wakeRef.current()), []);
+
   return {
     chatHistory,
     setChatHistory: setChatHistory,
     isWaitingForResponse,
     isReadingReply,
     promptProgress,
+    outputReading,
+    activity,
     liveReasoning,
     responseStartTime,
     isCompacting,

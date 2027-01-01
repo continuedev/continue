@@ -1,8 +1,10 @@
 import type { LoopCheckResult, ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
+import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
 import {
   consumeLoopGrant,
   holdCheck,
+  heldCallText,
   holdQuestion,
   LOOP_LIMITS,
   recordCheck,
@@ -242,16 +244,23 @@ export async function runLoopCheck(
         // core then refuses the run and says why
       }
     } else {
+      // A long check command is cut in the question and kept whole for the
+      // inbox to show; uncut, a question over its length limit is not held
+      const shown = heldCallText(maskCommandForDisplay(command));
       const held = holdQuestion(
         loop,
         {
           itemId,
-          question: `Allow this call? ${command}${permission.reason ? ` (${permission.reason})` : ""}`,
+          question: `Allow this call? ${shown.summary}${permission.reason ? ` (${permission.reason})` : ""}`,
           kind: "approval",
           approval: {
+            ...shown,
             toolName: BuiltInToolNames.RunTerminalCommand,
+            // The command as it is, for the check's record (answerLoop)
             summary: command,
+            check: true,
             grantKey: key,
+            scope: "command",
           },
         },
         new Date(),

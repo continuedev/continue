@@ -35,6 +35,7 @@ export function costMarkOf(
       output: m.outputTokens,
       cacheRead: m.cacheReadTokens,
       cacheWrite: m.cacheWriteTokens,
+      ...(m.sentModelId ? { sentModelId: m.sentModelId } : {}),
     };
   }
   return mark;
@@ -78,7 +79,11 @@ export function costSince(
       continue;
     const result: CostResult = costOf(
       d,
-      { provider: cur.provider, model: cur.model },
+      {
+        provider: cur.provider,
+        model: cur.model,
+        sentModelId: cur.sentModelId,
+      },
       { userPrice: options.userPrices?.[key] },
     );
     if (result.amount === "unknown") unpriced.push(key);

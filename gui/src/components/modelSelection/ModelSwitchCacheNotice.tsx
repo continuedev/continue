@@ -1,5 +1,8 @@
 import { selectCacheSetting } from "../../redux/selectors/selectCacheSetting";
-import { findModelPricing } from "core/llm/utils/calculateRequestCost";
+import {
+  bedrockExpectedModelId,
+  findModelPricing,
+} from "core/llm/utils/calculateRequestCost";
 import {
   formatSwitchCost,
   modelSupportsPromptCacheControl,
@@ -22,7 +25,11 @@ export function ModelSwitchCacheNotice() {
   if (!model || !state || !modelSupportsPromptCacheControl(model)) return null;
 
   const status = promptCacheStatus(model, setting, state, Date.now());
-  const pricing = findModelPricing(model.model, state.lastInputTokens);
+  const pricing = findModelPricing(
+    model.model,
+    state.lastInputTokens,
+    bedrockExpectedModelId(model),
+  );
   const cost = switchCost(status, state, pricing);
   if (!cost) return null;
 

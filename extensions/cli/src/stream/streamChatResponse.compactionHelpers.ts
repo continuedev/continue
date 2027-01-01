@@ -23,6 +23,8 @@ export interface CompactionHelperOptions {
   tools?: ChatCompletionFunctionTool[];
   /** Save compacted history to the current session (default true) */
   persistSession?: boolean;
+  /** The turn's stop, which also ends a summary request */
+  abortController?: AbortController;
 }
 
 /**
@@ -41,6 +43,7 @@ export async function handlePreApiCompaction(
     systemMessage,
     tools,
     persistSession,
+    abortController,
   } = options;
 
   if (isCompacting) {
@@ -57,6 +60,7 @@ export async function handlePreApiCompaction(
       systemMessage,
       tools,
       persistSession,
+      abortController,
     });
 
   if (wasCompacted) {
@@ -91,6 +95,7 @@ export async function handlePostToolValidation(
     systemMessage,
     tools,
     persistSession,
+    abortController,
   } = options;
 
   if (toolCalls.length === 0) {
@@ -135,6 +140,7 @@ export async function handlePostToolValidation(
         systemMessage,
         tools,
         persistSession,
+        abortController,
       });
 
     if (wasCompacted) {
@@ -175,6 +181,9 @@ export async function handlePostToolValidation(
         contextLimit: postCompactionValidation.contextLimit,
       });
       return { chatHistory, wasCompacted: true };
+    } else if (abortController?.signal.aborted) {
+      // Stopped, not failed: the turn ends without an error
+      return { chatHistory, wasCompacted: false };
     } else {
       // Compaction failed, cannot continue
       logger.error("Failed to compact history after tool execution overflow");
@@ -204,6 +213,7 @@ export async function handleNormalAutoCompaction(
     systemMessage,
     tools,
     persistSession,
+    abortController,
   } = options;
 
   if (!shouldContinue) {
@@ -228,6 +238,7 @@ export async function handleNormalAutoCompaction(
       systemMessage,
       tools,
       persistSession,
+      abortController,
     });
 
   if (wasCompacted) {

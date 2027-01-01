@@ -121,7 +121,29 @@ test("unknown paths and workflow files turn everything on", () => {
       "cli",
     ])
       assert.equal(c[a], true, `${f} ${a}`);
+    // Nothing outside sync/ goes into the Rust crate; pr-checks.yaml defines its job
+    assert.equal(c.sync, f === ".github/workflows/pr-checks.yaml", `${f} sync`);
   }
+});
+
+test("the Rust crate runs its own job and nothing else, and only it runs that job", () => {
+  const c = classify(["sync/src/sync/merkle.rs", "sync/Cargo.lock"]);
+  assert.deepEqual(on(c).sort(), ["prettier", "sync"]);
+  assert.equal(jobCount(c), 2 + 1 + 2 + 2);
+  for (const f of ["core/llm/index.ts", "packages/config-yaml/src/a.ts"])
+    assert.equal(classify([f]).sync, false, f);
+  assert.equal(classify([]).sync, true);
+  assert.equal(allAreas().sync, true);
+});
+
+test("a change to the files that define the sync job runs it", () => {
+  for (const f of [
+    ".github/workflows/pr-checks.yaml",
+    ".github/workflows/merge-gate.yml",
+    "scripts/ci/changed-areas.mjs",
+  ])
+    assert.equal(classify([f]).sync, true, f);
+  assert.equal(classify([".github/workflows/main.yaml"]).sync, false);
 });
 
 test("an empty list fails safe", () => {
@@ -132,6 +154,16 @@ test("an empty list fails safe", () => {
 test("job count of a full code push", () => {
   assert.equal(
     jobCount(allAreas()),
-    2 + 1 + 1 + 1 + 1 + 1 + 1 + 11 + 1 + 3 + 2,
+    2 + 1 + 1 + 1 + 1 + 1 + 1 + 11 + 1 + 3 + 2 + 2,
   );
+});
+
+test("the bench files the token-count guards cover run the CLI checks", () => {
+  for (const f of [
+    "bench/src/common.mjs",
+    "bench/src/runFacts.test.mjs",
+    "bench/tier0/processedInput.test.ts",
+  ]) {
+    assert.deepEqual(on(classify([f])).sort(), ["cli", "prettier"], f);
+  }
 });

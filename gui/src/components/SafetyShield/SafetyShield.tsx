@@ -1,5 +1,9 @@
 import { ShieldCheckIcon } from "@heroicons/react/24/outline";
-import { BUILTIN_RULES, builtinIsOn } from "core/tools/permissions/policy";
+import {
+  BUILTIN_RULES,
+  builtinIsOn,
+  builtinRuleDescription,
+} from "core/tools/permissions/policy";
 import {
   builtinForDegree,
   safetyLabel,
@@ -108,7 +112,7 @@ export function SafetyShield() {
               <ToggleSwitch
                 isToggled={builtinIsOn(extras.builtin, rule.id)}
                 text={rule.label}
-                tooltip={rule.description}
+                tooltip={builtinRuleDescription(rule, extras.largeChangeLines)}
                 onToggle={() =>
                   void dispatch(
                     changePolicyExtras({

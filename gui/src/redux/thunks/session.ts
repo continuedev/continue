@@ -1,5 +1,5 @@
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
-import { BaseSessionMetadata, ChatMessage, Session } from "core";
+import { BaseSessionMetadata, ChatMessage, Session, ToolCallState } from "core";
 import { NEW_SESSION_TITLE } from "core/util/constants";
 import type { TrashSessionResult } from "core/util/history";
 import { renderChatMessage } from "core/util/messageContent";
@@ -24,9 +24,15 @@ import {
   updateSessionMetadata,
   updateSessionTitle,
 } from "../slices/sessionSlice";
+import {
+  closeRuntime,
+  reloadParkedSession,
+  showParked,
+  switchSession,
+} from "../sessions/runtimesSlice";
 import { archiveSessions, restoreSessions } from "../slices/uiSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
-import { updateSelectedModelByRole } from "../thunks/updateSelectedModelByRole";
+import { chooseChatModel } from "../thunks/chooseChatModel";
 import { trackPendingSave } from "../util/pendingSaves";
 import { saveSessionToCore } from "../util/sessionDelta";
 
@@ -45,7 +51,34 @@ export async function getSession(
   if (result.status === "error") {
     throw new Error(result.error);
   }
-  return result.content;
+  return withoutCountdowns(result.content);
+}
+
+/**
+ * A tool call that waited when the session was saved waits still, but its
+ * countdown went on while nobody could look at it, and may be one that runs the
+ * call at its end. It goes, so that a new one starts where the call is shown. One
+ * the person stopped stays stopped.
+ */
+function withoutCountdowns(session: Session): Session {
+  const counts = (call: ToolCallState) =>
+    call.status === "generated" && !!call.askTimer && !call.askTimer.kept;
+  if (!session.history.some((item) => item.toolCallStates?.some(counts))) {
+    return session;
+  }
+  return {
+    ...session,
+    history: session.history.map((item) =>
+      item.toolCallStates?.some(counts)
+        ? {
+            ...item,
+            toolCallStates: item.toolCallStates.map((call) =>
+              counts(call) ? { ...call, askTimer: undefined } : call,
+            ),
+          }
+        : item,
+    ),
+  };
 }
 
 export const refreshSessionMetadata = createAsyncThunk<
@@ -88,6 +121,8 @@ export const deleteSession = createAsyncThunk<void, string, ThunkApiType>(
   async (id, { getState, dispatch, extra }) => {
     dispatch(deleteSessionMetadata(id)); // optimistic
     clearSessionDrafts(id);
+    // Parked: its work ends, or its next save would bring it back
+    dispatch(closeRuntime(id, "The session was deleted"));
     const state = getState();
     if (id === state.session.id) {
       await dispatch(loadLastSession());
@@ -122,6 +157,7 @@ export const trashSession = createAsyncThunk<
   }
   if (result.content.status === "trashed") {
     dispatch(deleteSessionMetadata(id));
+    dispatch(closeRuntime(id, "The session was moved to the trash"));
     if (id === getState().session.id) {
       await dispatch(loadLastSession());
     }
@@ -400,17 +436,23 @@ function showMissingSession(
   dispatch(setSessionLoadNotice(notice));
 }
 
+/**
+ * Shows a saved session. One that is parked in this window is shown as it
+ * is: it is never read from disk, which would make a second copy of it. The
+ * session on screen is replaced, or parked with `park` (sessions/switch.ts).
+ */
 export const loadSession = createAsyncThunk<
   void,
   {
     sessionId: string;
     saveCurrentSession: boolean;
+    park?: boolean;
   },
   ThunkApiType
 >(
   "session/load",
   async (
-    { sessionId, saveCurrentSession: save },
+    { sessionId, saveCurrentSession: save, park = false },
     { extra, dispatch, getState },
   ) => {
     // save the session in the background
@@ -424,6 +466,7 @@ export const loadSession = createAsyncThunk<
         }),
       );
     }
+    if (dispatch(showParked(sessionId, { park }))) return;
     const fetched = await fetchSessionToLoad(
       sessionId,
       () => getSession(extra.ideMessenger, sessionId),
@@ -448,7 +491,12 @@ export const loadSession = createAsyncThunk<
       showMissingSession(sessionId, dispatch, getState, MISSING_SESSION_NOTICE);
       return;
     }
-    dispatch(newSession(session));
+    // Edit mode began while it loaded: that chat cannot be parked
+    dispatch(
+      park && !getState().session.isInEdit
+        ? switchSession({ load: session })
+        : newSession(session),
+    );
 
     // Restore selected chat model from session, if present
     if (session.chatModelTitle) {
@@ -456,6 +504,35 @@ export const loadSession = createAsyncThunk<
     }
   },
 );
+
+/**
+ * Takes a session's conversation from its file again, after core changed the
+ * file (compaction). The session may have been parked meanwhile: then it is
+ * brought up to date where it is, and the one on screen is left alone. With
+ * new work running in it, the conversation in memory is the newer one. One
+ * that is gone from this window (deleted, closed) is not brought back.
+ */
+export const reloadSession = createAsyncThunk<
+  void,
+  { sessionId: string },
+  ThunkApiType
+>("session/reload", async ({ sessionId }, { extra, dispatch, getState }) => {
+  const isShown = () => getState().session.id === sessionId;
+  if (isShown()) {
+    await dispatch(loadSession({ sessionId, saveCurrentSession: false }));
+    return;
+  }
+  if (!getState().runtimes.parked[sessionId]) return;
+  const load = await getSession(extra.ideMessenger, sessionId);
+  if (isShown()) {
+    // Shown again while it was read
+    await dispatch(loadSession({ sessionId, saveCurrentSession: false }));
+    return;
+  }
+  const parked = getState().runtimes.parked[sessionId];
+  if (!parked || parked.isStreaming) return;
+  dispatch(reloadParkedSession({ load }));
+});
 
 export const selectChatModelForProfile = createAsyncThunk<
   void,
@@ -470,19 +547,15 @@ export const selectChatModelForProfile = createAsyncThunk<
     );
     const selectedProfile = selectSelectedProfile(state);
     if (selectedProfile && modelMatch) {
-      await dispatch(
-        updateSelectedModelByRole({
-          role: "chat",
-          modelTitle: modelTitle,
-          selectedProfile,
-        }),
-      );
+      await dispatch(chooseChatModel({ modelTitle, selectedProfile }));
     }
   },
 );
 
 /** This window's workspace folders, from the IDE (the webview's copy as a fallback). */
-async function workspaceDirsOf(ideMessenger: IIdeMessenger): Promise<string[]> {
+export async function workspaceDirsOf(
+  ideMessenger: IIdeMessenger,
+): Promise<string[]> {
   try {
     const dirs = await ideMessenger.ide.getWorkspaceDirs();
     if (Array.isArray(dirs)) return dirs.filter(Boolean);
@@ -513,6 +586,7 @@ async function loadFirstSession(
   getState: () => RootState,
 ): Promise<"loaded" | "dropped" | "none"> {
   for (const id of candidates) {
+    if (dispatch(showParked(id, { park: false }))) return "loaded";
     const fetched = await fetchSessionToLoad(
       id,
       () => getSession(ideMessenger, id),
@@ -807,11 +881,13 @@ export const saveCurrentSession = createAsyncThunk<
     // core only after the save below (sessionOpenMiddleware waits for it)
     const saveSettled = trackPendingSave(session.id);
     try {
+      // The model of the session being saved, read before `newSession`
+      // replaces it: a pin belongs to the session that is leaving
+      const selectedChatModel = selectSelectedChatModel(getState());
+
       if (openNewSession) {
         dispatch(newSession());
       }
-
-      const selectedChatModel = selectSelectedChatModel(getState());
 
       // New session has already been dispatched
       // Now save previous session and update chat title if relevant

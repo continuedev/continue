@@ -12,6 +12,7 @@ import { GlobalContext } from "../util/GlobalContext.js";
 import { getConfigYamlPath, setSelectedConfigFile } from "../util/paths.js";
 
 import EventEmitter from "node:events";
+import { withMcpStatesOfNow } from "../context/mcp/mcpStatesProtocol.js";
 import { Logger } from "../util/Logger.js";
 
 import {
@@ -440,8 +441,10 @@ export class ConfigHandler {
         configLoadInterrupted: true,
       };
     }
-    return await this.currentProfile.getSerializedConfig(
-      this.additionalContextProviders,
+    return withMcpStatesOfNow(
+      await this.currentProfile.getSerializedConfig(
+        this.additionalContextProviders,
+      ),
     );
   }
 

@@ -30,15 +30,19 @@ pub fn sync_db(tag: &sync::Tag) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths::TestHome;
     use std::path::Path;
 
     #[test]
     fn test_nothing_fails() {
+        let _home = TestHome::new();
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../extensions/vscode");
         let tag = &sync::Tag {
-            dir: Path::new("../extensions/vscode"),
+            dir: &dir,
             branch: "main",
             provider_id: "test",
         };
-        sync_db(tag);
+        let compute = sync_db(tag);
+        assert!(!compute.is_empty());
     }
 }

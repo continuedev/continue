@@ -14,6 +14,7 @@ import {
 } from "../";
 import type { InstructionFilesState } from "../config/markdown/instructionFiles";
 import type { EditNotAppliedReason } from "../edit/editFailure";
+import type { AttentionKind } from "../util/attention";
 
 export type ToIdeFromWebviewProtocol = ToIdeFromWebviewOrCoreProtocol & {
   /**
@@ -29,6 +30,12 @@ export type ToIdeFromWebviewProtocol = ToIdeFromWebviewOrCoreProtocol & {
    * The page cannot answer for the person: the editor asks.
    */
   "projectTrust/ask": [undefined, { shown: "config" | "workspace" | "none" }];
+  /**
+   * The page's listeners are registered and its first load has settled: the
+   * host may send now. Sent once per load; anything posted to the page before
+   * it listens is lost.
+   */
+  "gui/ready": [undefined, void];
   openUrl: [string, void];
   /** A folder the person picks in the editor's dialog; undefined if closed. */
   pickFolder: [undefined, string | undefined];
@@ -46,6 +53,14 @@ export type ToIdeFromWebviewProtocol = ToIdeFromWebviewOrCoreProtocol & {
   focusEditor: [undefined, void];
   toggleFullScreen: [{ newWindow?: boolean } | undefined, void];
   insertAtCursor: [{ text: string }, void];
+  /**
+   * Show text as a document that is not a file. VS Code opens an untitled
+   * document in `languageId`; JetBrains reads the language from `name`.
+   */
+  openUntitledDocument: [
+    { content: string; languageId: string; name: string },
+    void,
+  ];
   /** `html`, when set, is written beside the text as formatted text. */
   copyText: [{ text: string; html?: string }, void];
   "jetbrains/isOSREnabled": [undefined, boolean];
@@ -79,6 +94,15 @@ export type ToWebviewFromIdeProtocol = ToWebviewFromIdeOrCoreProtocol & {
   setInactive: [undefined, void];
   newSessionWithPrompt: [{ prompt: string }, void];
   userInput: [{ input: string }, void];
+  /** "Show" on an `attention/notify` notification: go to what is waiting. */
+  focusWaitingPrompt: [{ sessionId: string; kind: AttentionKind }, void];
+  /**
+   * Whether the person can see this page's panel, on every change and once
+   * after `gui/ready`. VS Code only: there the page cannot tell, because a
+   * hidden panel's `document.visibilityState` stays "visible". Without it the
+   * page goes by its own state (gui/src/util/panelVisibility.ts).
+   */
+  panelVisibility: [{ visible: boolean }, void];
   focusContinueInput: [undefined, void];
   focusContinueInputWithoutClear: [undefined, void];
   focusContinueInputWithNewSession: [undefined, void];
@@ -89,6 +113,11 @@ export type ToWebviewFromIdeProtocol = ToWebviewFromIdeOrCoreProtocol & {
 
   focusContinueSessionId: [{ sessionId: string | undefined }, void];
   newSession: [undefined, void];
+  /**
+   * "Open in new window": the chat on screen is left for the other panel.
+   * False when the person chose to stay with its running work.
+   */
+  leaveForNewWindow: [undefined, boolean];
   setTheme: [{ theme: any }, void];
   setColors: [{ [key: string]: string }, void];
   "jetbrains/editorInsetRefresh": [undefined, void];
@@ -105,7 +134,7 @@ export type ToWebviewFromIdeProtocol = ToWebviewFromIdeOrCoreProtocol & {
   // Command Palette actions (NI13); each answers whether it applied
   stopResponse: [undefined, boolean];
   resumeResponse: [undefined, boolean];
-  startLoop: [undefined, "resumed" | "chosen" | "running"];
+  startLoop: [undefined, "resumed" | "chosen" | "running" | "needs-limit"];
   stopLoop: [undefined, boolean];
   showAgents: [undefined, boolean];
   testConnection: [undefined, boolean];

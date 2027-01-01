@@ -28,6 +28,7 @@ import {
 import { calculateRequestCost } from "./utils/calculateRequestCost";
 import { setOpenRouterCatalog } from "./utils/catalogPricing";
 import {
+  findCommunityPrice,
   getCommunityCatalog,
   setCommunityCatalog,
 } from "./utils/communityPricing";
@@ -231,19 +232,21 @@ describe("community prices in calculateRequestCost", () => {
   it("matches the provider and the exact id: no prefix stripped, no other provider", () => {
     // The Bedrock entry is keyed with its region prefix
     expect(
+      findCommunityPrice("bedrock", "mistral.ministral-3-14b-instruct")?.price
+        .input,
+    ).toBe(0.2);
+    expect(
+      findCommunityPrice("bedrock", "us.mistral.ministral-3-14b-instruct"),
+    ).toBeUndefined();
+    // The price table has this model (AWS Price List), so the catalogue's
+    // entry is never the one used
+    expect(
       calculateRequestCost(
         "bedrock",
         "mistral.ministral-3-14b-instruct",
         usage(1000, 1000),
       )?.priceSource?.kind,
-    ).toBe("community");
-    expect(
-      calculateRequestCost(
-        "bedrock",
-        "us.mistral.ministral-3-14b-instruct",
-        usage(1000, 1000),
-      ),
-    ).toBeNull();
+    ).toBe("curated");
     // Same id under another provider is not this model
     expect(
       calculateRequestCost("groq", "mistral-large-latest", usage(1000, 1000)),
@@ -329,6 +332,35 @@ describe("needsCommunityPrice", () => {
       needsCommunityPrice({ provider: "anthropic", model: "claude-opus-4-8" }),
     ).toBe(false);
     expect(needsCommunityPrice({ provider: "", model: "" })).toBe(false);
+  });
+
+  it("is false for a provider models.dev does not map: the download could not price it", () => {
+    for (const provider of ["lmstudio", "llama.cpp", "ollama", "vllm"]) {
+      expect(
+        calculateRequestCost(provider, "qwen4-coder", {
+          promptTokens: 1000,
+          completionTokens: 1000,
+        }),
+      ).toBeNull();
+      expect(needsCommunityPrice({ provider, model: "qwen4-coder" })).toBe(
+        false,
+      );
+    }
+  });
+
+  it("is false for a model served from this machine or the local network, whatever the provider", () => {
+    const model = { provider: "openai", model: "qwen4-coder" };
+    expect(needsCommunityPrice(model)).toBe(true);
+    for (const apiBase of [
+      "http://127.0.0.1:8080/v1/",
+      "http://localhost:1234/v1",
+      "http://192.168.1.20:8000/v1",
+    ]) {
+      expect(needsCommunityPrice({ ...model, apiBase })).toBe(false);
+    }
+    expect(
+      needsCommunityPrice({ ...model, apiBase: "https://gateway.example/v1" }),
+    ).toBe(true);
   });
 });
 

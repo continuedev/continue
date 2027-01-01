@@ -9,16 +9,16 @@ import {
 import { BaseSessionMetadata } from "core";
 import { normalizeSessionTitle } from "core/util/sessionTitle";
 import { getUriPathBasename } from "core/util/uri";
-import React, { useContext, useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Input } from "..";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { exitEdit } from "../../redux/thunks/edit";
-import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
+import { selectRowTitle } from "../../redux/sessions/sessionView";
+import { switchTo } from "../../redux/sessions/switch";
 import {
   archiveSession,
-  loadSession,
   pinSession,
   renameSession,
   trashSession,
@@ -26,11 +26,16 @@ import {
 import { isShareSessionSupported } from "../../util";
 import HeaderButtonWithToolTip from "../gui/HeaderButtonWithToolTip";
 import { ToolTip } from "../gui/Tooltip";
+import { SessionControlMenu } from "../sessions/SessionControlItems";
+import {
+  SessionStatusBadge,
+  useSessionStatus,
+} from "../sessions/SessionStatusBadge";
 
 const shareSessionSupported = isShareSessionSupported();
 
 export function HistoryTableRow({
-  sessionMetadata,
+  sessionMetadata: savedMetadata,
   index,
   archived = false,
   onDelete,
@@ -52,12 +57,22 @@ export function HistoryTableRow({
   const navigate = useNavigate();
   const ideMessenger = useContext(IdeMessengerContext);
 
+  const title = useAppSelector((s) => selectRowTitle(s, savedMetadata));
+  // The page's own notices name the row as it is shown
+  const sessionMetadata = useMemo(
+    () => ({ ...savedMetadata, title }),
+    [savedMetadata, title],
+  );
   const [editing, setEditing] = useState(false);
   const [sessionTitleEditValue, setSessionTitleEditValue] = useState(
     sessionMetadata.title,
   );
   const currentSessionId = useAppSelector((state) => state.session.id);
   const pinned = sessionMetadata.pinned !== undefined;
+  const status = useSessionStatus(
+    sessionMetadata.sessionId,
+    sessionMetadata.status,
+  );
 
   useEffect(() => {
     setSessionTitleEditValue(sessionMetadata.title);
@@ -105,21 +120,20 @@ export function HistoryTableRow({
   };
 
   const openSession = async () => {
-    // Running work is stopped only when the person says so (NI1)
-    if (
-      sessionMetadata.sessionId !== currentSessionId &&
-      !(await dispatch(confirmSessionSwitch("openSession")).unwrap())
-    ) {
-      return;
-    }
-    await dispatch(exitEdit({}));
-    if (sessionMetadata.sessionId !== currentSessionId) {
-      await dispatch(
-        loadSession({
-          sessionId: sessionMetadata.sessionId,
-          saveCurrentSession: true,
+    if (sessionMetadata.sessionId === currentSessionId) {
+      await dispatch(exitEdit({}));
+    } else {
+      // Running work is stopped only when the person says so (NI1)
+      const outcome = await dispatch(
+        switchTo({
+          to: sessionMetadata.sessionId,
+          action: "openSession",
+          beforeSwitch: async () => {
+            await dispatch(exitEdit({}));
+          },
         }),
       );
+      if (outcome === "stayed") return;
     }
     void navigate("/");
   };
@@ -131,7 +145,11 @@ export function HistoryTableRow({
     <tr
       data-testid={`history-row-${index}`}
       tabIndex={editing ? -1 : 0}
-      aria-label={sessionMetadata.title}
+      aria-label={
+        status?.label
+          ? `${sessionMetadata.title}, ${status.label}`
+          : sessionMetadata.title
+      }
       className="group relative mb-2 box-border flex w-full cursor-pointer overflow-hidden rounded-lg p-3 hover:bg-input focus-visible:bg-input focus-visible:outline focus-visible:outline-1 focus-visible:outline-border"
       onClick={openSession}
       onKeyDown={(e) => {
@@ -167,6 +185,18 @@ export function HistoryTableRow({
             <span className="line-clamp-1 text-sm font-semibold break-all">
               {sessionMetadata.title}
             </span>
+            <SessionStatusBadge view={status} />
+            {status?.live && (
+              // The menu's clicks (its items are in a portal, but React events
+              // still bubble through it) must not also open the row
+              <span className="flex" onClick={(e) => e.stopPropagation()}>
+                <SessionControlMenu
+                  sessionId={sessionMetadata.sessionId}
+                  title={sessionMetadata.title}
+                  onOpen={() => void openSession()}
+                />
+              </span>
+            )}
 
             {sessionMetadata.messageCount !== undefined && (
               <ToolTip

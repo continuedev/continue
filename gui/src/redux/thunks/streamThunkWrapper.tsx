@@ -18,16 +18,21 @@ function isCompileChatError(error: unknown): boolean {
 
 import { selectSelectedChatModel } from "../slices/configSlice";
 import {
+  clearDanglingMessages,
+  endRetryWait,
   recordRequestFailure,
   setQueuePaused,
   setSteeredMessages,
+  startRetryWait,
 } from "../slices/sessionSlice";
 import { setDialogMessage, setShowDialog } from "../slices/uiSlice";
+import { isPaused, reachPause } from "../sessions/runControl";
 import { ThunkApiType } from "../store";
 import { cancelStream } from "./cancelStream";
 import { recoverFromCapacityOverflow } from "./capacityRecovery";
 import { saveCurrentSession } from "./session";
 import { streamNormalInput } from "./streamNormalInput";
+import { waitForResume, waitToRetry } from "./turnWaits";
 
 export const streamThunkWrapper = createAsyncThunk<
   void,
@@ -117,18 +122,51 @@ export const streamThunkWrapper = createAsyncThunk<
         const steeredIds = (getState().session.queuedMessages ?? [])
           .filter((m) => m.steer)
           .map((m) => m.id);
-        await dispatch(cancelStream({ loop: "keep" }));
-        const delayMs = OVERLOADED_DELAY_MS * 2 ** attempt;
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-        await dispatch(cancelStream({ loop: "keep" }));
+        // The message stays in the transcript while the wait is counted down
+        await dispatch(cancelStream({ loop: "keep", keepMessages: true }));
         dispatch(setQueuePaused(wasQueuePaused));
         dispatch(setSteeredMessages(steeredIds));
+        const delayMs = OVERLOADED_DELAY_MS * 2 ** attempt;
+        dispatch(
+          startRetryWait({
+            attempt: attempt + 1,
+            of: OVERLOADED_RETRIES,
+            reason: "server overloaded",
+            waitMs: delayMs,
+          }),
+        );
+        const { id, streamAborter } = getState().session;
+        const { signal } = streamAborter;
+        let next = await waitToRetry(id, signal, delayMs);
+        // A pause holds the request here and not at the boundary the others stop
+        // at: `runStream` also adds the person's message. That stays in the
+        // transcript meanwhile, as during the wait
+        while (next === "send" && isPaused(getState().session)) {
+          dispatch(reachPause({ at: Date.now(), resumeAs: "retry" }));
+          next = await waitForResume(id, signal);
+        }
+        // Stop (or a new session) already ended the turn
+        if (next === "stopped") {
+          const after = getState().session;
+          if (after.id === id && !after.isInEdit) {
+            await dispatch(
+              saveCurrentSession({
+                openNewSession: false,
+                generateTitle: false,
+              }),
+            );
+          }
+          return;
+        }
+        dispatch(endRetryWait());
+        dispatch(clearDanglingMessages("retry"));
       } else {
         await dispatch(cancelStream({ loop: "error", detail: message }));
         dispatch(
           setDialogMessage(
             <StreamErrorDialog
               error={e}
+              sessionId={getState().session.id}
               {...(capacity?.kind === "show" && { detail: capacity.detail })}
             />,
           ),

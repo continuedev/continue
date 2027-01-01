@@ -173,11 +173,15 @@ export function matchesToolPattern(
 
       // Handle command patterns with wildcards
       if (commandPattern.includes("*") || commandPattern.includes("?")) {
-        return wildcardRegex(commandPattern).test(command);
+        // As sent (`git push *` meets `git push `), and without outer spaces
+        const regex = wildcardRegex(commandPattern);
+        return [command, command.trimStart(), command.trim()].some((c) =>
+          regex.test(c),
+        );
       }
 
-      // Exact command match
-      return command === commandPattern;
+      // Exact command match; the saved rule holds the trimmed command
+      return command.trim() === commandPattern;
     }
     return false;
   }
@@ -221,6 +225,9 @@ export function matchesArguments(
       if (!wildcardRegex(pattern).test(stringValue)) {
         return false;
       }
+    } else if (key === "command" && typeof argValue === "string") {
+      // A saved rule holds the trimmed command (generatePolicyRule)
+      if (argValue.trim() !== pattern) return false;
     } else {
       // Exact match for non-glob patterns (preserve original behavior)
       if (argValue !== pattern) {

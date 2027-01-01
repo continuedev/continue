@@ -6,12 +6,14 @@ import {
 import { isKnownRuleName, canonicalRuleName } from "./names";
 import {
   areaOfTool,
+  BUILTIN_AREAS,
   BUILTIN_RULES,
   DEFAULT_AGENT_DECIDES,
   DEFAULT_MAX_NEW_PLAN_ITEMS,
   DEFAULT_POLICY_LEVELS,
-  DEFAULT_YOU_DECIDE,
+  youDecideTypes,
   builtinIsOn,
+  builtinRuleDescription,
   POLICY_AREA_LABELS,
   POLICY_AREAS,
   POLICY_LEVEL_DESCRIPTIONS,
@@ -23,6 +25,8 @@ import {
   type QuestionDelivery,
   type QuestionType,
 } from "./policy";
+import { levelReadsRules, removedProtections, type Removals } from "./removals";
+import { levelsInForce, type WebLevelOptions } from "./webLevel";
 import {
   isDestinationPattern,
   parseRule,
@@ -96,6 +100,11 @@ export interface BuiltinProtection {
   label: string;
   description: string;
   on: boolean;
+  /**
+   * `default`: permissions.yaml does not name the rule. A workspace file
+   * cannot switch a built-in rule, so there is no third source.
+   */
+  setBy: "default" | "permissions-yaml";
   /** Built-ins can be switched off (permissions.yaml), so they are locked as rules but not as switches. */
   switchable: true;
   areas: PolicyArea[];
@@ -149,6 +158,8 @@ export interface EffectiveRulesReport {
   rules: EffectiveRule[];
   /** Rules for tools with no area, and rules that cannot be read */
   unscoped: EffectiveRule[];
+  /** What these levels and switches remove (removals.ts) */
+  removals: Removals;
   /** Fixed text: how rules are weighed (order does not matter) */
   decisionOrder: string;
   /** Things the reader of the files had to say, one line each */
@@ -171,6 +182,8 @@ export interface RuleSourcesInput extends PolicyInput {
   user?: ToolPermissions;
   /** What state that file is in */
   userFile?: UserFileState;
+  /** `toolPermissions.auto.environment.largeChangeLines` of that file; absent means the default */
+  largeChangeLines?: number;
   /** `toolPermissions.auto.environment.trustedDomains` of that file (not part of `user`, which holds the rule lists) */
   trustedDomains?: string[];
   /** `toolPermissions` that came from an assistant or hub configuration */
@@ -181,6 +194,8 @@ export interface RuleSourcesInput extends PolicyInput {
   cliFile?: { allow?: string[]; ask?: string[]; exclude?: string[] };
   /** Deny rules in permissions.yaml that bind at every level below IDGAF */
   floor?: string[];
+  /** `web.enabled` and the deprecated `web.policy`, which can set Web's level */
+  web?: WebLevelOptions;
   /**
    * What an `allow` from the assistant source counts as. Effective until the
    * trust hardening lands (branch rule-trust-hardening): that change sets it
@@ -220,30 +235,6 @@ const CORE_TO_CLI: Record<string, string> = {
   fetchUrl: "Fetch",
   grepSearch: "Search",
   globSearch: "Search",
-};
-
-/** Built-in rules and the areas they act in. */
-const BUILTIN_AREAS: Record<BuiltinRuleId, PolicyArea[]> = {
-  "protect-secrets": ["context", "tools", "edits"],
-  "protect-config": ["tools", "edits"],
-  "protect-network-paths": ["context", "tools"],
-  "refuse-dangerous-commands": ["tools"],
-  "no-fetch-and-run": ["tools"],
-  "check-shell-commands": ["tools"],
-  "steer-repeated-calls": ["context", "tools", "edits"],
-  "ask-destructive-commands": ["tools"],
-  "ask-large-change": ["edits"],
-  "ask-dependency-change": ["tools", "edits"],
-  "ask-unknown-host": ["tools"],
-  "ask-outside-paths": ["context", "edits"],
-  "plan-keeps-checks": ["plan"],
-  "apply-rules": ["context", "tools", "edits"],
-  "protect-policy-files": ["tools", "edits"],
-  "hold-plan-mode": ["tools", "edits"],
-  "ask-odd-paths": ["context", "tools", "edits"],
-  "refuse-unsafe-urls": ["tools"],
-  "approve-mcp-tools": ["tools"],
-  "ask-runtime-writes": ["tools"],
 };
 
 /** The area a rule's tool name belongs to, or undefined for session-only tools. */
@@ -459,8 +450,8 @@ function atIdgaf(
 ): string | undefined {
   if (!area) return undefined;
   const web = ["fetchUrl", "searchWeb"].includes(canonicalRuleName(tool));
-  if (web && levels.web) return levels.web === "idgaf" ? "Web" : undefined;
-  return levels[area] === "idgaf" ? POLICY_AREA_LABELS[area] : undefined;
+  if (web && levels.web) return levelReadsRules(levels.web) ? undefined : "Web";
+  return levelReadsRules(levels[area]) ? undefined : POLICY_AREA_LABELS[area];
 }
 
 const DECISION_RANK: Record<RuleDecision, number> = {
@@ -490,8 +481,9 @@ function areaReport(
   ).map((b) => ({
     id: b.id,
     label: b.label,
-    description: b.description,
+    description: builtinRuleDescription(b, input.largeChangeLines),
     on: builtinIsOn(input.builtin, b.id),
+    setBy: input.builtin?.[b.id] === undefined ? "default" : "permissions-yaml",
     switchable: true,
     areas: BUILTIN_AREAS[b.id],
     ...exemptedByOf(b.id, exemptions),
@@ -516,7 +508,7 @@ function areaReport(
     report.settings = {
       kind: "questions",
       delivery: input.questions?.delivery ?? "inbox",
-      youDecide: input.questions?.youDecide ?? [...DEFAULT_YOU_DECIDE],
+      youDecide: youDecideTypes(input.questions?.youDecide),
       agentDecides: input.questions?.agentDecides ?? [...DEFAULT_AGENT_DECIDES],
     };
   }
@@ -533,11 +525,12 @@ export function listEffectiveRules(
 ): EffectiveRulesReport {
   const levels = input.levels ?? DEFAULT_POLICY_LEVELS;
   const assistantAllow = input.assistantAllow ?? "effective";
+  const inForce = levelsInForce(levels, input.web);
   const rules = gather(input).map((p, i) =>
     toRule(
       p,
       i,
-      levels,
+      inForce,
       assistantAllow,
       builtinIsOn(input.builtin, "apply-rules"),
     ),
@@ -557,6 +550,7 @@ export function listEffectiveRules(
     areas,
     rules: [...POLICY_AREAS.flatMap((a) => areas[a].rules), ...unscoped],
     unscoped,
+    removals: removedProtections(inForce, input.builtin),
     decisionOrder: DECISION_ORDER,
     notices: input.notices ?? [],
     ...(input.userFile ? { userFile: input.userFile } : {}),

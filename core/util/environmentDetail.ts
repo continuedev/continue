@@ -150,13 +150,35 @@ export function environmentDetailOf(
   return parseDetailSetting((env as { detail?: unknown } | undefined)?.detail);
 }
 
-/** `environment.detail` in the person's own config.yaml. */
+/** The last file read, so that a polled caller does not read it every time. */
+let userRead:
+  | { file: string; stamp: string; detail: DetailSetting | undefined }
+  | undefined;
+
+/**
+ * `environment.detail` in the person's own config.yaml. The file is read
+ * again only when it has changed.
+ */
 export function readUserEnvironmentDetail(
   file = path.join(getContinueGlobalPath(), "config.yaml"),
 ): DetailSetting | undefined {
   try {
-    if (!fs.existsSync(file)) return undefined;
-    return environmentDetailOf(YAML.parse(fs.readFileSync(file, "utf8")));
+    const { mtimeMs, ctimeMs, size } = fs.statSync(file);
+    const stamp = `${mtimeMs}:${ctimeMs}:${size}`;
+    if (userRead?.file !== file || userRead.stamp !== stamp) {
+      const text = fs.readFileSync(file, "utf8");
+      userRead = { file, stamp, detail: detailOfYaml(text) };
+    }
+    return userRead.detail;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A file that does not parse sets nothing. */
+function detailOfYaml(text: string): DetailSetting | undefined {
+  try {
+    return environmentDetailOf(YAML.parse(text));
   } catch {
     return undefined;
   }

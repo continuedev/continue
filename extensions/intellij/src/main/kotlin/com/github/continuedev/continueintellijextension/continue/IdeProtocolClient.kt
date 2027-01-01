@@ -1,5 +1,7 @@
 package com.github.continuedev.continueintellijextension.`continue`
 
+import com.github.continuedev.continueintellijextension.attention.AttentionEvent
+import com.github.continuedev.continueintellijextension.attention.AttentionNotifier
 import com.github.continuedev.continueintellijextension.*
 import com.github.continuedev.continueintellijextension.activities.ContinuePluginDisposable
 import com.github.continuedev.continueintellijextension.activities.showTutorial
@@ -223,6 +225,16 @@ class IdeProtocolClient(
                         respond(null)
                     }
 
+                    // A LightVirtualFile is not on disk; `name` gives its language
+                    "openUntitledDocument" -> {
+                        val params = gsonService.gson.fromJson(
+                            dataElement.toString(),
+                            ShowVirtualFileParams::class.java
+                        )
+                        ide.showVirtualFile(params.name, params.content)
+                        respond(null)
+                    }
+
                     "showLines" -> {
                         val params = gsonService.gson.fromJson(
                             dataElement.toString(),
@@ -358,6 +370,12 @@ class IdeProtocolClient(
                         respond(result)
                     }
 
+                    "attention/notify" -> {
+                        project.service<AttentionNotifier>()
+                            .notify(gsonService.gson.fromJson(dataElement, AttentionEvent::class.java))
+                        respond(null)
+                    }
+
                     "closeSidebar" -> {
                         ApplicationManager.getApplication().invokeLater {
                             val toolWindowManager = ToolWindowManager.getInstance(project)
@@ -469,7 +487,7 @@ class IdeProtocolClient(
 
                         val editor = EditorUtils.getOrOpenEditor(project, filepath)?.editor
                         if (editor != null) {
-                            diffStreamService.reject(editor)
+                            diffStreamService.reject(editor, byPerson = true)
                         }
                         respond(null)
 
@@ -481,13 +499,13 @@ class IdeProtocolClient(
                             ApplyToFileParams::class.java
                         )
 
-                        ApplyToFileHandler.apply(
+                        val notApplied = ApplyToFileHandler.apply(
                             project,
                             continuePluginService,
                             ide,
                             params
                         )
-                        respond(null)
+                        respond(notApplied?.let { mapOf("notApplied" to it) })
                     }
 
                     else -> {

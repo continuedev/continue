@@ -21,7 +21,10 @@ import * as path from "node:path";
 import { readPolicyFile } from "../../tools/permissions/settingsFile";
 import type { McpPendingApproval } from "../../tools/roleTools";
 import { getToolNameFromMCPServer } from "../../tools/mcpToolName";
+import { changedSinceApprovalText } from "./mcpDefinitionNotes";
 import type { McpToolDefinition, ToolPinReport } from "./toolPinning";
+
+export { changedSinceApprovalText };
 
 /** The tools of one server that wait for approval, from a pin report. */
 export function pendingFromReport(

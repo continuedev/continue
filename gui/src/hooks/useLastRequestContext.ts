@@ -1,6 +1,7 @@
 import { contextUsage } from "core/llm/utils/sessionUsage";
 import { useMemo } from "react";
 import { useAppSelector } from "../redux/hooks";
+import { selectSelectedChatModel } from "../redux/slices/configSlice";
 
 /**
  * The context window use the provider reported for the session's latest
@@ -14,9 +15,7 @@ export function useLastRequestContext() {
   const chatModels = useAppSelector(
     (s) => s.config.config.modelsByRole?.chat ?? [],
   );
-  const selected = useAppSelector(
-    (s) => s.config.config.selectedModelByRole.chat,
-  );
+  const selected = useAppSelector(selectSelectedChatModel);
   const last = usage?.lastRequest;
   const contextLength = useMemo(() => {
     if (!last) return undefined;

@@ -53,9 +53,15 @@ import {
 import { Battery } from "./util/battery";
 import { getMetaKeyLabel } from "./util/util";
 import { openEditorAndRevealRange } from "./util/vscode";
+import { clearAttention, presenceChanged } from "./util/hostNotifications";
 import { VsCodeIde } from "./VsCodeIde";
 
 let fullScreenPanel: vscode.WebviewPanel | undefined;
+
+/** The chat is on screen, in the sidebar or as its own editor tab. */
+export function isChatVisible(sidebar: ContinueGUIWebviewViewProvider) {
+  return !!sidebar.isVisible || !!fullScreenPanel?.visible;
+}
 
 function getFullScreenTab() {
   const tabs = vscode.window.tabGroups.all.flatMap((tabGroup) => tabGroup.tabs);
@@ -815,8 +821,13 @@ const getCommandsMap: (
         return;
       }
 
-      // Clear the sidebar to prevent overwriting changes made in fullscreen
-      vscode.commands.executeCommand("continuous.newSession");
+      // Clear the sidebar to prevent overwriting changes made in fullscreen.
+      // The chat may stay when it is working: then nothing opens
+      const left = await sidebar.webviewProtocol.request(
+        "leaveForNewWindow",
+        undefined,
+      );
+      if (left === false) return;
 
       // Full screen not open - open it
       // Create the full screen panel
@@ -830,6 +841,7 @@ const getCommandsMap: (
         },
       );
       fullScreenPanel = panel;
+      panel.onDidChangeViewState(() => presenceChanged());
 
       // Add content to the panel
       panel.webview.html = sidebar.getSidebarContent(
@@ -855,6 +867,8 @@ const getCommandsMap: (
       // When panel closes, reset the webview and focus
       panel.onDidDispose(
         () => {
+          fullScreenPanel = undefined;
+          clearAttention();
           sidebar.resetWebviewProtocolWebview();
           vscode.commands.executeCommand("continuous.focusContinuousInput");
         },

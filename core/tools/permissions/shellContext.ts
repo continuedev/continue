@@ -14,6 +14,7 @@
  * It is a description, not a verdict. The deny and ask rules already read
  * inside these forms (candidates.ts); nothing here loosens them.
  */
+import { COMMAND_LIMITS } from "./commandLimits";
 import type { ShellKind } from "../../util/shell";
 import { parseCommand } from "./command";
 import { commandName, dequote, splitRawWords } from "./shellWords";
@@ -185,8 +186,6 @@ const EXTENSION_HINT: Record<string, InterpreterFamily> = {
   ".rb": "ruby",
   ".php": "php",
 };
-
-const MAX_PEEL = 8;
 
 /** Quote removal for a PowerShell or cmd word: the quotes go, a backslash stays. */
 function unquoteWindowsWord(raw: string): string {
@@ -764,7 +763,7 @@ export function classifyInterpreter(
       (typeof process === "undefined" ? "linux" : process.platform),
     opts,
   };
-  for (let peeled = 0; peeled < MAX_PEEL; peeled++) {
+  for (let peeled = 0; peeled < COMMAND_LIMITS.launcherPeel; peeled++) {
     // `A=1 B=2 cmd`: assignments before the program (a POSIX shell, or env)
     while (c.i < words.length && /^[A-Za-z_]\w*=/.test(words[c.i])) c.i++;
     if (c.i >= words.length) return unchanged(c);
@@ -786,7 +785,7 @@ export function classifyInterpreter(
     confidence: "low",
     label: "more nested launchers than are followed",
     opaque: true,
-    note: `more than ${MAX_PEEL} launchers in a row`,
+    note: `more than ${COMMAND_LIMITS.launcherPeel} launchers in a row`,
   });
 }
 

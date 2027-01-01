@@ -14,7 +14,7 @@ import type {
   MessageContent,
   ToolStatus,
 } from "core/index.js";
-import { maskArgsForDisplay } from "core/tools/permissions/displayMask.js";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask.js";
 import { workspaceDisplayPath } from "core/util/sessionWorkspace.js";
 
 /** A saved session, as the backend found it on disk. */
@@ -221,7 +221,7 @@ export function replayHistory(
         title: tools.title(name, args),
         kind: tools.kind(name),
         status: acpToolStatus(state.status),
-        rawInput: maskArgsForDisplay(args),
+        rawInput: maskNamedForDisplay(args),
         ...(loc ? { locations: [{ path: loc }] } : {}),
         ...(output
           ? {

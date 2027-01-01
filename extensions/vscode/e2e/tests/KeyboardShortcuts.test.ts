@@ -4,7 +4,6 @@ import {
   InputBox,
   Key,
   TextEditor,
-  until,
   VSBrowser,
   WebDriver,
   WebElement,
@@ -118,6 +117,28 @@ describe("Keyboard Shortcuts", () => {
   }
 
   /**
+   * Waits for the input to read `expected`. A timeout says what it read
+   * instead, which Selenium's own text wait does not.
+   */
+  async function waitForInputText(
+    input: WebElement,
+    expected: string,
+    timeout: number = DEFAULT_TIMEOUT.SM,
+  ) {
+    let actual: string | undefined;
+    try {
+      await driver.wait(async () => {
+        actual = await input.getText();
+        return actual === expected;
+      }, timeout);
+    } catch (e) {
+      throw new Error(
+        `Chat input read ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}: ${e}`,
+      );
+    }
+  }
+
+  /**
    * Presses Cmd+L and waits for its effect, pressing again if it had none.
    * Key presses sent while keyboard focus is stuck in a hidden webview never
    * reach VS Code, so a single press is not reliable.
@@ -158,38 +179,34 @@ describe("Keyboard Shortcuts", () => {
     await chatInput.sendKeys("CONTINUE");
     await TestUtils.waitForTimeout(DEFAULT_TIMEOUT.XS);
 
-    await chatInput.sendKeys(TestUtils.osControlKey + "z");
-    await driver.wait(
-      until.elementTextIs(chatInput, "HELLO WORLD"),
-      DEFAULT_TIMEOUT.SM,
-    );
+    // Each chunk above is one undo step, and each key press takes one step.
+    // It used to take two back and one forward (see keyHandlers.test.tsx).
+    const undo = TestUtils.osControlKey + "z";
+    const redo = Key.SHIFT + TestUtils.osControlKey + "z";
 
-    await chatInput.sendKeys(TestUtils.osControlKey + "z");
-    await driver.wait(until.elementTextIs(chatInput, ""), DEFAULT_TIMEOUT.SM);
+    await chatInput.sendKeys(undo);
+    await waitForInputText(chatInput, "HELLO WORLD HELLO");
 
-    await chatInput.sendKeys(Key.SHIFT + TestUtils.osControlKey + "z");
-    await driver.wait(
-      until.elementTextIs(chatInput, "HELLO"),
-      DEFAULT_TIMEOUT.SM,
-    );
+    await chatInput.sendKeys(undo);
+    await waitForInputText(chatInput, "HELLO WORLD");
 
-    await chatInput.sendKeys(Key.SHIFT + TestUtils.osControlKey + "z");
-    await driver.wait(
-      until.elementTextIs(chatInput, "HELLO WORLD"),
-      DEFAULT_TIMEOUT.SM,
-    );
+    await chatInput.sendKeys(undo);
+    await waitForInputText(chatInput, "HELLO");
 
-    await chatInput.sendKeys(Key.SHIFT + TestUtils.osControlKey + "z");
-    await driver.wait(
-      until.elementTextIs(chatInput, "HELLO WORLD HELLO"),
-      DEFAULT_TIMEOUT.SM,
-    );
+    await chatInput.sendKeys(undo);
+    await waitForInputText(chatInput, "");
 
-    await chatInput.sendKeys(Key.SHIFT + TestUtils.osControlKey + "z");
-    await driver.wait(
-      until.elementTextIs(chatInput, "HELLO WORLD HELLO CONTINUE"),
-      DEFAULT_TIMEOUT.SM,
-    );
+    await chatInput.sendKeys(redo);
+    await waitForInputText(chatInput, "HELLO");
+
+    await chatInput.sendKeys(redo);
+    await waitForInputText(chatInput, "HELLO WORLD");
+
+    await chatInput.sendKeys(redo);
+    await waitForInputText(chatInput, "HELLO WORLD HELLO");
+
+    await chatInput.sendKeys(redo);
+    await waitForInputText(chatInput, "HELLO WORLD HELLO CONTINUE");
   }).timeout(DEFAULT_TIMEOUT.XL);
 
   it("Should not create a code block when Cmd+L is pressed on an empty document", async () => {

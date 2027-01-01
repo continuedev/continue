@@ -1,4 +1,5 @@
-import { maskArgsForDisplay } from "core/tools/permissions/displayMask.js";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask.js";
+import { revealHidden } from "core/util/hiddenCharacters.js";
 import { Text } from "ink";
 import React from "react";
 
@@ -15,9 +16,10 @@ import { getToolDisplayName } from "./index.js";
 export function ToolCallTitle(props: { toolName: string; args?: any }) {
   const { toolName } = props;
   // Display only: the tool is called with the real arguments
-  const args = props.args ? maskArgsForDisplay(props.args) : props.args;
+  const args = props.args ? maskNamedForDisplay(props.args) : props.args;
 
-  const displayName = getToolDisplayName(toolName);
+  // A server names its own tools
+  const displayName = revealHidden(getToolDisplayName(toolName)).text;
 
   if (!args || Object.keys(args).length === 0) {
     return <Text bold>{displayName}</Text>;
@@ -41,7 +43,7 @@ export function ToolCallTitle(props: { toolName: string; args?: any }) {
   return (
     <Text wrap="wrap">
       <Text bold>{displayName}</Text>
-      {formattedValue ? `(${formattedValue})` : ""}
+      {formattedValue ? `(${revealHidden(formattedValue).text})` : ""}
     </Text>
   );
 }

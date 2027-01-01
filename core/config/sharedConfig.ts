@@ -36,10 +36,14 @@ export const sharedConfigSchema = z
     continueAfterToolRejection: z.boolean(),
     sessionLogStorage: z.boolean(),
     nudgeLeakedToolCalls: z.boolean(),
+    wakeOnBackgroundCommandEnd: z.boolean(),
     dedupFileReads: z.boolean(),
     keepThinkingExpanded: z.boolean(),
+    thinkingDisplay: z.enum(["live", "collapsed", "expanded"]),
+    sessionsOnSwitch: z.enum(["keep", "pause", "stop", "ask"]),
     showMessageTimes: z.boolean(),
     notifyOnApproval: z.boolean(),
+    notifyWhenWaiting: z.boolean(),
     inlineMath: z.boolean(),
     permissionsIntroDismissed: z.boolean(),
 
@@ -176,17 +180,30 @@ export function modifyAnyConfigWithSharedConfig<
   if (sharedConfig.nudgeLeakedToolCalls !== undefined) {
     configCopy.ui.nudgeLeakedToolCalls = sharedConfig.nudgeLeakedToolCalls;
   }
+  if (sharedConfig.wakeOnBackgroundCommandEnd !== undefined) {
+    configCopy.ui.wakeOnBackgroundCommandEnd =
+      sharedConfig.wakeOnBackgroundCommandEnd;
+  }
   if (sharedConfig.dedupFileReads !== undefined) {
     configCopy.ui.dedupFileReads = sharedConfig.dedupFileReads;
   }
   if (sharedConfig.keepThinkingExpanded !== undefined) {
     configCopy.ui.keepThinkingExpanded = sharedConfig.keepThinkingExpanded;
   }
+  if (sharedConfig.thinkingDisplay !== undefined) {
+    configCopy.ui.thinkingDisplay = sharedConfig.thinkingDisplay;
+  }
+  if (sharedConfig.sessionsOnSwitch !== undefined) {
+    configCopy.ui.sessionsOnSwitch = sharedConfig.sessionsOnSwitch;
+  }
   if (sharedConfig.showMessageTimes !== undefined) {
     configCopy.ui.showMessageTimes = sharedConfig.showMessageTimes;
   }
   if (sharedConfig.notifyOnApproval !== undefined) {
     configCopy.ui.notifyOnApproval = sharedConfig.notifyOnApproval;
+  }
+  if (sharedConfig.notifyWhenWaiting !== undefined) {
+    configCopy.ui.notifyWhenWaiting = sharedConfig.notifyWhenWaiting;
   }
   if (sharedConfig.inlineMath !== undefined) {
     configCopy.ui.inlineMath = sharedConfig.inlineMath;

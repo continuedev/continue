@@ -45,6 +45,14 @@ const mcpService = new MCPService();
 const fileIndexService = new FileIndexService();
 const resourceMonitoringService = new ResourceMonitoringService();
 const chatHistoryService = new ChatHistoryService();
+// A background job belongs to the session that started it
+backgroundJobService.sessionId = () => {
+  try {
+    return chatHistoryService.getSessionId() || undefined;
+  } catch {
+    return undefined;
+  }
+};
 const updateService = new UpdateService();
 const agentFileService = new AgentFileService();
 const toolPermissionService = new ToolPermissionService();
@@ -104,23 +112,6 @@ export async function initializeServices(initOptions: ServiceInitOptions = {}) {
   // Handle onboarding for TUI mode (headless: false) unless explicitly skipped
   if (!initOptions.headless && !initOptions.skipOnboarding) {
     await initializeWithOnboarding(null, commandOptions.config);
-  }
-
-  // Handle ANTHROPIC_API_KEY in headless mode when no config path is provided
-  if (
-    initOptions.headless &&
-    !commandOptions.config &&
-    process.env.ANTHROPIC_API_KEY
-  ) {
-    const { createOrUpdateConfig } = await import("../onboarding.js");
-    const { env } = await import("../env.js");
-    const path = await import("path");
-
-    const CONFIG_PATH = path.join(env.continueHome, "config.yaml");
-    await createOrUpdateConfig(process.env.ANTHROPIC_API_KEY);
-
-    // Update options to use the created config
-    commandOptions.config = CONFIG_PATH;
   }
 
   serviceContainer.register(

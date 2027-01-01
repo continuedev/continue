@@ -3,6 +3,7 @@ import * as posix from "node:path/posix";
 import type { ShellKind } from "../../util/shell";
 import { parseCommand } from "./command";
 import { effectsOfCommand } from "./commandSpecs";
+import { copyWrites, matchesParameter, type WrittenPath } from "./copyWrites";
 import { canonicalCmdlet } from "./powershell";
 import { resolveAlias } from "./powershellAliases";
 import { policyFileHit } from "./selfProtect";
@@ -92,16 +93,6 @@ const POSITIONAL_PATHS: Record<string, number> = {
   "rename-item": 2,
 };
 
-function matchesParameter(
-  word: string,
-  list: readonly [string, number][],
-): boolean {
-  const name = word.replace(/^-/, "").replace(/:.*$/s, "").toLowerCase();
-  return list.some(
-    ([full, min]) => name.length >= min && full.startsWith(name),
-  );
-}
-
 /** The parts of one command part: assignments, wrappers and the call operator skipped. */
 function programWords(part: string): string[] {
   const words = splitRawWords(part);
@@ -146,47 +137,179 @@ function programTargets(args: string[]): string[] {
   });
 }
 
-/** Redirect targets in a part: `> f`, `>>f`, `2> f`, `&> f`, `*> f`. */
-function redirectTargets(part: string): string[] {
-  const words = splitRawWords(part);
-  const out: string[] = [];
-  for (let i = 0; i < words.length; i++) {
-    const m = /^(?:\d|&|\*)?>>?(.*)$/.exec(words[i]);
-    if (!m || /^(?:\d|&|\*)?>\(/.test(words[i])) continue;
-    const target = m[1] || words[i + 1];
-    if (target && !NOT_A_FILE.test(target)) out.push(target);
+/** The character that takes the next one literally, outside single quotes. */
+function escapeOf(shell: ShellKind | undefined): string {
+  return shell === "powershell" ? "`" : shell === "cmd" ? "^" : "\\";
+}
+
+/**
+ * The word a redirect names, from `start`: quotes kept, spaces before it
+ * skipped, ended by a space or an operator. A `(...)` or `$(...)` is part of it.
+ */
+function redirectWord(
+  part: string,
+  start: number,
+  escape: string,
+): { word: string; end: number } {
+  let i = start;
+  while (/\s/.test(part[i] ?? "")) i++;
+  let word = "";
+  let quote: string | undefined;
+  let depth = 0;
+  for (; i < part.length; i++) {
+    const c = part[i];
+    if (c === escape && quote !== "'" && i + 1 < part.length) {
+      word += c + part[++i];
+      continue;
+    }
+    if (quote) {
+      if (c === quote) quote = undefined;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else if (c === "(" && (depth > 0 || word === "" || word.endsWith("$"))) {
+      depth++;
+    } else if (c === ")" && depth > 0) {
+      depth--;
+    } else if (depth === 0 && /[\s<>;&|()]/.test(c)) {
+      break;
+    }
+    word += c;
   }
-  return out;
+  return { word, end: i };
+}
+
+/**
+ * The files a part redirects into (`> f`, `x>>f`, `2>f`, `&>f`, `*>f`, `>|f`),
+ * found wherever the operator stands outside quotes, and the part without its
+ * redirects, so their words are not taken for the program's operands.
+ */
+function splitRedirects(
+  part: string,
+  shell: ShellKind | undefined,
+): { targets: string[]; rest: string } {
+  const escape = escapeOf(shell);
+  const targets: string[] = [];
+  let rest = "";
+  let quote: string | undefined;
+  for (let i = 0; i < part.length; i++) {
+    const c = part[i];
+    if (c === escape && quote !== "'" && i + 1 < part.length) {
+      rest += c + part[++i];
+      continue;
+    }
+    if (quote) {
+      rest += c;
+      if (c === quote) quote = undefined;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      rest += c;
+      continue;
+    }
+    // `$((a>b))` compares, and `<# ... #>` is a PowerShell comment
+    const skipTo = part.startsWith("((", i)
+      ? "))"
+      : part.startsWith("<#", i)
+        ? "#>"
+        : undefined;
+    const close = skipTo ? part.indexOf(skipTo, i + 2) : -1;
+    if (skipTo && close >= 0) {
+      rest += part.slice(i, close + 2);
+      i = close + 1;
+      continue;
+    }
+    // `<(` and `>(` are process substitutions, not redirects
+    if ((c !== ">" && c !== "<") || part[i + 1] === "(") {
+      rest += c;
+      continue;
+    }
+    // the stream before the operator: `2>`, `&>`, `*>`
+    rest = rest.replace(/(^|\s)(?:\d|&|\*)$/, "$1");
+    let j = i + 1;
+    while (part[j] === c || part[j] === "|") j++;
+    const dup = /^&[\d-]/.test(part.slice(j));
+    if (part[j] === "&") j++;
+    const { word, end } = redirectWord(part, j, escape);
+    if (c === ">" && !dup && word && !NOT_A_FILE.test(word)) targets.push(word);
+    rest += " ";
+    i = end - 1;
+  }
+  return { targets, rest };
+}
+
+/** Words that open a group or a block before the program: `( cd x`, `then cp`. */
+const OPENERS = /^(?:[({!]+|if|elif|while|until|then|do|else)$/;
+
+/** The program and its operands, past a group or block opener. */
+function commandWords(rest: string): string[] {
+  const words = programWords(rest);
+  const i = words.findIndex((w) => !OPENERS.test(w));
+  return i <= 0 ? words : programWords(words.slice(i).join(" "));
+}
+
+/** The operands the program of `rest` (no redirects) writes or deletes. */
+function operandTargets(
+  rest: string,
+  shell: ShellKind | undefined,
+): { targets: string[] } {
+  const words = commandWords(rest);
+  const none = { targets: [] };
+  if (words.length === 0) return none;
+  const name = commandName(dequote(words[0]));
+  const effects = effectsOfCommand(name);
+  if (!effects.has("write") && !effects.has("delete")) return none;
+  const args = words.slice(1);
+  const posix = shell === "bash" || shell === "zsh" || shell === "sh";
+  const cmdlet = canonicalCmdlet(name);
+  const isCmdlet = !posix && cmdlet?.includes("-");
+  return {
+    targets:
+      isCmdlet && cmdlet ? cmdletTargets(cmdlet, args) : programTargets(args),
+  };
 }
 
 /** The write targets of one part of a command, as typed. */
 function targetsOf(part: string, shell: ShellKind | undefined): string[] {
-  const targets = redirectTargets(part);
-  const words = programWords(part);
-  if (words.length === 0) return targets;
+  const { targets, rest } = splitRedirects(part, shell);
+  return [...targets, ...operandTargets(rest, shell).targets];
+}
+
+/** The files one command part redirects into, without their quotes. */
+export function redirectedPaths(part: string, shell?: ShellKind): string[] {
+  return splitRedirects(part, shell).targets.map(dequote);
+}
+
+/**
+ * The files the program of one command part creates, changes or deletes,
+ * without their quotes and without its redirects. A copy, move or link is read
+ * by `copyWrites`, so a source it only reads is not one of them.
+ */
+export function changedPaths(part: string, shell?: ShellKind): WrittenPath[] {
+  const { rest } = splitRedirects(part, shell);
+  const words = commandWords(rest);
+  const copied = words.length
+    ? copyWrites(commandName(dequote(words[0])), words.slice(1), shell)
+    : undefined;
+  if (copied) return copied;
+  return operandTargets(rest, shell).targets.map((w) => ({
+    path: dequote(w),
+  }));
+}
+
+/** The folder this part moves to, as typed, or undefined. */
+export function changedDirectory(part: string): string | undefined {
+  const words = commandWords(part);
+  if (words.length < 2) return undefined;
   const name = commandName(dequote(words[0]));
-  const cmdlet = canonicalCmdlet(name);
-  const effects = effectsOfCommand(name);
-  if (!effects.has("write") && !effects.has("delete")) return targets;
-  const args = words.slice(1).filter((w) => !/^\d*>/.test(w));
-  const posix = shell === "bash" || shell === "zsh" || shell === "sh";
-  const isCmdlet = !posix && cmdlet?.includes("-");
-  return [
-    ...targets,
-    ...(isCmdlet && cmdlet
-      ? cmdletTargets(cmdlet, args)
-      : programTargets(args)),
-  ];
+  if (!CHANGES_DIRECTORY.has(resolveAlias(name) ?? name)) return undefined;
+  const target = words.slice(1).find((w) => !/^(?:-|\/d$)/i.test(w));
+  return target;
 }
 
 /** Does this part move to a folder named from the home folder? */
 function entersHome(part: string): boolean {
-  const words = programWords(part);
-  if (words.length < 2) return false;
-  const name = commandName(dequote(words[0]));
-  const cmdlet = resolveAlias(name) ?? name;
-  if (!CHANGES_DIRECTORY.has(cmdlet)) return false;
-  const target = words.slice(1).find((w) => !/^-/.test(w));
+  const target = changedDirectory(part);
   return target !== undefined && HOME_RELATIVE.test(target);
 }
 

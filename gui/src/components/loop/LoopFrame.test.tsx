@@ -2,6 +2,8 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetPanelVisibility } from "../../util/panelVisibility";
+import { hostSaysPanelVisible } from "../../util/test/panelVisibility";
 import { LoopFrame, type LoopFrameState } from "./LoopFrame";
 import {
   LOOP_FRAME_SURFACES,
@@ -45,6 +47,7 @@ describe("LoopFrame", () => {
   });
   afterEach(() => {
     cleanup();
+    resetPanelVisibility();
     document.body.removeAttribute("class");
     vi.unstubAllGlobals();
   });
@@ -104,6 +107,16 @@ describe("LoopFrame", () => {
       setVisibility("visible");
       document.dispatchEvent(new Event("visibilitychange"));
     });
+    expect(motion()).toBe("sweep");
+  });
+
+  it("stops sweeping when the host says the panel is hidden", async () => {
+    render(<LoopFrame state="running" animate />);
+    const motion = () =>
+      screen.getByTestId("loop-frame").getAttribute("data-motion");
+    await hostSaysPanelVisible(false);
+    expect(motion()).toBe("off");
+    await hostSaysPanelVisible(true);
     expect(motion()).toBe("sweep");
   });
 

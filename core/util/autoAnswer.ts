@@ -9,6 +9,13 @@
 export const NO_ONE_AVAILABLE =
   "No one is available to answer; use your best judgment and state the assumption";
 
+/**
+ * The answer to an `access` question when nobody is asked: what only the person
+ * can supply is never taken from an option. Short enough for autoAnsweredLine.
+ */
+export const NOBODY_CAN_SUPPLY =
+  "Nobody can supply this: go on without it, and do not make up a value";
+
 const RECOMMENDED = /\s*\(\s*recommended\s*\)\s*/i;
 
 export interface AutoAnswer {
@@ -20,12 +27,14 @@ export interface AutoAnswer {
 /**
  * The option labelled "(recommended)" when one is, otherwise the first, and
  * otherwise the best-judgment line. The label itself is not part of the
- * answer.
+ * answer. An `access` question gets none of them (NOBODY_CAN_SUPPLY).
  */
 export function autoAnswerFor(
   options: readonly string[] | undefined,
   pick?: string,
+  type?: unknown,
 ): AutoAnswer {
+  if (type === "access") return { text: NOBODY_CAN_SUPPLY, basis: "none" };
   const usable = (options ?? []).map((o) => o.trim()).filter(Boolean);
   const labelled = usable.find((o) => RECOMMENDED.test(o));
   const picked = pick?.trim() || undefined;
@@ -105,9 +114,10 @@ export function answerWithoutAsking(input: {
   question: string;
   options?: readonly string[];
   pick?: string;
+  type?: unknown;
   source: string;
 }): QuestionAnsweredForYou {
-  const answer = autoAnswerFor(input.options, input.pick);
+  const answer = autoAnswerFor(input.options, input.pick, input.type);
   return {
     text: answer.text,
     basis: answer.basis,

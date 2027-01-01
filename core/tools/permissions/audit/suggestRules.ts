@@ -17,6 +17,7 @@ import {
   overreach,
   PATH_NAMES,
   type Probe,
+  type RaiseLevel,
   type RiskClass,
 } from "./suggestGuards";
 
@@ -81,6 +82,8 @@ export interface Withheld {
 export interface SuggestResult {
   suggestions: RuleSuggestion[];
   withheld: Withheld[];
+  /** Areas whose level must be raised before an allow rule is read */
+  raiseLevel: RaiseLevel[];
   /** Asks the person answered, before grouping */
   answered: number;
 }
@@ -198,6 +201,7 @@ function prefixOf(command: string): string {
 class Suggester {
   readonly suggestions: RuleSuggestion[] = [];
   readonly withheld: Withheld[] = [];
+  readonly raise = new Map<string, RaiseLevel>();
   readonly min: number;
   readonly minFiles: number;
   readonly ctx: JudgeContext;
@@ -210,6 +214,16 @@ class Suggester {
 
   hold(subject: string, count: number, reason: string): void {
     this.withheld.push({ subject: maskText(subject).text, count, reason });
+  }
+
+  /** A rule that judgeRule refused: why, and the level to raise if that is why. */
+  private refuse(
+    subject: string,
+    count: number,
+    verdict: { reason: string; raise?: RaiseLevel },
+  ): void {
+    if (verdict.raise) this.raise.set(verdict.raise.area, verdict.raise);
+    this.hold(subject, count, verdict.reason);
   }
 
   /** A protected path is never suggested, allow or deny. */
@@ -277,7 +291,7 @@ class Suggester {
       value: first.target,
     };
     const verdict = judgeRule(probe, decision, base.rule, this.ctx);
-    if (!verdict.ok) return this.hold(subject, calls.length, verdict.reason);
+    if (!verdict.ok) return this.refuse(subject, calls.length, verdict);
     this.suggestions.push(
       summarise(calls, decision, base.rule, first.tool, "exact", risk),
     );
@@ -312,7 +326,7 @@ class Suggester {
         this.ctx,
       );
       if (!v.ok) {
-        this.hold(subject, calls.length, v.reason);
+        this.refuse(subject, calls.length, v);
         return false;
       }
     }
@@ -433,6 +447,7 @@ export function suggestRules(
   return {
     suggestions: s.suggestions,
     withheld: s.withheld,
+    raiseLevel: [...s.raise.values()],
     answered: answered.length,
   };
 }

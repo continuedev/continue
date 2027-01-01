@@ -1,4 +1,8 @@
-import type { MCPServerStatus } from "../..";
+import type {
+  InternalMcpOptions,
+  MCPServerHealth,
+  MCPServerStatus,
+} from "../..";
 import {
   HIDDEN_VALUE,
   maskUrlForDisplay,
@@ -7,7 +11,9 @@ import {
 } from "../../config/mcpWizard/valueHints";
 import { maskCommandForDisplay } from "../../tools/permissions/displayMask";
 import { scrubForDisk } from "../../util/secretScan";
+import type { MCPManagerSingleton, McpShownState } from "./MCPManagerSingleton";
 import { knownValueMatcher } from "../../util/secretScan/knownValues";
+import { MCP_HEALTH_ERROR_MAX } from "./mcpHealth";
 
 /**
  * A server's status as the settings page gets it. The status carries the
@@ -73,11 +79,64 @@ export function mcpStatusForWebview(status: MCPServerStatus): MCPServerStatus {
   if ("url" in out && typeof out.url === "string") {
     out.url = maskUrlForDisplay(out.url);
   }
-  const scrub = (text: string) =>
-    scrubForDisk(maskCommandForDisplay(text), "at-rest", { known });
+  const scrub = textScrubber(known);
   out.errors = (status.errors ?? []).map(scrub);
   out.infos = (status.infos ?? []).map(scrub);
+  if (status.health) out.health = scrubHealth(status.health, scrub);
   return out;
+}
+
+function textScrubber(known: ReturnType<typeof knownValueMatcher>) {
+  return (text: string) =>
+    scrubForDisk(maskCommandForDisplay(text), "at-rest", { known });
+}
+
+function scrubHealth(
+  health: MCPServerHealth,
+  scrub: (text: string) => string,
+): MCPServerHealth {
+  if (health.lastError === undefined) return health;
+  // Scrubbed first and cut after: a cut secret would no longer be recognised
+  const text = scrub(health.lastError);
+  return {
+    ...health,
+    lastError:
+      text.length > MCP_HEALTH_ERROR_MAX
+        ? `${text.slice(0, MCP_HEALTH_ERROR_MAX)}…`
+        : text,
+  };
+}
+
+/** Every server's state of now, scrubbed: what `mcp/states` carries. */
+export function mcpShownStatesForWebview(
+  manager: Pick<MCPManagerSingleton, "shownStates" | "getConnection">,
+): McpShownState[] {
+  return manager
+    .shownStates()
+    .map((shown) =>
+      mcpShownStateForWebview(
+        shown,
+        manager.getConnection(shown.id)?.options ?? ({} as InternalMcpOptions),
+      ),
+    );
+}
+
+/**
+ * A server's state of now (MCPManagerSingleton.shownStates) as the settings
+ * page gets it between config loads: the same scrub as the status itself,
+ * with the values `options` gave the connection (its key, its environment,
+ * its headers) looked for in every message and in the last error.
+ */
+export function mcpShownStateForWebview<
+  T extends { errors: string[]; infos: string[]; health: MCPServerHealth },
+>(shown: T, options: InternalMcpOptions): T {
+  const scrub = textScrubber(knownValuesOf(options as MCPServerStatus));
+  return {
+    ...shown,
+    errors: shown.errors.map(scrub),
+    infos: shown.infos.map(scrub),
+    health: scrubHealth(shown.health, scrub),
+  };
 }
 
 /** The values the connection was given, to find them again in its own messages. */

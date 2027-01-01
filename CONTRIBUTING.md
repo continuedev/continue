@@ -235,6 +235,8 @@ of git's state is shared between them, and that has cost real work.
 - **Hooks only run where husky is installed.** `core.hooksPath` is `.husky/_`, relative to each
   worktree, and `.husky/_` is git-ignored: a new worktree has no hooks until `npm run prepare` (or
   `npx husky`) runs in it.
+- **At the start of a session (agents and people):** `node scripts/ci/merge-ready.mjs --nightly` prints
+  the last scheduled `PR Checks` and `CLI PR Checks` runs on `main`. A red one comes before other work.
 - **Combination check before merging several PRs:** `node scripts/ci/merge-ready.mjs 518 519 --combine`
   (see [docs/ci-merge-gate.md](./docs/ci-merge-gate.md)).
 

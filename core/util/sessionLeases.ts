@@ -52,6 +52,15 @@ export const LEASE_REFRESH_MS = 60 * 1000;
  * build, which go by the time alone, still see them as open.
  */
 export const LEASE_HEARTBEAT_MS = 10 * 60 * 1000;
+/**
+ * A process that holds sessions open and has not touched its record for this long
+ * missed several heartbeats: it was killed, and another program has its process id
+ * now. Only `trustOpenSet` readers go by this. A cleanup or a delete does not: a
+ * computer that slept makes the record of a live process look as old.
+ */
+export const LEASE_SILENT_MS = 3 * LEASE_HEARTBEAT_MS;
+/** Between the clock and the uptime, when a record is compared with the last boot */
+const BOOT_MARGIN_MS = 60 * 1000;
 
 interface LeaseFile {
   pid: number;
@@ -283,6 +292,13 @@ export function openSessions(
     root?: string;
     now?: number;
     exceptPid?: number;
+    /**
+     * For who may be running a session now. A process that has sessions in its
+     * open set has only those open: one it merely read or saved a while ago does
+     * not count. Nor does a record whose process id was taken over by another
+     * program: one from before the last boot, or one without heartbeats.
+     */
+    trustOpenSet?: boolean;
     alive?: (pid: number) => boolean;
   } = {},
 ): Map<string, OpenSession> {
@@ -325,6 +341,12 @@ export function openSessions(
     const entries = Object.entries(lease.sessions).filter(
       ([, at]) => typeof at === "number",
     );
+    if (options.trustOpenSet && local) {
+      const touched = entries.reduce((last, e) => Math.max(last, e[1]), 0);
+      const booted = now - os.uptime() * 1000 - BOOT_MARGIN_MS;
+      const silent = held.size > 0 && now - touched > LEASE_SILENT_MS;
+      if (touched < booted || silent) continue;
+    }
     // The newest entry stands in for an open set only in a process that
     // keeps none (an older build, or a caller that only loads and saves)
     const newest =
@@ -340,7 +362,7 @@ export function openSessions(
       }
     }
     for (const [id, at] of entries) {
-      if (held.has(id)) continue;
+      if (held.has(id) || (options.trustOpenSet && held.size > 0)) continue;
       const open = now - at < OPEN_WITHIN_MS || (local && at === newest);
       if (open) result.set(id, { pid: lease.pid, host: lease.host, at });
     }

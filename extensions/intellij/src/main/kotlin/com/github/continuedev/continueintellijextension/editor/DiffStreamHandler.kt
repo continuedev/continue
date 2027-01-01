@@ -43,6 +43,11 @@ class DiffStreamHandler(
     private var curLine = CurLineState(startLine)
     private var isRunning: Boolean = false
     private var hasAcceptedOrRejectedBlock: Boolean = false
+
+    // What a close reports: rejected only when the person rejected and accepted nothing
+    private var hasAcceptedBlock: Boolean = false
+    private var rejectedByPerson: Boolean = false
+    private var clearingForNewDiff: Boolean = false
     private val unfinishedHighlighters: MutableList<RangeHighlighter> = mutableListOf()
     private val virtualFile = FileDocumentManager.getInstance().getFile(editor.document)
 
@@ -51,7 +56,9 @@ class DiffStreamHandler(
         initUnfinishedRangeHighlights()
     }
 
-    private fun sendUpdate(status: ApplyStateStatus) {
+    private fun sendUpdate(
+        status: ApplyStateStatus, rejected: Boolean? = null, failed: Boolean? = null, fileWritten: Boolean? = null
+    ) {
         if (streamId == null) {
             return
         }
@@ -62,8 +69,12 @@ class DiffStreamHandler(
             status = status.status,
             numDiffs = diffBlocks.size,
             filepath = virtualFile?.url,
-            fileContent = "not implemented",
-            toolCallId = toolCallId
+            // Only a closed diff has a file to report: the GUI keeps what it had otherwise
+            fileContent = if (status == ApplyStateStatus.CLOSED) editor.document.immutableCharSequence.toString() else null,
+            toolCallId = toolCallId,
+            rejected = rejected,
+            failed = failed,
+            fileWritten = fileWritten
         )
 
         project.getBrowser()?.sendToWebview("updateApplyState", payload)
@@ -75,7 +86,9 @@ class DiffStreamHandler(
         }
     }
 
-    fun rejectAll() {
+    /** [byPerson] is false when the diff is only cleared to make room for a new one. */
+    fun rejectAll(byPerson: Boolean = false) {
+        clearingForNewDiff = !byPerson
         // The ideal action here is to undo all changes we made to return the user's edit buffer to the state prior
         // to our changes. However, if the user has accepted or rejected one or more diff blocks, there isn't a simple
         // way to undo our changes without also undoing the diff that the user accepted or rejected.
@@ -85,10 +98,11 @@ class DiffStreamHandler(
                 blocksToReject.forEach { it.handleReject() }
             }
         } else {
+            if (byPerson) rejectedByPerson = true
             undoChanges()
             // We have to manually call `handleClosedState`, but above,
             // this is done by invoking the button handlers
-            setClosed()
+            setClosed(written = false)
         }
     }
 
@@ -152,7 +166,7 @@ class DiffStreamHandler(
             val diffLines = parseDiffLinesResponse(response) ?: run {
                 println("Error: Invalid response format for getDiffLines")
                 ApplicationManager.getApplication().invokeLater {
-                    setClosed()
+                    setClosed(written = false, failed = true)
                 }
                 return@request
             }
@@ -166,7 +180,7 @@ class DiffStreamHandler(
                     cleanupProgressHighlighters()
                     
                     if (diffBlocks.isEmpty()) {
-                        setClosed()
+                        setClosed(written = true)
                     } else {
                         sendUpdate(ApplyStateStatus.DONE)
                     }
@@ -300,6 +314,11 @@ class DiffStreamHandler(
 
     private fun handleDiffBlockAcceptOrReject(diffBlock: VerticalDiffBlock, didAccept: Boolean) {
         hasAcceptedOrRejectedBlock = true
+        if (didAccept) {
+            hasAcceptedBlock = true
+        } else if (!clearingForNewDiff) {
+            rejectedByPerson = true
+        }
 
         diffBlocks.remove(diffBlock)
 
@@ -310,7 +329,8 @@ class DiffStreamHandler(
         }
 
         if (diffBlocks.isEmpty()) {
-            setClosed()
+            // Every block rejected: nothing of the edit is in the file
+            setClosed(written = hasAcceptedBlock)
         } else {
             // TODO: It's confusing that we pass `DONE` here. What we're doing is updating the UI with the latest
             // diff count. We should have a dedicated status for this.
@@ -436,7 +456,7 @@ class DiffStreamHandler(
             cleanupProgressHighlighters()
 
             if (diffBlocks.isEmpty()) {
-                setClosed()
+                setClosed(written = true)
             } else {
                 sendUpdate(ApplyStateStatus.DONE)
             }
@@ -470,8 +490,13 @@ class DiffStreamHandler(
         }
     }
 
-    private fun setClosed() {
-        sendUpdate(ApplyStateStatus.CLOSED)
+    private fun setClosed(written: Boolean, failed: Boolean = false) {
+        sendUpdate(
+            ApplyStateStatus.CLOSED,
+            if (rejectedByPerson && !hasAcceptedBlock) true else null,
+            if (failed) true else null,
+            written.takeIf { it }
+        )
         resetState()
     }
 }

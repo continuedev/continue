@@ -12,6 +12,7 @@ import {
   RecentlyEditedRange,
 } from "../autocomplete/util/types";
 import type { ElicitationResponse } from "../context/mcp/mcpElicitation";
+import type { McpShownState } from "../context/mcp/MCPManagerSingleton";
 import type {
   McpImportPreview,
   McpImportRequest,
@@ -56,7 +57,8 @@ import type {
   SaveProviderInstanceRequest,
   SaveProviderInstanceResult,
 } from "../config/providers/types";
-import type { TrashSessionResult } from "../util/history.js";
+import type { IoSnapshot } from "../llm/ioRecord.js";
+import type { SessionLookup, TrashSessionResult } from "../util/history.js";
 import type { SessionSearchResult } from "../util/sessionSearch.js";
 import type { TrashedSession } from "../util/sessionTrash.js";
 import type {
@@ -84,6 +86,10 @@ import type {
   TerminalEnvironmentMode,
   TerminalEnvironmentStatus,
 } from "../util/terminalEnvironment";
+import type {
+  WebSpotlightSave,
+  WebSpotlightStatus,
+} from "../util/userWebSettings";
 import type { ApplyPatchResult, WorktreeInfo } from "../util/worktree";
 import type { AuditListProtocol } from "./audit";
 
@@ -114,6 +120,8 @@ import {
   SessionDelta,
   SessionSaveResult,
   SessionEnvironment,
+  SessionBackground,
+  SessionStatus,
   SiteIndexingConfig,
   SlashCommandDescWithSource,
   StreamDiffLinesPayload,
@@ -126,6 +134,8 @@ import { ConfigHandler } from "../config/ConfigHandler";
 import { ProcessedItem } from "../nextEdit/NextEditPrefetchQueue";
 import { NextEditOutcome } from "../nextEdit/types";
 import { ContinueErrorReason } from "../util/errors";
+import type { EndedCommand } from "../util/backgroundNotice";
+import type { CommandSummary } from "../util/commandSummary";
 import type { TurnContextAnswer } from "../util/environmentTurn";
 import type { ProbeStatus } from "../util/measuredFacts";
 import type { RetirementNotice } from "../util/modelRetirement";
@@ -272,6 +282,24 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     { environment: SessionEnvironment; attached?: string[] },
     TurnContextAnswer,
   ];
+  /** The session's commands as list rows. */
+  "commands/list": [{ sessionId: string }, CommandSummary[]];
+  /**
+   * The background commands among `toolCallIds` that ended and the agent has
+   * not been told of, and which of the ids core still has a record for (one it
+   * has not was running when the session closed).
+   */
+  "commands/endNotices": [
+    { sessionId: string; toolCallIds: string[] },
+    { ended: EndedCommand[]; known: string[] },
+  ];
+  /** Stops a running command, as stop_command does; `by` is the person. */
+  "commands/stop": [{ sessionId: string; id: string }, { stopped: boolean }];
+  /** The last lines of a command's output, plain and scrubbed, and its file. */
+  "commands/output": [
+    { sessionId: string; id: string; lines?: number },
+    { lines: string[]; moreLines: number; path?: string } | undefined,
+  ];
   "history/share": [{ id: string; outputDir?: string }, void];
   "history/clear": [undefined, void];
   /** Delete now: to the trash, restorable for 7 days (NI10). */
@@ -303,6 +331,44 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "history/pin": [{ id: string; pinned: boolean }, BaseSessionMetadata];
   /** Rename in core: the title is normalized and the session file updated. */
   "history/rename": [{ id: string; title: string }, BaseSessionMetadata];
+  /**
+   * A live session's status, as the window that runs it derives it
+   * (multi-session MS1). Stored in the session file and its sessions.json
+   * entry through the same path as a save; nothing else of the session
+   * changes. A session kept as one `.json` gets it in its list entry only, and
+   * in the file with its next save. Answers the list entry, or undefined when no session with that
+   * id is listed (not saved yet, deleted, or in the trash): nothing is then
+   * written, and the session is not brought back. Core keeps what it was given
+   * and writes it with the session's first save. `background` sets the mark of a
+   * session that has something under way off screen, and `null` removes it: with
+   * `backgroundUpTo`, only a mark whose `since` is not later. With `onlyLeftOver` the
+   * status corrects one left behind by a window that is gone: it is written
+   * only over a status that says the session goes on, and not while another
+   * window or terminal agent has the session open.
+   */
+  "history/setRunFields": [
+    {
+      id: string;
+      fields: {
+        status?: SessionStatus;
+        statusAt?: number;
+        background?: SessionBackground | null;
+      };
+      onlyLeftOver?: boolean;
+      backgroundUpTo?: number;
+    },
+    BaseSessionMetadata | undefined,
+  ];
+  /**
+   * The list entries of the sessions named, or of those with a `background` mark
+   * of the workspace named, each with whether another window or terminal agent has
+   * it open. A session that is not listed (never saved,
+   * deleted, in the trash) is left out of the answer.
+   */
+  "history/lookup": [
+    { ids: string[] } | { background: string },
+    SessionLookup[],
+  ];
   "history/listTrash": [undefined, TrashedSession[]];
   /** "Delete permanently" in the trash. */
   "history/deleteFromTrash": [{ id: string }, void];
@@ -313,6 +379,11 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     SessionSearchResult,
   ];
   "devdata/log": [DevDataLogEvent, void];
+  /**
+   * The I/O record since the app started (llm/ioRecord.ts): counts and
+   * durations per model, from memory. A view asks while it is open.
+   */
+  "ioMonitor/record": [undefined, IoSnapshot];
   "config/addOpenAiKey": [string, void];
   "config/addModel": [
     {
@@ -417,6 +488,10 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     { environment?: TerminalEnvironmentMode | null; passEnv?: string[] },
     { saved: boolean },
   ];
+  /** `web.spotlight` as the settings page shows it: the value in force and where it comes from. */
+  "config/getWebSpotlight": [undefined, WebSpotlightStatus];
+  /** Write `web.spotlight` to the person's own config.yaml (comments kept). */
+  "config/setWebSpotlight": [{ enabled: boolean }, WebSpotlightSave];
   /**
    * Switch rules on or off per mode in the global config.yaml (comments kept).
    * `null` removes a mode's entry. Returns false when there is no config.yaml.
@@ -487,6 +562,15 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
         }
       | { ok: false; reason: string }
     ),
+  ];
+  /**
+   * Whether a checkpoint would copy this file, judged where there is a file
+   * system: the chat webview has none, so it cannot tell an 8.3 short name
+   * that exists (MYLONG~1) from one that does not and asks here.
+   */
+  "checkpoints/judgeFile": [
+    { uri: string },
+    import("../util/checkpoints").CheckpointJudgement,
   ];
   "config/refreshProfiles": [
     (
@@ -636,6 +720,11 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
    * The masked stderr a running local (stdio) server has written, for the
    * Logs panel. Empty for a remote or unknown server.
    */
+  /**
+   * Every server's state of now with its counts, scrubbed like the status
+   * (mcpStatusForWebview.ts). The open Details of a server card asks for it.
+   */
+  "mcp/getStates": [undefined, McpShownState[]];
   "mcp/getLog": [
     { id: string },
     { text: string; truncated: boolean; lines: number },
@@ -994,6 +1083,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     {
       settings: import("../tools/permissions/settingsFile").PolicyFileSettings;
       notices: string[];
+      /** The person's own `largeChangeLines`; absent means the default */
+      largeChangeLines?: number;
     },
   ];
   "policy/save": [
@@ -1103,6 +1194,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
       rule?: string;
       /** The protection that decided, when source is protected-path. */
       protection?: string;
+      /** Set only in a tainted session or after a secret read: the call is a sink */
+      taintSink?: import("../tools/permissions/taint/taintSinks").Sink;
       /**
        * The level ran the call past an ask or a refusal: what a lower level
        * would have decided. A heads-up window set for that level shows it.

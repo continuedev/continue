@@ -11,13 +11,14 @@ import {
   modelThinksByDefault,
 } from "core/llm/autodetect";
 import { modelSupportsNativeTools } from "core/llm/toolSupport";
-import { costOf } from "core/util/costOf";
+import { bedrockExpectedModelId } from "core/llm/utils/calculateRequestCost";
 import { isLocalModel } from "../../redux/thunks/prepareCompaction";
 import {
   effectiveCacheSetting,
   modelHasFixedCacheLifetime,
   modelSupportsPromptCacheControl,
 } from "../../util/promptCache";
+import { perMillion } from "./perMillion";
 
 /**
  * What the loaded model does for the keys nobody wrote, asked of the same
@@ -49,13 +50,18 @@ export function modelFacts(
     capabilities: { ...loaded.capabilities, tools: undefined },
   };
 
+  // Priced as the ID the requests will send
   const price = (input: number, output: number) =>
-    costOf(
-      { input, output, cacheRead: 0, cacheWrite: 0 },
-      { provider: loaded.provider, model: loaded.model },
+    perMillion(
+      { input, output },
+      {
+        provider: loaded.provider,
+        model: loaded.model,
+        sentModelId: bedrockExpectedModelId(loaded),
+      },
     );
-  const inPrice = price(1_000_000, 0);
-  const outPrice = price(0, 1_000_000);
+  const inPrice = price(1, 0);
+  const outPrice = price(0, 1);
 
   const control = modelSupportsPromptCacheControl(bare);
   return {

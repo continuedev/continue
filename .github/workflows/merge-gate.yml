@@ -44,6 +44,7 @@ jobs:
       e2e: ${{ steps.areas.outputs.e2e }}
       jetbrains: ${{ steps.areas.outputs.jetbrains }}
       cli: ${{ steps.areas.outputs.cli }}
+      sync: ${{ steps.areas.outputs.sync }}
       changed_files: ${{ steps.areas.outputs.changed_files }}
     steps:
       - uses: actions/checkout@v7
@@ -107,8 +108,12 @@ jobs:
   pr-checks:
     needs: changes
     if: needs.changes.outputs.draft != 'true' && needs.changes.outputs.code == 'true'
+    # The called workflow's last job and CI38 check ask for read access; GitHub rejects the call
+    # when the caller grants less, even though those jobs are skipped here.
     permissions:
       contents: read
+      actions: read
+      checks: read
     uses: ./.github/workflows/pr-checks.yaml
     secrets: inherit
     with:
@@ -120,13 +125,18 @@ jobs:
       run_packages: ${{ needs.changes.outputs.packages }}
       run_e2e: ${{ needs.changes.outputs.e2e }}
       run_jetbrains: ${{ needs.changes.outputs.jetbrains }}
+      run_sync: ${{ needs.changes.outputs.sync }}
       changed_files: ${{ needs.changes.outputs.changed_files }}
 
   cli-pr-checks:
     needs: changes
     if: needs.changes.outputs.draft != 'true' && needs.changes.outputs.code == 'true' && needs.changes.outputs.cli == 'true'
+    # The called workflow's last job and CI38 check ask for read access; GitHub rejects the call
+    # when the caller grants less, even though those jobs are skipped here.
     permissions:
       contents: read
+      actions: read
+      checks: read
     uses: ./.github/workflows/cli-pr-checks.yml
     secrets: inherit
     with:

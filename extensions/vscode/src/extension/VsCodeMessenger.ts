@@ -24,6 +24,8 @@ import { VerticalDiffManager } from "../diff/vertical/manager";
 import { addCurrentSelectionToEdit } from "../quickEdit/AddCurrentSelection";
 import EditDecorationManager from "../quickEdit/EditDecorationManager";
 import { handleLLMError } from "../util/errorHandling";
+import { notifyPerson } from "../util/hostNotifications";
+import { openUntitledDocument } from "../util/openUntitledDocument";
 import { showTutorial } from "../util/tutorial";
 import { getExtensionUri } from "../util/vscode";
 import {
@@ -215,6 +217,9 @@ export class VsCodeMessenger {
           msg.data.text,
         );
       });
+    });
+    this.onWebview("openUntitledDocument", async (msg) => {
+      await openUntitledDocument(msg.data.content, msg.data.languageId);
     });
     this.onWebview("edit/addCurrentSelection", async (msg) => {
       const verticalDiffManager = await this.verticalDiffManagerPromise;
@@ -448,6 +453,9 @@ export class VsCodeMessenger {
     });
     this.onWebviewOrCore("showToast", (msg) => {
       this.ide.showToast(...msg.data);
+    });
+    this.onWebviewOrCore("attention/notify", (msg) => {
+      notifyPerson(msg.data);
     });
     this.onWebviewOrCore("saveFile", async (msg) => {
       return await ide.saveFile(msg.data.filepath);

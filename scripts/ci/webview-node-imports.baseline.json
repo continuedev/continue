@@ -22,6 +22,10 @@
       "importer": "core/tools/permissions/readOnlyCommand.ts"
     },
     {
+      "module": "node:fs",
+      "importer": "core/tools/permissions/shortNameExpand.ts"
+    },
+    {
       "module": "node:child_process",
       "importer": "core/util/containerStatus.ts"
     },

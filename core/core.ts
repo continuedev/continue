@@ -58,6 +58,7 @@ import {
 import { countingSafetyBuffer, outputReserve } from "./llm/contextThresholds";
 import { countTokens } from "./llm/countTokens";
 import { fetchModels } from "./llm/fetchModels";
+import { ioMonitor } from "./llm/ioRecord";
 import {
   firstAttempt,
   rememberLearned,
@@ -103,7 +104,7 @@ import { callTool } from "./tools/callTool";
 import { toolForPolicy } from "./tools/definitions/sessionMessaging";
 import { workingDirectoryFor } from "./tools/implementations/runTerminalCommand";
 import { effectiveCwdForPolicy } from "./tools/implementations/terminalCwd";
-import { coerceStringArgsToSchema } from "./tools/parseArgs";
+import { readArgsForTool } from "./tools/parseArgs";
 import {
   readUserAdditionalFolders,
   withAdditionalFolders,
@@ -173,7 +174,19 @@ import { webCallContext } from "./tools/permissions/webPolicy";
 import { deputyWorkspace } from "./tools/permissions/workspaceRoots";
 import { unknownToolResult } from "./tools/unknownTool";
 import { ChatDescriber } from "./util/chatDescriber";
-import { listCommands } from "./util/commandOutputStore";
+import { judgeCheckpointFile } from "./util/checkpoints";
+import {
+  commandOutputOf,
+  commandsEndNotices,
+  stopCommandById,
+  watchCommands,
+  commandsList,
+} from "./util/commandHandlers";
+import {
+  listCommands,
+  markBackground,
+  findCommand,
+} from "./util/commandOutputStore";
 import {
   compactConversation,
   summarizeConversation,
@@ -242,6 +255,10 @@ import {
 } from "./util/terminalEnvironment";
 import { readUserGuidance } from "./util/userGuidance";
 import { saveUserTerminalSettings } from "./util/userTerminalSettings";
+import {
+  getWebSpotlightStatus,
+  saveUserWebSpotlight,
+} from "./util/userWebSettings";
 import { getWebConfig } from "./util/webConfig";
 import { isIgnoreFile } from "./util/workspaceDirs";
 import { ideInWorkspace } from "./util/workspaceOverride";
@@ -291,11 +308,12 @@ import { annotateAwsProfileKinds } from "./config/awsProfileKind";
 import { createNewAssistantFile } from "./config/createNewAssistantFile";
 import {
   existingMcpServerNames,
-  findSettingsFiles,
+  currentSettingsEnv,
   importMcpServers,
   previewImport,
   readGlobalConfigYaml,
 } from "./config/importClineMcp";
+import { discoverImportSources } from "./config/mcpImport/sources";
 import {
   isColocatedRulesFile,
   isContinueAgentConfigFile,
@@ -343,8 +361,13 @@ import {
   createNewWorkspaceBlockFile,
 } from "./config/workspace/workspaceBlocks";
 import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
+import { serveMcpStates } from "./context/mcp/mcpStatesProtocol";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
+import {
+  forgetCheckedCall,
+  noteCheckedTool,
+} from "./context/mcp/mcpCallApprovals";
 import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
 import {
   createMcpEventFile,
@@ -550,6 +573,7 @@ export class Core {
           },
         ),
       );
+      serveMcpStates(this.messenger);
       MCPManagerSingleton.getInstance().onConnectionsRefreshed = () => {
         reloadForMcp();
 
@@ -688,6 +712,7 @@ export class Core {
 
       this.registerMessageHandlers(ideSettingsPromise);
       this.registerSubagentHandlers();
+      this.registerCommandHandlers();
       this.registerModelListHandlers();
       this.registerHistoryTrashHandlers();
       this.registerMcpElicitation();
@@ -789,6 +814,29 @@ export class Core {
     });
   }
 
+  /**
+   * The commands the agent started in this window: the list the webview
+   * shows, the end notices it delivers to the agent at the next request, and
+   * the person's stop (core/util/commandHandlers.ts).
+   */
+  private registerCommandHandlers() {
+    this.messenger.on("commands/list", async (msg) =>
+      commandsList(msg.data.sessionId),
+    );
+    this.messenger.on("commands/endNotices", async (msg) =>
+      commandsEndNotices(msg.data.sessionId, msg.data.toolCallIds),
+    );
+    this.messenger.on("commands/stop", async (msg) =>
+      stopCommandById(msg.data.sessionId, msg.data.id),
+    );
+    this.messenger.on("commands/output", async (msg) =>
+      commandOutputOf(msg.data.sessionId, msg.data.id, msg.data.lines),
+    );
+    watchCommands(
+      () => void this.messenger.send("commands/changed", undefined),
+    );
+  }
+
   /** Subagent definitions, read fresh for each run (see core/subagents). */
   private registerSubagentHandlers() {
     this.messenger.on("subagents/list", async () =>
@@ -838,6 +886,20 @@ export class Core {
     on("history/rename", (msg) =>
       historyManager.rename(msg.data.id, msg.data.title),
     );
+    // A live session's status from the window that runs it (multi-session)
+    on("history/setRunFields", (msg) =>
+      msg.data.onlyLeftOver
+        ? historyManager.correctLeftOverStatus(
+            msg.data.id,
+            msg.data.fields ?? {},
+          )
+        : historyManager.setLiveStatus(
+            msg.data.id,
+            msg.data.fields ?? {},
+            msg.data.backgroundUpTo,
+          ),
+    );
+    on("history/lookup", (msg) => historyManager.lookup(msg.data));
     on("history/listTrash", () => historyManager.listTrash());
     on("history/deleteFromTrash", (msg) => {
       historyManager.deleteFromTrash(msg.data.id);
@@ -858,6 +920,9 @@ export class Core {
   /** Live model lists, and the local servers running on this machine. */
   private registerModelListHandlers() {
     const on = this.messenger.on.bind(this.messenger);
+
+    // Counts and durations per model since the app started; memory only
+    on("ioMonitor/record", () => ioMonitor.snapshot());
 
     on("models/fetch", async (msg) => {
       try {
@@ -918,7 +983,11 @@ export class Core {
       ].some(
         (m) =>
           !!m &&
-          needsCommunityPrice({ provider: m.providerName, model: m.model }),
+          needsCommunityPrice({
+            provider: m.providerName,
+            model: m.model,
+            apiBase: m.apiBase,
+          }),
       );
     };
     if (!underTestRunner()) {
@@ -1362,7 +1431,11 @@ export class Core {
       this.toolCallAborts.abort(toolCallId);
     });
 
-    on("policy/load", async () => readPolicyFile(policyFilePath()));
+    on("policy/load", async () => ({
+      ...readPolicyFile(policyFilePath()),
+      // From config.yaml, so the settings show the threshold in use
+      largeChangeLines: readUserLargeChangeLines(),
+    }));
 
     on("policy/save", async ({ data }) => {
       const file = policyFilePath();
@@ -1776,11 +1849,13 @@ export class Core {
     on("audit/answer", async ({ data }) => {
       getAuditTrail().answer(data.callId, data.approved);
       recordedDecisions.answer(data.callId, data.approved);
+      if (!data.approved) forgetCheckedCall(data.callId);
       void this.shadowIde.answered(data.callId, data.approved);
     });
 
     on("audit/timer", async ({ data }) => {
       getAuditTrail().timerResolved(data.callId, data.resolved, data.held);
+      if (data.resolved.final !== "allow") forgetCheckedCall(data.callId);
       void this.shadowIde.answered(
         data.callId,
         data.resolved.final === "allow",
@@ -1954,6 +2029,18 @@ export class Core {
       platform: process.platform,
     }));
 
+    on("config/getWebSpotlight", async () => getWebSpotlightStatus());
+
+    on("config/setWebSpotlight", async (msg) => {
+      const result = saveUserWebSpotlight(msg.data.enabled);
+      if (result.saved) {
+        await this.configHandler.reloadConfig(
+          "Web spotlight changed (config/setWebSpotlight message)",
+        );
+      }
+      return result;
+    });
+
     on("config/setTerminalEnvironment", async (msg) => {
       const update: Parameters<typeof saveUserTerminalSettings>[0] = {};
       if ("environment" in msg.data) {
@@ -1987,6 +2074,15 @@ export class Core {
         .getConnection(msg.data.id)
         ?.getEventView();
       return view ?? { text: "", truncated: false, lines: 0 };
+    });
+  }
+
+  /** Other tools' folder files are looked for in the first open folder */
+  private async mcpImportSources() {
+    const [dir] = await this.ide.getWorkspaceDirs();
+    return discoverImportSources({
+      ...currentSettingsEnv(),
+      cwd: dir ? localPathOrUriToPath(dir) : undefined,
     });
   }
 
@@ -2041,7 +2137,11 @@ export class Core {
     });
 
     on("history/load", (msg) => {
-      const result = historyManager.loadWithStatus(msg.data.id);
+      // Not marked as open: a window also reads sessions it does not show, and
+      // names the ones it does with history/open
+      const result = historyManager.loadWithStatus(msg.data.id, {
+        markOpen: false,
+      });
       if (result.damaged) {
         // The file was moved aside, not replaced: say where it is, once.
         const notice = damagedSessionNotice(result.damaged);
@@ -2144,6 +2244,10 @@ export class Core {
       );
       return { saved: true };
     });
+
+    on("checkpoints/judgeFile", ({ data: { uri } }) =>
+      judgeCheckpointFile(uri),
+    );
 
     on("tools/suggestAllowRule", async ({ data: { toolName, parsedArgs } }) => {
       const { config } = await this.configHandler.loadConfig();
@@ -2366,7 +2470,7 @@ export class Core {
 
     on("config/previewMcpImport", async () => {
       return previewImport(
-        findSettingsFiles(),
+        await this.mcpImportSources(),
         existingMcpServerNames(readGlobalConfigYaml()),
       );
     });
@@ -2375,7 +2479,7 @@ export class Core {
       const result = await importMcpServers(msg.data, {
         ide: this.ide,
         continueDir: getContinueGlobalPath(),
-        sources: findSettingsFiles(),
+        sources: await this.mcpImportSources(),
         readConfig: readGlobalConfigYaml,
         editConfig: (cb) => {
           if (!fs.existsSync(getConfigYamlPath())) return false;
@@ -3327,6 +3431,10 @@ export class Core {
           basePolicy,
           result,
         );
+        // What this call is approved against (mcpCallApprovals.ts)
+        if (result.policy !== "disabled") {
+          noteCheckedTool(callId, tool, sessionId);
+        }
         // What a later loop/runCheck for this call is held to
         recordedDecisions.record(
           callId,
@@ -3392,7 +3500,7 @@ export class Core {
 
         // Some models send an array, boolean or number as a string. Read here,
         // and handed back so the checks and the tool see the same value.
-        const read = coerceStringArgsToSchema(args, tool.function.parameters);
+        const read = readArgsForTool(args, tool.function.parameters);
         const repaired =
           read.repairs.length > 0
             ? { args: read.args, argRepairs: read.repairs }
@@ -3436,6 +3544,8 @@ export class Core {
     on("process/markAsBackgrounded", async ({ data: { toolCallId } }) => {
       // Resolves the waiting runTerminalCommand call; the process keeps running
       markProcessAsBackgrounded(toolCallId);
+      const record = findCommand(toolCallId);
+      if (record) markBackground(record);
     });
 
     on(

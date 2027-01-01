@@ -14,6 +14,7 @@ import {
   ADVISORY_THRESHOLD,
   classifyToolReply,
 } from "../../core/util/toolDialectDetect.ts";
+import { uncachedInputTokens } from "./runFacts.mjs";
 import { intervalOnly } from "./wilson.mjs";
 
 export const BENCH_ROOT = path.resolve(
@@ -501,8 +502,12 @@ export const CLI_FALLBACK_PRICE = {
  * The run's cost at list price (null when the row has no price), what the CLI
  * reported, and whether the CLI figure was at the fallback rate. Token counts
  * are the session totals as the CLI adds them up: `promptTokens` is the
- * processed input (for Claude without the cache; for others with it), so the
- * cache part is subtracted only when it would otherwise be counted twice.
+ * processed input for every provider and family, cache reads and writes
+ * included (Session.trackUsage adds `totalInputTokens` per request), so the
+ * cache part is always subtracted before the input price is applied and each
+ * cache token is charged once, at its own rate. The same rule counts the
+ * runner's token budget (src/runFacts.mjs); tier0/processedInput.test.ts
+ * holds both to the CLI's totals per family.
  */
 export function priceRun(row, usage) {
   const u = usage ?? {};
@@ -510,8 +515,7 @@ export function priceRun(row, usage) {
   const write = u.promptTokensDetails?.cacheWriteTokens ?? 0;
   const prompt = u.promptTokens ?? 0;
   const completion = u.completionTokens ?? 0;
-  const excludesCache = /claude/i.test(row?.model ?? "");
-  const uncached = excludesCache ? prompt : Math.max(0, prompt - read - write);
+  const uncached = uncachedInputTokens(u);
   const price = priceOf(row);
   const list = price
     ? (uncached * price.input +
@@ -540,10 +544,7 @@ export function priceRun(row, usage) {
     estimated,
     cliFallback,
     tokens: { in: prompt, out: completion, cacheRead: read, cacheWrite: write },
-    cacheReadRatio:
-      prompt + (excludesCache ? read + write : 0) > 0
-        ? read / (prompt + (excludesCache ? read + write : 0))
-        : 0,
+    cacheReadRatio: prompt > 0 ? read / prompt : 0,
   };
 }
 

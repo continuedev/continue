@@ -1,5 +1,6 @@
 import type { LoopItemState, LoopState } from "../index.js";
 
+import { REUSED_TEXT_RULES } from "./secretScan/scan";
 import { scrubForDisk } from "./secretScan/scrubForDisk";
 
 /**
@@ -108,7 +109,8 @@ export function formatProgressBlock(input: ProgressBlockInput): string {
   if (item.summary) lines.push("", `- report: ${item.summary}`);
   if (item.blocker) lines.push(`- blocker: ${JSON.stringify(item.blocker)}`);
   if (input.next) lines.push(`- next: ${input.next}`);
-  return scrubForDisk(lines.join("\n")) + "\n\n";
+  const rules = REUSED_TEXT_RULES;
+  return scrubForDisk(lines.join("\n"), "at-rest", { rules }) + "\n\n";
 }
 
 /**

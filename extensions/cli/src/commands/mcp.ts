@@ -41,6 +41,7 @@ import { readSecretFromEnvFile } from "core/util/secretsFile.js";
 
 import { env } from "../env.js";
 
+import { mcpImportCommand } from "./mcpImport.js";
 import { mcpManageCommand } from "./mcpManage.js";
 
 export interface McpAddOptions {
@@ -49,6 +50,8 @@ export interface McpAddOptions {
   scope?: string;
   /** The project folder for `--scope project`; defaults to the current one. */
   projectDir?: string;
+  /** `import`: read only this tool's files. */
+  from?: string;
   /** `list --json`. */
   json?: boolean;
   /** Pick one server when the paste holds several. */
@@ -404,6 +407,8 @@ export async function mcpCommand(
       return addCommand(readInput(args, io), options, io);
     case "add-json":
       return addJsonCommand(args, options, io);
+    case "import":
+      return mcpImportCommand(options, io);
     case "list":
     case "test":
     case "remove":
@@ -418,6 +423,7 @@ const USAGE = [
   "Usage:",
   "  continuous mcp add <paste-or-file> [--name <name>] [--scope user|project] [--dry-run] [--skip-test] [--yes-run]",
   "  continuous mcp add-json <name> '<json>' [same options as add]",
+  "  continuous mcp import [--from claude-desktop|claude-code|cursor|vscode|opencode|cline|roo] [--name <name>] [--dry-run] [--yes-run]",
   "  continuous mcp list [--json]",
   "  continuous mcp test <name> [--scope user|project] [--yes-run]",
   "  continuous mcp remove <name> [--scope user|project]",

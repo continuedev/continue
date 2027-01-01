@@ -1,3 +1,4 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -27,7 +28,7 @@ export type ReadOnlyClaim =
   | { vouched: true; judge: "parser"; claim: string }
   | { vouched: false; judge: "parser"; why: string };
 
-export const MAX_READ_ONLY_COMMAND_LENGTH = 10_000;
+export const MAX_READ_ONLY_COMMAND_LENGTH = COMMAND_LIMITS.readOnlyChars;
 
 const no = (why: string): ReadOnlyClaim => ({
   vouched: false,
@@ -356,8 +357,6 @@ function resolveGitInclude(
   return p;
 }
 
-const GIT_CONFIG_READ_LIMIT = 32;
-
 /** True when this config text names a program git would run. */
 function gitConfigRunsPrograms(text: string): boolean {
   let section = "";
@@ -491,7 +490,7 @@ function gitIsSafe(opts: ReadOnlyOptions): string | undefined {
     }
     seen.add(key);
     reads += 1;
-    if (reads > GIT_CONFIG_READ_LIMIT) {
+    if (reads > COMMAND_LIMITS.gitConfigReads) {
       return `git config (${item.file}) can run programs (fsmonitor, hooks, filters or similar)`;
     }
     const text = read(item.file);
@@ -647,8 +646,8 @@ function classifyForShell(
   opts: ReadOnlyOptions,
 ): ReadOnlyClaim {
   if (typeof command !== "string" || !command.trim()) return no("no command");
-  if (command.length > MAX_READ_ONLY_COMMAND_LENGTH) {
-    return no(`the command is over ${MAX_READ_ONLY_COMMAND_LENGTH} characters`);
+  if (command.length > COMMAND_LIMITS.readOnlyChars) {
+    return no(`the command is over ${COMMAND_LIMITS.readOnlyChars} characters`);
   }
   const shell = opts.shell;
   if (!shell) return no("the shell that runs it is not known");

@@ -149,7 +149,13 @@ describe("TUIChat - subagent permission prompts", () => {
         "the parent's request after the subagent",
         ui.lastFrame,
       );
-      expect(runTool).toHaveBeenCalledWith("lookup_issue", { id: "7" });
+      // No server name on this tool, and the turn's stop goes with the call
+      expect(runTool).toHaveBeenCalledWith(
+        "lookup_issue",
+        { id: "7" },
+        undefined,
+        expect.any(AbortSignal),
+      );
       // The subagent's own requests never offer it the Subagent tool
       expect(sub.requests[0].tools.map((t) => t.function.name)).not.toContain(
         "Subagent",

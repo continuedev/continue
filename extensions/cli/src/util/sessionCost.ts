@@ -3,16 +3,54 @@ import { priceSourceLines } from "core/llm/utils/priceSourceText.js";
 import { summarizeSessionUsage } from "core/llm/utils/sessionUsage.js";
 
 /**
- * The session's cost for a summary: "$1.234567", with " (estimate)" when part
- * of the total was priced at the fallback rate because the model has no price
- * table (SessionUsage.costEstimated). A fallback total once read $4.00 for a
- * run the AWS list priced at $2.35, with nothing to say it was a guess.
+ * The session's cost for a summary: "$1.234567", or "unspecified" when a
+ * model has no known price. No rate is ever invented for such a model; when
+ * other requests were priced their sum is given as a lower bound. " (estimate)"
+ * marks a total priced from token counts made here, for want of the
+ * provider's own.
  */
 export function formatSessionCost(usage: {
   totalCost: number;
   costEstimated?: boolean;
+  byModel?: SessionUsage["byModel"];
 }): string {
+  const { requests, unpriced, pricedCost } = countUnpriced(usage.byModel);
+  if (unpriced > 0 && unpriced === requests) return "unspecified";
+  if (unpriced > 0) {
+    return `unspecified (at least $${pricedCost.toFixed(6)}: ${unpriced} of ${requests} requests have no known price)`;
+  }
   return `$${usage.totalCost.toFixed(6)}${usage.costEstimated ? " (estimate)" : ""}`;
+}
+
+/** The status bar's figure, or undefined while there is nothing to show. */
+export function statusCost(usage: SessionUsage): string | undefined {
+  const { unpriced } = countUnpriced(usage.byModel);
+  if (unpriced > 0) return "unspecified";
+  return usage.totalCost > 0 ? `$${usage.totalCost.toFixed(4)}` : undefined;
+}
+
+/** The requests that have no price, and what the others cost. */
+function countUnpriced(byModel: SessionUsage["byModel"]) {
+  const models = Object.values(byModel ?? {});
+  const total = (pick: (m: (typeof models)[number]) => number) =>
+    models.reduce((sum, m) => sum + pick(m), 0);
+  const requests = total((m) => m.requests);
+  return {
+    requests,
+    unpriced: requests - total((m) => m.pricedRequests),
+    pricedCost: total((m) => m.cost),
+  };
+}
+
+/** For each model with no price, its name and how to give it one. */
+function unpricedLines(usage: SessionUsage | undefined): string[] {
+  return Object.values(usage?.byModel ?? {})
+    .filter((m) => m.requests > m.pricedRequests)
+    .map((m) =>
+      m.provider === "unattributed"
+        ? "No price is recorded for the usage reported by parallel Loop workers"
+        : `No price for ${m.provider}/${m.model}: set pricing: (input and output, US dollars per million tokens) on the model in config.yaml`,
+    );
 }
 
 /**
@@ -26,6 +64,10 @@ export function formatPriceSourceLines(
   now = Date.now(),
 ): string[] {
   const summary = summarizeSessionUsage(usage);
-  if (summary.cost === undefined) return [];
-  return priceSourceLines(summary.priceSources, summary.servedTiers, now);
+  const unpriced = unpricedLines(usage);
+  if (summary.cost === undefined) return unpriced;
+  return [
+    ...priceSourceLines(summary.priceSources, summary.servedTiers, now),
+    ...unpriced,
+  ];
 }

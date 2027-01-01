@@ -42,7 +42,7 @@ describe("a server that stopped is started again", () => {
   it("after the first wait, and says so", async () => {
     const { conn, connect } = connected();
     stop(conn);
-    expect(conn.status).toBe("error");
+    expect(conn.status).toBe("reconnecting");
     expect(connect).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(MCP_AUTO_RECONNECT_DELAYS_MS[0] - 1);
     expect(connect).not.toHaveBeenCalled();

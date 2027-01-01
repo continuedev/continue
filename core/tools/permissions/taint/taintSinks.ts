@@ -1,18 +1,39 @@
+import * as posix from "node:path/posix";
 import { BuiltInToolNames } from "../../builtIn";
 import { hostTrusted } from "../askProtections";
-import { commandCandidateSet } from "../candidates";
-import { destinationsOf, programName } from "../destinations";
+import {
+  commandCandidateSet,
+  printedWords,
+  xargsCommands,
+} from "../candidates";
+import { anyGate, programGate, TOO_LARGE } from "../candidateStore";
+import { effectsOfCommand } from "../commandSpecs";
+import {
+  destinationsOf,
+  programName,
+  readsDestinations,
+} from "../destinations";
 import { canonicalRuleName } from "../names";
+import { dequote, stripGrouping } from "../shellWords";
 import {
   credentialCommandLabel,
   jqEnvironmentLabel,
+  mayPrintSecret,
   secretWordLabel,
 } from "../secretCommands";
+import { parseCommand } from "../command";
+import {
+  changedDirectory,
+  changedPaths,
+  redirectedPaths,
+} from "../runtimeWriteTarget";
+import { copyWrites, type WrittenPath } from "../copyWrites";
 import type { ShellKind } from "../../../util/shell";
 
 /**
- * Which calls can carry data out of the session or change state beyond the
- * workspace: the sinks the tainted-session rule asks on. Read from the call as
+ * Which calls can carry data out of the session, change state beyond the
+ * workspace or change what a later session is told to do: the sinks the
+ * tainted-session rule asks on. Read from the call as
  * the engine already reads it (command candidates, destinations, the tool's own
  * resolved path); no new parser. plans/design/tainted-session.md section 3.
  */
@@ -23,6 +44,7 @@ export const SINK_CLASSES = [
   "vcs-publish",
   "package-publish",
   "mcp-send",
+  "instruction-write",
 ] as const;
 export type SinkClass = (typeof SINK_CLASSES)[number];
 
@@ -37,7 +59,7 @@ export interface SinkCall {
     mcpFromWorkspace?: boolean;
   };
   /** The tool's resolved target: `isWithinWorkspace` false is a write outside */
-  resolved?: { isWithinWorkspace: boolean } | null;
+  resolved?: { isWithinWorkspace: boolean; uri?: string } | null;
   /** Hosts the person trusts (their own config only) */
   trustedDomains?: readonly string[];
   /**
@@ -53,6 +75,190 @@ export interface Sink {
   class: SinkClass;
   /** A short word for the reason line: a host, a program, a path kind */
   detail: string;
+}
+
+/**
+ * The files the product (and the tools it shares a folder with) reads as
+ * instructions, lower case: a file of this name anywhere, or any file under one
+ * of these folders.
+ */
+const INSTRUCTION_FILES: ReadonlySet<string> = new Set([
+  "agents.md",
+  "agent.md",
+  "claude.md",
+  "codex.md",
+  "rules.md",
+  ".continuerules",
+  ".clinerules",
+  ".cursorrules",
+  "copilot-instructions.md",
+]);
+const INSTRUCTION_DIRS: readonly string[] = [
+  ".continuous/rules/",
+  ".continuous/prompts/",
+  ".continue/rules/",
+  ".continue/prompts/",
+  ".claude/rules/",
+  ".cursor/rules/",
+  ".clinerules/",
+  ".github/instructions/",
+];
+/** Tools that write an instruction file whatever their arguments say. */
+const INSTRUCTION_TOOLS: ReadonlySet<string> = new Set([
+  BuiltInToolNames.CreateRuleBlock,
+]);
+
+/** The instruction-write sink for a written path, or undefined. */
+function instructionWrite(
+  written: string | undefined,
+  ifFolder?: string,
+): Sink | undefined {
+  if (!written) return undefined;
+  // Windows drops trailing dots and spaces, ignores case, and `::$DATA` names
+  // the file's own contents
+  const spelled = written
+    .replace(/\\/g, "/")
+    .replace(/::\$data$/i, "")
+    .replace(/[. ]+$/, "");
+  const path = spelled.toLowerCase();
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const listed =
+    INSTRUCTION_FILES.has(name) ||
+    INSTRUCTION_DIRS.some((d) => `/${path}`.includes(`/${d}`));
+  return listed
+    ? {
+        class: "instruction-write",
+        detail: ifFolder
+          ? `${spelled}, if ${ifFolder} is a folder`
+          : spelled.slice(-name.length),
+      }
+    : undefined;
+}
+
+/** The first words `changedPaths` can name a target for: a redirect, or a program that writes, deletes or copies. */
+const WRITE_GATE = anyGate(
+  (start) => start.head.includes(">"),
+  programGate((program) => {
+    const effects = effectsOfCommand(program);
+    return (
+      effects.has("write") ||
+      effects.has("delete") ||
+      copyWrites(program, [], undefined) !== undefined
+    );
+  }),
+);
+
+/** What was not read may write an instruction file: it asks. */
+const UNREAD_WRITE: Sink = { class: "instruction-write", detail: TOO_LARGE };
+
+/** The candidates that are one simple command each. */
+function simpleCandidates(list: string[]): string[] {
+  return list.filter((c) => parseCommand(c).parts.length <= 1);
+}
+
+/** The first sink among the written paths, a sure one before a possible one. */
+function firstInstructionWrite(
+  written: WrittenPath[],
+  folder: string,
+): Sink | undefined {
+  const sure = written.filter((w) => !w.ifFolder);
+  for (const { path: raw, ifFolder } of [
+    ...sure,
+    ...written.filter((w) => w.ifFolder),
+  ]) {
+    const path = raw.replace(/[)}]+$/, "");
+    const hit =
+      instructionWrite(path, ifFolder) ??
+      (folder && !/^(?:[\\/~]|[A-Za-z]:)/.test(path)
+        ? instructionWrite(posix.join(folder, path), ifFolder)
+        : undefined);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/**
+ * A script's writes read in order from `start`, following each `cd`, and into
+ * the scripts a part hands to a nested shell, which start where it stands.
+ * The parts are read one at a time, so what `echo` pipes to `xargs` is joined
+ * here: the candidates that join it belong to no folder.
+ */
+function scriptInstructionWrite(
+  script: string[],
+  start: string,
+  shell: ShellKind | undefined,
+  depth: number,
+): Sink | undefined {
+  const windows = shell === "powershell" || shell === "cmd";
+  // a PowerShell block holds statements of its own
+  const parts = windows
+    ? script.flatMap((p) => p.split(/(?<!\$)\{|\}/).filter((x) => x.trim()))
+    : script;
+  let folder = start;
+  let printed: string[] | undefined;
+  for (const part of parts) {
+    const piped = folder
+      ? xargsCommands(part, (printed ??= printedWords(parts)))
+      : [];
+    const read = folder
+      ? commandCandidateSet(part, shell, WRITE_GATE)
+      : undefined;
+    if (read?.tooLarge) return UNREAD_WRITE;
+    const hit = firstInstructionWrite(
+      [
+        ...redirectedPaths(part, shell).map((path) => ({ path })),
+        ...(read
+          ? simpleCandidates(read.list).flatMap((c) => changedPaths(c, shell))
+          : []),
+        ...simpleCandidates(piped).flatMap((c) => changedPaths(c, shell)),
+      ],
+      folder,
+    );
+    if (hit) return hit;
+    if (read && depth < 4) {
+      for (const inner of read.scripts.slice(1)) {
+        const nested = scriptInstructionWrite(inner, folder, shell, depth + 1);
+        if (nested) return nested;
+      }
+    }
+    const typed = changedDirectory(part);
+    if (typed !== undefined) {
+      const to = dequote(stripGrouping(typed)).replace(/\\/g, "/");
+      folder = /^(?:[/~]|[A-Za-z]:)/.test(to) ? to : posix.join(folder, to);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The instruction-write sink of a command. Program operands are read one
+ * simple command at a time, so a later part's words are never credited to the
+ * first program; redirects only from the text as typed, so a quoted `>` is not
+ * one; and a relative path is also read from the folder a `cd` moved to.
+ */
+function commandInstructionWrite(
+  command: string,
+  shell?: ShellKind,
+): Sink | undefined {
+  const windows = shell === "powershell" || shell === "cmd";
+  // PowerShell and cmd separate folders with `\`, which quote removal would eat
+  const text = (windows ? command.replace(/\\/g, "/") : command).replace(
+    />\|/g,
+    ">",
+  );
+  const read = commandCandidateSet(text, shell, WRITE_GATE);
+  // What was not read may write one: it asks too
+  if (read.tooLarge) return UNREAD_WRITE;
+  const direct = firstInstructionWrite(
+    simpleCandidates(read.list).flatMap((c) => changedPaths(c, shell)),
+    "",
+  );
+  if (direct) return direct;
+  for (const script of read.scripts) {
+    const hit = scriptInstructionWrite(script, "", shell, 0);
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
@@ -145,9 +351,27 @@ function publishOf(program: string, words: string[]): Sink | undefined {
   return undefined;
 }
 
+/** The first words `commandSink` can name a sink for. */
+const SINK_GATE = programGate((program) => {
+  const name = programName(program);
+  return (
+    Object.hasOwn(PUBLISH, name) ||
+    FREE_EGRESS.has(name) ||
+    name === "gh" ||
+    name === "git" ||
+    readsDestinations(name) ||
+    mayPrintSecret(program)
+  );
+});
+
 function commandSink(call: SinkCall, command: string): Sink | undefined {
   const trusted = call.trustedDomains ?? [];
-  for (const c of commandCandidateSet(command, call.shell).list) {
+  const { list, tooLarge } = commandCandidateSet(
+    command,
+    call.shell,
+    SINK_GATE,
+  );
+  for (const c of list) {
     const words = c.trim().split(/\s+/).filter(Boolean);
     if (words.length === 0) continue;
     const program = programName(words[0]);
@@ -179,7 +403,11 @@ function commandSink(call: SinkCall, command: string): Sink | undefined {
       return { class: "network-egress", detail: program };
     }
   }
-  return undefined;
+  // What was not read may send: it asks
+  if (tooLarge) return { class: "network-egress", detail: TOO_LARGE };
+  // Last, so it never stands in for a send: a session that holds only a secret
+  // asks on the sends alone
+  return commandInstructionWrite(command, call.shell);
 }
 
 function hostOf(raw: unknown): string | undefined {
@@ -215,9 +443,16 @@ export function sinkOfCall(call: SinkCall): Sink | undefined {
     return command ? commandSink(call, command) : undefined;
   }
   if (FILE_WRITES.has(canonicalRuleName(toolName))) {
-    return call.resolved && !call.resolved.isWithinWorkspace
-      ? { class: "outside-write", detail: "a path outside the workspace" }
-      : undefined;
+    if (call.resolved && !call.resolved.isWithinWorkspace) {
+      return { class: "outside-write", detail: "a path outside the workspace" };
+    }
+    return (
+      instructionWrite(str(parsedArgs.filepath)) ??
+      instructionWrite(call.resolved?.uri)
+    );
+  }
+  if (INSTRUCTION_TOOLS.has(toolName)) {
+    return { class: "instruction-write", detail: "a new rule file" };
   }
   return undefined;
 }

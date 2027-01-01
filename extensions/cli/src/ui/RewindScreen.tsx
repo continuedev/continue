@@ -6,11 +6,17 @@ import {
   applyRewind,
   buildRewindEntries,
   previewFiles,
+  type RewindEntry,
   type RewindOutcome,
 } from "../checkpoints/rewind.js";
 import { checkpointStoreFor } from "../checkpoints/sessionCheckpoints.js";
 import type { CheckpointStore } from "../checkpoints/store.js";
-import { getCurrentSession } from "../session.js";
+import { services } from "../services/index.js";
+import {
+  forkIntoNewSession,
+  getCurrentSession,
+  saveSession,
+} from "../session.js";
 import { logger } from "../util/logger.js";
 
 import { RewindSelector } from "./RewindSelector.js";
@@ -59,6 +65,51 @@ export function RewindScreen({
     onDone(outcome.lines.join(" "));
   };
 
+  /** The conversation before the entry's prompt has something to fork. */
+  const canFork = (entry: RewindEntry) =>
+    entry.historyIndex !== undefined &&
+    chatHistory
+      .slice(0, entry.historyIndex)
+      .some((item) => item.message.role !== "system");
+
+  /**
+   * "Fork from before this prompt": a new session with the conversation before
+   * the prompt (the cut "Rewind the conversation" makes, unlike the editor's
+   * "Fork from here", which keeps the turn), and the CLI carries on in it.
+   * The original keeps every message and no file is restored. The fork is
+   * made current and adopted before `onHistory`, which saves the shorter
+   * history to whichever session is current.
+   */
+  const fork = (entry: RewindEntry) => {
+    if (entry.historyIndex === undefined || !canFork(entry)) return;
+    const parent = getCurrentSession();
+    try {
+      // The original as it is now, so /resume finds every message of it
+      saveSession();
+      const forked = forkIntoNewSession(
+        { ...parent, history: chatHistory },
+        entry.historyIndex - 1,
+      );
+      services.chatHistory.adoptSession(forked.sessionId);
+      onHistory(forked.history);
+      logger.info("Rewind fork", {
+        from: parent.sessionId,
+        to: forked.sessionId,
+      });
+      onDone(
+        `Forked from before "${entry.label}" into a new session (${forked.sessionId}); you are in the fork now. The original (${parent.sessionId}) is unchanged: /resume opens it.`,
+      );
+    } catch (error) {
+      const reason = (error as Error).message;
+      const now = getCurrentSession().sessionId;
+      onDone(
+        now === parent.sessionId
+          ? `Fork failed: ${reason}. You are still in the original session and nothing was changed. "Rewind the conversation" in /rewind cuts this session instead, and /fork copies all of it.`
+          : `Fork failed part-way: ${reason}. You are in a new session (${now}) that still shows the whole conversation. The original (${parent.sessionId}) is unchanged: /resume opens it, and "Rewind the conversation" in /rewind cuts this one.`,
+      );
+    }
+  };
+
   return (
     <RewindSelector
       entries={entries}
@@ -81,6 +132,8 @@ export function RewindScreen({
           onDone(`Redo failed: ${(error as Error).message}`);
         }
       }}
+      onFork={fork}
+      canFork={canFork}
       onExit={onExit}
     />
   );

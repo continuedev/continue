@@ -5,11 +5,13 @@
  * (classifyToolReply). Design: plans/tool-dialect-detection.md, sections 3 and 5.
  */
 import type { ToolDialectSetting } from "@continuedev/config-yaml";
+import { replyEndsWithCall } from "./textToolCallEnd.js";
 import {
   ACCEPT_THRESHOLD,
   classifyToolReply,
   stripCode,
   type ToolCallLike,
+  writtenInsideAnotherCall,
 } from "./toolDialectDetect.js";
 import { resolveToolDialectPreset } from "./toolDialectPresets.js";
 
@@ -248,6 +250,18 @@ export function isLeakedToolCall(args: {
     return false;
   }
   const { outside } = stripCode(content);
+  // A function tag writes the name in one place: a tool that was not offered
+  // does not count because an offered one is named in its arguments. A tag
+  // quoted in another form's arguments is not this reply's call.
+  const tagAt = outside.search(/<function=/);
+  if (tagAt >= 0 && !writtenInsideAnotherCall(outside, tagAt, known)) {
+    // Cut off right after the tag, the shape alone is below the bar
+    const cutOff = /<function=([^>\s]+)>\s*$/.exec(outside)?.[1];
+    if (cutOff) return known.includes(cutOff);
+    if (c.confidence >= ACCEPT_THRESHOLD) {
+      return known.some((name) => outside.includes(`<function=${name}>`));
+    }
+  }
   // A whole reply that is one JSON object naming an offered tool is below the
   // classifier's bar on its own (an object with a name is common), but the
   // offered-tool check makes it safe here.
@@ -259,4 +273,22 @@ export function isLeakedToolCall(args: {
   const slot = NAME_SLOT[c.dialect];
   if (slot) return known.some((name) => slot(name).test(outside));
   return known.some((name) => mentionsTool(outside, name));
+}
+
+/**
+ * Whether a reply ends in a tool call written as text (isLeakedToolCall), so
+ * the model meant to act and the call did not run. Stricter than the nudge's
+ * test: a call with anything but markup after it was shown or explained, not
+ * attempted, so it must not fail a run or mark a message.
+ */
+export function endsInTextToolCall(args: {
+  content: string | null | undefined;
+  toolCalls?: ToolCallLike[];
+  knownTools?: string[];
+}): boolean {
+  if (!isLeakedToolCall(args)) return false;
+  return replyEndsWithCall(
+    stripThinkBlocks(args.content ?? ""),
+    args.knownTools ?? [],
+  );
 }

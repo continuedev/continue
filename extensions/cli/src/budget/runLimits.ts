@@ -4,6 +4,7 @@ import * as path from "path";
 import type { Command } from "commander";
 import { loadCommunityPrices } from "core/llm/communityCatalogStore.js";
 import { cacheReadShare } from "core/llm/utils/cacheStats.js";
+import { bedrockExpectedModelId } from "core/llm/utils/calculateRequestCost.js";
 import { costSince, costMarkOf } from "core/util/loopCost.js";
 import { userPriceOf, type PricedModel } from "core/util/modelPrice.js";
 
@@ -166,7 +167,18 @@ export function startRunLimits(
   }
   // A price on the model's own entry (`pricing:`) prices it ahead of the tables
   const userPrice = userPriceOf(model);
-  const costModel = { provider: model.provider, model: model.model };
+  const costModel = {
+    provider: model.provider,
+    model: model.model,
+    sentModelId: bedrockExpectedModelId({
+      provider: model.provider,
+      model: model.model,
+      crossRegionInference: (
+        model as { env?: { crossRegionInference?: string } }
+      ).env?.crossRegionInference,
+      region: (model as { env?: { region?: string } }).env?.region,
+    }),
+  };
   const problem = unpricedBudgetProblem(
     limits,
     costModel,
@@ -179,7 +191,9 @@ export function startRunLimits(
   const userPrices = userPrice
     ? { [`${model.provider}/${model.model}`]: userPrice }
     : undefined;
+  const warn = opts.warn ?? ((m: string) => safeStderr(`${m}\n`));
   const budget = new RunBudget({
+    warn,
     limits,
     model: costModel,
     userPrice,
@@ -189,6 +203,11 @@ export function startRunLimits(
       costSince(start, costMarkOf(getSessionUsage()), { userPrices }).amount,
   });
   setActiveRunBudget(budget);
+  if (limits.maxBudgetUsd !== undefined && !budget.dollarCapActive) {
+    warn(
+      `--max-budget-usd cannot be enforced for ${model.provider}/${model.model}: its price is unspecified. Set pricing: (input and output, US dollars per million tokens) on the model in config.yaml to enforce it.`,
+    );
+  }
   return budget;
 }
 

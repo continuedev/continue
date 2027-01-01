@@ -56,11 +56,22 @@ runs:
         path: extensions/vscode/e2e/.test-extensions
         key: ${{ runner.os }}-vscode-test-extensions-${{ hashFiles('extensions/vscode/scripts/install-e2e-extensions.js') }}
 
+    # The download is the VS Code and ChromeDriver the e2e scripts pin, so the entry is
+    # keyed on that version alone. Keyed on package.json it missed on every version bump,
+    # and each release then downloaded both again.
+    - name: Read the pinned VS Code version
+      id: code-version
+      shell: bash
+      run: |
+        version=$(grep -oE "code_version [0-9]+\.[0-9]+\.[0-9]+" extensions/vscode/package.json | head -1 | cut -d" " -f2)
+        if [ -z "$version" ]; then echo "No code_version found in extensions/vscode/package.json" >&2; exit 1; fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: storage-cache
       with:
         path: extensions/vscode/e2e/storage
-        key: ${{ runner.os }}-vscode-storage-${{ hashFiles('extensions/vscode/package-lock.json', 'extensions/vscode/package.json') }}
+        key: ${{ runner.os }}-vscode-storage-${{ steps.code-version.outputs.version }}
 
     - name: Build packages
       uses: ./.github/actions/setup-packages
@@ -83,7 +94,12 @@ runs:
           (cd extensions/vscode && npm ci)
         fi
         if [ "${{ steps.storage-cache.outputs.cache-hit }}" != "true" ]; then
-          (cd extensions/vscode && npm run e2e:ci:download)
+          # The download reads a manifest from GitHub, which answers 503 at times
+          for attempt in 1 2 3; do
+            (cd extensions/vscode && npm run e2e:ci:download) && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
         fi
       env:
         GITHUB_TOKEN: ${{ inputs.github_token }}

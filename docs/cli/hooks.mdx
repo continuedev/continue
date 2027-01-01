@@ -1,0 +1,194 @@
+---
+title: "Hooks"
+---
+
+A hook is a command or an HTTP request that the CLI (`continuous`) runs at a set point of a session: before a tool call, after it, when you send a message, when a turn ends. Hooks run in the CLI only. The IDE extensions do not run them.
+
+This hook refuses `git push` in one project. Add these two files to it:
+
+```json title=".continuous/settings.json"
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/scripts/check-command.js"]
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+```js title="scripts/check-command.js"
+let text = "";
+process.stdin.on("data", (chunk) => (text += chunk));
+process.stdin.on("end", () => {
+  const { tool_input } = JSON.parse(text);
+  if (/\bgit\s+push\b/.test(tool_input.command)) {
+    process.stderr.write("Pushing is left to the person.");
+    process.exitCode = 2;
+  }
+});
+```
+
+Trust the project's hooks, then try this one without running a tool:
+
+```bash
+continuous hooks trust
+continuous hooks test PreToolUse --input '{"tool_input":{"command":"git push"}}'
+```
+
+The output shows the matcher, the exit code `2` and a block with your message. In a session, the model is given that message instead of the command's result.
+
+## A guardrail, not a boundary
+
+Hooks stop mistakes. They do not contain a program that is trying to get around them.
+
+- A `Bash` hook sees the command line as written, not what the command goes on to do. A script, an alias or another interpreter can do the same thing under a different line.
+- Commands you run yourself with `!` in the terminal UI do not fire hooks.
+- Text you attach to a message yourself is not a tool call, so no tool hook sees it.
+- What an MCP server does on its own, outside a tool call, is not seen.
+- The IDE extensions run no hooks.
+- With `--safe`, or `disableAllHooks`, no hooks run.
+
+For a limit that holds, use [permission rules](/reference/permissions-yaml), a container or an operating system account.
+
+## Config files
+
+| File | Whose | When it is read |
+| --- | --- | --- |
+| `~/.claude/settings.json` | yours | only with `"hooks": { "readClaudeSettings": true }` in your Continuous file |
+| `~/.continuous/settings.json` | yours | always |
+| `.claude/settings.json`, `.continue/settings.json`, `.continuous/settings.json` | the project's | once you [trust them](/ide-extensions/agent/hooks-trust) |
+| `.claude/settings.local.json`, `.continue/settings.local.json`, `.continuous/settings.local.json` | the project's | once you trust them |
+
+`CONTINUOUS_GLOBAL_DIR` moves your Continuous folder. Project files are read from the folder the CLI was started in, not from parent folders. Hooks are read when the CLI starts. A project's hook files and the scripts they run are checked again before every hook event, and a change stops the project's hooks and blocks tool calls and prompts (`PreToolUse`, `PermissionRequest` and `UserPromptSubmit`) until it is trusted or undone; your own hooks keep running on the other events. See [Hooks and trust](/ide-extensions/agent/hooks-trust#what-trust-covers).
+
+Files add up: no file replaces the hooks of another. The order of the table decides only two things, which hook's `updatedInput` wins (the last) and which hook's block reason is shown (the first). Handlers with the same `command`, `args` and `command_windows`, or the same `url`, run once per event.
+
+`"disableAllHooks": true` in any file that is read turns every hook off. `"managedHooksOnly": true` in one of your own files stops project files from being read at all.
+
+## A hook entry
+
+```json
+{
+  "hooks": {
+    "<event>": [
+      { "matcher": "<name or regular expression>", "hooks": [ { "type": "command", "command": "..." } ] }
+    ]
+  }
+}
+```
+
+| Field | Applies to | Meaning |
+| --- | --- | --- |
+| `type` | all | `command` or `http`. `prompt`, `agent` and any other type count as a failed hook |
+| `command` | `command` | a shell command, or with `args` the program to start |
+| `args` | `command` | start `command` directly with these arguments and no shell |
+| `command_windows` | `command` | used instead of `command` on Windows, with or without `args` |
+| `async` | `command` | run in the background; nothing it answers has any effect |
+| `url`, `headers`, `allowedEnvVars` | `http` | the request. `$NAME` in a header is filled in only for names listed in `allowedEnvVars` |
+| `timeout` | all | seconds. A `command` hook gets 30 on `PreToolUse`, `PermissionRequest` and `UserPromptSubmit` and 600 elsewhere. An `http` hook gets 30 |
+| `onError`, `onFailure` | all | `"allow"` or `"continue"` lets an action go ahead when the hook fails |
+
+How a `matcher` is read, and how MCP tools are named, is on [Project Hooks and Trust](/ide-extensions/agent/hooks-trust#matching-a-tool-and-mcp-tools). The built-in tool names are those of the [CLI reference](/cli/reference).
+
+## Shell form and exec form
+
+Without `args` the command is run by `/bin/sh -c`, or `cmd.exe /d /s /c` on Windows, whatever shell the terminal tool uses.
+
+With `args` (an empty list counts) there is no shell. Each argument reaches the program exactly as written. On Windows `command` must then name an executable such as `node.exe`, not a `.cmd` or `.bat` file.
+
+The hook's environment is the CLI's without the names that look like secrets, plus `CLAUDE_PROJECT_DIR`, `CONTINUOUS_PROJECT_DIR` and `CONTINUE_PROJECT_DIR`, all the folder the CLI was started in. `${CLAUDE_PROJECT_DIR}`, `${CONTINUOUS_PROJECT_DIR}` and `${CONTINUE_PROJECT_DIR}` in braces are also filled into `command` and `args` in exec form, and into the command line on Windows. In a Windows command line they are left as written in the script given to `sh -c` or `bash -c`, where that shell expands the variable itself and keeps the backslashes in the path. They are filled in again after that script. They are not filled into a Windows command line when the folder's path contains `&`, `|`, `<`, `>`, `^`, `%` or a quote. On Linux and macOS the shell expands the variables.
+
+## Events
+
+| Event | When it runs | Matcher is tested against |
+| --- | --- | --- |
+| `SessionStart` | once, at start | `startup` or `resume` |
+| `UserPromptSubmit` | before your message is added to the conversation | |
+| `PreToolUse` | before a tool call, ahead of the permission check; subagents' calls too | tool name |
+| `PermissionRequest` | before you are asked to approve a call | tool name |
+| `PostToolUse` | after a call succeeded | tool name |
+| `PostToolUseFailure` | after a call failed | tool name |
+| `Notification` | when an approval is waiting for you, or a background command ended | `permission_prompt` or `background_command_ended` |
+| `SubagentStart` | before a subagent's first turn | agent type |
+| `SubagentStop` | when a subagent is about to finish | agent type |
+| `Stop` | when a turn ends, unless you cancelled it | |
+| `PreCompact` | before a compaction | `manual` or `auto` |
+| `SessionEnd` | when the CLI exits normally | `prompt_input_exit` or `other` |
+
+`SessionEnd` hooks are waited for at most 1.5 seconds and do not run on a signal or a crash. `ConfigChange`, `TeammateIdle`, `TaskCompleted`, `WorktreeCreate` and `WorktreeRemove` are accepted in a file but never run.
+
+A hook reads one JSON object from standard input (an `http` hook gets it as the request body). Every event has `hook_event_name`, `session_id`, `cwd`, `timestamp`, `transcript_path` (empty), and, when known, `permission_mode` and `model`. Tool events add `tool_name`, `tool_input`, `tool_use_id` (not on `PermissionRequest`) and, for MCP tools, `server`. Commands from a project, and all `http` hooks, get the input with recognised secrets masked.
+
+## Exit codes
+
+| Result | Meaning |
+| --- | --- |
+| exit `0` | success. JSON on stdout is read |
+| exit `2` | block, with stderr as the reason |
+| any other exit code | the hook failed |
+
+A hook also fails when it times out, cannot start, is stopped by a signal, writes more than 10 MB, or when an `http` hook cannot be reached or answers with a status that is not 2xx.
+
+What a block does depends on the event:
+
+| Event | Exit `2` or `"decision": "block"` | A failed hook |
+| --- | --- | --- |
+| `PreToolUse` | the call does not run; the model is told the reason | the same, unless the hook allows failures |
+| `UserPromptSubmit` | the message is not sent. `continuous -p` exits with [code 5](/cli/exit-codes) | the same, unless the hook allows failures |
+| `PermissionRequest` | the call is refused without asking you | the same, unless the hook allows failures |
+| `PostToolUse` | the reason is added to the tool's result | nothing is blocked |
+| `Stop` | the agent continues, see below | the turn ends |
+| `SubagentStop` | the reason becomes the subagent's next instruction, at most 8 times | the subagent finishes |
+| `SubagentStart` | shown in the subagent's transcript; the subagent runs | nothing is blocked |
+| `PreCompact` | logged; compaction goes ahead | nothing is blocked |
+| `SessionStart`, `SessionEnd`, `Notification`, `PostToolUseFailure` | nothing | nothing is blocked |
+
+**Unlike Claude Code, a failed hook blocks by default** on the first three events. See [When a hook fails](/ide-extensions/agent/hooks-trust#when-a-hook-fails).
+
+### Failure notices
+
+A failed hook is reported once for each hook and kind of failure: in the chat of the terminal UI, and on stderr in `-p` and `serve` runs. The notice names the event and the hook, says whether the action went ahead, what to change, and the last 200 characters of the hook's stderr with recognised secrets masked. It is for you; it is not added to what the model reads. `async` hooks are reported the same way, unless the CLI exits while one is still running.
+
+## JSON output
+
+A hook that exits 0 can print a JSON object. These fields are read:
+
+| Field | Events | Effect |
+| --- | --- | --- |
+| `decision: "block"`, `reason` | those above | as exit `2` |
+| `hookSpecificOutput.permissionDecision` | `PreToolUse` | `deny`, `ask` or `allow`. The strictest of all hooks wins. `allow` counts only from your own hooks and never overrides a deny rule |
+| `hookSpecificOutput.permissionDecisionReason` | `PreToolUse` | the reason given to the model on `deny` |
+| `hookSpecificOutput.updatedInput` | `PreToolUse` | replaces the tool's arguments; the permission check sees the new ones |
+| `hookSpecificOutput.decision` | `PermissionRequest` | `{ "behavior": "deny" }` refuses the call. `allow` does not skip the question |
+| `hookSpecificOutput.additionalContext` | `UserPromptSubmit`, `SessionStart`, `PostToolUse`, `SubagentStart`, `SubagentStop` | text added for the model, up to 10,000 characters per event |
+
+`hookSpecificOutput` must include `hookEventName`. On `UserPromptSubmit` and `SessionStart`, plain text on stdout is also added as context. `SessionStart` context goes with your first message.
+
+## Stop continuation
+
+A `Stop` hook that blocks sends the agent back to work with the hook's reason as the next message, starting `Stop hook feedback:`. This happens at most 3 times after one message of yours. Then the turn ends with a notice. The next `Stop` event carries `stop_hook_active: true`.
+
+## Differences from Claude Code
+
+Settings files written for [Claude Code's hooks](https://code.claude.com/docs/en/hooks) load here, with these differences (compared 2026-12-24):
+
+- A failed hook blocks on `PreToolUse`, `PermissionRequest` and `UserPromptSubmit` unless `onFailure` is `"continue"`.
+- The default timeout on those three events is 30 seconds, not 600, and `timeout` also applies to `async` hooks.
+- On Windows a shell-form command runs in `cmd.exe`, not Git Bash or PowerShell, and the `shell` field is ignored. `$CLAUDE_PROJECT_DIR` without braces is not expanded there.
+- `if`, `once`, `statusMessage` and `asyncRewake` are ignored. A hook with `if` runs for every call its matcher accepts.
+- The `mcp_tool`, `prompt` and `agent` types count as failed hooks.
+- `continue`, `stopReason`, `systemMessage` and `suppressOutput` are ignored, as is `updatedInput` from `PermissionRequest`.
+- `additionalContext` is ignored on `PreToolUse`, `PostToolUseFailure`, `Notification` and `Stop`, and everything an `async` hook prints is ignored.
+- `decision: "block"` is read whatever the exit code.
+- `Stop` continues at most 3 times, and the count does not reset on a tool call.
+- Events not in the table above do not run.
+- `command_windows` is our own field.

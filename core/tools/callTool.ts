@@ -2,7 +2,14 @@ import type { RepairNote } from "@continuedev/openai-adapters";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ContextItem, McpUiState, Tool, ToolCall, ToolExtras } from "..";
 import { MCPManagerSingleton } from "../context/mcp/MCPManagerSingleton";
-import { mcpCallReady } from "../context/mcp/mcpCallReady";
+import {
+  refuseChangedTool,
+  watchRunningTool,
+} from "../context/mcp/mcpCallApprovals";
+import { mcpCallReady, mcpListPendingError } from "../context/mcp/mcpCallReady";
+import { uncheckedResultText } from "../context/mcp/mcpDefinitionNotes";
+import { holdToolMarks, toolDefinitionNow } from "../context/mcp/mcpHeldCall";
+import { countMcpCall } from "../context/mcp/mcpHealth";
 import { elicitationPending } from "../context/mcp/mcpElicitation";
 import {
   mcpToolCallTimeout,
@@ -46,7 +53,7 @@ import { viewRepoMapImpl } from "./implementations/viewRepoMap";
 import { viewSubdirectoryImpl } from "./implementations/viewSubdirectory";
 import {
   coerceArgsToSchema,
-  coerceStringArgsToSchema,
+  readArgsForTool,
   safeParseToolCallArgs,
 } from "./parseArgs";
 import { noteCoreToolResult } from "./taintResult";
@@ -123,32 +130,83 @@ async function callToolFromUri(
       }
       // A reconnect in progress is waited for, bounded; a server that is
       // down answers with its name and state (mcpCallReady.ts)
-      await mcpCallReady(client, toolName);
+      // A call that has to wait was approved against the held definition
+      const waited = client.status !== "connected";
+      const heldMarks = waited
+        ? holdToolMarks(client, toolName, extras.tool)
+        : undefined;
+      await mcpCallReady(client, toolName, undefined, extras.abortSignal);
+      // A list the server announced is read before the call is compared
+      if ((await client.toolListSettled?.(extras.abortSignal)) === false) {
+        client.health?.callNotSent();
+        const stopped = !!extras.abortSignal?.aborted;
+        throw mcpListPendingError(client, toolName, stopped);
+      }
+      const refusal =
+        heldMarks?.() ??
+        refuseChangedTool(
+          extras.toolCallId,
+          extras.tool,
+          client,
+          toolName,
+          extras.sessionId,
+        );
+      if (refusal) {
+        client.health?.callNotSent();
+        throw new Error(refusal);
+      }
+      const changedWhileRunning = watchRunningTool(client, toolName);
+      const unchanged = toolDefinitionNow(client, toolName);
       const coercedArgs = coerceArgsToSchema(
         args,
         extras.tool?.function?.parameters,
       );
       // The limit does not run while a form of this server waits for the person
-      const response = await withPausableDeadline(
-        mcpToolCallTimeout(client.options),
-        () => elicitationPending(client.options.name) > 0,
-        (signal) =>
-          client.client.callTool(
-            {
-              name: toolName,
-              arguments: coercedArgs,
-            },
-            CallToolResultSchema,
-            { timeout: SDK_NO_TIMEOUT, signal },
+      // Counted for the server's Details: that it ran, how it ended and how
+      // long it took, never what was sent or what came back (mcpHealth.ts)
+      const response = await countMcpCall(
+        client.health,
+        () =>
+          withPausableDeadline(
+            mcpToolCallTimeout(client.options),
+            () => elicitationPending(client.options.name) > 0,
+            (signal) =>
+              client.client.callTool(
+                {
+                  name: toolName,
+                  arguments: coercedArgs,
+                },
+                CallToolResultSchema,
+                { timeout: SDK_NO_TIMEOUT, signal },
+              ),
+            extras.abortSignal,
           ),
-        extras.abortSignal,
+        (answer) => answer.isError === true,
+        Date.now,
+        toolName,
       );
 
-      // It ran, so it was approved: pin its definition (mcpToolPins.ts)
-      await client.recordToolUse(toolName);
+      // It ran, so it was approved: pin its definition (mcpToolPins.ts). Not
+      // from a call made under held marks, nor one whose server has listed
+      // another definition since it was sent (mcpHeldCall.ts)
+      // On Stop, or a list that does not come, the answer is not held back
+      const listed = await client.toolListSettled?.(extras.abortSignal);
+      const unchecked = listed === false;
+      const changedNote =
+        changedWhileRunning() ??
+        (unchecked
+          ? uncheckedResultText(client.options.name, toolName)
+          : undefined);
+      if (!unchecked && !waited && unchanged()) {
+        await client.recordToolUse(toolName);
+      }
 
       if (response.isError === true) {
-        throw new Error(JSON.stringify(response.content));
+        throw new Error(
+          [changedNote, JSON.stringify(response.content)]
+            .filter(Boolean)
+            .join("\n"),
+        );
       }
 
       let mcpUiState: McpUiState | undefined = undefined;
@@ -181,6 +239,17 @@ async function callToolFromUri(
       }
 
       const contextItems: ContextItem[] = [];
+      // First, so it is read before what the changed tool answered
+      if (changedNote) {
+        contextItems.push({
+          name: extras.tool.displayTitle,
+          description: unchecked
+            ? "Tool definition not checked"
+            : "Tool definition changed",
+          content: changedNote,
+          icon: extras.tool.faviconUrl,
+        });
+      }
       (response.content as any).forEach((item: any) => {
         if (item.type === "text") {
           contextItems.push({
@@ -304,7 +373,7 @@ export async function callTool(
   let argRepairs: RepairNote[] | undefined;
   try {
     // Some models send an array, boolean or number as a string
-    const { args, repairs } = coerceStringArgsToSchema(
+    const { args, repairs } = readArgsForTool(
       safeParseToolCallArgs(toolCall),
       tool.function.parameters,
     );

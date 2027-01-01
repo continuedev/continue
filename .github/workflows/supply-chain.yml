@@ -99,7 +99,7 @@ jobs:
       - name: Shipped legal files (artefact checker and notices generator tests)
         run: node --test scripts/ci/check-artefact-licences.test.mjs scripts/licenses/third-party-notices.test.mjs
       - name: Process-guard scripts (merge-tree matrix, worktree hygiene, stash guard, checkpoint)
-        run: node --test scripts/ci/combine.test.mjs scripts/ci/changed-areas.test.mjs scripts/ci/affected-tests.test.mjs scripts/ci/check-stash.test.mjs scripts/ci/worktree-hygiene.test.mjs scripts/ci/vscode-tsconfig.test.mjs scripts/ci/check-hook-bypass.test.mjs scripts/ci/check-wip-commits.test.mjs scripts/pr-create.test.mjs "scripts/agents/*.test.mjs"
+        run: node --test scripts/ci/combine.test.mjs scripts/ci/changed-areas.test.mjs scripts/ci/affected-tests.test.mjs scripts/ci/check-stash.test.mjs scripts/ci/worktree-hygiene.test.mjs scripts/ci/vscode-tsconfig.test.mjs scripts/ci/check-hook-bypass.test.mjs scripts/ci/check-wip-commits.test.mjs scripts/ci/nightly.test.mjs scripts/pr-create.test.mjs "scripts/agents/*.test.mjs"
       # These test files had no job (QA14): roadmap id parsing, the surface-facts schema, the
       # trial merge, and the test-runner configuration invariants (QA28).
       - name: Scripts whose tests ran nowhere

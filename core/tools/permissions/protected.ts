@@ -7,6 +7,7 @@ import {
   POWERSHELL_PROFILE_VARIABLE,
   stripWindowsPathAliases,
 } from "./protectedPaths";
+import { expandWindowsShortNames, type ExpandedPath } from "./shortNameExpand";
 
 /**
  * Paths a tool call should never touch without the user saying yes, whatever
@@ -41,6 +42,14 @@ export interface ProtectedHit {
   kind: ProtectedKind;
   /** The path as it was matched, for the message. */
   path: string;
+  /**
+   * The only reason is an 8.3 short name that was not expanded to the
+   * name of a file (it does not exist, or there is no file system to ask), so
+   * the path may be another spelling of a protected one.
+   */
+  shortName?: true;
+  /** The command is past what is checked (candidateStore.ts). */
+  tooLarge?: boolean;
 }
 
 /**
@@ -139,11 +148,17 @@ function stripNamespacePrefixes(path: string): string {
  * Make a path comparable: forward slashes, `~` for the home dir, `.` and `..`
  * folded. Relative paths are resolved against `cwd` (the workspace, for a
  * tool call) before that, so a path that climbs out is still recognisable.
+ *
+ * `keepNames` leaves each name as written. Without it a trailing dot or space
+ * and a `:stream` are dropped, as Windows drops them: right for asking about a
+ * protected file under any spelling, wrong for saying where a POSIX path is,
+ * since `...` and `proj.` are folders of their own there.
  */
 export function normalizeProtectedPath(
   raw: string,
   home: string,
   cwd?: string,
+  keepNames = false,
 ): string {
   let p = raw.trim().replace(/\\/g, "/");
   if (!p) return "";
@@ -154,7 +169,7 @@ export function normalizeProtectedPath(
     /^(\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE)(?=\/|$)/i,
     "~",
   );
-  p = stripWindowsPathAliases(p);
+  if (!keepNames) p = stripWindowsPathAliases(p);
   p = expandTilde(p, home);
   p = stripProcRoot(p);
   p = resolveAgainstCwd(p, cwd);
@@ -169,6 +184,64 @@ export function normalizeProtectedPath(
   return rewriteHome(p, home);
 }
 
+/**
+ * A normalised path under one spelling: every 8.3 short name the file system
+ * can expand is replaced by the long name (shortNameExpand.ts), and the home
+ * folder is recognised in either spelling. `unresolved` says a short name is
+ * still in it. A path with no short name, under a home folder with none, comes
+ * back as it was, and the disk is not read.
+ */
+function inLongForm(normalized: string, home: string): ExpandedPath {
+  const h = homeAsPosix(home);
+  const longHome = expandWindowsShortNames(h).path;
+  const abs =
+    h && (normalized === "~" || normalized.startsWith("~/"))
+      ? h + normalized.slice(1)
+      : normalized;
+  const long = expandWindowsShortNames(abs);
+  if (long.path === abs && longHome === h) {
+    return { path: normalized, unresolved: long.unresolved };
+  }
+  return {
+    path: rewriteHome(long.path, longHome),
+    unresolved: long.unresolved,
+  };
+}
+
+/**
+ * `normalizeProtectedPath`, then one spelling for a path that holds 8.3 short
+ * names: the form every path, working directory and workspace folder is
+ * compared in.
+ */
+export function canonicalProtectedPath(
+  raw: string,
+  home: string,
+  cwd?: string,
+  keepNames = false,
+): ExpandedPath {
+  const normalized = normalizeProtectedPath(raw, home, cwd, keepNames);
+  if (!normalized) return { path: "", unresolved: false };
+  return inLongForm(normalized, home);
+}
+
+/**
+ * Was the file system asked about this written path in the place it will be
+ * used? A full path (`~`, `/`, a drive) was. A relative one was only when
+ * there is a working directory to join it to and nothing can move it first: a
+ * command can change directory before it uses a name (`cd ~; ...`), and an MCP
+ * server resolves a name against its own directory (`mayMove`). Where it was
+ * not asked, what it said about a short name does not count.
+ */
+export function askedInPlace(
+  raw: string,
+  home: string,
+  cwd: string | undefined,
+  mayMove: boolean | undefined,
+): boolean {
+  if (isAbsolutePosix(normalizeProtectedPath(raw, home))) return true;
+  return !mayMove && isAbsolutePosix(normalizeProtectedPath(raw, home, cwd));
+}
+
 /** Check one path. `kinds` says which lists apply to this kind of access. */
 export function protectedPathHit(
   raw: string | undefined,
@@ -177,6 +250,8 @@ export function protectedPathHit(
   cwd?: string,
   /** The workspace folders the session was opened on; see rootAncestorCount. */
   roots?: readonly string[],
+  /** The path is a word of a command or an MCP argument; see askedInPlace. */
+  mayMove?: boolean,
 ): ProtectedHit | undefined {
   if (!raw) return undefined;
   // `$PROFILE` is a PowerShell profile (D-012), whatever it expands to
@@ -186,29 +261,50 @@ export function protectedPathHit(
   ) {
     return { kind: "config", path: raw.trim() };
   }
-  const path = normalizeProtectedPath(raw, home, cwd);
+  // One spelling: a short name that exists is judged as the file it names.
+  const { path, unresolved } = canonicalProtectedPath(raw, home, cwd);
   if (!path) return undefined;
   if (kinds.includes("secret") && isSecretPath(path)) {
     return { kind: "secret", path };
   }
   // Folders above a workspace root are not part of the workspace.
-  const normRoots = roots?.map((r) => normalizeProtectedPath(r, home));
+  const normRoots = roots?.map((r) => canonicalProtectedPath(r, home).path);
   if (kinds.includes("config") && isConfigPath(path, normRoots)) {
     return { kind: "config", path };
   }
-  // An 8.3 name can be another spelling of a protected file. Judge the path as
-  // written: joining a bare revision such as HEAD~1 to the working directory
-  // would make it look like a short name.
+  // A short name that could not be expanded where it will be used can be
+  // another spelling of a protected file. Judge the path as written: joining a bare revision such as
+  // HEAD~1 to the working directory would make it look like a short name.
   const written = stripWindowsPathAliases(raw.trim().replace(/\\/g, "/"));
-  if (hasWindowsShortName(written)) {
-    if (kinds.includes("secret")) return { kind: "secret", path: written };
-    if (kinds.includes("config")) return { kind: "config", path: written };
+  if (
+    hasWindowsShortName(written) &&
+    (unresolved || !askedInPlace(raw, home, cwd, mayMove))
+  ) {
+    if (kinds.includes("secret")) {
+      return { kind: "secret", path: written, shortName: true };
+    }
+    if (kinds.includes("config")) {
+      return { kind: "config", path: written, shortName: true };
+    }
   }
   return undefined;
 }
 
+export const TOO_LARGE_REASON =
+  "This command is too large to check in full, so it asks. Split it into smaller commands so that each one can be checked.";
+
+export const TOO_LARGE_REFUSED_REASON =
+  "This command is too large to check against what refuses commands, so it is refused. Split it into smaller commands so that each one can be checked.";
+
+export const TOO_LARGE_AUTOMATIC_REASON =
+  "This command is too large to check in full, and Automatic has nobody to ask, so it is refused. Split it into smaller commands so that each one can be checked.";
+
+export const ARGS_TOO_LARGE_AUTOMATIC_REASON =
+  "The arguments of this call are too large or too deeply nested to check in full, and Automatic has nobody to ask, so it is refused. Send fewer items, or flatter arguments, in each call.";
+
 /** One line for the prompt. */
 export function protectedReason(hit: ProtectedHit): string {
+  if (hit.tooLarge) return TOO_LARGE_REASON;
   if (hit.kind === "fetch-and-run") {
     return `This downloads something and runs it (${hit.path}), so it always asks first. At Automatic it is refused.`;
   }
@@ -243,6 +339,9 @@ export function protectedReason(hit: ProtectedHit): string {
   }
   if (hit.kind === "file-deputy") {
     return `This reaches ${hit.path}, a place you did not point the agent at, so it always asks first.`;
+  }
+  if (hit.shortName) {
+    return `This touches ${hit.path}, which holds an 8.3 short name (like PROGRA~1) that was not matched to a full name, so it could be another spelling of a protected file and always asks first. If a folder or file in it has a longer name, write the full path with that name; if that is its real name, it has no other spelling and the person has to approve it.`;
   }
   return hit.kind === "secret"
     ? `This touches ${hit.path}, which can hold credentials, so it always asks first.`

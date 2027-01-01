@@ -419,8 +419,7 @@ const GLOBAL_IGNORE_PATTERNS: &[&str] = &[
 ];
 
 fn global_ignore_path() -> PathBuf {
-    let mut path = dirs::home_dir().unwrap();
-    path.push(".continue");
+    let mut path = crate::paths::continue_dir();
     path.push(".continueignore");
     path
 }
@@ -430,6 +429,10 @@ fn create_global_ignore_file() -> PathBuf {
     let path = global_ignore_path();
 
     if !path.exists() {
+        // The first sync on a machine can run before anything else has made ~/.continue.
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).unwrap();
+        }
         let mut file = std::fs::File::create(path).unwrap();
         for pattern in GLOBAL_IGNORE_PATTERNS {
             file.write_all(pattern.as_bytes()).unwrap();
@@ -442,11 +445,12 @@ fn create_global_ignore_file() -> PathBuf {
 
 pub fn build_walk(dir: &Path) -> Walk {
     let path = create_global_ignore_file();
-    // Make sure it sorts alphabetically by default
     let mut binding = WalkBuilder::new(dir);
     let builder = binding.add_custom_ignore_filename(".continueignore");
 
     builder.add_ignore(path);
+    // A tree's hash covers its children in the order they are walked. Unsorted, that is the order the filesystem lists them in, so the same files hashed differently on NTFS, ext4 and APFS.
+    builder.sort_by_file_name(|a, b| a.cmp(b));
     builder.build()
 }
 
@@ -592,11 +596,13 @@ pub fn compute_tree_for_dir(dir: &Path, _parent: Option<ObjectHash>) -> Result<T
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths::TestHome;
     use crate::utils::TempDirBuilder;
     use std::fs::{self};
 
     #[test]
     fn test_compute_tree_for_temp_dir() {
+        let _home = TestHome::new();
         let temp_dir = TempDirBuilder::new()
             .add("dir1/file1.txt", "Hello, world!")
             .add("dir1/file2.txt", "Hello, world!")
@@ -626,10 +632,23 @@ mod tests {
 
         // TODO: If a folder was removed, and another added, but they have the same hash, you should then assume it was renamed
 
-        // Make sure hash was calculated in same way as always
+        // Children are in file name order on every platform
+        let names: Vec<String> = tree
+            .children
+            .iter()
+            .map(|child| {
+                let name = Path::new(child.path()).file_name().unwrap();
+                name.to_str().unwrap().to_string()
+            })
+            .collect();
+        assert_eq!(names, ["__init__.py", "dir1", "dir2"]);
+
+        // Make sure hash was calculated in same way as always.
+        // The value is sha1("tree" + child hashes) over the sorted children, where a file is sha1("blob <ext> <content>").
+        // The constant here before, cb6bf383..., is the same tree with the root listed as dir2, __init__.py, dir1: the order one filesystem happened to return.
         assert_eq!(
             hash_string(tree.hash),
-            "cb6bf3834fdc9c356a23fca2cb6f6d7a571474c4"
+            "5e5caabe89427c855df360afc25ca5bc0cf3ff80"
         );
 
         let temp_dir2 = TempDirBuilder::new()
@@ -646,9 +665,10 @@ mod tests {
 
         // Check that certain nodes have different hashes
         assert_ne!(tree.hash, tree2.hash);
-        assert_ne!(tree.children[0].hash(), tree2.children[0].hash());
+        // dir2 holds the changed file and sorts last
+        assert_eq!(tree.children[0].hash(), tree2.children[0].hash());
         assert_eq!(tree.children[1].hash(), tree2.children[1].hash());
-        assert_eq!(tree.children[2].hash(), tree2.children[2].hash());
+        assert_ne!(tree.children[2].hash(), tree2.children[2].hash());
 
         // Make a small change and recompute the tree
         let path = temp_dir.path().join("dir2/subdir/continue.py");

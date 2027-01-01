@@ -12,7 +12,7 @@ import {
   resetInstructionFilesSession,
   setAgentFileGate,
 } from "./instructionFiles";
-import { loadMarkdownRules } from "./loadMarkdownRules";
+import { loadMarkdownRules, SUPPORTED_AGENT_FILES } from "./loadMarkdownRules";
 
 vi.mock("../loadLocalAssistants", () => ({
   getAllDotContinueDefinitionFiles: vi.fn().mockResolvedValue([]),
@@ -121,5 +121,34 @@ describe("loadMarkdownRules instruction file guards (X20, X29, cap)", () => {
     const second = await loadMarkdownRules(ide);
     expect(second.rules.map((r) => r.rule)).toEqual(["secret plan"]);
     expect(getInstructionFilesState().withheld).toEqual([]);
+  });
+});
+
+// The CLI's half is in extensions/cli/src/instructionFileNames.test.ts
+describe("instruction file names (L14)", () => {
+  it("are picked in the order of the shared list", async () => {
+    expect(SUPPORTED_AGENT_FILES).toEqual([
+      "AGENTS.md",
+      "AGENT.md",
+      "CLAUDE.md",
+      "CODEX.md",
+    ]);
+    vi.mocked(getAllDotContinueDefinitionFiles).mockResolvedValue([]);
+    for (let i = 0; i < SUPPORTED_AGENT_FILES.length; i++) {
+      // This name and every one after it: this one must win
+      const present = SUPPORTED_AGENT_FILES.slice(i);
+      const ide = {
+        getWorkspaceDirs: async () => ["file:///w"],
+        fileExists: async (uri: string) =>
+          present.some((name) => uri === `file:///w/${name}`),
+        readFile: async (uri: string) => `body of ${uri.split("/").pop()}`,
+      } as unknown as IDE;
+
+      const { rules } = await loadMarkdownRules(ide);
+
+      expect(rules.map((r) => r.rule)).toEqual([
+        `body of ${SUPPORTED_AGENT_FILES[i]}`,
+      ]);
+    }
   });
 });
