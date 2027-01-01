@@ -49,13 +49,13 @@ export const writeFileTool: Tool = {
   description: coreCreateNewFileTool.function.description,
   parameters: {
     type: "object",
-    required: ["filepath", "content"],
+    required: ["filepath", "contents"],
     properties: {
       filepath: {
         type: "string",
         description: "作成するファイルへのパス",
       },
-      content: {
+      contents: {
         type: "string",
         description: "ファイルに書き込むコンテンツ",
       },
@@ -65,7 +65,8 @@ export const writeFileTool: Tool = {
   isBuiltIn: true,
   preprocess: async (args) => {
     const filepath = args?.filepath;
-    const content = args?.content ?? "";
+    // 旧名 `content` は argAliases で `contents` へ正規化されるが、直接呼び出し向けに吸収を残す
+    const content = args?.contents ?? args?.content ?? "";
     if (typeof filepath !== "string") {
       throw new Error(
         t("Filepath must be a string", "filepath は文字列である必要があります"),
@@ -107,15 +108,18 @@ export const writeFileTool: Tool = {
     return {
       args: {
         filepath: target.localPath,
-        content,
+        contents: content,
       },
       preview,
     };
   },
-  run: async (args: { filepath: string; content: string }): Promise<string> => {
+  run: async (args: {
+    filepath: string;
+    contents: string;
+  }): Promise<string> => {
     try {
       const items = await createNewFileImpl(
-        { filepath: args.filepath, contents: args.content },
+        { filepath: args.filepath, contents: args.contents },
         createCoreToolExtras({
           tool: coreCreateNewFileTool,
           ide: getCliIde(),

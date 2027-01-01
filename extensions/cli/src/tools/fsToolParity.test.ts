@@ -27,7 +27,7 @@ describe("Read/Write/List の core 基準化", () => {
     it("機密指定のパスは解決後のパスで拒否される", async () => {
       const target = path.join(workspace, ".env");
       await expect(
-        writeFileTool.run({ filepath: target, content: "SECRET=1" }),
+        writeFileTool.run({ filepath: target, contents: "SECRET=1" }),
       ).rejects.toThrow(/セキュリティ上の懸念/);
       expect(fs.existsSync(target)).toBe(false);
     });
@@ -36,7 +36,7 @@ describe("Read/Write/List の core 基準化", () => {
       const target = path.join(workspace, "nested", "deep", "out.txt");
       const result = await writeFileTool.run({
         filepath: target,
-        content: "written",
+        contents: "written",
       });
 
       // 文言は t() で日英切り替えされるため、パスと実在性で検証する
@@ -49,7 +49,7 @@ describe("Read/Write/List の core 基準化", () => {
       const target = path.join(relative, "prep.txt");
       const result = await writeFileTool.preprocess!({
         filepath: target,
-        content: "x",
+        contents: "x",
       });
 
       expect(path.isAbsolute(result.args.filepath)).toBe(true);
@@ -89,12 +89,12 @@ describe("Read/Write/List の core 基準化", () => {
       fs.mkdirSync(path.join(workspace, "sub"));
       fs.writeFileSync(path.join(workspace, "sub", "under.txt"), "b");
 
-      const flat = await listFilesTool.run({ dirpath: workspace });
+      const flat = await listFilesTool.run({ dirPath: workspace });
       expect(flat).toContain("top.txt");
       expect(flat).not.toContain("under.txt");
 
       const deep = await listFilesTool.run({
-        dirpath: workspace,
+        dirPath: workspace,
         recursive: true,
       });
       expect(deep).toContain("under.txt");
@@ -102,7 +102,7 @@ describe("Read/Write/List の core 基準化", () => {
 
     it("解決できないディレクトリは preprocess で拒否される", async () => {
       await expect(
-        listFilesTool.preprocess!({ dirpath: path.join(workspace, "nope") }),
+        listFilesTool.preprocess!({ dirPath: path.join(workspace, "nope") }),
       ).rejects.toThrow(/解決/);
     });
   });

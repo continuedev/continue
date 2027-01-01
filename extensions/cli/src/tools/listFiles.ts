@@ -20,9 +20,9 @@ export const listFilesTool: Tool = {
   description: coreLsTool.function.description,
   parameters: {
     type: "object",
-    required: ["dirpath"],
+    required: ["dirPath"],
     properties: {
-      dirpath: {
+      dirPath: {
         type: "string",
         description:
           "一覧表示するディレクトリへのパス。ワークスペース相対・絶対・~・file://URI が指定できます。",
@@ -37,11 +37,13 @@ export const listFilesTool: Tool = {
   readonly: true,
   isBuiltIn: true,
   preprocess: async (args) => {
-    const target = await resolveExistingLocalPath(getCliIde(), args.dirpath);
+    // 旧名 `dirpath` は argAliases で `dirPath` へ正規化されるが、直接呼び出し向けに吸収を残す
+    const dirPath = args.dirPath ?? args.dirpath;
+    const target = await resolveExistingLocalPath(getCliIde(), dirPath);
     if (!target) {
       throw new ContinueError(
         ContinueErrorReason.DirectoryNotFound,
-        `ディレクトリを解決できませんでした: ${args.dirpath}`,
+        `ディレクトリを解決できませんでした: ${dirPath}`,
       );
     }
     return {
@@ -55,12 +57,12 @@ export const listFilesTool: Tool = {
     };
   },
   run: async (args: {
-    dirpath: string;
+    dirPath: string;
     recursive?: boolean;
   }): Promise<string> =>
     runCoreToolImpl(
       lsToolImpl,
-      { dirPath: args.dirpath, recursive: args.recursive ?? false },
+      { dirPath: args.dirPath, recursive: args.recursive ?? false },
       { tool: coreLsTool, ide: getCliIde() },
     ),
 };

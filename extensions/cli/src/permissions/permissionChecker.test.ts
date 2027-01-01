@@ -557,7 +557,7 @@ describe("Permission Checker", () => {
           {
             tool: "Write",
             permission: "ask",
-            argumentMatches: { file_path: "**/*.ts" },
+            argumentMatches: { filepath: "**/*.ts" },
           },
           {
             tool: "Write",
@@ -578,18 +578,16 @@ describe("Permission Checker", () => {
       const tsResult = checkToolPermission(
         {
           name: "Write",
-          arguments: { file_path: "/src/components/Button.ts" },
+          arguments: { filepath: "/src/components/Button.ts" },
         },
         permissions,
       );
       expect(tsResult.permission).toBe("ask");
-      expect(tsResult.matchedPolicy?.argumentMatches?.file_path).toBe(
-        "**/*.ts",
-      );
+      expect(tsResult.matchedPolicy?.argumentMatches?.filepath).toBe("**/*.ts");
 
       // Should allow other file writes
       const jsResult = checkToolPermission(
-        { name: "Write", arguments: { file_path: "/src/utils/helper.js" } },
+        { name: "Write", arguments: { filepath: "/src/utils/helper.js" } },
         permissions,
       );
       expect(jsResult.permission).toBe("allow");

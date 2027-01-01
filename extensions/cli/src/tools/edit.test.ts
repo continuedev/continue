@@ -46,7 +46,7 @@ describe("editTool", () => {
       vi.mocked(fs.existsSync).mockReturnValue(false);
 
       const args = {
-        file_path: nonExistentFile,
+        filepath: nonExistentFile,
         old_string: "Hello",
         new_string: "Hi",
       };
@@ -60,7 +60,7 @@ describe("editTool", () => {
       vi.mocked(fs.readFileSync).mockReturnValue("Different content");
 
       const args = {
-        file_path: testFilePath,
+        filepath: testFilePath,
         old_string: "Not found",
         new_string: "Hi there",
       };
@@ -74,7 +74,7 @@ describe("editTool", () => {
 
     it("should throw error if old_string appears multiple times and replace_all is false", async () => {
       const args = {
-        file_path: testFilePath,
+        filepath: testFilePath,
         old_string: "world",
         new_string: "universe",
         replace_all: false,
@@ -89,7 +89,7 @@ describe("editTool", () => {
 
     it("should throw error if old_string and new_string are the same", async () => {
       const args = {
-        file_path: testFilePath,
+        filepath: testFilePath,
         old_string: "Hello world",
         new_string: "Hello world",
       };
@@ -103,7 +103,7 @@ describe("editTool", () => {
 
     it("should successfully preprocess valid single replacement", async () => {
       const args = {
-        file_path: testFilePath,
+        filepath: testFilePath,
         old_string: "Hello world",
         new_string: "Hi there",
       };
@@ -128,7 +128,7 @@ describe("editTool", () => {
 
     it("should successfully preprocess replace_all", async () => {
       const args = {
-        file_path: testFilePath,
+        filepath: testFilePath,
         old_string: "world",
         new_string: "universe",
         replace_all: true,

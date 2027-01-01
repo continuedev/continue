@@ -17,7 +17,7 @@ export interface EditOperation {
 }
 
 export interface MultiEditArgs {
-  file_path: string;
+  filepath: string;
   edits: EditOperation[];
 }
 
@@ -29,9 +29,9 @@ export const multiEditTool: Tool = {
   description: coreMultiEditTool.function.description,
   parameters: {
     type: "object",
-    required: ["file_path", "edits"],
+    required: ["filepath", "edits"],
     properties: {
-      file_path: {
+      filepath: {
         type: "string",
         description:
           "変更するファイルへの絶対または相対パス。絶対パスを優先してください",
@@ -76,7 +76,7 @@ export const multiEditTool: Tool = {
 
     return {
       args: {
-        file_path: resolvedPath,
+        filepath: resolvedPath,
         newContent,
         originalContent: currentContent,
         editCount: edits.length,
@@ -94,29 +94,29 @@ export const multiEditTool: Tool = {
     };
   },
   run: async (args: {
-    file_path: string;
+    filepath: string;
     newContent: string;
     originalContent: string;
     editCount: number;
   }) => {
     try {
-      fs.writeFileSync(args.file_path, args.newContent, "utf-8");
+      fs.writeFileSync(args.filepath, args.newContent, "utf-8");
 
       // Generate diff for result display
       const diff = generateDiff(
         args.originalContent,
         args.newContent,
-        args.file_path,
+        args.filepath,
       );
 
-      return `${args.file_path} を ${args.editCount} 件の編集で正常に編集しました\nDiff:\n${diff}`;
+      return `${args.filepath} を ${args.editCount} 件の編集で正常に編集しました\nDiff:\n${diff}`;
     } catch (error) {
       if (error instanceof ContinueError) {
         throw error;
       }
       throw new ContinueError(
         ContinueErrorReason.FileWriteError,
-        `Error: failed to edit ${args.file_path}: ${
+        `Error: failed to edit ${args.filepath}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );

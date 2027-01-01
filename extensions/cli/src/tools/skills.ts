@@ -21,9 +21,9 @@ import { Tool, ToolParametersSchema } from "./types.js";
 
 const SKILLS_PARAMETERS: ToolParametersSchema = {
   type: "object",
-  required: ["skill_name"],
+  required: ["skillName"],
   properties: {
-    skill_name: {
+    skillName: {
       type: "string",
       description:
         "読み取るスキル名。利用可能なスキル一覧の名前と一致する必要があります。",
@@ -63,12 +63,13 @@ export const skillsTool = async (): Promise<Tool> => {
     description: coreReadSkillTool.function.description,
 
     preprocess: async (args: any) => {
-      const skillName = args.skill_name ?? args.skillName;
+      // 旧名 `skill_name` は argAliases で `skillName` へ正規化されるが、直接呼び出し向けに吸収を残す
+      const skillName = args.skillName ?? args.skill_name;
 
       return {
         args: {
           ...args,
-          skill_name: skillName,
+          skillName,
         },
         preview: [
           {
@@ -83,7 +84,7 @@ export const skillsTool = async (): Promise<Tool> => {
     },
 
     run: async (args: any, context?: { toolCallId: string }) => {
-      const skillName = args.skill_name ?? args.skillName;
+      const skillName = args.skillName ?? args.skill_name;
 
       logger.debug(t("skill args", "スキル引数"), { args, context });
 

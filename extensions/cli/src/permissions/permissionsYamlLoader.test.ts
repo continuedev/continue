@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import {
   parseToolPattern,
   yamlConfigToPolicies,
@@ -106,7 +107,7 @@ describe("permissionsYamlLoader", () => {
         tool: "Write",
         permission: "exclude",
         argumentMatches: {
-          file_path: "**/*.ts",
+          filepath: "**/*.ts",
         },
       });
     });
@@ -130,7 +131,7 @@ describe("permissionsYamlLoader", () => {
           expected: {
             tool: "Read",
             permission: "allow",
-            argumentMatches: { file_path: "src/**/*.js" },
+            argumentMatches: { filepath: "src/**/*.js" },
           },
         },
         {
@@ -138,7 +139,7 @@ describe("permissionsYamlLoader", () => {
           expected: {
             tool: "List",
             permission: "allow",
-            argumentMatches: { path: "/home/user" },
+            argumentMatches: { dirPath: "/home/user" },
           },
         },
         {

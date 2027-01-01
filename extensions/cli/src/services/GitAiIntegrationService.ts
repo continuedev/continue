@@ -1,3 +1,4 @@
+// Modified in the "Continue非公式日本語版" fork (© Schwarzemona) - see FORK_CHANGES.md
 import { exec, spawn } from "child_process";
 
 import { PreprocessedToolCall } from "src/tools/types.js";
@@ -240,8 +241,11 @@ export class GitAiIntegrationService extends BaseService<GitAiIntegrationService
     // Extract file path based on tool type
     if (toolCall.name === "Edit" && args.resolvedPath) {
       return args.resolvedPath;
-    } else if (toolCall.name === "MultiEdit" && args.file_path) {
-      return args.file_path;
+    } else if (
+      toolCall.name === "MultiEdit" &&
+      (args.filepath ?? args.file_path)
+    ) {
+      return args.filepath ?? args.file_path;
     } else if (toolCall.name === "Write" && args.filepath) {
       return args.filepath;
     }

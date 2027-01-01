@@ -602,6 +602,7 @@ extensions/cli/src/permissions/permissionChecker.integration.test.ts
 extensions/cli/src/permissions/permissionChecker.test.ts
 extensions/cli/src/permissions/permissionChecker.ts
 extensions/cli/src/permissions/permissionManager.test.ts
+extensions/cli/src/permissions/permissionsYamlLoader.test.ts
 extensions/cli/src/permissions/permissionsYamlLoader.ts
 extensions/cli/src/permissions/policyWriter.test.ts
 extensions/cli/src/permissions/policyWriter.ts
@@ -622,6 +623,7 @@ extensions/cli/src/services/ConfigService.test.ts
 extensions/cli/src/services/ConfigService.ts
 extensions/cli/src/services/FileIndexService.ts
 extensions/cli/src/services/GitAiIntegrationService.test.ts
+extensions/cli/src/services/GitAiIntegrationService.ts
 extensions/cli/src/services/index.ts
 extensions/cli/src/services/MCPService.test.ts
 extensions/cli/src/services/MCPService.ts
@@ -2008,6 +2010,8 @@ extensions/cli/src/systemMessage.rules.message.test.ts
 extensions/cli/src/systemMessage.rules.test.ts
 extensions/cli/src/test-helpers/starttls-client.ts
 extensions/cli/src/test-helpers/tls-fixtures.ts
+extensions/cli/src/tools/argAliases.test.ts
+extensions/cli/src/tools/argAliases.ts
 extensions/cli/src/tools/coreBackedTools.test.ts
 extensions/cli/src/tools/countLines.ts
 extensions/cli/src/tools/createDir.ts

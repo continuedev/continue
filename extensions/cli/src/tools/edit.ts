@@ -18,12 +18,13 @@ export function validateAndResolveFilePath(args: any): {
   originalPath: string;
   resolvedPath: string;
 } {
-  const { file_path } = args;
+  // 旧名 `file_path` は argAliases で `filepath` へ正規化されるが、直接呼び出し向けに吸収を残す
+  const file_path = args?.filepath ?? args?.file_path;
 
   if (!file_path) {
     throw new ContinueError(
       ContinueErrorReason.FindAndReplaceMissingFilepath,
-      t("file_path is required", "file_path が必須です"),
+      t("filepath is required", "filepath が必須です"),
     );
   }
 
@@ -50,7 +51,7 @@ export function validateAndResolveFilePath(args: any): {
 }
 
 export interface EditArgs extends EditOperation {
-  file_path: string;
+  filepath: string;
 }
 
 export const editTool: Tool = {
@@ -61,9 +62,9 @@ export const editTool: Tool = {
   description: coreSingleFindAndReplaceTool.function.description,
   parameters: {
     type: "object",
-    required: ["file_path", "old_string", "new_string"],
+    required: ["filepath", "old_string", "new_string"],
     properties: {
-      file_path: {
+      filepath: {
         type: "string",
         description:
           "変更するファイルへの絶対または相対パス。絶対パスを優先してください",

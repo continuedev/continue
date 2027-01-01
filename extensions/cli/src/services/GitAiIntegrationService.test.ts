@@ -194,7 +194,7 @@ describe("GitAiIntegrationService", () => {
         tool: {} as any,
         preprocessResult: {
           args: {
-            file_path: "/test/file.ts",
+            filepath: "/test/file.ts",
           },
         },
       };

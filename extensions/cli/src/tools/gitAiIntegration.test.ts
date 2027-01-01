@@ -110,7 +110,7 @@ describe("Git AI Integration - executeToolCall", () => {
         tool: mockTool as any,
         preprocessResult: {
           args: {
-            file_path: "/test/file.ts",
+            filepath: "/test/file.ts",
             edits: [],
           },
         },

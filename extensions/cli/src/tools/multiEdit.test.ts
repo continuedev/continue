@@ -50,7 +50,7 @@ describe("multiEditTool CLI specific", () => {
       vi.mocked(fs.existsSync).mockReturnValue(false);
 
       const args = {
-        file_path: nonExistentFile,
+        filepath: nonExistentFile,
         edits: [
           {
             old_string: "Hello",
@@ -64,7 +64,7 @@ describe("multiEditTool CLI specific", () => {
       expect(error.reason).toBe(ContinueErrorReason.FileNotFound);
     });
 
-    it("should throw error if file_path is missing", async () => {
+    it("should throw error if filepath is missing", async () => {
       const args = {
         edits: [
           {
@@ -85,7 +85,7 @@ describe("multiEditTool CLI specific", () => {
   describe("preprocess CLI specific", () => {
     it("should generate preview with diff", async () => {
       const args = {
-        file_path: testFilePath,
+        filepath: testFilePath,
         edits: [
           {
             old_string: "Hello world",
@@ -112,7 +112,7 @@ describe("multiEditTool CLI specific", () => {
     it("should successfully write file and return success message", async () => {
       const newContent = "Hi there\nThis is a test file\nGoodbye world";
       const args = {
-        file_path: testFilePath,
+        filepath: testFilePath,
         newContent,
         originalContent: originalContent,
         editCount: 1,
@@ -132,7 +132,7 @@ describe("multiEditTool CLI specific", () => {
 
     it("should return correct message for multiple edits", async () => {
       const args = {
-        file_path: testFilePath,
+        filepath: testFilePath,
         newContent: "New content",
         originalContent: originalContent,
         editCount: 3,
@@ -151,7 +151,7 @@ describe("multiEditTool CLI specific", () => {
       });
 
       const args = {
-        file_path: testFilePath,
+        filepath: testFilePath,
         newContent: "new content",
         originalContent: originalContent,
         editCount: 1,
@@ -169,7 +169,7 @@ describe("multiEditTool CLI specific", () => {
       const absolutePath = path.resolve(process.cwd(), relativePath);
 
       const args = {
-        file_path: relativePath,
+        filepath: relativePath,
         edits: [
           {
             old_string: "Hello world",
@@ -180,7 +180,7 @@ describe("multiEditTool CLI specific", () => {
 
       const result = await multiEditTool.preprocess!(args);
 
-      expect(result.args.file_path).toBe(absolutePath);
+      expect(result.args.filepath).toBe(absolutePath);
       expect(result.args.newContent).toBe(
         "Hi there\nThis is a test file\nGoodbye world",
       );
@@ -191,7 +191,7 @@ describe("multiEditTool CLI specific", () => {
       const absolutePath = path.resolve(process.cwd(), relativePath);
 
       const args = {
-        file_path: relativePath,
+        filepath: relativePath,
         edits: [
           {
             old_string: "Hello world",
@@ -202,7 +202,7 @@ describe("multiEditTool CLI specific", () => {
 
       const result = await multiEditTool.preprocess!(args);
 
-      expect(result.args.file_path).toBe(absolutePath);
+      expect(result.args.filepath).toBe(absolutePath);
     });
 
     it("should handle relative paths with ../ patterns", async () => {
@@ -210,7 +210,7 @@ describe("multiEditTool CLI specific", () => {
       const absolutePath = path.resolve(process.cwd(), relativePath);
 
       const args = {
-        file_path: relativePath,
+        filepath: relativePath,
         edits: [
           {
             old_string: "Hello world",
@@ -221,14 +221,14 @@ describe("multiEditTool CLI specific", () => {
 
       const result = await multiEditTool.preprocess!(args);
 
-      expect(result.args.file_path).toBe(absolutePath);
+      expect(result.args.filepath).toBe(absolutePath);
     });
 
     it("should leave absolute paths unchanged", async () => {
       const absolutePath = "/tmp/absolute-file.txt";
 
       const args = {
-        file_path: absolutePath,
+        filepath: absolutePath,
         edits: [
           {
             old_string: "Hello world",
@@ -239,7 +239,7 @@ describe("multiEditTool CLI specific", () => {
 
       const result = await multiEditTool.preprocess!(args);
 
-      expect(result.args.file_path).toBe(absolutePath);
+      expect(result.args.filepath).toBe(absolutePath);
     });
   });
 });

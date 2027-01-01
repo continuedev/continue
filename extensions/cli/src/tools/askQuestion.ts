@@ -11,7 +11,8 @@ export const askQuestionTool: Tool = {
   description: coreAskQuestionTool.function.description,
   parameters: {
     type: "object",
-    required: ["question", "options"],
+    // core 定義に揃え、`question` のみ必須とする（自由記述の質問を許す）
+    required: ["question"],
     properties: {
       question: {
         type: "string",

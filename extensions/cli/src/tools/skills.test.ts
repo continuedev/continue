@@ -65,25 +65,31 @@ describe("skillsTool", () => {
   describe("preprocess", () => {
     it("should return preview with skill name", async () => {
       const tool = await skillsTool();
-      const result = await tool.preprocess!({ skill_name: "test-skill" });
+      const result = await tool.preprocess!({ skillName: "test-skill" });
       expect(result.preview).toEqual([
         { type: "text", content: "Reading skill: test-skill" },
       ]);
-      expect(result.args.skill_name).toBe("test-skill");
+      expect(result.args.skillName).toBe("test-skill");
+    });
+
+    it("should accept legacy skill_name arg", async () => {
+      const tool = await skillsTool();
+      const result = await tool.preprocess!({ skill_name: "test-skill" });
+      expect(result.args.skillName).toBe("test-skill");
     });
   });
 
   describe("run", () => {
     it("should return skill content when found", async () => {
       const tool = await skillsTool();
-      const result = await tool.run({ skill_name: "test-skill" });
+      const result = await tool.run({ skillName: "test-skill" });
       expect(result).toContain("test-skill");
       expect(result).toContain("Skill content here");
     });
 
     it("should include files when skill has files", async () => {
       const tool = await skillsTool();
-      const result = await tool.run({ skill_name: "skill-with-files" });
+      const result = await tool.run({ skillName: "skill-with-files" });
       expect(result).toContain("サポートファイル");
       expect(result).toContain("/path/to/file1.ts");
     });
@@ -91,7 +97,7 @@ describe("skillsTool", () => {
     it("should throw ContinueError when skill not found", async () => {
       const tool = await skillsTool();
       const error = await tool
-        .run({ skill_name: "nonexistent" })
+        .run({ skillName: "nonexistent" })
         .catch((e) => e);
       expect(error).toBeInstanceOf(ContinueError);
       expect(error.reason).toBe(ContinueErrorReason.SkillNotFound);

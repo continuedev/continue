@@ -21,6 +21,7 @@ import {
   Tool,
   validateToolCallArgsPresent,
 } from "../tools/index.js";
+import { normalizeLegacyToolArgs } from "../tools/argAliases.js";
 import { PreprocessedToolCall, ToolCall } from "../tools/types.js";
 import { logger } from "../util/logger.js";
 
@@ -364,6 +365,13 @@ export async function preprocessStreamedToolCalls(
       if (!tool) {
         throw new Error(`Tool ${toolCall.name} not found`);
       }
+
+      // 旧引数名（`content` / `file_path` / `dirpath` / `skill_name`）は
+      // レガシーエイリアスとして正式名へ正規化してから必須検査・preprocess へ渡す
+      toolCall.arguments = normalizeLegacyToolArgs(
+        toolCall.name,
+        toolCall.arguments,
+      );
 
       validateToolCallArgsPresent(toolCall, tool);
 
