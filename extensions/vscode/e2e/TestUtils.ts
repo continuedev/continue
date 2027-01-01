@@ -47,6 +47,7 @@ export class TestUtils {
         if (Date.now() - startTime >= timeout) {
           throw new Error(
             `Element not found after ${timeout}ms timeout: ${locatorFn}\nLast error: ${e instanceof Error ? e.message : e}`,
+            { cause: e },
           );
         }
       }
@@ -63,7 +64,7 @@ export class TestUtils {
       const result = await locatorFn();
       return result;
     } catch (e) {
-      throw new Error(`Element not found: ${locatorFn}`);
+      throw new Error(`Element not found: ${locatorFn}`, { cause: e });
     }
   }
 
@@ -83,13 +84,13 @@ export class TestUtils {
           elementFound = true;
           break;
         }
-      } catch (e) {
+      } catch {
         // Continue if there's an error (element not found)
       }
       await new Promise((resolve) => setTimeout(resolve, interval));
     }
 
-    expect(elementFound).to.be.false;
+    expect(elementFound).to.equal(false);
   }
 
   public static generateTestMessagePair(id: number = 0): {
