@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setShowWholeCommandSource } from "./audit/commandBoundaries";
 import { maskForAudit, maskText } from "./audit/mask";
 import { maskCommandForDisplay } from "./displayMask";
+import { setMaskSecretsSource } from "./maskSecrets";
 import { builtinForPreset } from "./safetyDegrees";
 import { builtinSwitchOff } from "./secretSwitch";
 
@@ -44,7 +45,10 @@ const AS_MAIN: [command: string, shown: string][] = [
   ["echo -----BEGIN PRIVATE KEY-----\nrm -rf ~", "echo «masked:private-key»"],
 ];
 
-afterEach(() => setShowWholeCommandSource(() => true));
+afterEach(() => {
+  setShowWholeCommandSource(() => true);
+  setMaskSecretsSource(() => true);
+});
 
 describe("show-whole-command", () => {
   it("is on by default: the command after a secret is shown", () => {
@@ -79,5 +83,26 @@ describe("show-whole-command", () => {
     expect(builtinSwitchOff("show-whole-command", file)).toBe(true);
     expect(builtinForPreset("idgaf")).not.toHaveProperty("show-whole-command");
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("mask-secrets", () => {
+  const command = `API_KEY=fake-token-value-for-tests npm test`;
+
+  it("is on by default: a secret-named value is hidden", () => {
+    expect(maskCommandForDisplay(command)).not.toContain(
+      "fake-token-value-for-tests",
+    );
+  });
+
+  it("off, the card shows the text as it is", () => {
+    setMaskSecretsSource(() => false);
+    expect(maskCommandForDisplay(command)).toBe(command);
+    expect(maskText(command).text).toBe(command);
+  });
+
+  it("the IDGAF preset turns it off", () => {
+    expect(builtinForPreset("idgaf")["mask-secrets"]).toBe(false);
+    expect(builtinForPreset("idgaf")["scrub-secrets"]).toBe(false);
   });
 });

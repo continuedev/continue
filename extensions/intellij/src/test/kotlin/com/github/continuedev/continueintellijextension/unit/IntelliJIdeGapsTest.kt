@@ -2,11 +2,27 @@ package com.github.continuedev.continueintellijextension.unit
 
 import com.github.continuedev.continueintellijextension.`continue`.CommandArgs
 import com.github.continuedev.continueintellijextension.`continue`.FileSearch
+import com.github.continuedev.continueintellijextension.constants.MessageTypes
 import junit.framework.TestCase
 import java.io.File
 import java.nio.file.Files
 
 class IntelliJIdeGapsTest : TestCase() {
+    fun `test core file and navigation requests are routed to the IDE`() {
+        val routed = MessageTypes.IDE_MESSAGE_TYPES.toSet()
+        for (name in listOf(
+            "removeFile",
+            "waitForProblems",
+            "gotoDefinition",
+            "gotoTypeDefinition",
+            "getReferences",
+            "getDocumentSymbols",
+            "getWorkspaceSymbols",
+        )) {
+            assertTrue("$name must be answered or core waits forever", routed.contains(name))
+        }
+    }
+
     fun `test quoted paths stay one argument`() {
         assertEquals(
             listOf("tool", "/tmp/my file", "tail"),

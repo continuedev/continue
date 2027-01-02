@@ -540,12 +540,6 @@ export function UnifiedTerminalCommand({
 
   const metaRows = useMemo(() => {
     const rows: { label: string; value: string }[] = [];
-    if (commandOutput?.id) {
-      rows.push({
-        label: "Command id",
-        value: maskCommandForDisplay(commandOutput.id),
-      });
-    }
     if (cwd) {
       rows.push({
         label: "Working directory",
@@ -561,7 +555,7 @@ export function UnifiedTerminalCommand({
       }
     }
     return rows;
-  }, [commandOutput?.id, cwd, background, extraArgs]);
+  }, [cwd, background, extraArgs]);
 
   return (
     <StyledTerminalContainer

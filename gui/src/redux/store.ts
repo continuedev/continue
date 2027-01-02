@@ -1,4 +1,5 @@
 import { setShowWholeCommandSource } from "core/tools/permissions/audit/commandBoundaries";
+import { setMaskSecretsSource } from "core/tools/permissions/maskSecrets";
 import { builtinIsOn } from "core/tools/permissions/policy";
 import {
   combineReducers,
@@ -199,6 +200,9 @@ export function setupStore(options: { ideMessenger?: IIdeMessenger }) {
       created.getState().ui.policyExtras?.builtin,
       "show-whole-command",
     ),
+  );
+  setMaskSecretsSource(() =>
+    builtinIsOn(created.getState().ui.policyExtras?.builtin, "mask-secrets"),
   );
   return created;
 }

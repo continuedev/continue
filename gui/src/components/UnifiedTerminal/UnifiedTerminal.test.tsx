@@ -478,7 +478,7 @@ describe("UnifiedTerminalCommand", () => {
     expect(container.textContent).toMatch(/Command moved to background/);
   });
 
-  test("shows the command id, folder, and background flag", async () => {
+  test("shows the folder and background flag, and not the command id", async () => {
     await renderWithProviders(
       <UnifiedTerminalCommand
         command={MOCK_COMMAND}
@@ -494,8 +494,8 @@ describe("UnifiedTerminalCommand", () => {
       />,
     );
     const meta = screen.getByTestId("terminal-command-meta");
-    expect(meta.textContent).toContain("Command id:");
-    expect(meta.textContent).toContain("cmd-3");
+    expect(meta.textContent).not.toContain("Command id:");
+    expect(meta.textContent).not.toContain("cmd-3");
     expect(meta.textContent).toContain("Working directory:");
     expect(meta.textContent).toContain("packages/gui");
     expect(meta.textContent).toContain("Runs:");

@@ -35,6 +35,7 @@ import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.LightVirtualFile
 import kotlinx.coroutines.*
+import kotlinx.coroutines.delay
 import com.intellij.terminal.ui.TerminalWidget
 import org.jetbrains.plugins.terminal.ShellTerminalWidget
 import org.jetbrains.plugins.terminal.TerminalToolWindowManager
@@ -670,6 +671,18 @@ class IntelliJIDE(
         return problems
     }
 
+    override suspend fun waitForProblems(
+        filepath: String,
+        timeoutMs: Int
+    ): List<Problem> {
+        // Language servers report a moment after a change; wait, then read
+        // what is there. getProblems still reads the selected editor.
+        if (timeoutMs > 0) {
+            delay(timeoutMs.toLong())
+        }
+        return getProblems(filepath)
+    }
+
     override suspend fun getBranch(dir: String): String {
         return withContext(Dispatchers.IO) {
             try {
@@ -783,12 +796,15 @@ class IntelliJIDE(
     override suspend fun getFileStats(files: List<String>): Map<String, FileStats> =
         fileUtils.getFileStats(files)
 
+    // PSI lookup is not wired yet. An empty answer lets core finish the
+    // request; throwing here used to leave the binary waiting forever
+    // because the handler never replied.
     override suspend fun gotoDefinition(location: Location): List<RangeInFile> {
-        throw NotImplementedError("gotoDefinition not implemented yet")
+        return emptyList()
     }
 
     override suspend fun gotoTypeDefinition(location: Location): List<RangeInFile> {
-        throw NotImplementedError("gotoTypeDefinition not implemented yet")
+        return emptyList()
     }
 
     override suspend fun getSignatureHelp(location: Location): SignatureHelp? {
@@ -796,11 +812,15 @@ class IntelliJIDE(
     }
 
     override suspend fun getReferences(location: Location): List<RangeInFile> {
-        throw NotImplementedError("getReferences not implemented yet")
+        return emptyList()
     }
 
     override suspend fun getDocumentSymbols(textDocumentIdentifier: String): List<DocumentSymbol> {
-        throw NotImplementedError("getDocumentSymbols not implemented yet")
+        return emptyList()
+    }
+
+    override suspend fun getWorkspaceSymbols(query: String): List<WorkspaceSymbol> {
+        return emptyList()
     }
 
     override fun onDidChangeActiveTextEditor(callback: (filepath: String) -> Unit) {

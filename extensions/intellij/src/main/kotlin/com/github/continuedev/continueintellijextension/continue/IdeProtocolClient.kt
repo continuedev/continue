@@ -307,12 +307,73 @@ class IdeProtocolClient(
                         respond(problems)
                     }
 
+                    "waitForProblems" -> {
+                        val params = gsonService.gson.fromJson(
+                            dataElement.toString(),
+                            WaitForProblemsParams::class.java
+                        )
+                        val problems = ide.waitForProblems(
+                            params.filepath,
+                            params.timeoutMs
+                        )
+                        respond(problems)
+                    }
+
+                    "gotoDefinition" -> {
+                        val params = gsonService.gson.fromJson(
+                            dataElement.toString(),
+                            LocationParams::class.java
+                        )
+                        respond(ide.gotoDefinition(params.location))
+                    }
+
+                    "gotoTypeDefinition" -> {
+                        val params = gsonService.gson.fromJson(
+                            dataElement.toString(),
+                            LocationParams::class.java
+                        )
+                        respond(ide.gotoTypeDefinition(params.location))
+                    }
+
+                    "getReferences" -> {
+                        val params = gsonService.gson.fromJson(
+                            dataElement.toString(),
+                            LocationParams::class.java
+                        )
+                        respond(ide.getReferences(params.location))
+                    }
+
+                    "getDocumentSymbols" -> {
+                        val params = gsonService.gson.fromJson(
+                            dataElement.toString(),
+                            DocumentSymbolsParams::class.java
+                        )
+                        respond(ide.getDocumentSymbols(params.textDocumentIdentifier))
+                    }
+
+                    "getWorkspaceSymbols" -> {
+                        val params = gsonService.gson.fromJson(
+                            dataElement.toString(),
+                            WorkspaceSymbolsParams::class.java
+                        )
+                        respond(ide.getWorkspaceSymbols(params.query))
+                    }
+
                     "writeFile" -> {
                         val params = gsonService.gson.fromJson(
                             dataElement.toString(),
                             WriteFileParams::class.java
                         )
                         ide.writeFile(params.path, params.contents)
+                        respond(null)
+                    }
+
+                    "removeFile" -> {
+                        val params = gsonService.gson.fromJson(
+                            dataElement.toString(),
+                            RemoveFileParams::class.java
+                        )
+                        ide.removeFile(params.path)
                         respond(null)
                     }
 

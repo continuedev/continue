@@ -37,6 +37,19 @@ describe("toolArgRows", () => {
     ]);
   });
 
+  it("leaves the command id off a poll or stop card", () => {
+    expect(
+      toolArgRows(
+        { id: "cmd-3", grep: "error", waitSeconds: 30 },
+        "",
+        cardBodyKeys("read_command_output"),
+      ),
+    ).toEqual([
+      { key: "grep", value: "error" },
+      { key: "waitSeconds", value: "30" },
+    ]);
+  });
+
   it("shows strings as themselves, not as JSON", () => {
     expect(toolArgRows({ query: 'say "hello"' })).toEqual([
       { key: "query", value: 'say "hello"' },

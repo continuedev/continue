@@ -21,7 +21,7 @@ export function outputFilterShellOf(
 
 /** How long output is handled (plans/research/runaway-command-output.md). */
 function outputNote(): string {
-  return `Output longer than about 30,000 characters is cut to its start and end; the full output is kept, and read_command_output reads more of it (the end, or the lines matching a pattern). A command that floods output or prints the same lines over and over is stopped. Do not pipe through head, tail, or sleep to limit or wait: start a long or watching command with waitForCompletion false, then read_command_output (lines, a pattern, or waitSeconds) and stop_command.`;
+  return `Output longer than about 30,000 characters is cut to its start and end; the full output is kept, and read_command_output reads more of it (the end, or the lines matching a pattern). A command that floods output or prints the same lines over and over is stopped. Do not pipe through head, tail, or sleep to limit or wait. Wait for the command: one still running after 2 minutes moves to the background with the output so far. Then read more with read_command_output (lines, a pattern, or waitSeconds) and end it with stop_command. Set waitForCompletion false only for a command that will not exit, such as a server or a watcher.`;
 }
 
 // Main's text ends this line with six spaces; kept, so the bytes are main's

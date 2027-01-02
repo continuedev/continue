@@ -4,9 +4,11 @@
  * find a word that only a message holds.
  *
  * Bounded so that it cannot hold up core: at most `maxSessions` sessions
- * (newest written first), files over `maxFileBytes` are left out, the scan
- * stops after `timeBudgetMs`, and it yields to the event loop between
- * sessions. Only user and assistant text is searched, not tool output,
+ * (newest written first), legacy `.json` files over `maxFileBytes` are left
+ * out, the scan stops after `timeBudgetMs`, and it yields to the event loop
+ * between sessions. A `.jsonl` log is scanned even when it is larger than
+ * that: only user and assistant items are decoded, so tool-output blobs
+ * stay unread. Only user and assistant text is searched, not tool output,
  * context items or prompts. The answer says how far it got, so the page can
  * say "searched the newest 200 sessions". V8 (search over cold history)
  * replaces it later.
@@ -18,7 +20,9 @@ import type { BaseSessionMetadata, ChatHistoryItem } from "../index.js";
 
 import { getGlobalDirPath } from "./paths.js";
 import { stripPromptsFromSessionBytes } from "./promptLogsFile.js";
-import { replaySessionLog, sessionFromReplay } from "./sessionLog.js";
+import { decodeItem } from "./sessionBlobs.js";
+import { replaySessionLog } from "./sessionLog.js";
+import { encodedItemRole } from "./sessionRange.js";
 
 export const SEARCH_MAX_SESSIONS = 200;
 export const SEARCH_MAX_RESULTS = 50;
@@ -226,8 +230,22 @@ async function readHistory(
         path.basename(file, ".jsonl"),
         "blobs",
       );
-      const session = sessionFromReplay(replay, smallBlobReader(blobs));
-      return { history: session.history ?? [], title: session.title ?? "" };
+      const read = smallBlobReader(blobs);
+      const history: ChatHistoryItem[] = [];
+      for (const [i, item] of replay.items.entries()) {
+        const role = encodedItemRole(item);
+        if (role !== "user" && role !== "assistant") continue;
+        history.push(decodeItem<ChatHistoryItem>(item, read));
+        if (i > 0 && i % 256 === 0) await yieldToLoop();
+      }
+      const titleRaw = replay.meta.get("title");
+      const title =
+        typeof titleRaw === "string"
+          ? titleRaw
+          : titleRaw !== undefined
+            ? String(decodeItem(titleRaw, read) ?? "")
+            : "";
+      return { history, title };
     }
     const bytes = stripPromptsFromSessionBytes(
       await fs.promises.readFile(file),
@@ -313,7 +331,9 @@ export async function searchSessions(
       result.stoppedBy = "time";
       break;
     }
-    if (f.bytes > maxFileBytes) {
+    // A .jsonl is scanned even when large: search decodes only message
+    // items. A legacy .json still has to be parsed whole, so it is skipped.
+    if (f.bytes > maxFileBytes && !f.file.endsWith(".jsonl")) {
       result.skippedLarge++;
       continue;
     }

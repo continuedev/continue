@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import { setScrubSecretsSource } from "../../tools/permissions/maskSecrets";
 import { scrubDeep, scrubForDisk } from "./scrubForDisk";
 
 /** Secret-shaped strings are built at run time so no literal sits in the source. */
@@ -39,6 +40,17 @@ describe("scrubForDisk", () => {
     expect(text).not.toContain(c.anthropic);
     expect(() => JSON.parse(text)).not.toThrow();
     expect(scrubDeep(v).n).toBe(3);
+  });
+});
+
+describe("scrub-secrets", () => {
+  afterEach(() => setScrubSecretsSource(() => true));
+
+  it("off, a file keeps the text as it was written", () => {
+    const c = canary();
+    const text = `AWS_ACCESS_KEY_ID=${c.aws}`;
+    setScrubSecretsSource(() => false);
+    expect(scrubForDisk(text)).toBe(text);
   });
 });
 

@@ -1,12 +1,17 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { Tool, ToolCallState } from "core";
 import {
   holdQuestionTool,
   remindMeTool,
 } from "core/tools/definitions/loopTools";
+import {
+  readCommandOutputTool,
+  stopCommandTool,
+} from "core/tools/definitions/commandOutput";
 import { readFileTool } from "core/tools/definitions/readFile";
 import { searchToolsTool } from "core/tools/definitions/searchTools";
 import { describe, expect, it } from "vitest";
+import { newSession } from "../../../redux/slices/sessionSlice";
 import { renderWithProviders } from "../../../util/test/render";
 import { SimpleToolCallUI } from "./SimpleToolCallUI";
 import { ToolCallDisplay } from "./ToolCallDisplay";
@@ -139,6 +144,105 @@ describe("tool card titles and leftover arguments", () => {
     expect(summary.textContent).toContain("abc-9");
     expect(summary.textContent).toContain("url:");
     expect(summary.textContent).toContain("https://ex.test");
+  });
+
+  it("looks up the program from the command the id belongs to", async () => {
+    const { store } = await renderWithProviders(
+      <SimpleToolCallUI
+        tool={readCommandOutputTool}
+        toolCallState={call(
+          "read_command_output",
+          { id: "cmd-3", waitSeconds: 15 },
+          "done",
+        )}
+        historyIndex={0}
+      />,
+    );
+    await act(async () => {
+      store.dispatch(
+        newSession({
+          sessionId: "s1",
+          title: "t",
+          workspaceDirectory: "",
+          history: [
+            {
+              message: {
+                id: "a1",
+                role: "assistant",
+                content: "",
+                toolCalls: [
+                  {
+                    id: "call_1",
+                    type: "function",
+                    function: {
+                      name: "run_terminal_command",
+                      arguments: '{"command":"npm test"}',
+                    },
+                  },
+                ],
+              },
+              contextItems: [],
+              toolCallStates: [
+                {
+                  toolCallId: "call_1",
+                  status: "done",
+                  parsedArgs: { command: "npm test" },
+                  toolCall: {
+                    id: "call_1",
+                    type: "function",
+                    function: {
+                      name: "run_terminal_command",
+                      arguments: '{"command":"npm test"}',
+                    },
+                  },
+                  output: [
+                    {
+                      name: "Terminal",
+                      description: "",
+                      content: "",
+                      commandOutput: { id: "cmd-3" },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        } as never),
+      );
+    });
+    const title = screen.getByTestId("tool-call-title");
+    expect(title.textContent).toContain("npm");
+    expect(title.textContent).not.toContain("cmd-3");
+    expect(
+      screen.queryByTestId("tool-arg-summary")?.textContent ?? "",
+    ).not.toContain("cmd-3");
+  });
+
+  it("names a poll or stop by the program, not the command id", () => {
+    expect(
+      toolCallTitle(
+        readCommandOutputTool,
+        call("read_command_output", { id: "cmd-3", waitSeconds: 15 }),
+        "npm",
+      ),
+    ).toContain("npm");
+    expect(
+      toolCallTitle(
+        readCommandOutputTool,
+        call("read_command_output", { id: "cmd-3" }),
+        "npm",
+      ),
+    ).not.toContain("cmd-3");
+    expect(
+      toolCallTitle(stopCommandTool, call("stop_command", { id: "cmd-3" })),
+    ).not.toContain("cmd-3");
+    expect(
+      toolCallTitle(
+        stopCommandTool,
+        call("stop_command", { id: "cmd-3" }),
+        "git",
+      ),
+    ).toContain("git");
   });
 
   it("hides leftover arguments while they are still streaming", async () => {

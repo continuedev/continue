@@ -16,6 +16,8 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "history/list",
     "history/delete",
     "history/load",
+    "history/loadOpen",
+    "history/loadRange",
     "history/save",
     "history/saveDelta",
     "history/deleteCompaction",

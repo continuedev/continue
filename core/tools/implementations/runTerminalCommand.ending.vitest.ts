@@ -148,20 +148,21 @@ describe("runTerminalCommand: how it ends, and colour", () => {
       expect(result[0].content).not.toContain("Signing failed");
     });
 
-    it("a command that hits the time limit records SIGTERM and timedOut, and no exit code", async () => {
-      const result = await run(async () => {
-        await vi.advanceTimersByTimeAsync(120_000);
-      });
-      expect(result[0].status).toBe("Command timed out");
-      const record = recordOf(result);
-      expect(record.timedOut).toBe(true);
-      expect(record.signal).toBe("SIGTERM");
-      expect(record.exitCode).toBeNull();
-      expect(terminalEndOf(result)).toEqual({
-        signal: "SIGTERM",
-        timedOut: true,
-        error: "timed out",
-      });
+    it("a command still running at the time limit moves to the background and is not killed", async () => {
+      const promise = runTerminalCommandImpl(
+        { command: "x", waitForCompletion: true },
+        extras(),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(120_000);
+      const result = await promise;
+      expect(result[0].status).toMatch(/moved to background/);
+      expect(child.kill).not.toHaveBeenCalled();
+      const record = findCommand(result[0].commandOutput!.id!);
+      expect(record?.background).toBe(true);
+      expect(record?.timedOut).toBeUndefined();
+      child.exitCode = 0;
+      child.emit("close", 0);
     });
 
     it("a command ended by a signal that is not the time limit is not timed out", async () => {

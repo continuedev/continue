@@ -11,6 +11,9 @@
  * passes through, and a secret split across two separate writes is not seen.
  * Do not use it on a file that must round-trip (a session needed for resume).
  */
+import { scrubsSecrets } from "../../tools/permissions/maskSecrets";
+// Node processes read the switch from permissions.yaml
+import "../../tools/permissions/secretSwitch";
 import { redact, scanText } from "./scan";
 import type { ScanOptions, SecretProfile } from "./types";
 
@@ -19,7 +22,7 @@ export function scrubForDisk(
   profile: SecretProfile = "at-rest",
   options: ScanOptions = {},
 ): string {
-  if (!text) return text;
+  if (!text || !scrubsSecrets()) return text;
   const found = scanText(text, profile, options);
   return found.length ? redact(text, found) : text;
 }

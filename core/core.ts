@@ -864,6 +864,10 @@ export class Core {
       return historyManager.trash(msg.data.id, { force: msg.data.force });
     });
     on("history/restore", (msg) => historyManager.restore(msg.data.id));
+    on("history/loadOpen", (msg) => historyManager.loadOpen(msg.data.id));
+    on("history/loadRange", (msg) =>
+      historyManager.loadRange(msg.data.id, msg.data.from, msg.data.to),
+    );
     on("history/archive", (msg) =>
       historyManager.setArchived(
         msg.data.id,

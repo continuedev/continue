@@ -59,6 +59,11 @@ export async function savesSettled(): Promise<void> {
   } while (seen !== queue);
 }
 
+/** After a partial open, the next save can be a delta against this revision. */
+export function seedSessionDelta(session: Session, rev: string | null): void {
+  remember(session, rev, {});
+}
+
 /** For tests: forget what was saved. */
 export function resetSessionDeltaState(): void {
   lastSaved.clear();
@@ -128,6 +133,7 @@ export function buildSessionDelta(
   const lastIndex = history.length - 1;
   const items: SessionDelta["items"] = [];
   history.forEach((item, index) => {
+    if (item.historyUnloaded) return;
     const isMarked = !!options.checkpoint && index === lastIndex;
     if (!isMarked && last.items[index] === item) return;
     items.push({

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RootState } from "../store";
-import { selectAgentNodes } from "./selectAgents";
+import { agentNodesOf, selectAgentNodes } from "./selectAgents";
 
 // Only the three slices the selector reads; the rest of the store is irrelevant here.
 function stateWith(
@@ -70,5 +70,19 @@ describe("selectAgentNodes: a subagent's cost", () => {
     ];
     const sub = selectAgentNodes(state).find((n) => n.id === "sub-tc1");
     expect(typeof sub?.costUsd).toBe("number");
+  });
+});
+
+describe("agentNodesOf: a parked session", () => {
+  it("builds the map of the session id it is given, not the one on screen", () => {
+    const state = stateWith([haiku], haiku.title);
+    const nodes = agentNodesOf(
+      "parked",
+      state.session.history,
+      state.session.loop,
+      state.config.config.modelsByRole,
+    );
+    expect(nodes[0]?.id).toBe("main-parked");
+    expect(nodes.find((n) => n.id === "sub-tc1")?.rootId).toBe("main-parked");
   });
 });

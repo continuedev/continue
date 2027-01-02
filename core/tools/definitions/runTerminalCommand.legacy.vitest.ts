@@ -19,7 +19,7 @@ import {
 const PLATFORM_INFO = `Choose terminal commands and scripts optimized for ${os.platform()} and ${os.arch()} and shell ${getPreferredShell()}.`;
 
 /** How long output is handled (plans/research/runaway-command-output.md). */
-const OUTPUT_NOTE = `Output longer than about 30,000 characters is cut to its start and end; the full output is kept, and read_command_output reads more of it (the end, or the lines matching a pattern). A command that floods output or prints the same lines over and over is stopped. Do not pipe through head, tail, or sleep to limit or wait: start a long or watching command with waitForCompletion false, then read_command_output (lines, a pattern, or waitSeconds) and stop_command.`;
+const OUTPUT_NOTE = `Output longer than about 30,000 characters is cut to its start and end; the full output is kept, and read_command_output reads more of it (the end, or the lines matching a pattern). A command that floods output or prints the same lines over and over is stopped. Do not pipe through head, tail, or sleep to limit or wait. Wait for the command: one still running after 2 minutes moves to the background with the output so far. Then read more with read_command_output (lines, a pattern, or waitSeconds) and end it with stop_command. Set waitForCompletion false only for a command that will not exit, such as a server or a watcher.`;
 
 const RUN_COMMAND_NOTES = `The shell is not stateful and will not remember any previous commands.\
       When a command is run in the background, end it with stop_command, or suggest shell commands to stop it; NEVER suggest using Ctrl+C.\

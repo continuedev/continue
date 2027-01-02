@@ -58,7 +58,11 @@ import type {
   SaveProviderInstanceResult,
 } from "../config/providers/types";
 import type { IoSnapshot } from "../llm/ioRecord.js";
-import type { SessionLookup, TrashSessionResult } from "../util/history.js";
+import type {
+  SessionHistoryRange,
+  SessionLookup,
+  TrashSessionResult,
+} from "../util/history.js";
 import type { SessionSearchResult } from "../util/sessionSearch.js";
 import type { TrashedSession } from "../util/sessionTrash.js";
 import type {
@@ -260,6 +264,24 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   /** Refused while another window or terminal has it open, unless `force`. */
   "history/delete": [{ id: string; force?: boolean }, void];
   "history/load": [{ id: string }, Session];
+  /**
+   * Opens a session for the chat. A large session with a compaction
+   * checkpoint comes back from that checkpoint; earlier turns are stubs
+   * until `history/loadRange` fills them. `rev` is what the next save
+   * continues from.
+   */
+  "history/loadOpen": [
+    { id: string },
+    { session: Session; rev: string | null; from: number },
+  ];
+  /**
+   * Items `[from, to)` of a session. `history/load` still returns the whole
+   * session; this is the range a later load can use for a sealed prefix.
+   */
+  "history/loadRange": [
+    { id: string; from: number; to: number },
+    SessionHistoryRange,
+  ];
   "history/save": [Session, SessionSaveResult | void];
   "history/saveDelta": [SessionDelta, SessionSaveResult];
   "history/deleteCompaction": [{ sessionId: string; index: number }, void];

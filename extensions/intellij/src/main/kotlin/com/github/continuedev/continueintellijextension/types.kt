@@ -128,6 +128,13 @@ data class DocumentSymbol(
     val selectionRange: Range
 )
 
+data class WorkspaceSymbol(
+    val name: String,
+    val kind: Int,
+    val location: RangeInFile,
+    val containerName: String? = null
+)
+
 data class FileStats(
     val lastModified: Long,
     val size: Long
@@ -239,6 +246,8 @@ interface IDE {
 
     suspend fun getProblems(filepath: String? = null): List<Problem>
 
+    suspend fun waitForProblems(filepath: String, timeoutMs: Int): List<Problem>
+
     suspend fun getBranch(dir: String): String
 
     suspend fun getTags(artifactId: String): List<IndexTag>
@@ -265,6 +274,7 @@ interface IDE {
     suspend fun getSignatureHelp(location: Location): SignatureHelp?
     suspend fun getReferences(location: Location): List<RangeInFile>
     suspend fun getDocumentSymbols(textDocumentIdentifier: String): List<DocumentSymbol>
+    suspend fun getWorkspaceSymbols(query: String): List<WorkspaceSymbol>
 
     // Callbacks
     fun onDidChangeActiveTextEditor(callback: (filepath: String) -> Unit)

@@ -18,6 +18,8 @@ const CARD_BODY_KEYS: Record<string, readonly string[]> = {
   single_find_and_replace: ["old_string", "new_string"],
   multi_edit: ["edits"],
   run_terminal_command: ["command"],
+  read_command_output: ["id"],
+  stop_command: ["id"],
   present_plan: ["plan", "todos"],
 };
 

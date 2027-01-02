@@ -75,7 +75,8 @@ class CustomLLMClass extends BaseLLM {
       )) {
         if (typeof content === "string") {
           yield content;
-        } else {
+        } else if (content.role === "assistant") {
+          // A thinking model's reasoning is not part of the completion.
           yield renderChatMessage(content);
         }
       }

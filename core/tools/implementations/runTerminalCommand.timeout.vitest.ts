@@ -1,9 +1,11 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDE, ToolExtras } from "../..";
+import { fullText } from "../../util/commandOutputBuffer";
 import {
   clearCommandsForTests,
   findCommand,
+  onCommandChange,
 } from "../../util/commandOutputStore";
 import {
   clearAllBackgroundProcesses,
@@ -164,19 +166,39 @@ describe("runTerminalCommand timeout functionality", () => {
     expect(result[0].status).toContain("background");
   });
 
-  it("should kill process when timeout fires (streaming)", async () => {
+  it("moves a waiting command to the background when the 2-minute limit fires", async () => {
     const extras = createMockExtras();
     const args = { command: "sleep 300", waitForCompletion: true };
     const resultPromise = runTerminalCommandImpl(args, extras);
     await vi.runOnlyPendingTimersAsync();
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(mockChildProc.kill).toHaveBeenCalledWith("SIGTERM");
-    await vi.advanceTimersByTimeAsync(5_000);
-    await vi.runAllTimersAsync();
+    expect(mockChildProc.kill).not.toHaveBeenCalled();
     const result = await resultPromise;
-    expect(result[0].content).toContain(
-      "[Timeout: process killed after 2 minutes]",
-    );
+    expect(result[0].status).toMatch(/moved to background/);
+    expect(result[0].content).toMatch(/read_command_output/);
+    expect(result[0].commandOutput?.id).toBeDefined();
+    expect(result[0].content).toContain(result[0].commandOutput!.id!);
+    expect(findCommand(extras.toolCallId!)?.background).toBe(true);
+  });
+
+  it("notifies the commands list when the 2-minute limit moves a command to the background", async () => {
+    const seen: string[] = [];
+    const off = onCommandChange((change, record) => {
+      seen.push(`${change}:${record.background}`);
+    });
+    try {
+      const extras = createMockExtras();
+      const resultPromise = runTerminalCommandImpl(
+        { command: "sleep 300", waitForCompletion: true },
+        extras,
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(120_000);
+      await resultPromise;
+      expect(seen).toContain("changed:true");
+    } finally {
+      off();
+    }
   });
 
   it("does not kill a command the person moved to the background", async () => {
@@ -209,34 +231,19 @@ describe("runTerminalCommand timeout functionality", () => {
     expect(mockChildProc.kill).not.toHaveBeenCalled();
   });
 
-  it("should clear SIGKILL timeout when process exits between SIGTERM and SIGKILL grace period", async () => {
+  it("does not kill a command that finishes just before the 2-minute limit", async () => {
     const extras = createMockExtras();
-    const args = { command: "sleep 300", waitForCompletion: true };
+    const args = { command: "sleep 119", waitForCompletion: true };
     const resultPromise = runTerminalCommandImpl(args, extras);
-
-    // Let initial setup complete
-    await vi.runOnlyPendingTimersAsync();
-
-    // Advance to trigger main timeout (120s) — SIGTERM sent, SIGKILL timer started
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(mockChildProc.kill).toHaveBeenCalledWith("SIGTERM");
-    expect(mockChildProc.kill).toHaveBeenCalledTimes(1);
-
-    // Process exits gracefully after 2 seconds (before 5s grace period)
-    await vi.advanceTimersByTimeAsync(2_000);
-    mockChildProc.exitCode = 143;
-    mockChildProc.signalCode = "SIGTERM";
-    mockChildProc.emit("close", 143); // SIGTERM exit code
-
-    // Wait for promise to resolve
-    await resultPromise;
-
-    // Advance past the SIGKILL grace period (3 more seconds)
-    await vi.advanceTimersByTimeAsync(3_000);
-
-    // Verify SIGKILL was NOT called (timer was cleared)
-    expect(mockChildProc.kill).toHaveBeenCalledTimes(1); // Only SIGTERM
-    expect(mockChildProc.kill).not.toHaveBeenCalledWith("SIGKILL");
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(119_000);
+    mockChildProc.stdout.emit("data", Buffer.from("done\n"));
+    mockChildProc.exitCode = 0;
+    mockChildProc.emit("close", 0);
+    const result = await resultPromise;
+    expect(result[0].status).toBe("Command completed");
+    expect(result[0].content).toContain("done");
+    expect(mockChildProc.kill).not.toHaveBeenCalled();
   });
 
   describe("a child that keeps the pipes open", () => {
@@ -252,59 +259,52 @@ describe("runTerminalCommand timeout functionality", () => {
       mockChildProc.stderr.destroy = vi.fn();
     };
 
-    it("finishes the call as timed out instead of staying running (streaming)", async () => {
+    it("moves a still-running command to the background even if the pipes stay open", async () => {
       pipesStayOpen();
       const extras = createMockExtras();
-      let settled = false;
       const resultPromise = runTerminalCommandImpl(
         { command: "pytest | tail -45", waitForCompletion: true },
         extras,
-      ).then((r) => {
-        settled = true;
-        return r;
-      });
+      );
       await vi.advanceTimersByTimeAsync(0);
       await vi.advanceTimersByTimeAsync(120_000);
-      expect(mockChildProc.kill).toHaveBeenCalledWith("SIGTERM");
-      // Killed, but no close event ever comes
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(mockChildProc.kill).toHaveBeenCalledWith("SIGKILL");
-      expect(settled).toBe(false);
-      await vi.advanceTimersByTimeAsync(3_000);
+      expect(mockChildProc.kill).not.toHaveBeenCalled();
       const result = await resultPromise;
-      expect(settled).toBe(true);
-      expect(result[0].status).toBe("Command timed out");
-      expect(result[0].content).toContain(
-        "[Timeout: process killed after 2 minutes]",
-      );
-      // The streams were let go, so nothing keeps listening to the child
-      expect(mockChildProc.stdout.destroy).toHaveBeenCalled();
-      expect(mockChildProc.stderr.destroy).toHaveBeenCalled();
+      expect(result[0].status).toMatch(/moved to background/);
     });
 
-    it("a late close after the forced finish changes nothing", async () => {
+    it("a late close after the move to background does not change the returned result", async () => {
       pipesStayOpen();
       const resultPromise = runTerminalCommandImpl(
         { command: "pytest", waitForCompletion: true },
         createMockExtras(),
       );
       await vi.advanceTimersByTimeAsync(0);
-      await vi.advanceTimersByTimeAsync(128_000);
+      await vi.advanceTimersByTimeAsync(120_000);
       const result = await resultPromise;
       mockChildProc.emit("close", 143);
-      expect(result[0].status).toBe("Command timed out");
+      expect(result[0].status).toMatch(/moved to background/);
     });
 
-    it("finishes a timed-out call without streaming too, naming the timeout", async () => {
+    it("moves a waiting command to the background without streaming too", async () => {
       pipesStayOpen();
       const finished = runTerminalCommandImpl(
         { command: "pytest", waitForCompletion: true },
         createMockExtras({ onPartialOutput: undefined }),
       );
       await vi.advanceTimersByTimeAsync(0);
-      await vi.advanceTimersByTimeAsync(128_000);
+      await vi.advanceTimersByTimeAsync(120_000);
       const result = await finished;
-      expect(result[0].content).toContain("[Timeout:");
+      expect(result[0].status).toMatch(/moved to background/);
+      expect(result[0].commandOutput?.id).toBeDefined();
+      expect(result[0].content).toContain(result[0].commandOutput!.id!);
+      const record = findCommand(result[0].commandOutput!.id!);
+      expect(record?.background).toBe(true);
+      mockChildProc.stdout.emit("data", Buffer.from("later\n"));
+      expect(fullText(record!.capture)).toContain("later");
+      mockChildProc.exitCode = 0;
+      mockChildProc.emit("close", 0);
+      expect(record?.endedAt).toBeDefined();
     });
 
     it("finishes shortly after the shell exits even if the pipes never close", async () => {

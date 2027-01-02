@@ -60,6 +60,8 @@ export default class Cloudflare extends BaseLLM {
       signal,
       options,
     )) {
+      // A thinking model's reasoning is not part of the completion.
+      if (chunk.role !== "assistant") continue;
       yield renderChatMessage(chunk);
     }
   }

@@ -353,6 +353,8 @@ class Anthropic extends BaseLLM {
   ): AsyncGenerator<string> {
     const messages = [{ role: "user" as const, content: prompt }];
     for await (const update of this._streamChat(messages, signal, options)) {
+      // A thinking model's reasoning is not part of the completion.
+      if (update.role !== "assistant") continue;
       yield renderChatMessage(update);
     }
   }

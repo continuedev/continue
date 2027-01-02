@@ -106,6 +106,8 @@ class Gemini extends BaseLLM {
       signal,
       options,
     )) {
+      // A thinking model's reasoning is not part of the completion.
+      if (message.role !== "assistant") continue;
       yield renderChatMessage(message);
     }
   }

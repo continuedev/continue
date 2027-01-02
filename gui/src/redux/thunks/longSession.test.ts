@@ -378,6 +378,7 @@ const FIELD_GROWTH: Record<keyof ChatHistoryItem, GrowthClass> = {
   appliedRules: "bounded",
   conversationSummary: "bounded",
   conversationSummaryHistoryLength: "bounded",
+  historyUnloaded: "request-time",
   interrupted: "bounded",
   textToolCallNotRun: "bounded",
   removedByUser: "bounded",

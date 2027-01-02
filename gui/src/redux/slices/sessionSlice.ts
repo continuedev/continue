@@ -1248,6 +1248,16 @@ export const sessionSlice = createSlice({
         };
       }
     },
+    fillHistoryRange: (
+      state,
+      { payload }: PayloadAction<{ from: number; items: ChatHistoryItem[] }>,
+    ) => {
+      payload.items.forEach((item, offset) => {
+        const index = payload.from + offset;
+        if (!state.history[index]?.historyUnloaded) return;
+        state.history[index] = item as ChatHistoryItemWithMessageId;
+      });
+    },
     updateHistoryItemAtIndex: (
       state,
       {
@@ -2797,6 +2807,7 @@ export const {
   keepWaiting,
   submitEditorAndInitAtIndex,
   truncateHistoryToMessage,
+  fillHistoryRange,
   updateHistoryItemAtIndex,
   clearDanglingMessages,
   clearTurnInterruption,

@@ -16,6 +16,7 @@ import { selectSelectedChatModel } from "../slices/configSlice";
 import { selectSelectedProfile } from "../slices/profilesSlice";
 import {
   deleteSessionMetadata,
+  fillHistoryRange,
   newSession,
   setAllSessionMetadata,
   setIsSessionMetadataLoading,
@@ -34,7 +35,7 @@ import { archiveSessions, restoreSessions } from "../slices/uiSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
 import { chooseChatModel } from "../thunks/chooseChatModel";
 import { trackPendingSave } from "../util/pendingSaves";
-import { saveSessionToCore } from "../util/sessionDelta";
+import { saveSessionToCore, seedSessionDelta } from "../util/sessionDelta";
 
 const MAX_TITLE_LENGTH = 100;
 /** The most sessions core's `history/list` answers when no limit is given (core.ts) */
@@ -47,12 +48,40 @@ export async function getSession(
   ideMessenger: IIdeMessenger,
   id: string,
 ): Promise<Session> {
+  const opened = await ideMessenger.request("history/loadOpen", { id });
+  if (opened.status === "success" && opened.content?.session) {
+    const session = withoutCountdowns(opened.content.session);
+    seedSessionDelta(session, opened.content.rev);
+    return session;
+  }
   const result = await ideMessenger.request("history/load", { id });
   if (result.status === "error") {
     throw new Error(result.error);
   }
   return withoutCountdowns(result.content);
 }
+
+/** Loads one stretch of a session that was opened from a checkpoint. */
+export const loadHistoryRange = createAsyncThunk<
+  void,
+  { from: number; to: number },
+  ThunkApiType
+>("session/loadRange", async ({ from, to }, { extra, dispatch, getState }) => {
+  const sessionId = getState().session.id;
+  const result = await extra.ideMessenger.request("history/loadRange", {
+    id: sessionId,
+    from,
+    to,
+  });
+  if (result.status !== "success") return;
+  if (getState().session.id !== sessionId) return;
+  dispatch(
+    fillHistoryRange({
+      from: result.content.from,
+      items: result.content.items,
+    }),
+  );
+});
 
 /**
  * A tool call that waited when the session was saved waits still, but its

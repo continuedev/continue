@@ -321,9 +321,7 @@ export function describeAction(
       };
     }
     case "read_command_output": {
-      const id = str(args.id);
-      if (id)
-        fields.push({ label: "Command", value: maskCommandForDisplay(id) });
+      // The id stays on the call for the agent. The person is not shown it.
       if (str(args.grep)) {
         fields.push({
           label: "Matching",
@@ -342,9 +340,6 @@ export function describeAction(
       return { kind: "Read command output", fields, paths: [] };
     }
     case "stop_command": {
-      const id = str(args.id);
-      if (id)
-        fields.push({ label: "Command", value: maskCommandForDisplay(id) });
       return { kind: "Stop command", fields, paths: [] };
     }
     case "subagent": {

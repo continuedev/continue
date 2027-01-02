@@ -726,38 +726,42 @@ describe("an MCP call's arguments past what is read", () => {
     },
   );
 
-  it("never loosens a path past mcpArgDiskReads, on a real folder", () => {
-    const base = fs.realpathSync(
-      fs.mkdtempSync(path.join(os.tmpdir(), "limits-")),
-    );
-    try {
-      const dir = path.join(base, "ws");
-      fs.mkdirSync(dir);
-      const shapes: Shape[] = [
-        (n, file) => ({ paths: [...inside(n), file] }),
-        (n, file) => ({ paths: [file, ...inside(n)] }),
-        (n, file) => ({
-          a: inside(n),
-          path: file,
-          b: [`${"new/".repeat(n)}x`],
-        }),
-      ];
-      for (const file of ["../outside/notes.txt", path.join(base, "x.txt")]) {
-        expect(decideWith({ path: file }, "automatic", { dir })).not.toBe(
-          "allowedWithoutPermission",
-        );
-        for (const shape of shapes) {
-          expect(
-            loosenedPast("mcpArgDiskReads", (n, level) =>
-              decideWith(shape(n, file), level, { dir }),
-            ),
-          ).toEqual([]);
+  it(
+    "never loosens a path past mcpArgDiskReads, on a real folder",
+    SLOW,
+    () => {
+      const base = fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), "limits-")),
+      );
+      try {
+        const dir = path.join(base, "ws");
+        fs.mkdirSync(dir);
+        const shapes: Shape[] = [
+          (n, file) => ({ paths: [...inside(n), file] }),
+          (n, file) => ({ paths: [file, ...inside(n)] }),
+          (n, file) => ({
+            a: inside(n),
+            path: file,
+            b: [`${"new/".repeat(n)}x`],
+          }),
+        ];
+        for (const file of ["../outside/notes.txt", path.join(base, "x.txt")]) {
+          expect(decideWith({ path: file }, "automatic", { dir })).not.toBe(
+            "allowedWithoutPermission",
+          );
+          for (const shape of shapes) {
+            expect(
+              loosenedPast("mcpArgDiskReads", (n, level) =>
+                decideWith(shape(n, file), level, { dir }),
+              ),
+            ).toEqual([]);
+          }
         }
+      } finally {
+        fs.rmSync(base, { recursive: true, force: true });
       }
-    } finally {
-      fs.rmSync(base, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 });
 
 describe("padding at the real caps", () => {

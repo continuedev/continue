@@ -33,7 +33,7 @@ import {
 } from "../../../../util/serversDown";
 import { ServersDownButton } from "./ServersDownButton";
 import { RunningCommandsButton } from "./RunningCommandsButton";
-import { useSessionCommands } from "../../../../hooks/useSessionCommands";
+import { useBackgroundTasks } from "../../../../hooks/useBackgroundTasks";
 
 export function BlockSettingsTopToolbar() {
   const navigate = useNavigate();
@@ -46,7 +46,7 @@ export function BlockSettingsTopToolbar() {
   const mcpStatuses = useAppSelector(
     (store) => store.config.config.mcpServerStatuses,
   );
-  const commandRows = useSessionCommands();
+  const backgroundTasks = useBackgroundTasks();
   const down = serversDown(mcpStatuses);
   // A server that is down is shown by its own indicator; the triangle is for
   // the rest (a config problem, a missing key, a notice about a running server)
@@ -116,7 +116,9 @@ export function BlockSettingsTopToolbar() {
     <div className="flex flex-1 flex-wrap items-center justify-between gap-1 md:gap-3">
       <div className="flex items-center gap-1">
         {down.length > 0 && <ServersDownButton down={down} />}
-        {commandRows.length > 0 && <RunningCommandsButton rows={commandRows} />}
+        {backgroundTasks.length > 0 && (
+          <RunningCommandsButton tasks={backgroundTasks} />
+        )}
         {shouldShowError && onlyMissingSecrets && (
           <ToolTip
             delayShow={700}

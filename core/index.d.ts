@@ -2123,6 +2123,11 @@ export interface ChatHistoryItem {
   appliedRules?: RuleMetadata[];
   conversationSummary?: string;
   /**
+   * Set when this item was left on disk: the chat opened from a compaction
+   * checkpoint and has not loaded this turn yet. Never saved.
+   */
+  historyUnloaded?: boolean;
+  /**
    * The session's history length when `conversationSummary` was made. Items
    * from this index on were added after the compaction. On a model with
    * preserved thinking's prefix check, reasoning minted before it is not sent

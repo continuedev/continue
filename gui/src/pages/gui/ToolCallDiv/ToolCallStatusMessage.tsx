@@ -2,6 +2,12 @@ import { Tool, ToolCallState } from "core";
 import { maskNamedForDisplay } from "core/tools/permissions/displayMask";
 import Mustache from "mustache";
 import { useMemo } from "react";
+import { useAppSelector } from "../../../redux/hooks";
+import { useAllCommands } from "../../../util/commandsStore";
+import {
+  commandLabelForId,
+  isCommandFollowUp,
+} from "../../../util/commandDisplayName";
 import { DecisionChip } from "./DecisionChip";
 import { templateArgs } from "./templateArgs";
 import { getStatusIntro } from "./utils";
@@ -107,23 +113,33 @@ function titleMessage(
   }
 }
 
-function unmarkedArgs(toolCallState: ToolCallState): Record<string, unknown> {
+function unmarkedArgs(
+  toolCallState: ToolCallState,
+  commandLabel?: string,
+): Record<string, unknown> {
   // Flags sent as "true"/"false" strings read as the tool reads them.
   // While arguments stream, an open quote hides from there to the end.
-  return templateArgs(
+  const args = templateArgs(
     maskNamedForDisplay(toolCallState.parsedArgs, "", {
       open: toolCallState.status === "generating",
     }),
   );
+  // The agent still names the command by id. The person sees the program.
+  if (isCommandFollowUp(toolCallState.toolCall.function?.name)) {
+    if (commandLabel) args.id = commandLabel;
+    else delete args.id;
+  }
+  return args;
 }
 
 /** The sentence a tool card shows, from the tool's wording and the masked arguments. */
 export function toolCallTitle(
   tool: Tool | undefined,
   toolCallState: ToolCallState,
+  commandLabel?: string,
 ): string {
   return collapseTitle(
-    toolCallTitleParts(tool, toolCallState)
+    toolCallTitleParts(tool, toolCallState, commandLabel)
       .map((part) => part.text)
       .join(""),
   );
@@ -133,12 +149,38 @@ export function toolCallTitle(
 export function toolCallTitleParts(
   tool: Tool | undefined,
   toolCallState: ToolCallState,
+  commandLabel?: string,
 ): ToolCallTitlePart[] {
-  const shownArgs = unmarkedArgs(toolCallState);
+  const shownArgs = unmarkedArgs(toolCallState, commandLabel);
   const intro = getStatusIntro(toolCallState.status, tool?.isInstant);
   const message = titleMessage(tool, toolCallState, markedArgs(shownArgs));
   const marked = collapseTitle(`Continuous ${intro} ${message}`);
   return splitMarked(marked);
+}
+
+function useFollowUpCommandLabel(
+  toolCallState: ToolCallState,
+): string | undefined {
+  const history = useAppSelector((state) => state.session.history);
+  const commands = useAllCommands();
+  const name = toolCallState.toolCall.function?.name;
+  const id =
+    typeof toolCallState.parsedArgs?.id === "string"
+      ? toolCallState.parsedArgs.id
+      : undefined;
+  return useMemo(() => {
+    if (!isCommandFollowUp(name)) return undefined;
+    return commandLabelForId(id, history, commands);
+  }, [name, id, history, commands]);
+}
+
+/** Title for a card, with a read or stop call named by its program. */
+export function useToolCallTitle(
+  tool: Tool | undefined,
+  toolCallState: ToolCallState,
+): string {
+  const commandLabel = useFollowUpCommandLabel(toolCallState);
+  return toolCallTitle(tool, toolCallState, commandLabel);
 }
 
 export function ToolCallStatusMessage({
@@ -147,9 +189,10 @@ export function ToolCallStatusMessage({
 }: ToolCallStatusMessageProps) {
   // The title is built from the arguments: a URL or a name in them can carry a
   // credential, so it is rendered from the masked copy
+  const commandLabel = useFollowUpCommandLabel(toolCallState);
   const parts = useMemo(
-    () => toolCallTitleParts(tool, toolCallState),
-    [tool, toolCallState],
+    () => toolCallTitleParts(tool, toolCallState, commandLabel),
+    [tool, toolCallState, commandLabel],
   );
 
   return (

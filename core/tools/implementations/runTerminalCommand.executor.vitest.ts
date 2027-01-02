@@ -47,7 +47,11 @@ vi.mock("../../util/commandExecutor", async (orig) => {
 });
 
 import { fullText } from "../../util/commandOutputBuffer";
-import { findCommand } from "../../util/commandOutputStore";
+import {
+  clearCommandsForTests,
+  findCommand,
+} from "../../util/commandOutputStore";
+import { clearAllBackgroundProcesses } from "../../util/processTerminalStates";
 import { refusalText } from "../refusalText";
 import { runTerminalCommandImpl } from "./runTerminalCommand";
 
@@ -139,6 +143,8 @@ afterEach(() => {
   setTerminalShellPreference(undefined);
   vi.unstubAllEnvs();
   vi.useRealTimers();
+  clearAllBackgroundProcesses();
+  clearCommandsForTests();
 });
 
 const foregroundOptions = (options?: SpawnOptions) => {
@@ -317,39 +323,25 @@ describe("the IDE terminal tool starts commands through the executor", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("a timeout on Windows takes the tree with taskkill /T, and kills the shell itself only when taskkill fails", async () => {
+  it("a waiting command still running after 2 minutes moves to the background and is not killed", async () => {
     vi.useFakeTimers();
-    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-    Object.defineProperty(process, "platform", { value: "win32" });
-    try {
-      const killer = new EventEmitter();
-      nodeSpawn.mockReturnValue(killer);
-      const child = fakeChild();
-      executorBox.current = fakeExecutor(child).executor;
-      const pending = runTerminalCommandImpl(
-        { command: "sleep 999", waitForCompletion: true },
-        extras(),
-      );
-      await vi.advanceTimersByTimeAsync(0);
-      await vi.advanceTimersByTimeAsync(120_000);
-      expect(nodeSpawn).toHaveBeenCalledWith(
-        "taskkill",
-        ["/pid", "4321", "/T", "/F"],
-        expect.objectContaining({ windowsHide: true }),
-      );
-      // Not before taskkill: it finds the tree through the shell
-      expect(child.kill).not.toHaveBeenCalled();
-      killer.emit("exit", 1);
-      expect(child.kill).toHaveBeenCalledWith("SIGTERM");
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(nodeSpawn).toHaveBeenCalledTimes(2);
-      killer.emit("exit", 1);
-      expect(child.kill).toHaveBeenCalledWith("SIGKILL");
-      await vi.advanceTimersByTimeAsync(3_000);
-      expect((await pending)[0].status).toBe("Command timed out");
-    } finally {
-      Object.defineProperty(process, "platform", platform);
-    }
+    const child = fakeChild();
+    executorBox.current = fakeExecutor(child).executor;
+    const pending = runTerminalCommandImpl(
+      { command: "sleep 999", waitForCompletion: true },
+      extras(),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(nodeSpawn).not.toHaveBeenCalledWith(
+      "taskkill",
+      expect.anything(),
+      expect.anything(),
+    );
+    expect((await pending)[0].status).toMatch(/moved to background/);
+    child.exitCode = 0;
+    child.emit("close", 0);
   });
 });
 

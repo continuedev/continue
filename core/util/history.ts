@@ -65,6 +65,19 @@ import {
   restoreSessionFromTrash,
   type TrashedSession,
 } from "./sessionTrash.js";
+import {
+  checkpointsOfHistory,
+  clampRange,
+  decodeReplayRange,
+  historyHasUnloaded,
+  partialHistoryForOpen,
+  sliceHistoryRange,
+  summariesOfDecodedItems,
+  summariesOfEncodedItems,
+  type CompactionCheckpoint,
+  type ItemSummary,
+  type SessionHistoryRange,
+} from "./sessionRange.js";
 import { slimHistory, slimItem } from "./slimHistory.js";
 
 export type { TrashedSession } from "./sessionTrash.js";
@@ -174,6 +187,10 @@ export function divergedSessionNotice(event: { copyTitle: string }): string {
 }
 
 export type { SessionDivergedEvent } from "./sessionLog.js";
+export type {
+  CompactionCheckpoint,
+  SessionHistoryRange,
+} from "./sessionRange.js";
 
 /** One sentence for the person about a damaged session file. */
 export function damagedSessionNotice(damaged: {
@@ -1312,6 +1329,95 @@ export class HistoryManager {
   }
 
   /**
+   * Opens a session for the chat. A large log that already has a compaction
+   * checkpoint is returned from that checkpoint, with earlier turns left as
+   * stubs. The log is still adopted from the full decode, so a later save
+   * cannot drop the prefix. `history/load` still returns the whole session.
+   */
+  loadOpen(sessionId: string): {
+    session: Session;
+    rev: string | null;
+    from: number;
+  } {
+    const loaded = this.loadWithStatus(sessionId);
+    const partial = partialHistoryForOpen(loaded.session.history);
+    return {
+      session: { ...loaded.session, history: partial.history },
+      rev: this.log.currentRev(sessionId) ?? null,
+      from: partial.from,
+    };
+  }
+
+  /** Replaces unloaded stubs with the turns still on disk. */
+  private fillUnloaded(session: Session): Session {
+    if (!historyHasUnloaded(session.history)) return session;
+    const disk = this.loadWithStatus(session.sessionId, { markOpen: false })
+      .session.history;
+    return {
+      ...session,
+      history: session.history.map((item, i) =>
+        item.historyUnloaded && disk[i] ? disk[i] : item,
+      ),
+    };
+  }
+
+  /**
+   * Items `[from, to)` of a session. A `.jsonl` is replayed for its item
+   * index and only that range is decoded. Does not adopt the log or mark
+   * the session open: `history/load` still returns the full session.
+   */
+  loadRange(
+    sessionId: string,
+    from: unknown,
+    to: unknown,
+  ): SessionHistoryRange {
+    const empty: SessionHistoryRange = {
+      sessionId,
+      from: 0,
+      to: 0,
+      length: 0,
+      items: [],
+      checkpoints: [],
+    };
+    const logFile = getSessionLogFilePath(sessionId);
+    const overlay = this.log.overlay(this.log.resolve(sessionId));
+    const useLogFile = !!overlay || fs.existsSync(logFile);
+    try {
+      if (useLogFile) {
+        let raw = "";
+        if (!(overlay && !fs.existsSync(logFile))) {
+          if (!fs.existsSync(logFile)) return empty;
+          raw = fs.readFileSync(logFile, "utf8");
+        }
+        const replay = replayWithOverlay(raw, overlay);
+        if ("reason" in replay) return empty;
+        const range = clampRange(from, to, replay.items.length);
+        const stats = { missing: new Set<string>() };
+        const items = decodeReplayRange(
+          replay,
+          blobReader(blobDirOfLog(logFile), overlay?.blobs),
+          range.from,
+          range.to,
+          stats,
+        );
+        return {
+          sessionId,
+          from: range.from,
+          to: range.to,
+          length: replay.items.length,
+          items,
+          checkpoints: replay.checkpoints ?? checkpointsOfHistory(items),
+        };
+      }
+      const read = readSessionFile(getSessionFilePath(sessionId));
+      if (!read || !("session" in read)) return empty;
+      return sliceHistoryRange(sessionId, read.session.history ?? [], from, to);
+    } catch {
+      return empty;
+    }
+  }
+
+  /**
    * After reading a `.jsonl`: let saves append to it. That holds with the
    * log turned off too (the CLI): a session read from a log stays a log, so
    * the IDE window that has it open keeps its turns and blobs. A last line
@@ -1352,31 +1458,54 @@ export class HistoryManager {
   }
 
   /**
-   * The session as the file holds it, without adopting the log or marking
-   * it open. `load` would take over a write another window just appended,
-   * and the next delta would then ask for the whole session instead of
-   * saving this window's turns as a copy.
+   * Summaries the file (and this process's queued writes) already hold,
+   * without decoding every item. `load` would take over a write another
+   * window just appended, and the next delta would then ask for the whole
+   * session instead of saving this window's turns as a copy.
    */
-  private readSavedSession(sessionId: string): Session | undefined {
+  private readSavedSummaries(
+    sessionId: string,
+  ): (ItemSummary | undefined)[] | undefined {
+    const resolved = this.log.resolve(sessionId);
+    const overlay = this.log.overlay(resolved);
+    if (
+      this.log.has(resolved) &&
+      (overlay || this.log.diskUnchanged(resolved))
+    ) {
+      const held = this.log.summaries(resolved);
+      if (held) return held;
+    }
     const logFile = getSessionLogFilePath(sessionId);
-    const overlay = this.log.overlay(this.log.resolve(sessionId));
     const useLogFile = !!overlay || fs.existsSync(logFile);
-    const sessionFile = useLogFile ? logFile : getSessionFilePath(sessionId);
-    let read: ReturnType<typeof readSessionFile>;
     try {
-      if (overlay && !fs.existsSync(logFile)) {
-        const parsed = parseSessionLog("", logFile, overlay);
-        read = "session" in parsed ? parsed : undefined;
-      } else {
-        read = readSessionFile(sessionFile, overlay);
+      if (useLogFile) {
+        let raw = "";
+        if (overlay && !fs.existsSync(logFile)) {
+          raw = "";
+        } else if (fs.existsSync(logFile)) {
+          raw = fs.readFileSync(logFile, "utf8");
+        } else {
+          return undefined;
+        }
+        const replay = replayWithOverlay(raw, overlay);
+        if ("reason" in replay) return undefined;
+        return summariesOfEncodedItems(
+          replay.items,
+          blobReader(blobDirOfLog(logFile), overlay?.blobs),
+        );
       }
+      const file = getSessionFilePath(sessionId);
+      if (!fs.existsSync(file)) return undefined;
+      const parsed = parseSessionText(
+        stripPromptsFromSessionBytes(fs.readFileSync(file)).toString("utf8"),
+      );
+      if (!("session" in parsed) || !Array.isArray(parsed.session.history)) {
+        return undefined;
+      }
+      return summariesOfDecodedItems(parsed.session.history);
     } catch {
       return undefined;
     }
-    if (!read || !("session" in read)) return undefined;
-    read.session.sessionId = sessionId;
-    read.session.history = slimHistory(read.session.history);
-    return read.session;
   }
 
   /**
@@ -1384,25 +1513,21 @@ export class HistoryManager {
    * the same item, when the client history is at least as long.
    */
   private keepDiskSummaries(session: Session): Session {
-    const disk = this.readSavedSession(session.sessionId);
-    if (!disk) return session;
-    if (
-      !disk?.history?.length ||
-      session.history.length < disk.history.length
-    ) {
+    const held = this.readSavedSummaries(session.sessionId);
+    if (!held?.length || session.history.length < held.length) {
       return session;
     }
     let changed = false;
     const history = session.history.map((item, i) => {
-      const held = disk.history[i];
-      if (held?.conversationSummary && !item.conversationSummary) {
+      const summary = held[i];
+      if (summary?.conversationSummary && !item.conversationSummary) {
         changed = true;
         return {
           ...item,
-          conversationSummary: held.conversationSummary,
-          ...(held.conversationSummaryHistoryLength !== undefined && {
+          conversationSummary: summary.conversationSummary,
+          ...(summary.conversationSummaryHistoryLength !== undefined && {
             conversationSummaryHistoryLength:
-              held.conversationSummaryHistoryLength,
+              summary.conversationSummaryHistoryLength,
           }),
         };
       }
@@ -1412,24 +1537,23 @@ export class HistoryManager {
   }
 
   private keepDiskSummariesOnDelta(delta: SessionDelta): SessionDelta {
-    const disk = this.readSavedSession(delta.sessionId);
-    if (!disk) return delta;
-    if (!disk?.history?.length || delta.length < disk.history.length) {
+    const held = this.readSavedSummaries(delta.sessionId);
+    if (!held?.length || delta.length < held.length) {
       return delta;
     }
     let changed = false;
     const items = delta.items.map(({ index, item }) => {
-      const held = disk.history[index];
-      if (held?.conversationSummary && !item.conversationSummary) {
+      const summary = held[index];
+      if (summary?.conversationSummary && !item.conversationSummary) {
         changed = true;
         return {
           index,
           item: {
             ...item,
-            conversationSummary: held.conversationSummary,
-            ...(held.conversationSummaryHistoryLength !== undefined && {
+            conversationSummary: summary.conversationSummary,
+            ...(summary.conversationSummaryHistoryLength !== undefined && {
               conversationSummaryHistoryLength:
-                held.conversationSummaryHistoryLength,
+                summary.conversationSummaryHistoryLength,
             }),
           },
         };
@@ -1474,6 +1598,7 @@ export class HistoryManager {
     if (this.readOnlySessions.has(full.sessionId)) {
       return { rev: null, refused: true };
     }
+    full = this.fillUnloaded(full);
     if (!this.skipKeepSummaries) full = this.keepDiskSummaries(full);
     // The run fields the client sent; those it left out are kept as they
     // were (SessionRunFields), not removed

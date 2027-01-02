@@ -11,7 +11,7 @@ import { EMPTY_COMMAND_OUTPUT } from "../emptySearch";
 import { signingFailureNote } from "./signingFailureNote";
 import { resolveRequestedCwd } from "./terminalCwd";
 
-// Default timeout for terminal commands (2 minutes)
+// A waiting command still running after this moves to the background.
 const DEFAULT_TOOL_TIMEOUT_MS = 120_000;
 
 /**
@@ -74,6 +74,7 @@ import { hasAnsi, stripAnsi } from "../../util/ansi";
 import {
   CommandRecord,
   finishCommand,
+  markBackground,
   recordOutput,
   registerCommand,
 } from "../../util/commandOutputStore";
@@ -81,6 +82,7 @@ import { killProcessTree } from "../../util/killProcessTree";
 import {
   isProcessBackgrounded,
   killCommandsOnExit,
+  markProcessAsBackgrounded,
   markProcessAsRunning,
   markProcessStartedInBackground,
   removeBackgroundedProcess,
@@ -567,7 +569,9 @@ async function runLocalStreamingCommand(args: {
         endCommand();
       };
 
-      // Set up timeout for waitForCompletion mode
+      // A waiting command still running after 2 minutes moves to the
+      // background. Short commands return their output here; a long one
+      // does not block the turn, and is not killed.
       if (waitForCompletion) {
         timeoutId = setTimeout(() => {
           // Moved to the background since: the foreground limit no longer
@@ -576,17 +580,12 @@ async function runLocalStreamingCommand(args: {
             return;
           }
           if (isRunning() && !stopping) {
-            timedOut = true;
-            stopping = true;
-            recordOutput(
-              record,
-              "\n[Timeout: process killed after 2 minutes]\n",
-              0,
-            );
-            if (!returned && !isProcessBackgrounded(toolCallId)) {
-              sendView("Command timed out");
+            if (toolCallId) {
+              markProcessAsBackgrounded(toolCallId);
             }
-            endCommand();
+            // markProcessAsBackgrounded resolves the call when the process
+            // is on the foreground map. If it is not, still return.
+            resolveAsBackgrounded();
           }
         }, DEFAULT_TOOL_TIMEOUT_MS);
       }
@@ -619,7 +618,7 @@ async function runLocalStreamingCommand(args: {
       const resolveAsBackgrounded = () => {
         if (returned || finished) return;
         returned = true;
-        record.background = true;
+        markBackground(record);
         if (timeoutId) {
           clearTimeout(timeoutId);
           timeoutId = undefined;
@@ -784,13 +783,21 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           stdout: string;
           stderr: string;
           backgrounded?: boolean;
+          id?: string;
         }>((resolve, reject) => {
           let timeoutId: ReturnType<typeof setTimeout> | undefined;
-          let sigkillTimeoutId: ReturnType<typeof setTimeout> | undefined;
-          let forceTimeoutId: ReturnType<typeof setTimeout> | undefined;
           let exitTimeoutId: ReturnType<typeof setTimeout> | undefined;
           let finished = false;
           let resolved = false;
+
+          const record = registerCommand({
+            toolCallId,
+            sessionId: extras.sessionId,
+            command,
+            process: childProc,
+            runawayAction: runawayActionOf(extras.runawayAction),
+            background: false,
+          });
 
           // Track this process for foreground cancellation, and for a later
           // "Move to background": that call resolves this promise at once
@@ -817,43 +824,29 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           const isRunning = () =>
             childProc.exitCode === null && childProc.signalCode === null;
 
-          // Set up timeout
+          // Still running after 2 minutes: move to the background
           timeoutId = setTimeout(() => {
-            if (isRunning()) {
-              stderr = add(
-                stderr,
-                "\n[Timeout: process killed after 2 minutes]\n",
-              );
-
-              // Try graceful termination first
-              killProcessTree(childProc, "SIGTERM");
-
-              // Force kill after 5 seconds if still running
-              sigkillTimeoutId = setTimeout(() => {
-                if (isRunning()) {
-                  killProcessTree(childProc, "SIGKILL");
-                }
-              }, 5_000);
-
-              // A child holding the pipes open must not hold the call open
-              forceTimeoutId = setTimeout(() => {
-                releaseStreams(childProc);
-                onDone(null);
-              }, 5_000 + FORCE_FINISH_AFTER_KILL_MS);
+            if (!isRunning() || resolved) return;
+            if (toolCallId) {
+              markProcessAsBackgrounded(toolCallId);
             }
+            resolveAsBackgrounded();
           }, DEFAULT_TOOL_TIMEOUT_MS);
 
           childProc.stdout?.on("data", (data) => {
             stdout = add(stdout, data);
+            recordOutput(record, getDecodedOutput(data), data.length);
           });
 
           childProc.stderr?.on("data", (data) => {
             stderr = add(stderr, data);
+            recordOutput(record, getDecodedOutput(data), data.length);
           });
 
           const resolveAsBackgrounded = () => {
             if (finished || resolved) return;
             resolved = true;
+            markBackground(record);
             if (timeoutId) {
               clearTimeout(timeoutId);
               timeoutId = undefined;
@@ -862,23 +855,21 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
               stdout: modelText(stdout, { failed: false }),
               stderr: modelText(stderr, { failed: true }),
               backgrounded: true,
+              id: record.id,
             });
           };
 
           const onDone = (code: number | null) => {
             if (finished) return;
             finished = true;
-            if (forceTimeoutId) clearTimeout(forceTimeoutId);
             if (exitTimeoutId) clearTimeout(exitTimeoutId);
             // Clear outer timeout
             if (timeoutId) {
               clearTimeout(timeoutId);
             }
-
-            // Clear inner SIGKILL timeout if process exits before grace period
-            if (sigkillTimeoutId) {
-              clearTimeout(sigkillTimeoutId);
-            }
+            finishCommand(record, code, undefined, {
+              signal: childProc.signalCode,
+            });
 
             // Clean up process tracking
             if (toolCallId) {
@@ -919,17 +910,12 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
 
           childProc.on("error", (error) => {
             finished = true;
-            if (forceTimeoutId) clearTimeout(forceTimeoutId);
             if (exitTimeoutId) clearTimeout(exitTimeoutId);
             // Clear timeout on error
             if (timeoutId) {
               clearTimeout(timeoutId);
             }
-
-            // Clear SIGKILL timeout to prevent delayed kill after rejection
-            if (sigkillTimeoutId) {
-              clearTimeout(sigkillTimeoutId);
-            }
+            finishCommand(record, null, undefined, { error: error.message });
 
             // Clean up process tracking
             if (toolCallId) {
@@ -945,8 +931,8 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
         });
 
         if (output.backgrounded) {
-          const note =
-            "Command moved to background. It keeps running; read its output with read_command_output and end it with stop_command.";
+          const id = output.id ? ` (id ${output.id})` : "";
+          const note = `Command moved to background${id}. It keeps running; read its output with read_command_output and end it with stop_command.`;
           const soFar = [output.stdout, output.stderr]
             .filter((part) => part)
             .join("\n");
@@ -956,6 +942,7 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
               description: "Terminal command output",
               content: soFar ? `${soFar}\n${note}` : note,
               status: note,
+              ...(output.id ? { commandOutput: { id: output.id } } : {}),
             },
           ];
         }

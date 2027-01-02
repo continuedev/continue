@@ -66,7 +66,7 @@ import {
   removeQueuedMessage,
   steerQueuedMessages,
 } from "../../redux/slices/sessionSlice";
-import { loadLastSession } from "../../redux/thunks/session";
+import { loadHistoryRange, loadLastSession } from "../../redux/thunks/session";
 import { askSideQuestion } from "../../redux/thunks/askSideQuestion";
 import { isSideQuestion, parseSideQuestion } from "../../util/sideQuestion";
 import {
@@ -488,6 +488,21 @@ export function Chat() {
         appliedRules,
         toolCallStates,
       } = item;
+
+      if (item.historyUnloaded) {
+        return (
+          <button
+            type="button"
+            className="mx-2 my-1 cursor-pointer border-none bg-transparent p-0 text-left text-xs text-description hover:underline"
+            onClick={() => {
+              const from = Math.max(0, index - 199);
+              void dispatch(loadHistoryRange({ from, to: index + 1 }));
+            }}
+          >
+            Load earlier messages
+          </button>
+        );
+      }
 
       // Calculate once for the entire function
       const latestSummaryIndex = findLatestSummaryIndex(history);

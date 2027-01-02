@@ -394,19 +394,20 @@ function ParallelListeners() {
     },
     [ideMessenger, dispatch],
   );
-  // This session's commands: at the start (a reload keeps the host's commands)
-  // and on a switch to another session
+  // Commands of every live session: at the start (a reload keeps the host's
+  // commands), on a switch, and when a parked chat starts or ends
   const commandSessionId = useAppSelector((state) => state.session.id);
+  const liveSessionKey = liveSessionIds.join("\n");
   useEffect(() => {
-    void refreshCommands(ideMessenger, commandSessionId);
-  }, [ideMessenger, commandSessionId]);
+    void refreshCommands(ideMessenger, commandSessionId, liveSessionIds);
+  }, [ideMessenger, commandSessionId, liveSessionKey, liveSessionIds]);
   // A command the agent started began, ended or moved to the background
   useWebviewListener(
     "commands/changed",
     async () => {
-      await refreshCommands(ideMessenger, commandSessionId);
+      await refreshCommands(ideMessenger, commandSessionId, liveSessionIds);
     },
-    [ideMessenger, commandSessionId],
+    [ideMessenger, commandSessionId, liveSessionKey, liveSessionIds],
   );
   useWebviewListener(
     "mcp/elicit/withdraw",

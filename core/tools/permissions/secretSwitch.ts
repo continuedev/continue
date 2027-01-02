@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { getContinueGlobalPath } from "../../util/paths";
 import { setShowWholeCommandSource } from "./audit/commandBoundaries";
+import { setMaskSecretsSource, setScrubSecretsSource } from "./maskSecrets";
 import { builtinIsOn, OPT_IN_RULES, type BuiltinRuleId } from "./policy";
 import { readPolicyFile } from "./settingsFile";
 
@@ -65,4 +66,6 @@ export function secretSwitchOff(file?: string): boolean {
 // chat page has a window and sets the source from its store instead.
 if (typeof window === "undefined") {
   setShowWholeCommandSource(() => !builtinSwitchOff("show-whole-command"));
+  setMaskSecretsSource(() => !builtinSwitchOff("mask-secrets"));
+  setScrubSecretsSource(() => !builtinSwitchOff("scrub-secrets"));
 }

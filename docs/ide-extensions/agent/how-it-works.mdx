@@ -49,15 +49,15 @@ In Agent mode, all tools are available including the read-only tools above plus:
 
 - **Create new file** (`create_new_file`): Create a new file within the project. A call for a file that already exists writes nothing and tells the model how to go on: send it again with `overwrite` set to true to replace all of the file's content, or use find and replace for a change to part of it. Before this, the usual next step was a terminal command that deleted the file, which skipped the checkpoint a tool write takes. Find and replace is named first, as the preferred way. An overwrite says so where you approve it ("Replace whole file", "replace all of ..."), and the auto reviewer is told the call replaces an existing file. An overwrite that a checkpoint could not undo is refused: a file of 90,000 bytes or more, or a secret-looking file, which checkpoints do not copy.
 - **Edit file** (`edit_existing_file`): Make changes to existing files. When the model sends changes with no "... existing code ..." placeholder and the text is under half the size of a file of 40 lines or more, the edit is refused with a message and the file is left as it was, so a short snippet cannot replace a long file.
-- **Run terminal command** (`run_terminal_command`): Run commands from the workspace root, or from a folder inside it with `cwd`. The shell keeps nothing between calls, so a `cd` does not carry over to the next command. A command started with `waitForCompletion: false` runs in the background; `read_command_output` with `waitSeconds` (at most 60) waits for it to end instead of a sleep command. The model reads a command's output without terminal colour codes, which cost tokens and make identical lines look different; the chat still draws the colours, and the full output saved for `read_command_output` stays as the command wrote it. A command that a signal ended (the time limit, or a stop) has no exit code, so the [audit trail](/ide-extensions/agent/permissions-page#the-audit-trail) records the signal instead, and whether it was the time limit.
+- **Run terminal command** (`run_terminal_command`): Run commands from the workspace root, or from a folder inside it with `cwd`. The shell keeps nothing between calls, so a `cd` does not carry over to the next command. The agent waits for the command and gets its output when it ends. A command still running after 2 minutes moves to the background with the output so far; `read_command_output` with `waitSeconds` (at most 60) waits for it to end instead of a sleep command. A command started with `waitForCompletion: false` runs in the background from the start. The model reads a command's output without terminal colour codes, which cost tokens and make identical lines look different; the chat still draws the colours, and the full output saved for `read_command_output` stays as the command wrote it. A command that a signal ended (a stop) has no exit code, so the [audit trail](/ide-extensions/agent/permissions-page#the-audit-trail) records the signal instead.
 
-While a foreground command is running, **Move to background** returns the tool call at once with the output so far. The process keeps running and later output is still captured. The chat card stops painting new lines so a long log does not fill the transcript; the model reads them with `read_command_output` (the end, a pattern, or `waitSeconds` instead of `sleep`) and ends the command with `stop_command`. The terminal card shows the command, its id, the folder it ran in, and whether it was started in the background. Collapsed, the header keeps the command. A poll or stop call names the command id and the arguments it used. The card still offers Stop. The tool tells the model not to pipe through `head`, `tail`, or `sleep` for that.
+While a foreground command is running, **Move to background** returns the tool call at once with the output so far. The process keeps running and later output is still captured. The chat card stops painting new lines so a long log does not fill the transcript; the model reads them with `read_command_output` (the end, a pattern, or `waitSeconds` instead of `sleep`) and ends the command with `stop_command`. The terminal card shows the command, the folder it ran in, and whether it was started in the background. Collapsed, the header keeps the command. A poll or stop call names the program and the arguments it used. The agent still gets the command id. The card still offers Stop. The tool tells the model not to pipe through `head`, `tail`, or `sleep` for that.
 - **Create Rule Block** (`create_rule_block`): Create a new rule block in `.continuous/rules`
 - All other write/execute tools for modifying the codebase
 
 ## Background commands
 
-A command runs in the background when the agent starts it with `waitForCompletion: false`, or when you choose **Move to background** on a running one. The 2-minute limit of a foreground command does not apply to it.
+A command runs in the background when it is still going after 2 minutes, when the agent starts it with `waitForCompletion: false`, or when you choose **Move to background** on a running one. After that move there is no time limit.
 
 {/* What the agent is told: core/util/backgroundNotice.ts and core/util/boundaryReports.ts */}
 
@@ -67,9 +67,15 @@ When a background command ends, the agent is told at its next request: at your n
 
 The notice carries command text and output, so the permission checks do not read it as something you wrote: a web address in it is not one you allowed.
 
-### Running commands
+### Background tasks
 
-While a chat has background commands, the chat toolbar has a **Running commands** button. It lists the running ones and those that ended in the last 5 minutes, with the state, the running time and the last line of output. **Show output** shows the last lines and **Stop** stops the command. Each chat sees and stops only its own commands.
+While this window has background work, the chat toolbar has a button that counts what is running. It lists, in one place:
+
+- background commands of every live chat, including those that ended in the last 5 minutes, with the state, the running time and the last line of output
+- subagents and Loop workers of those chats that are still going
+- a chat that is still working, waiting, queued or paused off screen
+
+Each row names the chat that owns it when more than one chat is live. **Show output** shows a command's last lines. **Open** brings that chat to the screen, or the subagent's card when it is already on screen. **Stop** ends a running command, a live subagent or Loop worker, or a parked chat. The agents list above the input stays the detailed view of this chat's subagents and Loop workers. Compaction and indexing stay on their own notices.
 
 ### When the agent is idle
 

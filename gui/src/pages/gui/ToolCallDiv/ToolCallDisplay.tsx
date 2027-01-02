@@ -3,7 +3,10 @@ import { useContext, useMemo } from "react";
 import { openContextItem } from "../../../components/mainInput/belowMainInput/ContextItemsPeek";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { ToolArgSummary } from "./ToolArgSummary";
-import { ToolCallStatusMessage, toolCallTitle } from "./ToolCallStatusMessage";
+import {
+  ToolCallStatusMessage,
+  useToolCallTitle,
+} from "./ToolCallStatusMessage";
 import { toolCallStateToContextItems } from "./utils";
 import { ToolTruncateHistoryIcon } from "./ToolTruncateHistoryIcon";
 
@@ -23,6 +26,7 @@ export function ToolCallDisplay({
   historyIndex,
 }: ToolCallDisplayProps) {
   const ideMessenger = useContext(IdeMessengerContext);
+  const title = useToolCallTitle(tool, toolCallState);
   const shownContextItems = useMemo(() => {
     const contextItems = toolCallStateToContextItems(toolCallState);
     return contextItems.filter((item) => !item.hidden);
@@ -71,7 +75,7 @@ export function ToolCallDisplay({
       </div>
       <ToolArgSummary
         args={toolCallState.parsedArgs}
-        alreadyShown={toolCallTitle(tool, toolCallState)}
+        alreadyShown={title}
         functionName={toolCallState.toolCall.function?.name}
         status={toolCallState.status}
       />

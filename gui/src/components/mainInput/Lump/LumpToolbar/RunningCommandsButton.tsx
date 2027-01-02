@@ -1,10 +1,27 @@
 import { CommandLineIcon } from "@heroicons/react/24/outline";
-import type { CommandSummary } from "core/util/commandSummary";
 import { memo, useContext, useEffect, useState } from "react";
 import { IdeMessengerContext } from "../../../../context/IdeMessenger";
-import { useAppSelector } from "../../../../redux/hooks";
-import { clock, runningCount, stateLabel } from "../../../../util/commandRows";
+import { useLiveSessionIds } from "../../../../hooks/useRuntimeRouting";
+import { useShowSession } from "../../../../hooks/useShowSession";
+import { useAppDispatch, useAppSelector } from "../../../../redux/hooks";
+import { withSession } from "../../../../redux/sessions/scope";
+import { stopSession } from "../../../../redux/sessions/stopSession";
+import {
+  kindLabel,
+  runningTaskCount,
+  taskSummary,
+  type BackgroundTask,
+} from "../../../../util/backgroundTasks";
+import { clock } from "../../../../util/commandRows";
 import { refreshCommands } from "../../../../util/commandsStore";
+import {
+  isLoopWorkerLive,
+  stopLoopWorker,
+} from "../../../../util/subagents/loopWorkers";
+import {
+  isSubagentRunLive,
+  stopSubagentRun,
+} from "../../../../util/subagents/registry";
 import { Popover, PopoverButton, PopoverPanel } from "../../../ui";
 import { ToolTip } from "../../../gui/Tooltip";
 
@@ -32,7 +49,7 @@ function useSecond(): number {
 }
 
 /**
- * The running time of one command. It is the only part of a row that updates
+ * The running time of one task. It is the only part of a row that updates
  * every second, and it has a fixed width, so neither its siblings nor the
  * row's wrapping change as the numbers do.
  */
@@ -48,13 +65,14 @@ function RunningTime({ startedAt }: { startedAt: number }) {
   );
 }
 
-function EndedTime({ row }: { row: CommandSummary }) {
+function EndedTime({ task }: { task: BackgroundTask }) {
+  const started = task.startedAt ?? 0;
   return (
     <span
       className="inline-block min-w-[3.25rem] flex-shrink-0 text-right tabular-nums"
       data-testid="command-time"
     >
-      {clock((row.endedAt ?? row.startedAt) - row.startedAt)}
+      {clock((task.endedAt ?? started) - started)}
     </span>
   );
 }
@@ -65,78 +83,120 @@ interface OutputState {
   path?: string;
 }
 
+const ACTION =
+  "cursor-pointer rounded border border-solid border-border bg-transparent px-1 text-2xs text-foreground hover:bg-input";
+
 const Row = memo(function Row({
-  row,
+  task,
+  showChat,
   openOutput,
   onToggleOutput,
   onStop,
+  onOpen,
 }: {
-  row: CommandSummary;
+  task: BackgroundTask;
+  showChat: boolean;
   openOutput?: OutputState;
-  onToggleOutput: (id: string) => void;
-  onStop: (id: string) => void;
+  onToggleOutput: (task: BackgroundTask) => void;
+  onStop: (task: BackgroundTask) => void;
+  onOpen: (task: BackgroundTask) => void;
 }) {
-  const label = stateLabel(row);
-  const shortCommand =
-    row.command.length > 60 ? `${row.command.slice(0, 60)}...` : row.command;
+  const shortName =
+    task.name.length > 60 ? `${task.name.slice(0, 60)}...` : task.name;
+  const commandId = task.command?.id;
   return (
     <li
       className="flex min-w-0 flex-col gap-0.5"
-      data-testid={`command-row-${row.id}`}
-      data-state={row.state}
+      data-testid={
+        commandId ? `command-row-${commandId}` : `task-row-${task.key}`
+      }
+      data-state={task.running ? "running" : "ended"}
+      data-kind={task.kind}
     >
       <div className="flex min-w-0 items-center gap-2 text-xs whitespace-nowrap">
         <span
-          className="max-w-[50%] min-w-0 flex-shrink truncate font-semibold"
-          title={row.command}
+          className="flex-shrink-0 rounded border border-solid border-border px-1 text-2xs"
+          data-testid={`task-kind-${task.key}`}
         >
-          {shortCommand}
+          {kindLabel(task.kind)}
+        </span>
+        <span
+          className="max-w-[40%] min-w-0 flex-shrink truncate font-semibold"
+          title={task.name}
+        >
+          {shortName}
         </span>
         <span
           className="flex-shrink-0 rounded border border-solid border-border px-1 text-2xs"
-          data-testid={`command-state-${row.id}`}
+          data-testid={
+            commandId ? `command-state-${commandId}` : `task-state-${task.key}`
+          }
         >
-          {label}
+          {task.state}
         </span>
-        <span className="ml-auto flex flex-shrink-0 items-center gap-2 text-description-muted">
-          {row.state === "running" ? (
-            <RunningTime startedAt={row.startedAt} />
-          ) : (
-            <EndedTime row={row} />
-          )}
-          <button
-            type="button"
-            className="cursor-pointer rounded border border-solid border-border bg-transparent px-1 text-2xs text-foreground hover:bg-input"
-            onClick={() => onToggleOutput(row.id)}
-            aria-expanded={!!openOutput}
-            aria-label={`${openOutput ? "Hide" : "Show"} output of ${row.command}`}
+        {showChat && task.kind !== "chat" && (
+          <span
+            className="max-w-[25%] min-w-0 truncate text-description-muted"
+            title={task.chatTitle}
+            data-testid={`task-chat-${task.key}`}
           >
-            {openOutput ? "Hide output" : "Show output"}
-          </button>
-          {row.state === "running" && (
+            {task.chatTitle}
+          </span>
+        )}
+        <span className="ml-auto flex flex-shrink-0 items-center gap-2 text-description-muted">
+          {task.startedAt !== undefined &&
+            (task.running ? (
+              <RunningTime startedAt={task.startedAt} />
+            ) : (
+              <EndedTime task={task} />
+            ))}
+          {task.kind === "command" && commandId && (
             <button
               type="button"
-              className="cursor-pointer rounded border border-solid border-border bg-transparent px-1 text-2xs text-foreground hover:bg-input"
-              onClick={() => onStop(row.id)}
-              aria-label={`Stop ${row.command}`}
+              className={ACTION}
+              onClick={() => onToggleOutput(task)}
+              aria-expanded={!!openOutput}
+              aria-label={`${openOutput ? "Hide" : "Show"} output of ${task.name}`}
+            >
+              {openOutput ? "Hide output" : "Show output"}
+            </button>
+          )}
+          {task.canOpen && (
+            <button
+              type="button"
+              className={ACTION}
+              onClick={() => onOpen(task)}
+              aria-label={`Open ${task.chatTitle}`}
+            >
+              Open
+            </button>
+          )}
+          {task.canStop && (
+            <button
+              type="button"
+              className={ACTION}
+              onClick={() => onStop(task)}
+              aria-label={`Stop ${task.name}`}
             >
               Stop
             </button>
           )}
         </span>
       </div>
-      {row.lastLine && !openOutput && (
+      {task.lastLine && !openOutput && (
         <div
           className="truncate font-mono text-2xs text-description-muted"
-          data-testid={`command-last-${row.id}`}
+          data-testid={
+            commandId ? `command-last-${commandId}` : `task-last-${task.key}`
+          }
         >
-          {row.lastLine}
+          {task.lastLine}
         </div>
       )}
       {openOutput && (
         <pre
           className="m-0 max-h-40 overflow-auto font-mono text-2xs whitespace-pre-wrap text-description-muted"
-          data-testid={`command-output-${row.id}`}
+          data-testid={`command-output-${commandId}`}
         >
           {openOutput.moreLines > 0
             ? `[${openOutput.moreLines.toLocaleString("en-US")} earlier lines not shown${openOutput.path ? `: full output in ${openOutput.path}` : ""}]\n`
@@ -148,62 +208,116 @@ const Row = memo(function Row({
   );
 });
 
-function Panel({ rows }: { rows: readonly CommandSummary[] }) {
+function Panel({ tasks }: { tasks: readonly BackgroundTask[] }) {
   const ideMessenger = useContext(IdeMessengerContext);
+  const dispatch = useAppDispatch();
+  const showSession = useShowSession();
+  const liveIds = useLiveSessionIds();
   const [outputs, setOutputs] = useState<Record<string, OutputState>>({});
   const openIds = Object.keys(outputs).join(",");
   const sessionId = useAppSelector((s) => s.session.id);
+  const showChat = liveIds.length > 1;
 
   // While the list is open, the last lines are asked for every two seconds
   useEffect(() => {
     const load = async () => {
-      await refreshCommands(ideMessenger, sessionId);
-      for (const id of openIds ? openIds.split(",") : []) {
+      await refreshCommands(ideMessenger, sessionId, liveIds);
+      for (const key of openIds ? openIds.split(",") : []) {
+        const cut = key.indexOf(":");
+        const owner = cut >= 0 ? key.slice(0, cut) : "";
+        const id = cut >= 0 ? key.slice(cut + 1) : "";
+        if (!owner || !id) continue;
         const result = await ideMessenger.request("commands/output", {
-          sessionId,
+          sessionId: owner,
           id,
         });
         if (result.status === "success" && result.content) {
-          setOutputs((o) => (id in o ? { ...o, [id]: result.content! } : o));
+          setOutputs((o) => (key in o ? { ...o, [key]: result.content! } : o));
         }
       }
     };
     const timer = setInterval(() => void load(), 2000);
     return () => clearInterval(timer);
-  }, [ideMessenger, openIds, sessionId]);
+  }, [ideMessenger, openIds, sessionId, liveIds]);
 
-  const toggle = async (id: string) => {
-    if (id in outputs) {
-      setOutputs(({ [id]: _gone, ...rest }) => rest);
+  const outputKey = (task: BackgroundTask) =>
+    `${task.sessionId}:${task.command?.id ?? ""}`;
+
+  const toggle = async (task: BackgroundTask) => {
+    const id = task.command?.id;
+    if (!id) return;
+    const key = outputKey(task);
+    if (key in outputs) {
+      setOutputs(({ [key]: _gone, ...rest }) => rest);
       return;
     }
-    setOutputs((o) => ({ ...o, [id]: { lines: [], moreLines: 0 } }));
+    setOutputs((o) => ({ ...o, [key]: { lines: [], moreLines: 0 } }));
     const result = await ideMessenger.request("commands/output", {
-      sessionId,
+      sessionId: task.sessionId,
       id,
     });
     if (result.status === "success" && result.content) {
-      setOutputs((o) => (id in o ? { ...o, [id]: result.content! } : o));
+      setOutputs((o) => (key in o ? { ...o, [key]: result.content! } : o));
     }
   };
-  const stop = async (id: string) => {
-    await ideMessenger.request("commands/stop", { sessionId, id });
-    await refreshCommands(ideMessenger, sessionId);
+  const stop = async (task: BackgroundTask) => {
+    if (task.kind === "command" && task.command) {
+      await ideMessenger.request("commands/stop", {
+        sessionId: task.sessionId,
+        id: task.command.id,
+      });
+      await refreshCommands(ideMessenger, sessionId, liveIds);
+      return;
+    }
+    if (task.kind === "subagent" && task.toolCallId) {
+      if (isSubagentRunLive(task.toolCallId)) stopSubagentRun(task.toolCallId);
+      return;
+    }
+    if (task.kind === "loop-worker" && task.itemId) {
+      if (isLoopWorkerLive(task.itemId, task.sessionId)) {
+        stopLoopWorker(task.itemId, task.sessionId);
+      }
+      return;
+    }
+    if (task.kind === "chat") {
+      await dispatch(withSession(task.sessionId, stopSession()));
+    }
+  };
+  const open = (task: BackgroundTask) => {
+    if (task.sessionId === sessionId) {
+      const target = task.toolCallId
+        ? `subagent-card-${task.toolCallId}`
+        : task.itemId
+          ? `loop-worker-${task.itemId}`
+          : undefined;
+      if (target) {
+        const el = document.querySelector<HTMLElement>(
+          `[data-testid=${JSON.stringify(target)}]`,
+        );
+        if (el) {
+          el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+          return;
+        }
+      }
+    }
+    void showSession(task.sessionId);
   };
   return (
     <div
-      className="w-[min(32rem,90vw)] p-2"
+      className="w-[min(36rem,90vw)] p-2"
       role="region"
-      aria-label="Running commands"
+      aria-label="Background tasks"
     >
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {rows.map((row) => (
+        {tasks.map((task) => (
           <Row
-            key={row.id}
-            row={row}
-            openOutput={outputs[row.id]}
-            onToggleOutput={(id) => void toggle(id)}
-            onStop={(id) => void stop(id)}
+            key={task.key}
+            task={task}
+            showChat={showChat}
+            openOutput={task.command ? outputs[outputKey(task)] : undefined}
+            onToggleOutput={(t) => void toggle(t)}
+            onStop={(t) => void stop(t)}
+            onOpen={open}
           />
         ))}
       </ul>
@@ -212,27 +326,23 @@ function Panel({ rows }: { rows: readonly CommandSummary[] }) {
 }
 
 /**
- * Beside the other status controls of the chat toolbar: the commands the
- * agent started in the background. It is mounted only while this session has
- * a running command or one that ended lately (so the toolbar does not move
- * when there are none), shows how many run, and opens a list with each
- * command's running time, state and last line, a Stop and Show output.
+ * Beside the other status controls of the chat toolbar: every background
+ * task of this window. It is mounted while anything is running or ended
+ * lately, shows how many run, and opens a list with the kind, the chat that
+ * owns it, the state, Open and Stop.
  */
 export function RunningCommandsButton({
-  rows,
+  tasks,
 }: {
-  rows: readonly CommandSummary[];
+  tasks: readonly BackgroundTask[];
 }) {
-  const running = runningCount(rows);
-  const summary =
-    running > 0
-      ? `${running} running command${running === 1 ? "" : "s"}`
-      : `${rows.length} command${rows.length === 1 ? "" : "s"} ended`;
+  const running = runningTaskCount(tasks);
+  const summary = taskSummary(tasks);
   return (
     <Popover className="relative">
       <ToolTip delayShow={700} content={summary}>
         <PopoverButton
-          aria-label={`${summary}. Show commands`}
+          aria-label={`${summary}. Show background tasks`}
           data-testid="block-settings-toolbar-running-commands"
           className="relative m-0 flex cursor-pointer items-center gap-0.5 rounded-full border-none bg-transparent px-1.5 py-1 select-none"
         >
@@ -255,7 +365,7 @@ export function RunningCommandsButton({
         anchor="bottom start"
         className="z-[200000] rounded-sm border border-solid border-border bg-vsc-input-background shadow-md"
       >
-        <Panel rows={rows} />
+        <Panel tasks={tasks} />
       </PopoverPanel>
     </Popover>
   );

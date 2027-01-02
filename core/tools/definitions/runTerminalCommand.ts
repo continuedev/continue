@@ -66,7 +66,7 @@ export const runTerminalCommandTool: Tool = {
         waitForCompletion: {
           type: "boolean",
           description:
-            "Whether to wait for the command to complete before returning. Default is true. Set to false to run the command in the background. Set to true to run the command in the foreground and wait to collect the output.",
+            "Whether to wait for the command to complete before returning. Default is true. A waiting command still running after 2 minutes moves to the background. Set to false only for a command that will not exit, such as a server or a watcher.",
         },
         cwd: {
           type: "string",

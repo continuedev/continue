@@ -7,6 +7,7 @@ import {
   replaceValues,
   showsWholeCommand,
 } from "./commandBoundaries";
+import { masksSecrets } from "../maskSecrets";
 
 /**
  * Masking for the audit trail (plans/reviewer-audit.md, section 6). Text is
@@ -166,6 +167,7 @@ export function maskText(
   text: string,
   { open = false }: MaskOptions = {},
 ): MaskResult {
+  if (!masksSecrets()) return { text, kinds: [] };
   const patterns = open ? OPEN : CLOSED;
   const kinds: string[] = [];
   const seen = (k: string) => {
@@ -311,7 +313,7 @@ const DEEP_CACHE = new Map<string, string>();
 const DEEP_CACHE_MAX = 4000;
 
 function maskCached(text: string): string {
-  const key = `${showsWholeCommand() ? 1 : 0}${text}`;
+  const key = `${masksSecrets() ? 1 : 0}${showsWholeCommand() ? 1 : 0}${text}`;
   const hit = DEEP_CACHE.get(key);
   if (hit !== undefined) return hit;
   const out = maskText(text).text;

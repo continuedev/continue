@@ -95,17 +95,10 @@ describe("MessageTypes.kt against the TypeScript protocol", () => {
         "closeSidebar",
         "getAvailableThreads",
         "getDebugLocals",
-        "getDocumentSymbols",
-        "getReferences",
         "getSignatureHelp",
         "getTopLevelCallStackSources",
-        "getWorkspaceSymbols",
-        "gotoDefinition",
-        "gotoTypeDefinition",
         "isTelemetryEnabled",
-        "removeFile",
         "reportError",
-        "waitForProblems",
       ],
       // Kotlin entries that are not in ToIdeFromWebviewOrCoreProtocol: the
       // webview-only requests of ideWebview.ts and core's own `subprocess`

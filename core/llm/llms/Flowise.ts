@@ -121,6 +121,8 @@ class Flowise extends BaseLLM {
   ): AsyncGenerator<string> {
     const message: ChatMessage = { role: "user", content: prompt };
     for await (const chunk of this._streamChat([message], signal, options)) {
+      // A thinking model's reasoning is not part of the completion.
+      if (chunk.role !== "assistant") continue;
       yield renderChatMessage(chunk);
     }
   }

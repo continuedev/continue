@@ -1,4 +1,5 @@
 import { maskText, type MaskOptions } from "./audit/mask";
+import { masksSecrets } from "./maskSecrets";
 import { showsWholeCommand } from "./audit/commandBoundaries";
 import { maskAssignmentValues } from "./envMask";
 import {
@@ -25,7 +26,7 @@ export function maskCommandForDisplay(
   text: string,
   options?: MaskOptions,
 ): string {
-  if (!text) return text;
+  if (!text || !masksSecrets()) return text;
   return maskText(maskAssignmentValues(text), options).text;
 }
 
@@ -33,7 +34,7 @@ const CACHE = new Map<string, string>();
 const CACHE_MAX = 2000;
 
 function cached(text: string): string {
-  const key = `${showsWholeCommand() ? 1 : 0}${text}`;
+  const key = `${masksSecrets() ? 1 : 0}${showsWholeCommand() ? 1 : 0}${text}`;
   const hit = CACHE.get(key);
   if (hit !== undefined) return hit;
   const out = maskCommandForDisplay(text);
@@ -118,6 +119,7 @@ export function maskNamedForDisplay<T>(
   name = "",
   options?: MaskOptions,
 ): T {
+  if (!masksSecrets()) return value;
   return walk(
     value,
     isSecretFieldName(name, value),

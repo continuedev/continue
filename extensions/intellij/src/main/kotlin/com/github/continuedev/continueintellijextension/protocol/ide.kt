@@ -1,5 +1,6 @@
 package com.github.continuedev.continueintellijextension.protocol
 
+import com.github.continuedev.continueintellijextension.Location
 import com.github.continuedev.continueintellijextension.Range
 import com.github.continuedev.continueintellijextension.TerminalOptions
 
@@ -7,6 +8,19 @@ data class WriteFileParams(
     val path: String,
     val contents: String
 )
+
+data class RemoveFileParams(val path: String)
+
+data class WaitForProblemsParams(
+    val filepath: String,
+    val timeoutMs: Int
+)
+
+data class LocationParams(val location: Location)
+
+data class DocumentSymbolsParams(val textDocumentIdentifier: String)
+
+data class WorkspaceSymbolsParams(val query: String)
 
 data class ShowVirtualFileParams(
     val name: String,

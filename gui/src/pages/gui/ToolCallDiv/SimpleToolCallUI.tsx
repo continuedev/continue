@@ -8,7 +8,10 @@ import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useKeptOpenState } from "../../../hooks/useKeptOpenState";
 import { ToggleWithIcon } from "./ToggleWithIcon";
 import { ToolArgSummary } from "./ToolArgSummary";
-import { ToolCallStatusMessage, toolCallTitle } from "./ToolCallStatusMessage";
+import {
+  ToolCallStatusMessage,
+  useToolCallTitle,
+} from "./ToolCallStatusMessage";
 import { ToolTruncateHistoryIcon } from "./ToolTruncateHistoryIcon";
 import { toolCallStateToContextItems } from "./utils";
 
@@ -32,6 +35,7 @@ export function SimpleToolCallUI({
   }, [toolCallState]);
 
   const [open, setOpen] = useKeptOpenState("results", false);
+  const title = useToolCallTitle(tool, toolCallState);
 
   const isToggleable = shownContextItems.length > 1;
   const isSingleItem = shownContextItems.length === 1;
@@ -88,7 +92,7 @@ export function SimpleToolCallUI({
 
       <ToolArgSummary
         args={toolCallState.parsedArgs}
-        alreadyShown={toolCallTitle(tool, toolCallState)}
+        alreadyShown={title}
         functionName={toolCallState.toolCall.function?.name}
         status={toolCallState.status}
       />

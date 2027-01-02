@@ -139,7 +139,9 @@ export type BuiltinRuleId =
   | "refuse-unsafe-urls"
   | "approve-mcp-tools"
   | "ask-runtime-writes"
-  | "show-whole-command";
+  | "show-whole-command"
+  | "mask-secrets"
+  | "scrub-secrets";
 
 /** Changed lines above which `ask-large-change` asks, unless the person sets their own. */
 export const LARGE_CHANGE_LINES = 300;
@@ -295,6 +297,18 @@ export const BUILTIN_RULES: readonly {
     label: "Never hide part of a command in an approval",
     description:
       "On, every command is shown, so a secret that contains a character such as `;`, `&` or `|` may be partly visible. Off, secrets are masked whole, so part of a command can be hidden from you. Either way, masking can miss a case where quoting is unusual.",
+  },
+  {
+    id: "mask-secrets",
+    label: "Hide secrets in what you are shown",
+    description:
+      "Cards, titles, approvals and the audit trail replace a value that looks like a credential with a placeholder. Off, those views show the text as it is. Turning this off is a loosening.",
+  },
+  {
+    id: "scrub-secrets",
+    label: "Redact secrets in files the product writes",
+    description:
+      "Logs, command summaries and other files the product writes replace a known secret with a placeholder. Off, those files keep the text as it was written. Turning this off is a loosening.",
   },
 ];
 
@@ -717,6 +731,8 @@ export const BUILTIN_AREAS: Record<BuiltinRuleId, PolicyArea[]> = {
   "approve-mcp-tools": ["tools"],
   "ask-runtime-writes": ["tools"],
   "show-whole-command": ["context", "tools", "edits"],
+  "mask-secrets": ["context", "tools", "edits"],
+  "scrub-secrets": ["context", "tools", "edits"],
 };
 
 /** Whether a rule is on, given the `builtin` map as the person has it. */

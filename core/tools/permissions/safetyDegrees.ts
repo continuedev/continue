@@ -30,6 +30,8 @@ export const HARD_PROTECTIONS: readonly BuiltinRuleId[] = [
   "ask-odd-paths",
   "refuse-unsafe-urls",
   "approve-mcp-tools",
+  "mask-secrets",
+  "scrub-secrets",
 ];
 
 /** Asked about before work is lost, a dependency changes or a new host is contacted. */

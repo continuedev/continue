@@ -48,6 +48,25 @@ function put(id: string, history: ChatHistoryItem[], title = id): void {
   fs.utimesSync(file, t, t);
 }
 
+/** Writes a v1 `.jsonl` session into the temp root. */
+function putLog(id: string, history: ChatHistoryItem[], title = id): string {
+  const file = path.join(root, "sessions", `${id}.jsonl`);
+  const lines = [
+    JSON.stringify({
+      t: "header",
+      format: "continuous-session",
+      v: 1,
+      sessionId: id,
+    }),
+    JSON.stringify({ t: "meta", k: "title", v: title }),
+    ...history.map((item, i) => JSON.stringify({ t: "item", i, v: item })),
+  ];
+  fs.writeFileSync(file, `${lines.join("\n")}\n`);
+  const t = new Date(Date.now() - ++age * 60_000);
+  fs.utimesSync(file, t, t);
+  return file;
+}
+
 describe("searchSessions", () => {
   it("finds a word that only a message body holds, with a snippet", async () => {
     put("a", [user("how do I parse the TOML config?"), assistant("Use toml.")]);
@@ -126,6 +145,20 @@ describe("searchSessions", () => {
     expect(r.hits).toHaveLength(2);
   });
 
+  it("scans a .jsonl over the size bound without skipping it", async () => {
+    putLog("biglog", [
+      user(`find the quokka here ${"x".repeat(2000)}`),
+      assistant("ok"),
+    ]);
+    const r = await searchSessions({
+      query: "quokka",
+      root,
+      maxFileBytes: 1000,
+    });
+    expect(r.skippedLarge).toBe(0);
+    expect(r.hits.map((h) => h.sessionId)).toEqual(["biglog"]);
+  });
+
   it("answers nothing for an empty query", async () => {
     put("a", [user("x")]);
     expect((await searchSessions({ query: "   ", root })).hits).toEqual([]);
@@ -133,6 +166,23 @@ describe("searchSessions", () => {
 });
 
 describe("searchSessions on a log session", () => {
+  it("finds a user word even when a tool-output blob is gone", async () => {
+    const hash = "e".repeat(64);
+    putLog("walrus", [
+      user("please find walrus"),
+      {
+        message: {
+          role: "tool",
+          content: { $blob: hash, n: 20 } as any,
+          toolCallId: "call_1",
+        },
+        contextItems: [],
+      },
+    ]);
+    const r = await searchSessions({ query: "walrus", root });
+    expect(r.hits.map((h) => h.sessionId)).toEqual(["walrus"]);
+  });
+
   it("finds a word in a message stored as a blob", async () => {
     // The real sessions folder of the test run (CONTINUE_GLOBAL_DIR)
     const m = new HistoryManager();

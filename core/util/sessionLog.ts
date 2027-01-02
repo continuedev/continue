@@ -55,6 +55,14 @@ import {
   type EncodeContext,
   rememberToolOutputs,
 } from "./sessionBlobs.js";
+import {
+  refreshReplayCheckpoints,
+  summariesOfDecodedItems,
+  summaryOfDecodedItem,
+  summaryOfEncodedItem,
+  type CompactionCheckpoint,
+  type ItemSummary,
+} from "./sessionRange.js";
 import { slimItem } from "./slimHistory.js";
 
 /** True when a save asked for the whole session instead of applying a delta. */
@@ -198,6 +206,16 @@ export interface ReplayResult {
   items: unknown[];
   /** Byte length of each item's newest line. */
   itemBytes: number[];
+  /**
+   * Byte offset of each item's newest line in the replayed text. A range
+   * load can seek to an item without decoding the ones around it.
+   */
+  itemOffsets: number[];
+  /**
+   * Items that currently hold a `conversationSummary`: compaction
+   * checkpoints. Original turns stay in the log.
+   */
+  checkpoints: CompactionCheckpoint[];
   metaBytes: Map<string, number>;
   headerBytes: number;
   /** Bytes of whole lines read: where the next append goes. */
@@ -226,12 +244,16 @@ export function replaySessionLog(
     meta: new Map(),
     items: [],
     itemBytes: [],
+    itemOffsets: [],
+    checkpoints: [],
     metaBytes: new Map(),
     headerBytes: 0,
     validBytes: 0,
     torn: false,
     badLines: 0,
   };
+  if (!r.itemOffsets) r.itemOffsets = r.items.map(() => 0);
+  if (!r.checkpoints) r.checkpoints = [];
   let start = 0;
   let first = !base;
   while (start < text.length) {
@@ -242,6 +264,7 @@ export function replaySessionLog(
     }
     const line = text.slice(start, nl);
     const bytes = Buffer.byteLength(line, "utf8") + 1;
+    const lineStart = r.validBytes;
     start = nl + 1;
     r.validBytes += bytes;
     if (line.trim() === "") continue;
@@ -286,11 +309,13 @@ export function replaySessionLog(
         }
         r.items[rec.i] = rec.v;
         r.itemBytes[rec.i] = bytes;
+        r.itemOffsets[rec.i] = lineStart;
         break;
       case "trunc":
         if (Number.isInteger(rec.n) && rec.n >= 0 && rec.n < r.items.length) {
           r.items.length = rec.n;
           r.itemBytes.length = rec.n;
+          r.itemOffsets.length = rec.n;
         }
         break;
       case "header":
@@ -301,6 +326,7 @@ export function replaySessionLog(
     }
   }
   if (first) return { reason: "its first line is not a session header" };
+  refreshReplayCheckpoints(r);
   return r;
 }
 
@@ -555,6 +581,8 @@ interface LogState {
   itemHashes: (string | undefined)[];
   itemBytes: number[];
   roles: string[];
+  /** Summaries this process holds, so a save need not decode the log. */
+  itemSummaries: (ItemSummary | undefined)[];
   /** Decoded field values as JSON: what this process holds. */
   metaJson: Map<string, string>;
   metaBytes: Map<string, number>;
@@ -659,6 +687,13 @@ export class SessionLogWriter {
     return !!s && !s.dropped && !s.jsonFallback;
   }
 
+  /** The revision a later `saveDelta` can continue from, if this process holds the log. */
+  currentRev(sessionId: string): string | undefined {
+    const s = this.states.get(this.resolve(sessionId));
+    if (!s || s.dropped || s.jsonFallback) return undefined;
+    return s.rev;
+  }
+
   /** True when a delta can be applied to `sessionId` at `rev`. */
   canApply(sessionId: string, rev: string): boolean {
     const s = this.states.get(this.resolve(sessionId));
@@ -705,6 +740,30 @@ export class SessionLogWriter {
     return (this.states.get(sessionId)?.roles ?? []).filter(
       (r) => r === "assistant",
     ).length;
+  }
+
+  /**
+   * Summaries this process holds for the session (queued writes included),
+   * or undefined when it has no log state for it.
+   */
+  summaries(sessionId: string): (ItemSummary | undefined)[] | undefined {
+    const s = this.states.get(sessionId);
+    if (!s || s.dropped || s.jsonFallback) return undefined;
+    return s.itemSummaries;
+  }
+
+  /**
+   * True when the log file is as this process last wrote or checked it, so
+   * in-memory summaries are what the file holds.
+   */
+  diskUnchanged(sessionId: string): boolean {
+    const s = this.states.get(sessionId);
+    if (!s?.disk || s.disk.mtimeMs < 0) return false;
+    try {
+      return sameMark(s.disk, fs.statSync(s.file));
+    } catch {
+      return false;
+    }
   }
 
   /** Forgets a session and drops what is queued for it (delete, JSON save). */
@@ -803,6 +862,12 @@ export class SessionLogWriter {
     if (delta.length < oldLen) this.queueTrunc(s, delta.length);
     for (const index of [...given.keys()].sort((a, b) => a - b)) {
       const item = given.get(index);
+      // A stub is a turn the chat has not loaded: leave the disk item alone
+      if (
+        (item as { historyUnloaded?: boolean } | undefined)?.historyUnloaded
+      ) {
+        continue;
+      }
       this.queueItem(s, index, item, itemHash(item), ctx);
     }
     const meta = new Map<string, unknown>();
@@ -865,6 +930,7 @@ export class SessionLogWriter {
     s.itemHashes = decodedItems.map(itemHash);
     s.itemBytes = [...replay.itemBytes];
     s.roles = decodedItems.map(roleOf);
+    s.itemSummaries = summariesOfDecodedItems(decodedItems);
     // Field values as the client holds them: blob references read back
     const read = blobReader(s.blobDir);
     for (const [k, v] of replay.meta) {
@@ -997,6 +1063,7 @@ export class SessionLogWriter {
       itemHashes: [],
       itemBytes: [],
       roles: [],
+      itemSummaries: [],
       metaJson: new Map(),
       metaBytes: new Map(),
       headerBytes: 0,
@@ -1016,6 +1083,20 @@ export class SessionLogWriter {
       dropped: false,
       jsonFallback: false,
     };
+  }
+
+  /** Summaries of the file as it is now, without decoding every item. */
+  private refreshSummariesFromDisk(s: LogState): void {
+    try {
+      const replay = replaySessionLog(fs.readFileSync(s.file, "utf8"));
+      if ("reason" in replay) return;
+      const read = blobReader(s.blobDir);
+      s.itemSummaries = replay.items.map((item) =>
+        summaryOfEncodedItem(item, read),
+      );
+    } catch {
+      // the next save cheap-scans if these are stale
+    }
   }
 
   private hasPending(s: LogState): boolean {
@@ -1074,6 +1155,7 @@ export class SessionLogWriter {
       s.itemHashes[i] = hashes[i];
       s.itemBytes[i] = Buffer.byteLength(l, "utf8");
       s.roles[i] = roleOf(item);
+      s.itemSummaries[i] = summaryOfDecodedItem(item);
     });
     s.clientMeta = clientMeta ?? new Map(s.metaJson);
     s.logBytes = Buffer.byteLength(text, "utf8");
@@ -1150,6 +1232,7 @@ export class SessionLogWriter {
     s.itemHashes.length = n;
     s.itemBytes.length = n;
     s.roles.length = n;
+    s.itemSummaries.length = n;
   }
 
   private queueItem(
@@ -1167,6 +1250,7 @@ export class SessionLogWriter {
     s.itemHashes[i] = hash;
     s.itemBytes[i] = bytes;
     s.roles[i] = roleOf(item);
+    s.itemSummaries[i] = summaryOfDecodedItem(item);
   }
 
   /**
@@ -1567,6 +1651,7 @@ export class SessionLogWriter {
     s.itemHashes = [...theirs.hashes];
     s.roles = [...theirs.roles];
     s.itemBytes = [...theirs.itemBytes];
+    this.refreshSummariesFromDisk(s);
     s.disk = markOf(st);
     s.baseHashes = theirs.hashes;
     s.baseMeta = theirs.meta;
@@ -1610,6 +1695,8 @@ export class SessionLogWriter {
       meta: new Map(),
       items: [...baseItems],
       itemBytes: baseItems.map(() => 0),
+      itemOffsets: baseItems.map(() => 0),
+      checkpoints: [],
       metaBytes: new Map(),
       headerBytes: 0,
       validBytes: 0,
@@ -1681,6 +1768,9 @@ export class SessionLogWriter {
     s.metaBytes = metaBytes;
     s.headerBytes = headerBytes;
     s.itemBytes = itemBytes;
+    s.itemSummaries = mine.items.map((item) =>
+      summaryOfEncodedItem(item, blobReader(copyBlobDir)),
+    );
     s.logBytes = Buffer.byteLength(text, "utf8");
     s.disk = markOf(fs.statSync(copyFile));
     this.rebase(s);
