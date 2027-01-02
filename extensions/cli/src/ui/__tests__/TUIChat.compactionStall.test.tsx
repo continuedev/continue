@@ -23,6 +23,11 @@ vi.mock("../../compaction.js", async (actual) => ({
     threshold.reached = false;
     return reached;
   },
+  planCliCompaction: () => ({
+    id: "plan-stall",
+    spanStart: 0,
+    spanEnd: 1,
+  }),
 }));
 
 /** A request that sends nothing and does not end by itself. */

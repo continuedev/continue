@@ -54,4 +54,28 @@ describe("selectTurnBusy", () => {
     ];
     expect(selectTurnBusy(calling)).toBe(true);
   });
+
+  it("is false while a tool is waiting for approval after the reply ended", () => {
+    const waiting = getEmptyRootState();
+    waiting.session.isStreaming = false;
+    waiting.session.history = [
+      {
+        message: { id: "a1", role: "assistant", content: "" },
+        contextItems: [],
+        toolCallStates: [
+          {
+            toolCallId: "t1",
+            status: "generated",
+            parsedArgs: {},
+            toolCall: {
+              id: "t1",
+              type: "function",
+              function: { name: "read_file", arguments: "{}" },
+            },
+          },
+        ],
+      } as any,
+    ];
+    expect(selectTurnBusy(waiting)).toBe(false);
+  });
 });
