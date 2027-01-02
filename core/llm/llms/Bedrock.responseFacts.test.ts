@@ -88,7 +88,10 @@ describe("Bedrock stream response facts", () => {
 
   it("reports only what the provider sent", async () => {
     const chunks = await usageOf(
-      new StreamBedrock([text, { metadata: { usage } }], null),
+      new StreamBedrock(
+        [text, { messageStop: {} }, { metadata: { usage } }],
+        null,
+      ),
     );
     // Nothing from the provider; the ID this client sent is always known
     expect((chunks[0] as any).usage.response).toEqual({
@@ -100,6 +103,7 @@ describe("Bedrock stream response facts", () => {
     const chunks = await usageOf(
       new StreamBedrock([
         text,
+        { messageStop: {} },
         { metadata: { usage, metrics: { latencyMs: 0 } } },
       ]),
     );
@@ -110,6 +114,7 @@ describe("Bedrock stream response facts", () => {
     const chunks = await usageOf(
       new StreamBedrock([
         text,
+        { messageStop: {} },
         { metadata: { usage, serviceTier: { type: "flex" } } },
       ]),
     );
