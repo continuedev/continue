@@ -97,7 +97,7 @@ describe("LLM Pre-fetch", () => {
       expect.any(Object),
     );
 
-    // OPENAI DOES NOT NEED TO CLEAR INVALID TOOL CALL ARGS BECAUSE IT STORES THEM IN STRINGS
+    // OpenAI-compatible gateways also reject truncated/malformed JSON in tool_calls arguments
     vi.clearAllMocks();
     const openai = new OpenAI({ model: "gpt-something", apiKey: "invalid" });
     await dudLLMCall(openai, messagesWithInvalidToolCallArgs);
@@ -107,7 +107,7 @@ describe("LLM Pre-fetch", () => {
         method: "POST",
         headers: expect.any(Object),
         signal: expect.any(AbortSignal),
-        body: expect.stringContaining(JSON.stringify(invalidToolCallArg)),
+        body: expect.stringContaining('"name":"say_name","arguments":"{}"'),
       },
       expect.any(Object),
     );
