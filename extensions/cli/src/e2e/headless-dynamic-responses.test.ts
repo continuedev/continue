@@ -194,6 +194,9 @@ models:
           res.write(
             `data: {"choices":[{"delta":{"content":"${response}"},"index":0}]}\n\n`,
           );
+          res.write(
+            `data: {"choices":[{"delta":{},"index":0,"finish_reason":"stop"}]}\n\n`,
+          );
           res.write(`data: [DONE]\n\n`);
           res.end();
         } else {

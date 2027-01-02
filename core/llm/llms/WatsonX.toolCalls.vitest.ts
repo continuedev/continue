@@ -72,7 +72,7 @@ describe("WatsonX tool calls", () => {
                 },
               ],
             },
-            finish_reason: null,
+            finish_reason: "stop",
           },
         ],
       },

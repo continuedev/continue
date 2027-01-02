@@ -18,8 +18,13 @@ export class ListenableGenerator<T> {
   }
 
   public cancel() {
+    if (this._isEnded) return;
     this._abortController.abort();
     this._isEnded = true;
+    for (const listener of this._listeners) {
+      listener(null as any);
+    }
+    void this._source.return?.(undefined as T);
   }
 
   private async _start() {

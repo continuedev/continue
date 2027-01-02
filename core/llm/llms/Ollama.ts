@@ -211,7 +211,31 @@ class Ollama extends BaseLLM implements ModelInstaller {
     this.explicitContextLength = options.contextLength !== undefined;
   }
 
-  private ensureModelInfo(): Promise<void> {
+  private ensureModelInfo(signal?: AbortSignal): Promise<void> {
+    const pending = this.loadModelInfo();
+    if (!signal) {
+      return pending;
+    }
+    if (signal.aborted) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      const onAbort = () => resolve();
+      signal.addEventListener("abort", onAbort, { once: true });
+      pending.then(
+        () => {
+          signal.removeEventListener("abort", onAbort);
+          resolve();
+        },
+        (error) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(error);
+        },
+      );
+    });
+  }
+
+  private loadModelInfo(): Promise<void> {
     if (this.modelInfoPromise) {
       return this.modelInfoPromise;
     }
@@ -235,10 +259,7 @@ class Ollama extends BaseLLM implements ModelInstaller {
     })
       .then(async (response) => {
         if (response?.status !== 200) {
-          // console.warn(
-          //   "Error calling Ollama /api/show endpoint: ",
-          //   await response.text(),
-          // );
+          this.modelInfoPromise = undefined;
           return;
         }
         const body = await response.json();
@@ -288,8 +309,8 @@ class Ollama extends BaseLLM implements ModelInstaller {
         this.fimSupported = !!body?.template?.includes(".Suffix");
         this.thinkingInfo = thinkingFromOllamaShow(body);
       })
-      .catch((e) => {
-        // console.warn("Error calling the Ollama /api/show endpoint: ", e);
+      .catch(() => {
+        this.modelInfoPromise = undefined;
       });
 
     return this.modelInfoPromise;
@@ -550,7 +571,7 @@ class Ollama extends BaseLLM implements ModelInstaller {
     signal: AbortSignal,
     options: CompletionOptions,
   ): AsyncGenerator<string> {
-    await this.ensureModelInfo();
+    await this.ensureModelInfo(signal);
     await this.ensureWindowInUse(signal);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -640,7 +661,7 @@ class Ollama extends BaseLLM implements ModelInstaller {
     signal: AbortSignal,
     options: CompletionOptions,
   ): AsyncGenerator<ChatMessage> {
-    await this.ensureModelInfo();
+    await this.ensureModelInfo(signal);
     await this.ensureWindowInUse(signal);
     const ollamaMessages = this._convertMessages(messages);
     const chatOptions: OllamaChatOptions = {
@@ -836,6 +857,10 @@ class Ollama extends BaseLLM implements ModelInstaller {
     }
   }
 
+  async prepareForCompletion(signal: AbortSignal): Promise<void> {
+    await this.ensureModelInfo(signal);
+  }
+
   supportsFim(): boolean {
     return this.fimSupported;
   }
@@ -846,7 +871,7 @@ class Ollama extends BaseLLM implements ModelInstaller {
     signal: AbortSignal,
     options: CompletionOptions,
   ): AsyncGenerator<string> {
-    await this.ensureModelInfo();
+    await this.ensureModelInfo(signal);
     await this.ensureWindowInUse(signal);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",

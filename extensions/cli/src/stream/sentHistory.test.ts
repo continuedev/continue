@@ -88,10 +88,25 @@ describe("the request after a compaction starts at its summary", () => {
     expect(first).toContain("Do not commit.");
     expect(first).toContain("<pinned_constraints>");
     expect(first).not.toMatch(/\/btw/i);
-    expect(sent.history.slice(1).map((h) => h.message.content)).toEqual([
-      "u2",
-      "a2",
-    ]);
+  });
+
+  it("does not repeat a session rule already in the system message", () => {
+    const history = [
+      user("Fix the parser. Do not commit."),
+      assistant("a0"),
+      summaryItem("SUMMARY"),
+      user("u2"),
+    ];
+    const sent = sentHistory(
+      history,
+      false,
+      undefined,
+      "Always answer in British English.",
+    );
+    const first = String(sent.history[0].message.content);
+    expect(first).toContain("Do not commit.");
+    expect(first).not.toContain("Always answer in British English.");
+    expect(sent.history.slice(1).map((h) => h.message.content)).toEqual(["u2"]);
   });
 
   it("an uncompacted history is sent as it is", () => {

@@ -168,7 +168,7 @@ describe("the chat stream's cached count from a local server", () => {
   const text = {
     id: "c",
     object: "chat.completion.chunk",
-    choices: [{ index: 0, delta: { content: "hi" }, finish_reason: null }],
+    choices: [{ index: 0, delta: { content: "hi" }, finish_reason: "stop" }],
   };
   const usage = (extra: object = {}) => ({
     id: "c",

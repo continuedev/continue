@@ -824,6 +824,7 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     },
     NextEditOutcome | undefined,
   ];
+  "nextEdit/cancel": [undefined, void];
   "nextEdit/reject": [{ completionId: string }, void];
   "nextEdit/accept": [{ completionId: string }, void];
   "nextEdit/startChain": [undefined, void];

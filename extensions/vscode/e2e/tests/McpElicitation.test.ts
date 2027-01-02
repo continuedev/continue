@@ -256,7 +256,16 @@ describe("MCP form elicitation", function () {
     await Actions.approveToolCall(view);
     await Actions.waitForForm(view);
 
-    await (await Form.getDecline(view)).click();
+    const decline = await Form.getDecline(view);
+    await VSBrowser.instance.driver.executeScript(
+      "arguments[0].scrollIntoView({block:'center'}); arguments[0].click();",
+      decline,
+    );
+    await waitFor(
+      async () => (await Form.getForms(view)).length === 0,
+      "the form to close after Decline",
+      DEFAULT_TIMEOUT.SM,
+    );
 
     const retry = await waitFor(
       () =>

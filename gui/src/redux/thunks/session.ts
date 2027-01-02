@@ -907,7 +907,7 @@ export async function persistAppliedCompaction(
 ): Promise<void> {
   const state = getState();
   const session = state.session;
-  if (session.history.length === 0 || session.isInEdit) return;
+  if (session.history.length === 0) return;
   const known = session.allSessionMetadata.find(
     (m) => m.sessionId === session.id,
   );
@@ -936,6 +936,7 @@ export async function persistAppliedCompaction(
         ? e.message
         : "This session could not be saved. Nothing in this chat was written.",
     ]);
+    throw e;
   }
 }
 

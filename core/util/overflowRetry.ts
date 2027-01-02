@@ -1,8 +1,10 @@
+import { parseCapacityOverflow } from "../llm/capacityOverflow.js";
 import {
   budgetAfterOverflow,
   contextCorrectionFor,
   correctionFromOverflow,
   learnContextCorrection,
+  OVERFLOW_RETRY_SHRINK,
   parseContextOverflow,
 } from "../llm/contextOverflow.js";
 
@@ -31,9 +33,11 @@ export interface OverflowRetryOptions {
  * Runs `run(requestTokens)`; when the provider refuses the request as too
  * long ("prompt is too long: 1000003 tokens > 1000000 maximum"), it runs
  * again with a budget shrunk by how far over the limit the provider counted
- * (budgetAfterOverflow), up to `maxRetries` times. Any other error, an
- * aborted signal, or a budget that cannot shrink further throws the
- * provider's own error.
+ * (budgetAfterOverflow), up to `maxRetries` times. A capacity refusal (the
+ * KV pool had no room) shrinks the same way by OVERFLOW_RETRY_SHRINK: the
+ * live conversation may still occupy cache, so a smaller summary can fit.
+ * Any other error, an aborted signal, or a budget that cannot shrink
+ * further throws the provider's own error.
  */
 export async function withOverflowRetry<T>(
   requestTokens: number,
@@ -53,20 +57,30 @@ export async function withOverflowRetry<T>(
     try {
       return await run(budget);
     } catch (error) {
-      const overflow = parseContextOverflow(
-        error instanceof Error ? error.message : String(error),
-      );
-      if (!overflow || signal?.aborted || attempt >= maxRetries) throw error;
-      const estimate = lastRequestEstimate?.();
-      if (model && estimate) {
-        const factor = correctionFromOverflow(
-          overflow,
-          estimate,
-          contextCorrectionFor(model),
-        );
-        if (factor !== undefined) learnContextCorrection(model, factor);
+      const message = error instanceof Error ? error.message : String(error);
+      const overflow = parseContextOverflow(message);
+      const capacity = overflow ? undefined : parseCapacityOverflow(message);
+      if (
+        (!overflow && !capacity) ||
+        signal?.aborted ||
+        attempt >= maxRetries
+      ) {
+        throw error;
       }
-      const total = budgetAfterOverflow(overflow, budget + headTokens, floor);
+      if (overflow) {
+        const estimate = lastRequestEstimate?.();
+        if (model && estimate) {
+          const factor = correctionFromOverflow(
+            overflow,
+            estimate,
+            contextCorrectionFor(model),
+          );
+          if (factor !== undefined) learnContextCorrection(model, factor);
+        }
+      }
+      const total = overflow
+        ? budgetAfterOverflow(overflow, budget + headTokens, floor)
+        : Math.floor((budget + headTokens) * OVERFLOW_RETRY_SHRINK);
       const next = total === undefined ? undefined : total - headTokens;
       if (next === undefined || next < floor || next >= budget) throw error;
       budget = next;

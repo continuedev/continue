@@ -99,13 +99,13 @@ const history: ChatHistoryItem[] = [
 const progress = (processed: number, timeMs: number) => ({
   id: "c",
   object: "chat.completion.chunk",
-  choices: [{ index: 0, delta: {}, finish_reason: null }],
+  choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
   prompt_progress: { total: 1000, cache: 200, processed, time_ms: timeMs },
 });
 const text = (content: string) => ({
   id: "c",
   object: "chat.completion.chunk",
-  choices: [{ index: 0, delta: { content }, finish_reason: null }],
+  choices: [{ index: 0, delta: { content }, finish_reason: "stop" }],
 });
 
 /** A step of a fixture stream: a chunk, the clock it arrives at, or a pause. */
@@ -194,7 +194,7 @@ describe("prompt progress in the CLI", () => {
     const empty = {
       id: "c",
       object: "chat.completion.chunk",
-      choices: [{ index: 0, delta: {}, finish_reason: null }],
+      choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
     };
     const steps: Step[] = [];
     for (let at = 1000; at <= 60_000; at += 1000) {

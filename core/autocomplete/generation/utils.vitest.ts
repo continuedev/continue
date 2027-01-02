@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { stopAfterMaxProcessingTime } from "./utils";
+import { stopAfterMaxProcessingTime, stopOnTokenTimeouts } from "./utils";
 
 describe("stopAfterMaxProcessingTime", () => {
   beforeEach(() => {
@@ -94,11 +94,9 @@ describe("stopAfterMaxProcessingTime", () => {
       stopAfterMaxProcessingTime(mockStream, 10000, fullStop),
     );
 
-    // The first call is to set startTime, then once every checkInterval (10) chunks
-    // So for 100 chunks, we expect startTime + ~10 checks = ~11 calls
-    // We use a range because implementation details might vary slightly
-    expect(dateSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
-    expect(dateSpy.mock.calls.length).toBeLessThanOrEqual(15);
+    // startTime, then once after every chunk
+    expect(dateSpy.mock.calls.length).toBeGreaterThanOrEqual(100);
+    expect(dateSpy.mock.calls.length).toBeLessThanOrEqual(110);
 
     dateSpy.mockRestore();
   });
@@ -134,5 +132,36 @@ describe("stopAfterMaxProcessingTime", () => {
 
     expect(processedChunks.length).toBe(chunks.length);
     expect(fullStop).not.toHaveBeenCalled();
+  });
+});
+
+describe("stopOnTokenTimeouts", () => {
+  it("stops when the first token is late", async () => {
+    async function* late() {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      yield "late";
+    }
+    const fullStop = vi.fn();
+    const output: string[] = [];
+    for await (const chunk of stopOnTokenTimeouts(late(), 10, 10, fullStop)) {
+      output.push(chunk);
+    }
+    expect(output).toEqual([]);
+    expect(fullStop).toHaveBeenCalled();
+  });
+
+  it("stops when a later token is late", async () => {
+    async function* stall() {
+      yield "a";
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      yield "b";
+    }
+    const fullStop = vi.fn();
+    const output: string[] = [];
+    for await (const chunk of stopOnTokenTimeouts(stall(), 50, 10, fullStop)) {
+      output.push(chunk);
+    }
+    expect(output).toEqual(["a"]);
+    expect(fullStop).toHaveBeenCalled();
   });
 });

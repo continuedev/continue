@@ -53,6 +53,11 @@ export const stopResponseThunk = createAsyncThunk<
   const backgrounded = leaveRunning
     ? []
     : findBackgroundedTerminalCalls(state.session.history);
+  // Includes the gap after a tool result: the continuation marks the turn
+  // busy before the next request starts, so Stop still cancels it.
+  // Check before killing a calling terminal: that kill marks the call
+  // canceled, and the turn would otherwise look idle.
+  const streaming = selectTurnBusy(getState());
   await Promise.all(
     others.map(async (call) => {
       // The call is over as far as the chat goes; the tool may still finish
@@ -112,9 +117,6 @@ export const stopResponseThunk = createAsyncThunk<
       }
     }),
   );
-  // Includes the gap after a tool result: the continuation marks the turn
-  // busy before the next request starts, so Stop still cancels it.
-  const streaming = selectTurnBusy(getState());
   if (streaming) await dispatch(cancelStream());
   // After approval wait, isStreaming is already false while a tool is
   // calling. Stop still ends the person's turn, so a waiting queue pauses.

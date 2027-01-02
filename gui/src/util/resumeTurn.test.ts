@@ -92,6 +92,19 @@ describe("markTurnCutOffOnLoad", () => {
     expect(history[1].interrupted).toBe("reloaded");
   });
 
+  it("marks a turn whose tool result is written and unread", () => {
+    const history = [
+      user,
+      assistantWithCalls([call("c1", "done")]),
+      {
+        message: { id: "t1", role: "tool", content: "ok", toolCallId: "c1" },
+        contextItems: [],
+      } as ChatHistoryItem,
+    ];
+    markTurnCutOffOnLoad(history);
+    expect(history[2].interrupted).toBe("reloaded");
+  });
+
   it("leaves a call waiting for approval alone", () => {
     const history = [user, assistantWithCalls([call("c1", "generated")])];
     markTurnCutOffOnLoad(history);

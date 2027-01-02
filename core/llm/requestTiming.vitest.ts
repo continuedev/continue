@@ -159,7 +159,7 @@ async function collect(llm: OpenAI): Promise<ChatMessage[]> {
 const progress = (processed: number, timeMs: number) => ({
   id: "c",
   object: "chat.completion.chunk",
-  choices: [{ index: 0, delta: {}, finish_reason: null }],
+  choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
   prompt_progress: { total: 12_000, cache: 10_000, processed, time_ms: timeMs },
 });
 

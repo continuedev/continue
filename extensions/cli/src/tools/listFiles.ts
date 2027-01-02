@@ -1,6 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { NO_REWRITE } from "core/tools/emptySearch.js";
+
 import { formatToolArgument } from "./formatters.js";
 import { Tool } from "./types.js";
 
@@ -52,7 +54,11 @@ export const listFilesTool: Tool = {
     try {
       const files = fs.readdirSync(args.dirpath);
       if (files.length === 0) {
-        return `List finished. Directory ${JSON.stringify(args.dirpath)} has no files or folders.\nThis is not an error: the listing ran.`;
+        return [
+          `List finished. Directory ${JSON.stringify(args.dirpath)} has no files or folders.`,
+          "This is not an error: the listing ran.",
+          NO_REWRITE,
+        ].join("\n");
       }
       const fileDetails = files.map((file) => {
         const fullPath = path.join(args.dirpath, file);

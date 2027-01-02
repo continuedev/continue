@@ -640,10 +640,26 @@ class OpenAI extends BaseLLM {
       return;
     }
 
+    let sawOutput = false;
+    let finishReason: string | undefined;
     for await (const value of streamSse(response)) {
+      const reason = value?.choices?.[0]?.finish_reason;
+      if (reason) finishReason = reason;
       for (const chunk of messagesFromChatCompletionChunk(value)) {
+        if (
+          (chunk.role === "assistant" || chunk.role === "thinking") &&
+          (chunk.content ||
+            (chunk.role === "assistant" && chunk.toolCalls?.length))
+        ) {
+          sawOutput = true;
+        }
         yield chunk;
       }
+    }
+    if (sawOutput && !finishReason && !signal.aborted) {
+      throw new Error(
+        "The stream ended before the response was complete (no finish_reason).",
+      );
     }
   }
 
@@ -683,19 +699,46 @@ class OpenAI extends BaseLLM {
       signal,
     });
 
+    let sawOutput = false;
+    let finished = false;
     for await (const evt of streamSse(response)) {
+      if (
+        evt?.type === "response.completed" ||
+        evt?.type === "response.incomplete"
+      ) {
+        finished = true;
+      }
       try {
         const msg = fromResponsesChunk(evt);
         if (Array.isArray(msg)) {
           for (const m of msg) {
-            if (m) yield m;
+            if (m) {
+              if (
+                m.content ||
+                (m.role === "assistant" && m.toolCalls?.length)
+              ) {
+                sawOutput = true;
+              }
+              yield m;
+            }
           }
         } else if (msg) {
+          if (
+            msg.content ||
+            (msg.role === "assistant" && msg.toolCalls?.length)
+          ) {
+            sawOutput = true;
+          }
           yield msg;
         }
       } catch {
         // ignore malformed chunks
       }
+    }
+    if (sawOutput && !finished && !signal.aborted) {
+      throw new Error(
+        "The stream ended before the response was complete (no finish_reason).",
+      );
     }
   }
 

@@ -102,7 +102,7 @@ export function extractPinnedConstraints(
   const seen = new Set<string>();
   const out: string[] = [];
   const add = (line: string) => {
-    if (seen.has(line) || out.length >= PINNED_CONSTRAINTS_MAX_LINES) return;
+    if (seen.has(line)) return;
     seen.add(line);
     out.push(line);
   };
@@ -113,7 +113,10 @@ export function extractPinnedConstraints(
     const line = ruleLine(rule);
     if (line) add(line);
   }
-  return out;
+  // Keep the newest lines: later constraints and the session rules.
+  return out.length > PINNED_CONSTRAINTS_MAX_LINES
+    ? out.slice(-PINNED_CONSTRAINTS_MAX_LINES)
+    : out;
 }
 
 /** The pin block, or "" when there is nothing to re-send. */
@@ -121,10 +124,11 @@ export function formatPinnedConstraints(lines: readonly string[]): string {
   if (!lines.length) return "";
   const body: string[] = [];
   let used = PINNED_CONSTRAINTS_LEAD.length;
-  for (const line of lines) {
-    const entry = `- ${line}`;
-    if (used + entry.length + 1 > PINNED_CONSTRAINTS_MAX_CHARS) break;
-    body.push(entry);
+  // Fill from the newest lines: later constraints and the session rules.
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const entry = `- ${lines[i]}`;
+    if (used + entry.length + 1 > PINNED_CONSTRAINTS_MAX_CHARS) continue;
+    body.unshift(entry);
     used += entry.length + 1;
   }
   if (!body.length) return "";

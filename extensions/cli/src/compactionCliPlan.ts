@@ -1,5 +1,6 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import type { ChatHistoryItem } from "core/index.js";
+import { countBounded } from "core/llm/boundedTokenCount.js";
 import { thresholdsForTarget } from "core/llm/compactionTarget.js";
 import {
   type ContextClass,
@@ -14,14 +15,25 @@ import {
   planCompaction,
 } from "core/util/compactionPlan.js";
 import { resultIdsByCallId } from "core/util/historyIndex.js";
+import { summaryMessageText } from "core/util/summaryMessage.js";
 import { encode } from "gpt-tokenizer";
 import type { ChatCompletionFunctionTool } from "openai/resources/chat/completions.mjs";
 
+function encodeCount(text: string): number {
+  return countBounded((piece) => encode(piece).length, text);
+}
+
+import {
+  expandCliHistoryForPlan,
+  mapPlanToNative,
+} from "./compactionCliExpand.js";
 import {
   countChatHistoryItemTokens,
   countToolDefinitionTokens,
   getModelContextLimit,
 } from "./util/tokenizer.js";
+
+export { expandCliHistoryForPlan } from "./compactionCliExpand.js";
 
 /** Providers that run on this machine when no apiBase is configured. */
 const LOCAL_PROVIDERS = new Set([
@@ -35,6 +47,14 @@ const LOCAL_PROVIDERS = new Set([
 export interface LastRequestPrefix {
   systemMessage?: string;
   tools?: ChatCompletionFunctionTool[];
+}
+
+export interface PlanHeadExtras {
+  systemMessage?: string;
+  tools?: ChatCompletionFunctionTool[];
+  summaryText?: string;
+  turnTail?: string;
+  taskList?: string;
 }
 
 export interface PreparedCliCompaction {
@@ -116,34 +136,50 @@ function itemTokensForPlan(
   );
 }
 
-function headTokensForPlan(params: {
-  chatHistory: ChatHistoryItem[];
-  systemMessage?: string;
-  tools?: ChatCompletionFunctionTool[];
-}): number {
+export function summaryTextForPlan(
+  chatHistory: ChatHistoryItem[],
+): string | undefined {
+  const start = firstAfterSummary(chatHistory);
+  if (start <= 0) return undefined;
+  const summary = chatHistory[start - 1]?.conversationSummary;
+  return summary ? summaryMessageText(summary) : undefined;
+}
+
+export function headTokensForPlan(
+  params: {
+    chatHistory: ChatHistoryItem[];
+  } & PlanHeadExtras,
+): number {
   const systemFromHistory = params.chatHistory.find(
     (item) => item.message.role === "system",
   );
   const systemTokens = params.systemMessage
-    ? encode(params.systemMessage).length
+    ? encodeCount(params.systemMessage)
     : systemFromHistory
-      ? encode(String(systemFromHistory.message.content ?? "")).length
+      ? encodeCount(String(systemFromHistory.message.content ?? ""))
       : 0;
   const toolTokens = params.tools ? countToolDefinitionTokens(params.tools) : 0;
-  return systemTokens + toolTokens;
+  const summaryTokens =
+    firstAfterSummary(params.chatHistory) > 0 && params.summaryText
+      ? encodeCount(params.summaryText)
+      : 0;
+  const tailTokens = params.turnTail ? encodeCount(params.turnTail) : 0;
+  const taskTokens = params.taskList ? encodeCount(params.taskList) : 0;
+  return systemTokens + toolTokens + summaryTokens + tailTokens + taskTokens;
 }
 
 /** The planner's current plan, keeping the previous boundary when it still holds. */
-export function planCliCompaction(params: {
-  chatHistory: ChatHistoryItem[];
-  model: ModelConfig;
-  systemMessage?: string;
-  tools?: ChatCompletionFunctionTool[];
-}): CompactionPlan | undefined {
+export function planCliCompaction(
+  params: {
+    chatHistory: ChatHistoryItem[];
+    model: ModelConfig;
+  } & PlanHeadExtras,
+): CompactionPlan | undefined {
   const window = getModelContextLimit(params.model);
+  const expanded = expandCliHistoryForPlan(params.chatHistory);
   const result = planCompaction({
-    history: params.chatHistory,
-    itemTokens: itemTokensForPlan(params.chatHistory, params.model),
+    history: expanded.history,
+    itemTokens: itemTokensForPlan(expanded.history, params.model),
     headTokens: headTokensForPlan(params),
     window,
     thresholds: cliCompactionShares(params.model),
@@ -157,7 +193,7 @@ export function planCliCompaction(params: {
   }
   previousPlan = result;
   if (prepared && prepared.planId !== result.id) prepared = undefined;
-  return result;
+  return mapPlanToNative(result, expanded, params.chatHistory.length);
 }
 
 export function usablePreparedCliCompaction(
@@ -167,7 +203,7 @@ export function usablePreparedCliCompaction(
   return prepared;
 }
 
-function newestTurnStart(history: readonly ChatHistoryItem[]): number {
+export function newestTurnStart(history: readonly ChatHistoryItem[]): number {
   let lastUser = -1;
   let lastRound = -1;
   for (let i = 0; i < history.length; i++) {
@@ -240,11 +276,13 @@ function alreadyRecalled(item: ChatHistoryItem): boolean {
 export function recallOldestPostSummaryToolResults<T extends ChatHistoryItem>(
   history: T[],
   fits: (history: T[]) => boolean,
+  idHistory?: readonly ChatHistoryItem[],
 ): { history: T[]; recalled: number } {
   if (fits(history)) return { history, recalled: 0 };
   const start = firstAfterSummary(history);
   const protect = newestTurnStart(history);
-  const ids = resultIdsByCallId(history);
+  // Ids are the saved session's rN, not the slice that starts at the summary.
+  const ids = resultIdsByCallId(idHistory ?? history);
   let current = history;
   let recalled = 0;
   for (let i = start; i < protect && i < current.length; i++) {

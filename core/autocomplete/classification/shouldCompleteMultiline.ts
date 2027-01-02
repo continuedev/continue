@@ -25,7 +25,7 @@ export function shouldCompleteMultiline(helper: HelperVars) {
 
   // Always single-line if an intellisense option is selected
   if (helper.input.selectedCompletionInfo) {
-    return true;
+    return false;
   }
 
   // // Don't complete multi-line if you are mid-line

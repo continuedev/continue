@@ -227,7 +227,7 @@ describe("real converter output, merged by the shared matcher", () => {
         object: "chat.completion.chunk",
         created: 0,
         model: "m",
-        choices: [{ index: 0, finish_reason: null, delta }],
+        choices: [{ index: 0, finish_reason: "stop", delta }],
       } as any);
     const messages = [
       chunk({

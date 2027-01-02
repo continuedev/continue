@@ -283,6 +283,7 @@ export function FindAndReplaceDisplay({
                 });
               }}
               onClickReject={() => {
+                ideMessenger.post("cancelApply", undefined);
                 ideMessenger.post(`rejectDiff`, {
                   filepath: fileUri,
                   streamId: applyState.streamId,

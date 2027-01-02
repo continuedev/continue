@@ -104,6 +104,12 @@ export const retryNow = createAsyncThunk<void, undefined, ThunkApiType>(
  * gap. A message typed now is queued.
  */
 export function selectTurnBusy(state: RootState): boolean {
-  const { isStreaming, preparing, retryNotice } = state.session;
-  return isStreaming || !!preparing || !!retryNotice?.local;
+  const { isStreaming, preparing, retryNotice, history } = state.session;
+  if (isStreaming || !!preparing || !!retryNotice?.local) return true;
+  // After approval the reply is no longer streaming while a tool runs.
+  // Stop must still abort that turn. A call waiting for approval is not
+  // busy: the Accept toolbar has to show.
+  return history.some((item) =>
+    item.toolCallStates?.some((call) => call.status === "calling"),
+  );
 }

@@ -232,7 +232,9 @@ describe("request body hints", () => {
         object: "chat.completion.chunk",
         created: 0,
         model: "test",
-        choices: [{ index: 0, delta: { content: "ok" }, finish_reason: null }],
+        choices: [
+          { index: 0, delta: { content: "ok" }, finish_reason: "stop" },
+        ],
       };
     });
     await processStreamingResponse({

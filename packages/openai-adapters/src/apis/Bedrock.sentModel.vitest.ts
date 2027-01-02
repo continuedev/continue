@@ -22,6 +22,7 @@ async function chat(
         $metadata: {},
         stream: (async function* () {
           yield { contentBlockDelta: { delta: { text: "ok" } } };
+          yield { messageStop: { stopReason: "end_turn" } };
           yield { metadata: { usage } };
         })(),
       };

@@ -208,7 +208,8 @@ describe("a definition that changes while the approved call runs", () => {
     });
     const result = await run();
     expect(result.errorMessage).toContain(notice);
-    expect(result.errorMessage).toContain('"text":"no"');
+    expect(result.errorMessage).toContain("no");
+    expect(result.errorMessage).not.toContain('"text":"no"');
   });
 
   it("says nothing when the definition stayed", async () => {

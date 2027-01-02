@@ -6,6 +6,7 @@ import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { EMPTY_CONFIG, updateConfig } from "../../redux/slices/configSlice";
 import {
   addRequestUsageToSession,
+  applyPreparedSummary,
   newSession,
   setAllSessionMetadata,
   setContextPercentage,
@@ -205,6 +206,21 @@ describe("ContextMeter glyph", () => {
       name: "Context 30% used, oldest messages left out",
     });
     expect(meter.getAttribute("data-level")).toBe("high");
+  });
+
+  it("drops the pre-compact provider count after a summary is applied", async () => {
+    const { store } = await setup({ reported: 170_000, estimate: 0.85 });
+    expect(screen.getByTestId("context-meter").textContent).toBe("Context 85%");
+    await act(async () => {
+      store.dispatch(
+        applyPreparedSummary({ index: 0, summary: "Earlier work." }),
+      );
+    });
+    const meter = screen.getByTestId("context-meter");
+    expect(meter.textContent).not.toBe("Context 85%");
+    expect(
+      Number.parseInt(meter.textContent.replace(/\D/g, ""), 10),
+    ).toBeLessThan(85);
   });
 
   it("is at least the warning colour at a size that costs real money", async () => {

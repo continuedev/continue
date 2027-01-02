@@ -22,6 +22,16 @@ export function defaultRequestDeadlineMs(
   messageType: string,
 ): number | undefined {
   if (messageType === "history/share") return undefined;
+  // A long session's save or load can take longer than a minute: the Ghidra
+  // chat is tens of megabytes. Compaction waits on that save before it
+  // summarises, and a 60 s cutoff made the summary look unbuildable.
+  if (
+    messageType === "history/save" ||
+    messageType === "history/saveDelta" ||
+    messageType === "history/load"
+  ) {
+    return undefined;
+  }
   if (messageType.startsWith("history/")) return SHORT_REQUEST_DEADLINE_MS;
   return SHORT_REQUEST_TYPES.has(messageType)
     ? SHORT_REQUEST_DEADLINE_MS

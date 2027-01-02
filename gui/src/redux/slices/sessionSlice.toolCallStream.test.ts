@@ -328,7 +328,7 @@ describe("provider stream shapes through the reducer", () => {
         object: "chat.completion.chunk",
         created: 0,
         model: "m",
-        choices: [{ index: 0, finish_reason: null, ...choice }],
+        choices: [{ index: 0, finish_reason: "stop", ...choice }],
       } as any);
       return Array.isArray(out) ? out : out ? [out] : [];
     });

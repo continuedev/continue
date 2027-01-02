@@ -1161,6 +1161,8 @@ class Bedrock extends BaseLLM {
       );
       const state = streamTextState(options.model, recovery);
       let sawToolUse = false;
+      let sawOutput = false;
+      let sawMessageStop = false;
       // A toolUse block is held until its input is known to parse (see
       // ToolInputGate): a model that streams it broken is retried once
       // through Converse, before any of it has reached the caller.
@@ -1214,9 +1216,8 @@ class Bedrock extends BaseLLM {
         if (chunk.metadata?.serviceTier?.type) {
           serviceTier = chunk.metadata.serviceTier.type;
         }
-        if (chunk.messageStop?.stopReason) {
-          stopReason = chunk.messageStop.stopReason;
-        }
+        sawMessageStop = sawMessageStop || !!chunk.messageStop;
+        stopReason = chunk.messageStop?.stopReason ?? stopReason;
         if (chunk.contentBlockStop || chunk.messageStop) {
           for (const held of flushHeldText(state)) {
             gate.noteOutput();
@@ -1245,6 +1246,7 @@ class Bedrock extends BaseLLM {
               continue;
             }
             gate.noteOutput();
+            sawOutput = true;
             yield message;
           }
           continue;
@@ -1292,6 +1294,7 @@ class Bedrock extends BaseLLM {
           }),
         };
       }
+      throwIfBedrockCutOff(sawOutput, sawMessageStop, signal.aborted);
     } catch (error: unknown) {
       // Clean up state and let the original error bubble up for retry handling
       throw error;
@@ -2104,6 +2107,18 @@ class Bedrock extends BaseLLM {
         "Error in BedrockReranker.rerank: Unknown error occurred",
       );
     }
+  }
+}
+
+function throwIfBedrockCutOff(
+  sawOutput: boolean,
+  sawMessageStop: boolean,
+  aborted: boolean,
+): void {
+  if (sawOutput && !sawMessageStop && !aborted) {
+    throw new Error(
+      "The Bedrock stream ended before the response was complete (no messageStop).",
+    );
   }
 }
 

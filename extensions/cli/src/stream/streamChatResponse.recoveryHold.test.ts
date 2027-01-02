@@ -68,7 +68,7 @@ const history: ChatHistoryItem[] = [
 ];
 
 const HOLD = (phase: "start" | "end") => ({
-  choices: [{ index: 0, delta: {}, finish_reason: null }],
+  choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
   x_continue_recovery_hold: phase,
 });
 

@@ -63,12 +63,25 @@ describe("the finish reason of an OpenAI-format reply", () => {
     expect(usage.promptTokens).toBe(7);
   });
 
-  it("adds nothing when the server sent no finish reason", async () => {
+  it("rejects a reply that sent content and no finish reason", async () => {
+    await expect(
+      lastUsage([
+        chunk({ choices: [{ index: 0, delta: { content: "hi" } }] }),
+        chunk({ usage: { prompt_tokens: 1, completion_tokens: 1 } }),
+      ]),
+    ).rejects.toThrow(/ended before the response was complete/);
+  });
+
+  it("accepts a finish reason even when [DONE] never arrives", async () => {
     const usage = await lastUsage([
-      chunk({ choices: [{ index: 0, delta: { content: "hi" } }] }),
+      chunk({
+        choices: [
+          { index: 0, delta: { content: "hi" }, finish_reason: "stop" },
+        ],
+      }),
       chunk({ usage: { prompt_tokens: 1, completion_tokens: 1 } }),
     ]);
-    expect(usage.response?.stopReason).toBeUndefined();
+    expect(usage.response?.stopReason).toBe("stop");
   });
 
   it("is kept for a reply that is not streamed", async () => {

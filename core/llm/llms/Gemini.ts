@@ -385,8 +385,11 @@ class Gemini extends BaseLLM {
 
   public async *processGeminiResponse(
     stream: AsyncIterable<string>,
+    signal?: AbortSignal,
   ): AsyncGenerator<ChatMessage> {
     let buffer = "";
+    let sawContent = false;
+    let finishReason: string | undefined;
     for await (const chunk of stream) {
       buffer += chunk;
       if (buffer.startsWith("[")) {
@@ -419,6 +422,7 @@ class Gemini extends BaseLLM {
         // This path has no finish reason to hand back, so a reply that did
         // not end normally fails the request, after what it did send
         const candidate = data?.candidates?.[0];
+        if (candidate?.finishReason) finishReason = candidate.finishReason;
         const problem =
           geminiBlockedPrompt(data) ??
           geminiStopProblem(candidate?.finishReason, candidate?.finishMessage);
@@ -469,6 +473,7 @@ class Gemini extends BaseLLM {
             assistantMessage.toolCalls = toolCalls;
           }
           if (textParts.length || toolCalls.length) {
+            sawContent = true;
             yield assistantMessage;
           }
         } else if (!problem && !candidate?.finishReason) {
@@ -484,6 +489,11 @@ class Gemini extends BaseLLM {
       } else {
         buffer = "";
       }
+    }
+    if (sawContent && !finishReason && !signal?.aborted) {
+      throw new Error(
+        "The Gemini stream ended before the response was complete (no finishReason).",
+      );
     }
   }
 
@@ -510,6 +520,7 @@ class Gemini extends BaseLLM {
     });
     for await (const message of this.processGeminiResponse(
       streamResponse(response),
+      signal,
     )) {
       yield message;
     }

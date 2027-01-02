@@ -12,11 +12,16 @@ import {
   acceptToolCall,
   cancelToolCall,
   errorToolCall,
+  setActive,
   updateApplyState,
   updateToolCallOutput,
 } from "../slices/sessionSlice";
 import { findToolCallById, logToolUsage } from "../util";
 import { exitEdit } from "./edit";
+import {
+  captureApplyTurnSignal,
+  clearApplyTurnSignal,
+} from "./applyTurnSignals";
 import {
   applyForEditTool,
   handleApplyStateUpdate,
@@ -43,6 +48,7 @@ vi.mock("../slices/sessionSlice", () => ({
   acceptToolCall: vi.fn(() => ({ type: "session/acceptToolCall" })),
   cancelToolCall: vi.fn(() => ({ type: "session/cancelToolCall" })),
   errorToolCall: vi.fn(() => ({ type: "session/errorToolCall" })),
+  setActive: vi.fn(() => ({ type: "session/setActive" })),
   updateApplyState: vi.fn(() => ({ type: "session/updateApplyState" })),
   updateToolCallOutput: vi.fn(() => ({ type: "session/updateToolCallOutput" })),
 }));
@@ -80,6 +86,7 @@ describe("handleApplyStateUpdate", () => {
   let mockExtra: any;
 
   beforeEach(() => {
+    clearApplyTurnSignal("test-tool-call");
     vi.clearAllMocks();
     mockDispatch = vi.fn();
     mockGetState = vi.fn();
@@ -267,6 +274,81 @@ describe("handleApplyStateUpdate", () => {
       expect(streamResponseAfterToolCall).toHaveBeenCalledWith({
         toolCallId: "test-tool-call",
       });
+    });
+
+    it("does not start the turn again when Stop already ended it", async () => {
+      const toolCallState: ToolCallState = {
+        toolCallId: "test-tool-call",
+        status: "done",
+        ...UNUSED_TOOL_CALL_PARAMS,
+      };
+      const newApplyState = { streamId: "chat-stream" };
+      const stopped = new AbortController();
+      stopped.abort();
+
+      vi.mocked(findToolCallById).mockReturnValue(toolCallState);
+      mockGetState.mockReturnValue({
+        session: {
+          history: [],
+          streamAborter: stopped,
+          codeBlockApplyStates: {
+            states: [newApplyState],
+          },
+        },
+        config: { config: {} },
+      });
+
+      const applyState: ApplyState = {
+        streamId: "chat-stream",
+        toolCallId: "test-tool-call",
+        status: "closed",
+        filepath: "test.txt",
+        numDiffs: 1,
+      };
+
+      const thunk = handleApplyStateUpdate(applyState);
+      await thunk(mockDispatch, mockGetState, mockExtra);
+
+      expect(setActive).not.toHaveBeenCalled();
+      expect(streamResponseAfterToolCall).not.toHaveBeenCalled();
+    });
+
+    it("does not start the turn again after Stop replaced the abort controller", async () => {
+      const toolCallState: ToolCallState = {
+        toolCallId: "test-tool-call",
+        status: "done",
+        ...UNUSED_TOOL_CALL_PARAMS,
+      };
+      const newApplyState = { streamId: "chat-stream" };
+      const stopped = new AbortController();
+      stopped.abort();
+      captureApplyTurnSignal("test-tool-call", stopped.signal);
+
+      vi.mocked(findToolCallById).mockReturnValue(toolCallState);
+      mockGetState.mockReturnValue({
+        session: {
+          history: [],
+          streamAborter: new AbortController(),
+          codeBlockApplyStates: {
+            states: [newApplyState],
+          },
+        },
+        config: { config: {} },
+      });
+
+      const applyState: ApplyState = {
+        streamId: "chat-stream",
+        toolCallId: "test-tool-call",
+        status: "closed",
+        filepath: "test.txt",
+        numDiffs: 1,
+      };
+
+      const thunk = handleApplyStateUpdate(applyState);
+      await thunk(mockDispatch, mockGetState, mockExtra);
+
+      expect(setActive).not.toHaveBeenCalled();
+      expect(streamResponseAfterToolCall).not.toHaveBeenCalled();
     });
 
     it("says so when the save actions removed a line the edit added", async () => {
@@ -638,6 +720,7 @@ describe("applyForEditTool", () => {
   let mockExtra: any;
 
   beforeEach(() => {
+    clearApplyTurnSignal("test-tool-call");
     vi.clearAllMocks();
     mockDispatch = vi.fn();
     mockGetState = vi.fn();

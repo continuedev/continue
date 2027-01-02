@@ -84,6 +84,7 @@ class MessageTypes {
         val PASS_THROUGH_TO_CORE = listOf(
             "abort",
             "abortAll",
+            "cancelApply",
             "llm/sessionBusy",
             "history/list",
             "history/delete",
@@ -190,6 +191,7 @@ class MessageTypes {
             "autocomplete/cancel",
             "autocomplete/accept",
             "nextEdit/predict",
+            "nextEdit/cancel",
             "nextEdit/reject",
             "nextEdit/accept",
             "nextEdit/startChain",

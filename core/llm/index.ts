@@ -221,6 +221,8 @@ export abstract class BaseLLM implements ILLM {
     return false;
   }
 
+  async prepareForCompletion(_signal: AbortSignal): Promise<void> {}
+
   supportsImages(): boolean {
     return modelSupportsImages(
       this.providerName,
@@ -1638,6 +1640,7 @@ export abstract class BaseLLM implements ILLM {
     // it goes onto the usage so an empty reply can say why it stopped
     let finishReason: string | undefined;
     let stopDetail: string | undefined;
+    let sawOutput = false;
     const toolCalls = new ReplyToolCalls();
     // `finally`: a cancelled or dropped stream is where calls get cut off
     try {
@@ -1658,6 +1661,13 @@ export abstract class BaseLLM implements ILLM {
         // timings arrive with the usage, or on an earlier chunk
         if ((chunk as any).timings) timings = (chunk as any).timings;
         for (const chatChunk of messagesFromChatCompletionChunk(chunk as any)) {
+          if (
+            (chatChunk.role === "assistant" || chatChunk.role === "thinking") &&
+            (chatChunk.content ||
+              (chatChunk.role === "assistant" && chatChunk.toolCalls?.length))
+          ) {
+            sawOutput = true;
+          }
           if (chatChunk.role === "assistant" && chatChunk.usage && timings) {
             chatChunk.usage = withServerTimings(chatChunk.usage, timings);
           }
@@ -1694,6 +1704,11 @@ export abstract class BaseLLM implements ILLM {
       }
     } finally {
       toolCalls.report(body.model, finishReason);
+    }
+    if (sawOutput && !finishReason && !signal.aborted) {
+      throw new Error(
+        "The stream ended before the response was complete (no finish_reason).",
+      );
     }
   }
 

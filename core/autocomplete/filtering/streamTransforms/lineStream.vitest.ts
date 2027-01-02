@@ -1287,6 +1287,25 @@ describe("lineStream", () => {
       expect(result2.isValid).toBe(true);
     });
 
+    it("stops the model when the display timeout fires", async () => {
+      const fullStop = vi.fn();
+      async function* lines() {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        yield "hello";
+        yield "world";
+      }
+      const output = [];
+      for await (const line of lineStream.showWhateverWeHaveAtXMs(
+        lines(),
+        5,
+        fullStop,
+      )) {
+        output.push(line);
+      }
+      expect(output).toEqual(["hello"]);
+      expect(fullStop).toHaveBeenCalled();
+    });
+
     it("should work with different patterns", () => {
       const result1 = lineStream.validatePatternInLine(
         "# End of file. Done",

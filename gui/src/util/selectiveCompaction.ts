@@ -7,8 +7,8 @@ import type {
 import {
   CONTEXT_CATEGORIES,
   computeContextBreakdown,
+  countModelTokens,
   describeToolCall,
-  estimateTextTokens,
   IMAGE_TOKENS,
   type ContextBreakdown,
 } from "core/llm/contextBreakdown";
@@ -111,7 +111,10 @@ export function historyTokens(
 }
 
 /** Everything in the conversation the dialog can offer, with its size. */
-export function listRemovable(history: ChatHistoryItem[]): KeepModel {
+export function listRemovable(
+  history: ChatHistoryItem[],
+  modelName?: string,
+): KeepModel {
   const start = firstAfterSummary(history);
   const items: RemovableItem[] = [];
 
@@ -136,7 +139,7 @@ export function listRemovable(history: ChatHistoryItem[]): KeepModel {
       key: `turn:${historyKey(history[turnStarts[t]], turnStarts[t])}`,
       group: "turns",
       label: `Turn ${t + 1}: ${shorten(text) || "(no text)"}`,
-      tokens: historyTokens(slice),
+      tokens: historyTokens(slice, modelName),
       historyIndex: first,
       turnEnd: end,
       removed: !!history[first].removedByUser?.turn,
@@ -155,7 +158,7 @@ export function listRemovable(history: ChatHistoryItem[]): KeepModel {
           key: `ctx:${id}:${ctxIndex}`,
           group: "context",
           label: shorten(ctx.description || ctx.name || "Attached context", 48),
-          tokens: estimateTextTokens(`${ctx.content}\n`),
+          tokens: countModelTokens(`${ctx.content}\n`, modelName),
           historyIndex: i,
           ctxIndex,
           removed: !!mark?.contextItems?.includes(ctxIndex),
@@ -195,7 +198,7 @@ export function listRemovable(history: ChatHistoryItem[]): KeepModel {
             name,
             state.parsedArgs ?? state.toolCall?.function?.arguments,
           ),
-          tokens: estimateTextTokens(body),
+          tokens: countModelTokens(body, modelName),
           historyIndex: i,
           toolCallId: state.toolCallId,
           removed: !!mark?.toolResults?.includes(state.toolCallId),

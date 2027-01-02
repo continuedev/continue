@@ -19,6 +19,7 @@ export const IsApplyingToolbar = () => {
           // Apply is prioritized because it can be more catastrophic
           // Intentional to be more WYSIWYG for now
           void dispatch(cancelStream());
+          ideMessenger.post("cancelApply", undefined);
           ideMessenger.post("rejectDiff", {});
         }}
       >

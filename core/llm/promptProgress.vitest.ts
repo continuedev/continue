@@ -21,13 +21,13 @@ const llamaCppServer = vi.fn(async (url: URL | string) =>
 const progressChunk = {
   id: "c",
   object: "chat.completion.chunk",
-  choices: [{ index: 0, delta: {}, finish_reason: null }],
+  choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
   prompt_progress: { total: 1000, cache: 200, processed: 600, time_ms: 400 },
 };
 const textChunk = {
   id: "c",
   object: "chat.completion.chunk",
-  choices: [{ index: 0, delta: { content: "hi" }, finish_reason: null }],
+  choices: [{ index: 0, delta: { content: "hi" }, finish_reason: "stop" }],
 };
 
 function modelAt(apiBase: string) {

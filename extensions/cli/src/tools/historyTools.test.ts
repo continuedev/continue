@@ -74,9 +74,20 @@ describe("the CLI's history tools", () => {
     expect(recallTool.readonly).toBe(true);
   });
 
-  it("are offered only once a compaction has replaced part of the conversation", () => {
+  it("are offered once a compaction or a large saved result can be recalled", () => {
     expect(historyToolsOffered()).toBe(false);
     history[1] = { ...history[1], conversationSummary: "Read src/build.ts." };
+    expect(historyToolsOffered()).toBe(true);
+  });
+
+  it("are offered when a saved tool result is long enough to clear", () => {
+    history[1] = { ...history[1], conversationSummary: undefined };
+    history[2] = call(
+      "c1",
+      "Read",
+      { filepath: "src/build.ts" },
+      "x".repeat(600),
+    );
     expect(historyToolsOffered()).toBe(true);
   });
 

@@ -227,10 +227,6 @@ export class CompletionProvider {
         return undefined;
       }
 
-      // Free a local server still generating a completion this keystroke
-      // will not reuse, before snippet gathering.
-      this.completionStreamer.cancelUnlessReusable(helper.prunedPrefix);
-
       const [snippetPayload, workspaceDirs] = await Promise.all([
         getAllSnippets({
           helper,
@@ -253,11 +249,20 @@ export class CompletionProvider {
           llm,
         });
 
+      // Reuse and cancel on the compiled prefix the generator actually uses.
+      // Snippets are prepended for some models, so prunedPrefix never matches.
+      this.completionStreamer.cancelUnlessReusable(prefix);
+
+      const tabCompletionOptions = {
+        ...completionOptions,
+        maxTokens: Math.min(completionOptions?.maxTokens ?? 256, 256),
+      };
+
       // Completion
       let completion: string | undefined = "";
       const cache = await this.getCache();
       const cachedCompletion = helper.options.useCache
-        ? await cache.get(helper.prunedPrefix)
+        ? await cache.get(prefix)
         : undefined;
       let cacheHit = false;
       if (cachedCompletion) {
@@ -295,7 +300,7 @@ export class CompletionProvider {
             suffix,
             prompt,
             multiline,
-            completionOptions,
+            tabCompletionOptions,
             helper,
           );
 
@@ -338,7 +343,7 @@ export class CompletionProvider {
         prompt,
         modelProvider: llm.underlyingProviderName,
         modelName: llm.model,
-        completionOptions,
+        completionOptions: tabCompletionOptions,
         cacheHit,
         filepath: helper.filepath,
         numLines: completion.split("\n").length,

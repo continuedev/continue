@@ -278,6 +278,11 @@ interface ProcessStreamingResponseOptions {
    * numbered over the whole history, which a compaction keeps.
    */
   userTurnBase?: number;
+  /**
+   * The full saved history, for Recall ids. `chatHistory` may start at the
+   * newest summary, so counting rN on that slice would name the wrong result.
+   */
+  idHistory?: ChatHistoryItem[];
 }
 
 /** Bedrock's request ID or the provider's response ID, from the first chunk that has one. */
@@ -537,14 +542,18 @@ export async function processStreamingResponse(
     .join("\n");
   // Recall the oldest post-summary tool results until the request fits
   // (pruneToFit.ts): never the newest turn, and never without saying so
-  const fit = pruneToFit(chatHistory, (history) =>
-    validateContextLength({
-      chatHistory: history,
-      model,
-      safetyBuffer: SAFETY_BUFFER,
-      systemMessage: fixedText,
-      tools,
-    }),
+  const fit = pruneToFit(
+    chatHistory,
+    (history) =>
+      validateContextLength({
+        chatHistory: history,
+        model,
+        safetyBuffer: SAFETY_BUFFER,
+        systemMessage: fixedText,
+        tools,
+      }),
+    undefined,
+    options.idHistory,
   );
   if (!fit.validation.isValid) {
     throw new Error(cannotFitMessage(fit));
@@ -1076,12 +1085,14 @@ async function runTurn(
       ),
       isCompacting,
       model.model,
+      systemMessage,
     );
     const response = await processStreamingResponse({
       isHeadless,
       // A Read note whose copy this request does not send goes as its full
       // text (core/tools/readDedupWindow.ts)
       chatHistory: expandOrphanedReadNotes(sent.history),
+      idHistory: chatHistory,
       userTurnBase: sent.userTurnBase,
       model,
       llmApi,
@@ -1163,6 +1174,11 @@ async function runTurn(
     // Run limits: this reply's real usage is counted; stop before its tools
     if (runStoppedAfter(isCompacting, usage)) {
       break;
+    }
+
+    // A summary request must not run tools or write the live session.
+    if (isCompacting) {
+      return finalResponse || content || fullResponse;
     }
 
     // Handle tool calls and check for early return. This updates history via ChatHistoryService.

@@ -47,6 +47,45 @@ interface AutoCompactionOptions {
   abortController?: AbortController;
 }
 
+async function resolveSystemMessage(provided?: string): Promise<string> {
+  if (provided !== undefined) return provided;
+  const { services } = await import("../services/index.js");
+  return services.systemMessage.getSystemMessage(
+    services.toolPermissions.getState().currentMode,
+  );
+}
+
+function compactStreamCallbacks(isHeadless: boolean) {
+  return isHeadless ? undefined : { onStreamComplete: () => {} };
+}
+
+async function plannerHeadExtras(
+  chatHistory: ChatHistoryItem[],
+  tools?: ChatCompletionFunctionTool[],
+): Promise<{
+  summaryText?: string;
+  turnTail?: string;
+  taskList?: string;
+}> {
+  const { summaryTextForPlan } = await import("../compactionCliPlan.js");
+  let turnTail: string | undefined;
+  let taskList: string | undefined;
+  try {
+    const { services } = await import("../services/index.js");
+    const { currentModelUse } = await import("../loop/loopSession.js");
+    turnTail = services.systemMessage.turnTail?.(currentModelUse());
+    const { taskListBlockForRequest } = await import("./taskListBlock.js");
+    taskList = taskListBlockForRequest(tools) || undefined;
+  } catch {
+    // Planner head stays system + tools when services are not ready.
+  }
+  return {
+    summaryText: summaryTextForPlan(chatHistory),
+    turnTail,
+    taskList,
+  };
+}
+
 /**
  * Notify user about compaction start
  */
@@ -208,8 +247,8 @@ export async function handleAutoCompaction(
     systemMessage: providedSystemMessage,
     tools,
   };
-  const forceNow = force || (model ? shouldAutoCompact(check) : false);
-  const prepareNow = !!model && !forceNow && shouldPrepareCompact(check);
+  const forceNow = force || shouldAutoCompact(check);
+  const prepareNow = !forceNow && shouldPrepareCompact(check);
 
   if (abortController?.signal.aborted || !model || (!forceNow && !prepareNow)) {
     return { chatHistory, compactionIndex: null, wasCompacted: false };
@@ -224,18 +263,9 @@ export async function handleAutoCompaction(
   }
 
   try {
-    // Get system message to calculate its token count for compaction pruning
-    // Use provided message if available, otherwise fetch it (for backward compatibility)
-    const systemMessage =
-      providedSystemMessage ??
-      (async () => {
-        const { services } = await import("../services/index.js");
-        return services.systemMessage.getSystemMessage(
-          services.toolPermissions.getState().currentMode,
-        );
-      })();
-    const resolvedSystemMessage =
-      typeof systemMessage === "string" ? systemMessage : await systemMessage;
+    const resolvedSystemMessage = await resolveSystemMessage(
+      providedSystemMessage,
+    );
 
     const { countChatHistoryItemTokens } = await import("../util/tokenizer.js");
     const systemMessageTokens = countChatHistoryItemTokens(
@@ -258,16 +288,19 @@ export async function handleAutoCompaction(
       model,
       systemMessage: resolvedSystemMessage,
       tools,
+      ...(await plannerHeadExtras(chatHistory, tools)),
     });
     const ready = usablePreparedCliCompaction(plan);
-    const compactCallbacks = isHeadless
-      ? undefined
-      : {
-          onStreamContent: callbacks?.onContent,
-          onStreamComplete: () => {},
-        };
+    // Summary tokens must not land on the turn's onContent: ACP, subagents,
+    // and the TUI would treat them as the reply.
+    const compactCallbacks = compactStreamCallbacks(isHeadless);
 
     if (prepareNow) {
+      // Nothing before the tail to summarise: a prepare would pay for a
+      // full-history summary and then drop it.
+      if (!plan) {
+        return { chatHistory, compactionIndex: null, wasCompacted: false };
+      }
       // A CLI turn is an agent loop: prepare at once, with no idle wait, and
       // do not write the summary into the history until force.
       await prepareWithoutApplying({
@@ -284,17 +317,24 @@ export async function handleAutoCompaction(
       return { chatHistory, compactionIndex: null, wasCompacted: false };
     }
 
+    // Nothing before the tail to summarise: compacting would summarise the
+    // current turn and drop it from the next prompt.
+    if (!plan) {
+      return { chatHistory, compactionIndex: null, wasCompacted: false };
+    }
+
     // Compact the history: a prepared summary for this plan is applied with
-    // no second request
+    // no second request. The live plan's span is kept even when no summary
+    // was prepared, so force and prepare agree on the tail.
     const result = await compactChatHistory(chatHistory, model, llmApi, {
       callbacks: compactCallbacks,
       systemMessageTokens,
       trigger: "auto",
       abortController,
       prefix,
+      preparedSpanEnd: ready?.spanEnd ?? plan.spanEnd,
       ...(ready && {
         preparedSummary: ready.summary,
-        preparedSpanEnd: ready.spanEnd,
       }),
     });
     rememberPreparedCliCompaction(undefined);

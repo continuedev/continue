@@ -119,6 +119,21 @@ export function plannedCompactionEnabled(model: ModelDescription): boolean {
 /** A ratio from estimate to the provider's count outside this is not used. */
 const MAX_SCALE = 2;
 
+/** The last request's fill, when it still describes this conversation and model. */
+export function usableLastRequest(
+  state: RootState,
+  model: ModelDescription,
+  scaleToProvider = true,
+): NonNullable<RootState["session"]["usage"]>["lastRequest"] | undefined {
+  if (!scaleToProvider || state.session.isPruned) return undefined;
+  const last = state.session.usage?.lastRequest;
+  if (!last) return undefined;
+  if (last.model !== model.model || last.provider !== model.provider) {
+    return undefined;
+  }
+  return last;
+}
+
 /**
  * The planner's input from the session: each item's size and the head's,
  * estimated the way the context meter estimates them and scaled to the
@@ -280,10 +295,7 @@ function measuredConversation(
   // ratio would make the whole conversation look smaller than it is.
   // A count at the window that is below the tokenizer is treated as a silent
   // truncation (Ollama prompt_eval_count), not as the true fill.
-  const last =
-    !scaleToProvider || state.session.isPruned
-      ? undefined
-      : state.session.usage?.lastRequest;
+  const last = usableLastRequest(state, model, scaleToProvider);
   const estimated = head + estimates.reduce((a, b) => a + b, 0);
   const reported = last ? last.inputTokens + last.outputTokens : 0;
   const truncated = !!last && reported < estimated && reported >= window * 0.95;
@@ -350,6 +362,19 @@ export function unscaledCompactionPlan(
 ): CompactionPlan | undefined {
   const model = selectSelectedChatModel(state);
   if (!model || !plannedCompactionEnabled(model)) return undefined;
+  return unscaledPlan(state);
+}
+
+/** The unscaled plan even when planned compaction is off, to stop a silent prune. */
+export function unscaledPlanIgnoringSetting(
+  state: RootState,
+): CompactionPlan | undefined {
+  return unscaledPlan(state);
+}
+
+function unscaledPlan(state: RootState): CompactionPlan | undefined {
+  const model = selectSelectedChatModel(state);
+  if (!model) return undefined;
   const input = measuredConversation(state, false);
   if (!input) return undefined;
   const result = planCompaction({

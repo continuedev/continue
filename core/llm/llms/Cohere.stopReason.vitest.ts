@@ -93,8 +93,9 @@ describe("Cohere stop reason", () => {
     expect(cohereStopReason("")).toBeUndefined();
   });
 
-  test("a stream with no message-end adds no usage", async () => {
-    const out = await run(textEvents);
-    expect(out.some((m) => (m as any).usage)).toBe(false);
+  test("a stream with no message-end is cut off", async () => {
+    await expect(run(textEvents)).rejects.toThrow(
+      /ended before the response was complete/,
+    );
   });
 });

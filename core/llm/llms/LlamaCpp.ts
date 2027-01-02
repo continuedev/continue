@@ -47,10 +47,19 @@ class LlamaCpp extends BaseLLM {
       signal,
     });
 
+    let sawOutput = false;
+    let stopped = false;
     for await (const value of streamSse(resp)) {
+      if (value.stop) stopped = true;
       if (value.content) {
+        sawOutput = true;
         yield value.content;
       }
+    }
+    if (sawOutput && !stopped && !signal.aborted) {
+      throw new Error(
+        "The stream ended before the response was complete (no stop).",
+      );
     }
   }
 }

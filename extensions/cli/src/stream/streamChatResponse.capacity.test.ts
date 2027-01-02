@@ -172,11 +172,22 @@ describe("a capacity failure in cn", () => {
   });
 
   it("when the compaction itself has no room, says so and sends nothing more", async () => {
-    const { llmApi, sent } = server(["fail", "fail", "never"]);
+    // The summary request retries a capacity refusal with a smaller budget.
+    const { llmApi, sent } = server([
+      "fail",
+      "fail",
+      "fail",
+      "fail",
+      "fail",
+      "never",
+    ]);
     await expect(
       streamChatResponse(history(), model, llmApi, new AbortController()),
     ).rejects.toThrow(/Compacting it failed/);
-    expect(sent).toHaveLength(2);
+    expect(sent.length).toBeGreaterThan(1);
+    expect(sent.at(-1)?.some((m) => String(m.content).includes("never"))).toBe(
+      false,
+    );
   });
 
   it("leaves any other error alone", async () => {

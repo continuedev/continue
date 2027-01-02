@@ -1,5 +1,8 @@
 import type { ChatHistoryItem } from "core";
-import { computeContextBreakdown } from "core/llm/contextBreakdown";
+import {
+  computeContextBreakdown,
+  countModelTokens,
+} from "core/llm/contextBreakdown";
 import { describe, expect, it } from "vitest";
 import type { ChatHistoryItemWithMessageId } from "../redux/slices/sessionSlice";
 import {
@@ -112,9 +115,24 @@ describe("listRemovable", () => {
     expect(
       model.items.map((i) => [i.group, i.label, i.tokens, i.removed]),
     ).toEqual([
-      ["toolResults", "Read src/config/parseConfig.ts", 12_000, false],
-      ["terminal", "run_terminal_command npm test", 2100, false],
-      ["context", "README.md", 2000, false],
+      [
+        "toolResults",
+        "Read src/config/parseConfig.ts",
+        countModelTokens("o".repeat(48_000)),
+        false,
+      ],
+      [
+        "terminal",
+        "run_terminal_command npm test",
+        countModelTokens("o".repeat(8400)),
+        false,
+      ],
+      [
+        "context",
+        "README.md",
+        countModelTokens(`${"c".repeat(7999)}\n`),
+        false,
+      ],
       ["images", "Image in turn 2", 1024, false],
     ]);
   });

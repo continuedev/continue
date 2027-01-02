@@ -317,8 +317,7 @@ const PATH_KEYS = [
   "target_file",
 ] as const;
 
-const FAILING_TEST_LINE =
-  /(?:^|\s)(?:FAIL(?:ED)?|✕|×|●)\s+\S+|\S+\.(?:test|spec)\.[cm]?[jt]sx?\b/i;
+const FAILING_TEST_LINE = /(?:^|\s)(?:FAIL(?:ED)?|✕|×|●)\s+\S+/i;
 const ASSERTION_LINE =
   /AssertionError\b|^\s*Expected:|^\s*Received:|^\s*expected .+ (?:to|received)/i;
 const TOOL_ERROR_LINE =

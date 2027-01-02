@@ -34,6 +34,7 @@ import {
 import { webContentStore } from "core/util/web/contentStore.js";
 import { v4 as uuidv4 } from "uuid";
 
+import { resetCliCompactionState } from "./compactionCliPlan.js";
 import { DEFAULT_SESSION_TITLE } from "./constants/session.js";
 import { env } from "./env.js";
 import { noteResumedSession } from "./permissions/idgafNotices.js";
@@ -160,6 +161,7 @@ class SessionManager {
     closeWebPages(this.currentSession, session);
     if (this.currentSession?.sessionId !== session.sessionId) {
       forgetWrittenFiles();
+      resetCliCompactionState();
     }
     // A loop saved mid-run comes back stopped, so a resumed session never
     // starts work by itself (core/util/loopMode.ts restoreLoop).

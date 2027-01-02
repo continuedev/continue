@@ -86,6 +86,8 @@ export function markTurnCutOffOnLoad(
       last.toolCallStates.every(
         (call) => call.status === "done" || call.status === "errored",
       )) ||
+    // The result is written and the model has not read it yet
+    last.message.role === "tool" ||
     turn.some(
       (item) =>
         item.reasoning?.active ||

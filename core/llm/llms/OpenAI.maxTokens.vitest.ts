@@ -7,7 +7,7 @@ vi.mock("@continuedev/fetch", async (importOriginal) => ({
   fetchwithRequestOptions: (_url: URL, init: any) => {
     if (init?.body) bodies.push(JSON.parse(init.body));
     return new Response(
-      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: null }] })}\n\ndata: [DONE]\n\n`,
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
       { status: 200, headers: { "content-type": "text/event-stream" } },
     );
   },

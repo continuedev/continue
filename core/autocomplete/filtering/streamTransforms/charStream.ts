@@ -76,6 +76,7 @@ export async function* noFirstCharNewline(stream: AsyncGenerator<string>) {
 export async function* stopAtStopTokens(
   stream: AsyncGenerator<string>,
   stopTokens: string[],
+  fullStop?: () => void,
 ): AsyncGenerator<string> {
   if (stopTokens.length === 0) {
     for await (const char of stream) {
@@ -97,6 +98,7 @@ export async function* stopAtStopTokens(
       for (const stopToken of stopTokens) {
         if (buffer.startsWith(stopToken)) {
           found = true;
+          fullStop?.();
           return;
         }
       }
@@ -126,6 +128,7 @@ export async function* stopAtStartOf(
   stream: AsyncGenerator<string>,
   suffix: string,
   sequenceLength: number = 20,
+  fullStop?: () => void,
 ): AsyncGenerator<string> {
   if (suffix.length < sequenceLength) {
     for await (const chunk of stream) {
@@ -146,6 +149,7 @@ export async function* stopAtStartOf(
 
     // Check if the targetPart contains contains the buffer at any point
     if (buffer.length >= sequenceLength && targetPart.includes(buffer)) {
+      fullStop?.();
       return; // Stop processing when the sequence is found
     }
 

@@ -272,7 +272,7 @@ export const createAdapterTests = (testConfig: AdapterTestConfig) => {
               {
                 index: 0,
                 delta: { content: "Hello" },
-                finish_reason: null,
+                finish_reason: "stop",
               },
             ],
           },
@@ -285,7 +285,7 @@ export const createAdapterTests = (testConfig: AdapterTestConfig) => {
               {
                 index: 0,
                 delta: { content: " world" },
-                finish_reason: null,
+                finish_reason: "stop",
               },
             ],
           },

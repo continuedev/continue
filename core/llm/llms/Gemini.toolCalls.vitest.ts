@@ -4,7 +4,9 @@ import { ChatMessage } from "../../index.js";
 import Gemini from "./Gemini.js";
 
 async function* lines(parts: any[]) {
-  yield JSON.stringify({ candidates: [{ content: { parts } }] });
+  yield JSON.stringify({
+    candidates: [{ content: { parts }, finishReason: "STOP" }],
+  });
 }
 
 async function run(parts: any[]): Promise<ChatMessage[]> {

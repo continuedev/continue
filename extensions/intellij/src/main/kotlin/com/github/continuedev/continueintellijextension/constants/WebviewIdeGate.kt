@@ -67,6 +67,7 @@ object WebviewIdeGate {
         "acceptDiff",
         "rejectDiff",
         "applyToFile",
+        "pickFolder",
     )
 
     /** As core/util/typedCommand.ts: MAX_TYPED_COMMAND_CHARS */

@@ -455,6 +455,9 @@ describe("Bedrock", () => {
             $metadata: { requestId: "req-1" },
             stream: (async function* () {
               for (const e of events) yield e;
+              if (!events.some((e) => e.messageStop)) {
+                yield { messageStop: { stopReason: "end_turn" } };
+              }
             })(),
           };
         },
@@ -1896,6 +1899,9 @@ describe("Bedrock tools through Converse and Nova <thinking> tags", () => {
           $metadata: { requestId: "req-s" },
           stream: (async function* () {
             for (const e of events) yield e;
+            if (!events.some((e) => e.messageStop)) {
+              yield { messageStop: { stopReason: "end_turn" } };
+            }
           })(),
         };
       },

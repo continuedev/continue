@@ -643,6 +643,7 @@ export async function* logLines(
 export async function* showWhateverWeHaveAtXMs(
   lines: LineStream,
   ms: number,
+  fullStop?: () => void,
 ): LineStream {
   const startTime = Date.now();
   let firstNonWhitespaceLineYielded = false;
@@ -656,16 +657,21 @@ export async function* showWhateverWeHaveAtXMs(
 
     const isTakingTooLong = Date.now() - startTime > ms;
     if (isTakingTooLong && firstNonWhitespaceLineYielded) {
+      fullStop?.();
       break;
     }
   }
 }
 
-export async function* noDoubleNewLine(lines: LineStream): LineStream {
+export async function* noDoubleNewLine(
+  lines: LineStream,
+  fullStop?: () => void,
+): LineStream {
   let isFirstLine = true;
 
   for await (const line of lines) {
     if (line.trim() === "" && !isFirstLine) {
+      fullStop?.();
       return;
     }
 

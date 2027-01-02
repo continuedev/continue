@@ -187,6 +187,91 @@ describe("Tab speed: selection, cancel, and local chat gate", () => {
     await Promise.allSettled([first, second]);
   });
 
+  it("returns when the keystroke is cancelled before the first token", async () => {
+    const llm = new MockLLM({
+      model: "mock",
+      autocompleteOptions: { modelTimeout: 60_000, useCache: false },
+    });
+    vi.spyOn(llm, "streamComplete").mockImplementation(async function* () {
+      await new Promise(() => {});
+      yield "never";
+      return {
+        modelTitle: llm.title ?? "mock",
+        modelProvider: "mock",
+        prompt: "",
+        completion: "never",
+        completionOptions: { model: "mock" },
+      };
+    });
+
+    const file = path.join(dir, "hang.ts");
+    fs.writeFileSync(file, "function add(a: number, b: number) {\n  \n}\n");
+    const provider = new CompletionProvider(
+      testConfigHandler,
+      testIde,
+      async () => llm,
+      () => {},
+      async () => [],
+    );
+
+    const abort = new AbortController();
+    const pending = provider.provideInlineCompletionItems(
+      inputAt(file, "hang-1"),
+      abort.signal,
+      true,
+    );
+    await vi.waitFor(() => {
+      expect(llm.streamComplete).toHaveBeenCalled();
+    });
+    abort.abort();
+    await expect(
+      Promise.race([
+        pending,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("completion hung after abort")),
+            1_000,
+          ),
+        ),
+      ]),
+    ).resolves.toBeUndefined();
+  });
+
+  it("hits the cache on a second identical prefix and caps Tab maxTokens", async () => {
+    const llm = new MockLLM({
+      model: "mock",
+      autocompleteOptions: { modelTimeout: 60_000, useCache: true },
+    });
+    llm.completion = "return a + b;";
+    const streamComplete = vi.spyOn(llm, "streamComplete");
+
+    const file = path.join(dir, "cache-hit.ts");
+    fs.writeFileSync(file, "function add(a: number, b: number) {\n  \n}\n");
+    const provider = new CompletionProvider(
+      testConfigHandler,
+      testIde,
+      async () => llm,
+      () => {},
+      async () => [],
+    );
+
+    const first = await provider.provideInlineCompletionItems(
+      inputAt(file, "cache-1"),
+      undefined,
+      true,
+    );
+    const second = await provider.provideInlineCompletionItems(
+      inputAt(file, "cache-2"),
+      undefined,
+      true,
+    );
+
+    expect(first?.completion).toBe("return a + b;");
+    expect(second?.cacheHit).toBe(true);
+    expect(streamComplete).toHaveBeenCalledTimes(1);
+    expect(streamComplete.mock.calls[0][2]?.maxTokens).toBeLessThanOrEqual(256);
+  });
+
   it("does not wait for a chat-sized local request slot", async () => {
     const llm = new MockLLM({
       model: "mock",

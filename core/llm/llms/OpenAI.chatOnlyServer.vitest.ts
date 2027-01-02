@@ -19,7 +19,7 @@ const sse = (...deltas: object[]) =>
     deltas
       .map(
         (delta) =>
-          `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`,
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: "stop" }] })}\n\n`,
       )
       .join("") + "data: [DONE]\n\n",
     { status: 200, headers: { "content-type": "text/event-stream" } },

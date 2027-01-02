@@ -11,6 +11,15 @@ import {
 import { handleAutoCompaction } from "./streamChatResponse.autoCompaction.js";
 import { executeStreamedToolCalls } from "./streamChatResponse.helpers.js";
 
+vi.mock("../compaction.js", async (actual) => ({
+  ...(await actual<typeof import("../compaction.js")>()),
+  planCliCompaction: () => ({
+    id: "plan-stop",
+    spanStart: 0,
+    spanEnd: 1,
+  }),
+}));
+
 /** What a stopped turn must not go on to do. */
 describe("a stopped turn", () => {
   beforeEach(resetFlowState);

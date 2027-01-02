@@ -1,8 +1,11 @@
-import type { ChatHistoryItem } from "core/index.js";
+import type { ChatHistoryItem, RuleWithSource } from "core/index.js";
 import { thinkingCutAfterCompaction } from "core/tools/toolListHold.js";
 import { withLoopPlanBlock } from "core/util/loopMode.js";
 import { renderChatMessage } from "core/util/messageContent.js";
-import { pinnedConstraintBlock } from "core/util/pinnedConstraints.js";
+import {
+  pinnedConstraintBlock,
+  rulesForPin,
+} from "core/util/pinnedConstraints.js";
 
 import {
   getSessionLoop,
@@ -10,7 +13,12 @@ import {
   loopPlanBlockForRequest,
   loopRequestHistory,
 } from "../loop/loopSession.js";
+import { services } from "../services/index.js";
 import { updateSessionLoop } from "../session.js";
+import {
+  appliesToEveryTurn,
+  loadMarkdownRulesWithMetadata,
+} from "../systemMessage.js";
 import { withoutReasoningBefore } from "../tools/toolListHold.js";
 
 import { checkpointIndex, userTurnsIn } from "./checkpoint.js";
@@ -63,12 +71,48 @@ export interface SentHistory {
  * turns, so standing constraints from those turns would be dropped. The pin
  * is built from the full saved history and put on the summary message.
  */
+function cliRulesForPin(): RuleWithSource[] {
+  const markdown = loadMarkdownRulesWithMetadata().map((rule) => ({
+    ...rule,
+    source: "colocated-markdown" as const,
+    alwaysApply: true,
+  }));
+  const config = (services.config?.getState?.()?.config?.rules ?? [])
+    .map((rule: unknown) => {
+      if (typeof rule === "string") {
+        return { rule, alwaysApply: true, source: "rules-block" as const };
+      }
+      if (!rule || typeof rule !== "object") return undefined;
+      const item = rule as {
+        rule?: string;
+        name?: string;
+        alwaysApply?: boolean;
+        globs?: unknown;
+        regex?: unknown;
+      };
+      if (!item.rule || !appliesToEveryTurn(item)) return undefined;
+      return {
+        rule: item.rule,
+        name: item.name,
+        alwaysApply: true,
+        source: "rules-block" as const,
+      };
+    })
+    .filter((rule): rule is NonNullable<typeof rule> => !!rule);
+  return [...markdown, ...config];
+}
+
 function withPinnedConstraints(
   sent: ChatHistoryItem[],
   all: ChatHistoryItem[],
+  systemMessage?: string,
 ): ChatHistoryItem[] {
   if (!sent.length || sent[0].conversationSummary === undefined) return sent;
-  const pin = pinnedConstraintBlock({ history: all });
+  const pinRules = rulesForPin(cliRulesForPin()).filter((rule) => {
+    const text = rule.rule?.trim();
+    return !!text && !(systemMessage ?? "").includes(text);
+  });
+  const pin = pinnedConstraintBlock({ history: all, rules: pinRules });
   if (!pin) return sent;
   const first = sent[0];
   const text = renderChatMessage(first.message);
@@ -92,6 +136,7 @@ export function sentHistory(
   isCompacting = false,
   /** The model the request goes to, for its reasoning (below) */
   modelId?: string,
+  systemMessage?: string,
 ): SentHistory {
   const at = checkpointIndex(all);
   // Reasoning in the turns a compaction kept was signed with the summarised
@@ -123,6 +168,7 @@ export function sentHistory(
           ...history.slice(at + 1),
         ],
         all,
+        systemMessage,
       ),
       userTurnBase: before(at),
     };
@@ -133,7 +179,7 @@ export function sentHistory(
   }
   if (at < 0) return { history: looped, userTurnBase: 0 };
   return {
-    history: withPinnedConstraints(looped.slice(at), all),
+    history: withPinnedConstraints(looped.slice(at), all, systemMessage),
     userTurnBase: before(at),
   };
 }

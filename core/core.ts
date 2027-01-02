@@ -2075,6 +2075,9 @@ export class Core {
         msg.data.index,
       );
     });
+    on("nextEdit/cancel", async () => {
+      this.nextEditProvider.cancel();
+    });
   }
 
   /**

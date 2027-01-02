@@ -289,6 +289,32 @@ class WatsonX extends BaseLLM {
     }
   }
 
+  private _watsonChatPayload(
+    messages: ChatMessage[],
+    options: CompletionOptions,
+    stopSequences: string[],
+  ): Record<string, unknown> {
+    const payload: Record<string, unknown> = {
+      messages: messages.map(this._convertMessage).filter(Boolean),
+      max_tokens: options.maxTokens ?? 1024,
+      stop: stopSequences,
+      frequency_penalty: options.frequencyPenalty ?? 0,
+      presence_penalty: options.presencePenalty ?? 0,
+    };
+    if (!this.deploymentId) {
+      payload.model_id = options.model;
+      payload.project_id = this.projectId;
+    }
+    if (options.temperature) payload.temperature = options.temperature;
+    if (options.topP) payload.top_p = options.topP;
+    if (options.tools) {
+      payload.tools = options.tools;
+      if (options.toolChoice) payload.tool_choice = options.toolChoice;
+      else payload.tool_choice_option = "auto";
+    }
+    return payload;
+  }
+
   protected async *_streamChat(
     messages: ChatMessage[],
     signal: AbortSignal,
@@ -300,33 +326,7 @@ class WatsonX extends BaseLLM {
     const url = this._getEndpoint("chat");
     const headers = this._getHeaders();
 
-    const payload: any = {
-      messages: messages.map(this._convertMessage).filter(Boolean),
-      max_tokens: options.maxTokens ?? 1024,
-      stop: stopSequences,
-      frequency_penalty: options.frequencyPenalty ?? 0,
-      presence_penalty: options.presencePenalty ?? 0,
-    };
-
-    if (!this.deploymentId) {
-      payload.model_id = options.model;
-      payload.project_id = this.projectId;
-    }
-
-    if (!!options.temperature) {
-      payload.temperature = options.temperature;
-    }
-    if (!!options.topP) {
-      payload.top_p = options.topP;
-    }
-    if (!!options.tools) {
-      payload.tools = options.tools;
-      if (options.toolChoice) {
-        payload.tool_choice = options.toolChoice;
-      } else {
-        payload.tool_choice_option = "auto";
-      }
-    }
+    const payload = this._watsonChatPayload(messages, options, stopSequences);
 
     const response = await this.fetch(url, {
       method: "POST",
@@ -342,9 +342,10 @@ class WatsonX extends BaseLLM {
     // The finish_reason arrives on a chunk before the usage chunk; it goes
     // onto the usage so an empty reply can say why it stopped
     let finishReason: string | undefined;
+    let sawOutput = false;
     for await (const value of streamSse(response)) {
-      const reason = value?.choices?.[0]?.finish_reason;
-      if (reason) finishReason = reason;
+      finishReason = value?.choices?.[0]?.finish_reason ?? finishReason;
+      sawOutput = sawOutput || watsonChunkHasOutput(value);
       for (const message of messagesFromChatCompletionChunk(value)) {
         if (message.role !== "assistant") {
           yield message;
@@ -407,6 +408,7 @@ class WatsonX extends BaseLLM {
         }
       }
     }
+    throwIfWatsonCutOff(sawOutput, finishReason, signal.aborted);
   }
 
   protected async _embed(chunks: string[]): Promise<number[][]> {
@@ -502,6 +504,25 @@ class WatsonX extends BaseLLM {
       console.error("Error in WatsonxReranker.rerank:", error);
       throw error;
     }
+  }
+}
+
+function watsonChunkHasOutput(value: {
+  choices?: { delta?: { content?: unknown; tool_calls?: unknown[] } }[];
+}): boolean {
+  const delta = value?.choices?.[0]?.delta;
+  return !!(delta?.content || delta?.tool_calls?.length);
+}
+
+function throwIfWatsonCutOff(
+  sawOutput: boolean,
+  finishReason: string | undefined,
+  aborted: boolean,
+): void {
+  if (sawOutput && !finishReason && !aborted) {
+    throw new Error(
+      "The stream ended before the response was complete (no finish_reason).",
+    );
   }
 }
 

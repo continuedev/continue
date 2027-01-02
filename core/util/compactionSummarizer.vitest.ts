@@ -193,6 +193,40 @@ describe("summariseSpan", () => {
     expect(summary).not.toMatch(/\/btw/i);
   });
 
+  it("does not treat a passing test file line as a failure", async () => {
+    const messages: ChatMessage[] = [
+      { role: "user", content: "Run the tests" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "c2",
+            type: "function",
+            function: {
+              name: "run_terminal_command",
+              arguments: JSON.stringify({ command: "npm test" }),
+            },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        toolCallId: "c2",
+        content: "PASS src/parser.test.ts\n1 passed",
+      },
+    ];
+    const { record, summary } = await summariseSpan({
+      messages,
+      requestTokens: 100_000,
+      countTokens: count,
+      complete: async () => "## Goals and requests\nTests passed.",
+    });
+    expect(record.failingTest).toBeUndefined();
+    expect(record.lastToolError).toBeUndefined();
+    expect(summary).not.toContain("Failing test:");
+  });
+
   it("rejects an empty reply instead of saving an empty summary", async () => {
     await expect(
       summariseSpan({

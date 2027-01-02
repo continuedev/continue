@@ -121,6 +121,12 @@ export const callToolById = createAsyncThunk<
     ideMessenger: extra.ideMessenger,
     allowOutside: allowOutsideWorkspaceOf(state),
   });
+  if (
+    findToolCallById(getState().session.history, toolCallId)?.status ===
+    "canceled"
+  ) {
+    return;
+  }
 
   let output: ContextItem[] | undefined = undefined;
   let mcpUiState: McpUiState | undefined = undefined;
@@ -149,6 +155,12 @@ export const callToolById = createAsyncThunk<
       ideMessenger: extra.ideMessenger,
       getState,
     });
+    if (
+      findToolCallById(getState().session.history, toolCallId)?.status ===
+      "canceled"
+    ) {
+      return;
+    }
     output = clientToolOutput;
     error = clientToolError;
     streamResponse = respondImmediately;

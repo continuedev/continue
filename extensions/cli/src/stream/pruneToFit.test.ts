@@ -112,6 +112,30 @@ describe("pruneToFit", () => {
     expect(result.stoppedAtPersonMessage).toBe(true);
   });
 
+  it("names Recall ids from the full session after a summary", () => {
+    const summary = {
+      message: { role: "user" as const, content: "Conversation summary" },
+      contextItems: [],
+      conversationSummary: "Conversation summary",
+    };
+    const full = [
+      user("start"),
+      toolRound("c1", "OLD-RESULT-" + "x".repeat(80)),
+      reply("mid"),
+      summary,
+      user("now"),
+      toolRound("c2", "MID-RESULT-" + "z".repeat(80)),
+      reply("later"),
+      user("again"),
+      toolRound("c3", "NEW-RESULT-" + "y".repeat(20)),
+    ];
+    const sliced = full.slice(3);
+    const result = pruneToFit(sliced, fits(80), undefined, full);
+    expect(result.removed).toBeGreaterThan(0);
+    expect(JSON.stringify(result.history)).toContain("r2");
+    expect(JSON.stringify(result.history)).not.toContain("r1");
+  });
+
   it("leaves a history with no tool results unchanged when it does not fit", () => {
     const history = [reply("a".repeat(60)), reply("b".repeat(60))];
     const result = pruneToFit(history, fits(50));

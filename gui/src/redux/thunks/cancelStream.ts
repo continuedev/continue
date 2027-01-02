@@ -43,6 +43,7 @@ export const cancelStream = createAsyncThunk<
   dispatch(setInactive());
   if (getState().session.retryNotice?.local) dispatch(endRetryWait());
   dispatch(abortStream());
+  extra.ideMessenger?.post("cancelApply", undefined);
   // Whoever stopped the agent decides what to send next
   if (getState().session.queuedMessages?.length) {
     dispatch(pauseQueuedMessages());

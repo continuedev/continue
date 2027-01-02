@@ -63,7 +63,9 @@ describe("E2E: Headless Mode Permission Errors", () => {
               `data: {"usage":{"prompt_tokens":10,"completion_tokens":20}}\n\n`,
             );
 
-            // End the stream
+            res.write(
+              `data: {"choices":[{"delta":{},"index":0,"finish_reason":"tool_calls"}]}\n\n`,
+            );
             res.write(`data: [DONE]\n\n`);
             res.end();
           } else {
@@ -121,7 +123,9 @@ describe("E2E: Headless Mode Permission Errors", () => {
               `data: {"usage":{"prompt_tokens":10,"completion_tokens":20}}\n\n`,
             );
 
-            // End the stream
+            res.write(
+              `data: {"choices":[{"delta":{},"index":0,"finish_reason":"tool_calls"}]}\n\n`,
+            );
             res.write(`data: [DONE]\n\n`);
             res.end();
           } else {

@@ -14,7 +14,10 @@ import {
 } from "../slices/sessionSlice";
 import { setDialogMessage, setShowDialog } from "../slices/uiSlice";
 import type { AppThunkDispatch, RootState, ThunkExtrasType } from "../store";
-import { compactAtToolRound } from "./compactAtToolRound";
+import {
+  compactAtToolRound,
+  compactionFailureReason,
+} from "./compactAtToolRound";
 import {
   compactionPlanInput,
   compactionSizes,
@@ -119,8 +122,9 @@ async function askToLowerWindow(args: {
   getState: () => RootState;
   text: string;
   configured?: number;
+  signal?: AbortSignal;
 }): Promise<boolean> {
-  const { dispatch, getState, text, configured } = args;
+  const { dispatch, getState, text, configured, signal } = args;
   return await new Promise<boolean>((resolve) => {
     let settled = false;
     let poll: ReturnType<typeof setInterval> | undefined;
@@ -143,9 +147,11 @@ async function askToLowerWindow(args: {
       ),
     );
     dispatch(setShowDialog(true));
-    // Overlay click and Escape hide the dialog without a button
+    // Overlay click and Escape hide the dialog without a button. Stop
+    // closes it too, and a later Lower click is ignored.
     poll = setInterval(() => {
-      if (!settled && !getState().ui.showDialog) finish(false);
+      if (settled) return;
+      if (signal?.aborted || !getState().ui.showDialog) finish(false);
     }, 100);
   });
 }
@@ -158,6 +164,7 @@ export async function recoverFromCapacityOverflow(args: {
 }): Promise<CapacityRecovery> {
   const { dispatch, getState, extra, message } = args;
   const state = getState();
+  const turnSignal = state.session.streamAborter.signal;
   const model = selectSelectedChatModel(state);
   const positions = capacityFailureTokens(state, message);
   const failure: CapacityFailureSizes = {
@@ -206,11 +213,15 @@ export async function recoverFromCapacityOverflow(args: {
     dispatch,
     getState,
     configured,
+    signal: turnSignal,
     text: plannedText
       ? `The server had no room for this conversation${size}. Compact it and plan for ${plannedText} tokens for this model, instead of the configured ${configuredText}?`
       : `The server had no room for this conversation${size}. Compact it and lower the window Continuous plans for, instead of keeping ${configuredText}?`,
   });
   if (!agreed) {
+    if (turnSignal.aborted) {
+      return { kind: "stopped", failure: { ...failure, recovery: "stopped" } };
+    }
     try {
       await extra.ideMessenger.request("llm/clearCapacityLimit", {
         title: model.title,
@@ -297,9 +308,10 @@ export async function recoverFromCapacityOverflow(args: {
     return { kind: "stopped", failure: { ...failure, recovery: "stopped" } };
   }
   if (result !== "summarized" && result !== "applied-prepared") {
+    const why = compactionFailureReason()?.trim();
     return show(
       "compaction-failed",
-      `The server had no room for the conversation${size}. Compacting it failed: the summary could not be built, so it was not sent again.${limit}`,
+      `The server had no room for the conversation${size}. Compacting it failed: the summary could not be built${why ? ` (${why})` : ""}, so it was not sent again.${limit}`,
     );
   }
   const after = conversationTokens(getState());

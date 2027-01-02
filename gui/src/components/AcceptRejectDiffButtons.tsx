@@ -26,6 +26,7 @@ export default function AcceptRejectAllButtons({
   async function handleAcceptOrReject(status: AcceptOrRejectOutcome) {
     // For reject operations, cancel all tool calls associated with pending apply states
     if (status === "rejectDiff") {
+      ideMessenger.post("cancelApply", undefined);
       for (const applyState of pendingApplyStates) {
         if (applyState.toolCallId && applyState.status === "done") {
           dispatch(

@@ -3,7 +3,7 @@
  * (plans/research/web-search-and-fetch.md, gaps G2, G7, G8). Pure.
  */
 
-import { stripHiddenCharacters } from "./hiddenCharacters";
+import { stripHiddenCharacters } from "./hiddenCharacters.js";
 
 /** Name of the note item that says a fetched page was cut (by bytes or by characters). */
 export const TRUNCATION_ITEM_NAME = "Truncation warning";

@@ -2,18 +2,23 @@ import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem, SessionRequestFailure } from "core/index.js";
 import { isCapacityOverflow } from "core/llm/capacityOverflow.js";
+import { expandOrphanedReadNotes } from "core/tools/readDedupWindow.js";
 import { recordCapacityFailure } from "core/util/measuredCapacity.js";
 import type { ChatCompletionFunctionTool } from "openai/resources/chat/completions.mjs";
 
+import { compactChatHistory } from "../compaction.js";
+import { planCliCompaction } from "../compactionCliPlan.js";
 import { services } from "../services/index.js";
 import { getCurrentSession, saveSession } from "../session.js";
 import { logger } from "../util/logger.js";
 import {
   countTotalInputTokens,
   getModelContextLimit,
+  validateContextLength,
 } from "../util/tokenizer.js";
 
 import { fromCheckpoint } from "./checkpoint.js";
+import { pruneToFit } from "./pruneToFit.js";
 import { handleAutoCompaction } from "./streamChatResponse.autoCompaction.js";
 import type { StreamCallbacks } from "./streamChatResponse.types.js";
 
@@ -76,6 +81,69 @@ function noteFailure(
   }
 }
 
+async function compactIdlePlan(
+  compacted: {
+    chatHistory: ChatHistoryItem[];
+    compactionIndex: number | null;
+    wasCompacted: boolean;
+  },
+  chatHistory: ChatHistoryItem[],
+  options: CapacityRecoveryOptions,
+): Promise<{
+  chatHistory: ChatHistoryItem[];
+  compactionIndex: number | null;
+  wasCompacted: boolean;
+}> {
+  const { model, systemMessage, tools } = options;
+  if (
+    compacted.wasCompacted ||
+    planCliCompaction({ chatHistory, model, systemMessage, tools })
+  ) {
+    return compacted;
+  }
+  try {
+    const forced = await compactChatHistory(
+      chatHistory,
+      model,
+      options.llmApi,
+      {
+        abortController: options.abortController,
+        prefix: { systemMessage, tools },
+      },
+    );
+    return {
+      chatHistory: forced.compactedHistory,
+      compactionIndex: forced.compactionIndex,
+      wasCompacted: forced.compactedHistory.some(
+        (item) => item.conversationSummary !== undefined,
+      ),
+    };
+  } catch {
+    return { chatHistory, compactionIndex: null, wasCompacted: false };
+  }
+}
+
+function recallIfOverflow(
+  chatHistory: ChatHistoryItem[],
+  options: CapacityRecoveryOptions,
+): ChatHistoryItem[] | undefined {
+  const { model, systemMessage, tools } = options;
+  const fit = pruneToFit(
+    chatHistory,
+    (history) =>
+      validateContextLength({
+        chatHistory: expandOrphanedReadNotes(fromCheckpoint(history)),
+        model,
+        safetyBuffer: 100,
+        systemMessage,
+        tools,
+      }),
+    undefined,
+    chatHistory,
+  );
+  return fit.removed > 0 && fit.validation.isValid ? fit.history : undefined;
+}
+
 /**
  * After a request failed: the history to send again, or the error to throw.
  * Never retries twice in a turn, and never a request that was not refused
@@ -92,6 +160,9 @@ export async function recoverFromCapacityOverflow(
 > {
   const message = error instanceof Error ? error.message : String(error);
   if (!isCapacityOverflow(message)) return { retry: false, error };
+  // A summary request that has no room fails the compact; it must not compact
+  // the summary prompt or consume the turn's one retry.
+  if (options.isCompacting) return { retry: false, error };
   const { model, systemMessage, tools, persistSession = true } = options;
 
   const contextLength = getModelContextLimit(model);
@@ -153,7 +224,7 @@ export async function recoverFromCapacityOverflow(
   options.callbacks?.onStatusMessage?.(
     `The server had no room for the conversation${size}: compacting it and sending it again.`,
   );
-  const compacted = await handleAutoCompaction(
+  let compacted = await handleAutoCompaction(
     chatHistory,
     model,
     options.llmApi,
@@ -174,7 +245,10 @@ export async function recoverFromCapacityOverflow(
   if (options.abortController?.signal.aborted) {
     return { retry: true, chatHistory };
   }
+  compacted = await compactIdlePlan(compacted, chatHistory, options);
   if (!compacted.wasCompacted) {
+    const recalled = recallIfOverflow(chatHistory, options);
+    if (recalled) return { retry: true, chatHistory: recalled };
     return stop(
       "compaction-failed",
       `The server had no room for the conversation${size}. Compacting it failed, so it was not sent again.${limit}`,

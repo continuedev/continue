@@ -683,4 +683,20 @@ describe("planned compaction: token counts and the saved session", () => {
     // Scaling to 96k would hide the fill the tokenizer still sees
     expect(scaled.tokens.total).toBeGreaterThan(96_000);
   });
+
+  it("does not scale from a last request made by another model", () => {
+    const state = stateWith();
+    const unscaled = currentCompactionPlan(state)!;
+    state.session.usage = {
+      lastRequest: {
+        provider: "anthropic",
+        model: "claude-sonnet-5-5",
+        inputTokens: Math.floor(unscaled.tokens.total * 1.5),
+        outputTokens: 0,
+      },
+    } as any;
+    expect(currentCompactionPlan(state)!.tokens.total).toBe(
+      unscaled.tokens.total,
+    );
+  });
 });

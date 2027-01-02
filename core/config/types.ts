@@ -152,6 +152,8 @@ declare global {
     supportsPrefill(): boolean;
   
     supportsFim(): boolean;
+
+    prepareForCompletion?(signal: AbortSignal): Promise<void>;
   
     listModels(): Promise<string[]>;
   
