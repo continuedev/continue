@@ -2,7 +2,7 @@
   "name": "continuous",
   "icon": "media/icon.png",
   "author": "b1tninja",
-  "version": "2.90.0",
+  "version": "2.92.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/b1tninja/continuous"
