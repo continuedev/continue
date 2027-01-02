@@ -6,6 +6,7 @@ import {
   ChatCompletionCreateParams,
   ChatCompletionMessage,
   ChatCompletionMessageParam,
+  ChatCompletionMessageToolCall,
   CompletionCreateParams,
 } from "openai/resources/index";
 import type {
@@ -106,6 +107,114 @@ function appendReasoningFieldsIfSupported(
   }
 }
 
+function sanitizeToolCallArguments(rawArgs: unknown): string {
+  if (typeof rawArgs === "string") {
+    const trimmed = rawArgs.trim();
+    if (!trimmed) {
+      return "{}";
+    }
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        !Array.isArray(parsed)
+      ) {
+        return rawArgs;
+      }
+    } catch {
+      // Fall back to empty JSON object when arguments are truncated or malformed
+    }
+    return "{}";
+  }
+
+  if (
+    typeof rawArgs === "object" &&
+    rawArgs !== null &&
+    !Array.isArray(rawArgs)
+  ) {
+    try {
+      return JSON.stringify(rawArgs);
+    } catch {
+      return "{}";
+    }
+  }
+
+  return "{}";
+}
+
+function sanitizeToolCalls(
+  toolCalls: ToolCallDelta[] | undefined,
+): ChatCompletionMessageToolCall[] {
+  if (!Array.isArray(toolCalls) || toolCalls.length === 0) {
+    return [];
+  }
+
+  const sanitized: ChatCompletionMessageToolCall[] = [];
+  for (const toolCall of toolCalls) {
+    if (!toolCall || typeof toolCall !== "object") {
+      continue;
+    }
+    if (toolCall.type && toolCall.type !== "function") {
+      continue;
+    }
+    const id = toolCall.id;
+    const name = toolCall.function?.name;
+    if (
+      typeof id !== "string" ||
+      id.trim().length === 0 ||
+      typeof name !== "string" ||
+      name.trim().length === 0
+    ) {
+      continue;
+    }
+
+    sanitized.push({
+      id,
+      type: "function",
+      function: {
+        name,
+        arguments: sanitizeToolCallArguments(toolCall.function?.arguments),
+      },
+    });
+  }
+
+  return sanitized;
+}
+
+function sanitizeChatMessages(
+  messages: ChatCompletionMessageParam[],
+): ChatCompletionMessageParam[] {
+  const result: ChatCompletionMessageParam[] = [];
+  const validToolCallIds = new Set<string>();
+
+  for (const msg of messages) {
+    if (msg.role === "assistant") {
+      const toolCalls = msg.tool_calls;
+      if (Array.isArray(toolCalls) && toolCalls.length > 0) {
+        for (const tc of toolCalls) {
+          if (tc.id) {
+            validToolCallIds.add(tc.id);
+          }
+        }
+      } else {
+        validToolCallIds.clear();
+      }
+      result.push(msg);
+    } else if (msg.role === "tool") {
+      if (msg.tool_call_id && validToolCallIds.has(msg.tool_call_id)) {
+        validToolCallIds.delete(msg.tool_call_id);
+        result.push(msg);
+      }
+    } else {
+      validToolCallIds.clear();
+      result.push(msg);
+    }
+  }
+
+  return result;
+}
+
 export function toChatMessage(
   message: ChatMessage,
   options: CompletionOptions,
@@ -117,6 +226,12 @@ export function toChatMessage(
   },
 ): ChatCompletionMessageParam | null {
   if (message.role === "tool") {
+    if (
+      typeof message.toolCallId !== "string" ||
+      message.toolCallId.trim().length === 0
+    ) {
+      return null;
+    }
     return {
       role: "tool",
       content: message.content,
@@ -135,6 +250,21 @@ export function toChatMessage(
   }
 
   if (message.role === "assistant") {
+    const hadToolCalls =
+      Array.isArray(message.toolCalls) && message.toolCalls.length > 0;
+    const validToolCalls = sanitizeToolCalls(message.toolCalls);
+    const hasTextContent =
+      typeof message.content === "string"
+        ? message.content.trim().length > 0
+        : message.content.some(
+            (part) => part.type === "text" && part.text.trim().length > 0,
+          );
+
+    // Drop assistant messages that only carried malformed tool calls and no text
+    if (hadToolCalls && validToolCalls.length === 0 && !hasTextContent) {
+      return null;
+    }
+
     // Base assistant message
     const msg: ChatCompletionAssistantMessageParam & {
       reasoning?: string;
@@ -153,16 +283,9 @@ export function toChatMessage(
               .map((part) => part as TextMessagePart),
     };
 
-    // Add tool calls if present
-    if (message.toolCalls) {
-      msg.tool_calls = message.toolCalls.map((toolCall) => ({
-        id: toolCall.id!,
-        type: toolCall.type!,
-        function: {
-          name: toolCall.function?.name!,
-          arguments: toolCall.function?.arguments || "{}",
-        },
-      }));
+    // Add valid tool calls if present (never emit empty tool_calls: [])
+    if (validToolCalls.length > 0) {
+      msg.tool_calls = validToolCalls;
     }
 
     // Preserving reasoning blocks
@@ -216,12 +339,14 @@ export function toChatBody(
     includeReasoningContentField?: boolean;
   },
 ): ChatCompletionCreateParams {
+  const convertedMessages = messages
+    .map((m, index) =>
+      toChatMessage(m, options, messages[index - 1], providerFlags),
+    )
+    .filter((m): m is ChatCompletionMessageParam => m !== null);
+
   const params: ChatCompletionCreateParams = {
-    messages: messages
-      .map((m, index) =>
-        toChatMessage(m, options, messages[index - 1], providerFlags),
-      )
-      .filter((m) => m !== null) as ChatCompletionMessageParam[],
+    messages: sanitizeChatMessages(convertedMessages),
     model: options.model,
     max_tokens: options.maxTokens,
     temperature: options.temperature,
@@ -318,21 +443,29 @@ export function fromChatResponse(response: ChatCompletion): ChatMessage[] {
   }
 
   // Then add the assistant message
-  const toolCall = message.tool_calls?.[0];
-  if (toolCall) {
+  const validToolCalls = message.tool_calls
+    ?.filter(
+      (tc) =>
+        (!tc.type || tc.type === "function") &&
+        typeof tc.id === "string" &&
+        tc.id.trim().length > 0 &&
+        typeof (tc as any).function?.name === "string" &&
+        (tc as any).function.name.trim().length > 0,
+    )
+    .map((tc) => ({
+      id: tc.id,
+      type: "function" as const,
+      function: {
+        name: (tc as any).function.name,
+        arguments: sanitizeToolCallArguments((tc as any).function?.arguments),
+      },
+    }));
+
+  if (validToolCalls && validToolCalls.length > 0) {
     messages.push({
       role: "assistant",
       content: "",
-      toolCalls: message.tool_calls
-        ?.filter((tc) => !tc.type || tc.type === "function")
-        .map((tc) => ({
-          id: tc.id,
-          type: "function" as const,
-          function: {
-            name: (tc as any).function?.name,
-            arguments: (tc as any).function?.arguments,
-          },
-        })),
+      toolCalls: validToolCalls,
     });
   } else {
     messages.push({
@@ -825,11 +958,16 @@ function emitFunctionCallsFromToolCalls(
     const args = tc?.function?.arguments as string | undefined;
     const call_id = tc?.id as string | undefined;
 
-    if (name && call_id) {
+    if (
+      typeof name === "string" &&
+      name.trim().length > 0 &&
+      typeof call_id === "string" &&
+      call_id.trim().length > 0
+    ) {
       const functionCallItem: ResponseFunctionToolCall = {
         type: "function_call",
         name,
-        arguments: typeof args === "string" ? args : "{}",
+        arguments: sanitizeToolCallArguments(args),
         call_id,
         id: fcId,
       };

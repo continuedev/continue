@@ -1,5 +1,15 @@
-import { toResponsesInput, isItemType } from "./openaiTypeConverters";
-import { ChatMessage } from "..";
+import {
+  fromChatResponse,
+  toChatBody,
+  toChatMessage,
+  toResponsesInput,
+  isItemType,
+} from "./openaiTypeConverters";
+import { ChatMessage, CompletionOptions } from "..";
+import type {
+  ChatCompletion,
+  ChatCompletionAssistantMessageParam,
+} from "openai/resources/index";
 import type {
   EasyInputMessage,
   ResponseInputItem,
@@ -845,6 +855,390 @@ describe("openaiTypeConverters", () => {
         const devMessages = getMessagesByRole(result, "developer");
         expect(devMessages.length).toBe(1);
       });
+
+      it("should sanitize malformed toolCall arguments in toResponsesInput", () => {
+        const messages: ChatMessage[] = [
+          {
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              {
+                id: "call_trunc",
+                type: "function",
+                function: {
+                  name: "single_find_and_replace",
+                  arguments: '{"filepath": "unterminated',
+                },
+              },
+              {
+                id: "   ",
+                type: "function",
+                function: {
+                  name: "read_file",
+                  arguments: "{}",
+                },
+              },
+            ],
+          } as ChatMessage,
+        ];
+
+        const result = toResponsesInput(messages);
+
+        const functionCalls = getFunctionCalls(result);
+        expect(functionCalls).toHaveLength(1);
+        expect(functionCalls[0].call_id).toBe("call_trunc");
+        expect(functionCalls[0].arguments).toBe("{}");
+      });
+    });
+  });
+
+  describe("toChatMessage and toChatBody tool call sanitization", () => {
+    const defaultOptions: CompletionOptions = {
+      model: "gpt-4o",
+    };
+
+    it("should drop invalid tool_calls with empty id or function name and paired empty tool messages", () => {
+      const messages: ChatMessage[] = [
+        { role: "user", content: "Fix the bug" },
+        {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "",
+              type: "function",
+              function: { name: "", arguments: "not json" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: "Error: Tool  not found",
+          toolCallId: "",
+        },
+        { role: "user", content: "Please try again" },
+      ];
+
+      const body = toChatBody(messages, defaultOptions);
+
+      expect(body.messages).toEqual([
+        { role: "user", content: "Fix the bug" },
+        { role: "user", content: "Please try again" },
+      ]);
+    });
+
+    it("should keep assistant text content while omitting tool_calls when all toolCalls are invalid and drop matching tool results", () => {
+      const messages: ChatMessage[] = [
+        { role: "user", content: "Inspect file" },
+        {
+          role: "assistant",
+          content: "Let me check that for you.",
+          toolCalls: [
+            {
+              id: "call_empty_name",
+              type: "function",
+              function: { name: "   ", arguments: "{}" },
+            },
+            {
+              id: "   ",
+              type: "function",
+              function: { name: "read_file", arguments: "{}" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: "Error: Tool not found",
+          toolCallId: "call_empty_name",
+        },
+      ];
+
+      const body = toChatBody(messages, defaultOptions);
+
+      expect(body.messages).toHaveLength(2);
+      const assistant = body.messages[1] as ChatCompletionAssistantMessageParam;
+      expect(assistant.role).toBe("assistant");
+      expect(assistant.content).toBe("Let me check that for you.");
+      expect(assistant.tool_calls).toBeUndefined();
+    });
+
+    it("should omit empty tool_calls array on assistant messages", () => {
+      const msg = toChatMessage(
+        {
+          role: "assistant",
+          content: "Done.",
+          toolCalls: [],
+        },
+        defaultOptions,
+      ) as ChatCompletionAssistantMessageParam;
+
+      expect(msg).not.toBeNull();
+      expect(msg.role).toBe("assistant");
+      expect(msg.content).toBe("Done.");
+      expect(msg.tool_calls).toBeUndefined();
+    });
+
+    it("should preserve valid tool calls while filtering out invalid siblings and orphaned tool results", () => {
+      const messages: ChatMessage[] = [
+        { role: "user", content: "Read file" },
+        {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "call_valid",
+              type: "function",
+              function: {
+                name: "read_file",
+                arguments: '{"filepath":"src/index.ts"}',
+              },
+            },
+            {
+              id: "",
+              type: "function",
+              function: { name: "", arguments: "plain text fragment" },
+            },
+            {
+              id: "call_no_name",
+              type: "function",
+              function: { name: "", arguments: "{}" },
+            },
+          ],
+        },
+        { role: "tool", content: "file contents", toolCallId: "call_valid" },
+        { role: "tool", content: "Tool not found", toolCallId: "" },
+        { role: "tool", content: "Tool not found", toolCallId: "call_no_name" },
+      ];
+
+      const body = toChatBody(messages, defaultOptions);
+
+      expect(body.messages).toHaveLength(3);
+      const assistant = body.messages[1] as ChatCompletionAssistantMessageParam;
+      expect(assistant.tool_calls).toEqual([
+        {
+          id: "call_valid",
+          type: "function",
+          function: {
+            name: "read_file",
+            arguments: '{"filepath":"src/index.ts"}',
+          },
+        },
+      ]);
+      expect(body.messages[2]).toEqual({
+        role: "tool",
+        content: "file contents",
+        tool_call_id: "call_valid",
+      });
+    });
+
+    it("should sanitize truncated or non-JSON arguments on valid tool calls to valid JSON", () => {
+      const messages: ChatMessage[] = [
+        { role: "user", content: "Edit file" },
+        {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "call_trunc",
+              type: "function",
+              function: {
+                name: "single_find_and_replace",
+                arguments: '{"filepath": "app.ts',
+              },
+            },
+            {
+              id: "call_primitive",
+              type: "function",
+              function: {
+                name: "read_file",
+                arguments: '"not an object"',
+              },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: "Error parsing args",
+          toolCallId: "call_trunc",
+        },
+        {
+          role: "tool",
+          content: "Error parsing args",
+          toolCallId: "call_primitive",
+        },
+      ];
+
+      const body = toChatBody(messages, defaultOptions);
+
+      expect(body.messages).toHaveLength(4);
+      const assistant = body.messages[1] as ChatCompletionAssistantMessageParam;
+      expect(assistant.tool_calls).toEqual([
+        {
+          id: "call_trunc",
+          type: "function",
+          function: {
+            name: "single_find_and_replace",
+            arguments: "{}",
+          },
+        },
+        {
+          id: "call_primitive",
+          type: "function",
+          function: {
+            name: "read_file",
+            arguments: "{}",
+          },
+        },
+      ]);
+    });
+
+    it("should drop orphaned tool messages with no preceding matching assistant tool call", () => {
+      const messages: ChatMessage[] = [
+        { role: "user", content: "Hello" },
+        {
+          role: "tool",
+          content: "stale result",
+          toolCallId: "call_missing",
+        },
+        { role: "assistant", content: "Hi!" },
+      ];
+
+      const body = toChatBody(messages, defaultOptions);
+
+      expect(body.messages).toEqual([
+        { role: "user", content: "Hello" },
+        { role: "assistant", content: "Hi!" },
+      ]);
+    });
+
+    it("should return null from toChatMessage for tool messages with empty toolCallId", () => {
+      expect(
+        toChatMessage(
+          { role: "tool", content: "Error", toolCallId: "" },
+          defaultOptions,
+        ),
+      ).toBeNull();
+      expect(
+        toChatMessage(
+          { role: "tool", content: "Error", toolCallId: "   " },
+          defaultOptions,
+        ),
+      ).toBeNull();
+    });
+
+    it("should support parallel tool calls across consecutive assistant messages", () => {
+      const messages: ChatMessage[] = [
+        { role: "user", content: "Read two files" },
+        {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "call_1",
+              type: "function",
+              function: { name: "read_file", arguments: '{"path":"a.ts"}' },
+            },
+          ],
+        },
+        {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "call_2",
+              type: "function",
+              function: { name: "read_file", arguments: '{"path":"b.ts"}' },
+            },
+          ],
+        },
+        { role: "tool", content: "a", toolCallId: "call_1" },
+        { role: "tool", content: "b", toolCallId: "call_2" },
+      ];
+
+      const body = toChatBody(messages, defaultOptions);
+
+      expect(body.messages).toHaveLength(5);
+      expect(body.messages[3]).toEqual({
+        role: "tool",
+        content: "a",
+        tool_call_id: "call_1",
+      });
+      expect(body.messages[4]).toEqual({
+        role: "tool",
+        content: "b",
+        tool_call_id: "call_2",
+      });
+    });
+
+    it("should drop duplicate or stale tool messages that appear after another turn", () => {
+      const messages: ChatMessage[] = [
+        { role: "user", content: "Read file" },
+        {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "call_1",
+              type: "function",
+              function: { name: "read_file", arguments: '{"path":"a.ts"}' },
+            },
+          ],
+        },
+        { role: "tool", content: "first result", toolCallId: "call_1" },
+        { role: "tool", content: "duplicate result", toolCallId: "call_1" },
+        { role: "user", content: "Continue" },
+        { role: "tool", content: "stale result", toolCallId: "call_1" },
+      ];
+
+      const body = toChatBody(messages, defaultOptions);
+
+      expect(body.messages).toHaveLength(4);
+      expect(body.messages[2]).toEqual({
+        role: "tool",
+        content: "first result",
+        tool_call_id: "call_1",
+      });
+      expect(body.messages[3]).toEqual({
+        role: "user",
+        content: "Continue",
+      });
+    });
+
+    it("should ignore malformed tool_calls in non-streaming fromChatResponse", () => {
+      const response = {
+        id: "chatcmpl-1",
+        object: "chat.completion",
+        created: 0,
+        model: "gpt-4o",
+        choices: [
+          {
+            index: 0,
+            finish_reason: "tool_calls",
+            logprobs: null,
+            message: {
+              role: "assistant",
+              content: "Fallback text",
+              refusal: null,
+              tool_calls: [
+                {
+                  id: "",
+                  type: "function",
+                  function: { name: "", arguments: "not json" },
+                },
+              ],
+            },
+          },
+        ],
+      } as unknown as ChatCompletion;
+
+      const messages = fromChatResponse(response);
+
+      expect(messages).toEqual([
+        {
+          role: "assistant",
+          content: "Fallback text",
+        },
+      ]);
     });
   });
 });
