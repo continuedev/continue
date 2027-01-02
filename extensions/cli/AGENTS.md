@@ -48,7 +48,7 @@ This is a CLI tool for Continue Dev that provides an interactive AI-assisted dev
    - Diff viewing
    - Exit tool (headless mode only)
 
-6. **MCP Integration** (`src/mcp.ts`): Model Context Protocol service for extended tool capabilities
+6. **MCP Integration** (`src/services/MCPService.ts`): Model Context Protocol service for extended tool capabilities
 
 7. **Hooks System** (`src/hooks/`): Event interception system for extending CLI behavior
    - `HookService.ts`: Service container integration, loads config and fires events
