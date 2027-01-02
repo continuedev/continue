@@ -172,6 +172,7 @@ describe("BedrockApi usage", () => {
   const events = [
     { contentBlockDelta: { delta: { text: "Hello" } } },
     { contentBlockDelta: { delta: { text: " there" } } },
+    { messageStop: { stopReason: "end_turn" } },
     {
       metadata: {
         usage: {
@@ -191,6 +192,9 @@ describe("BedrockApi usage", () => {
           send: async () => ({
             stream: (async function* () {
               for (const e of stream) yield e;
+              if (!stream.some((e: any) => e.messageStop)) {
+                yield { messageStop: { stopReason: "end_turn" } };
+              }
             })(),
           }),
         } as any;
@@ -288,6 +292,7 @@ describe("BedrockApi usage", () => {
 describe("BedrockApi request ID", () => {
   const stream = [
     { contentBlockDelta: { delta: { text: "Hi" } } },
+    { messageStop: { stopReason: "end_turn" } },
     { metadata: { usage: { inputTokens: 1, outputTokens: 1 } } },
   ];
   const withMetadata = (metadata: any) => {
@@ -298,6 +303,9 @@ describe("BedrockApi request ID", () => {
             $metadata: metadata,
             stream: (async function* () {
               for (const e of stream) yield e;
+              if (!stream.some((e: any) => e.messageStop)) {
+                yield { messageStop: { stopReason: "end_turn" } };
+              }
             })(),
           }),
         } as any;
@@ -320,8 +328,8 @@ describe("BedrockApi request ID", () => {
     )) {
       ids.push(c.id);
     }
-    // a text chunk and the usage chunk
-    expect(ids).toEqual(["req-abc-123", "req-abc-123"]);
+    // a text chunk, the finish chunk, and the usage chunk
+    expect(ids).toEqual(["req-abc-123", "req-abc-123", "req-abc-123"]);
   });
 
   it("uses it as the ID of a non-streaming response", async () => {
@@ -342,7 +350,7 @@ describe("BedrockApi request ID", () => {
     )) {
       chunks.push(c);
     }
-    expect(chunks.map((c) => c.id)).toEqual(["", ""]);
+    expect(chunks.map((c) => c.id)).toEqual(["", "", ""]);
     const res = await api.chatCompletionNonStream(
       { ...body, stream: false },
       new AbortController().signal,
@@ -730,6 +738,7 @@ describe("BedrockApi sends once more without a field the model refuses", () => {
     stream: (async function* () {
       for (const text of texts)
         yield { contentBlockDelta: { delta: { text } } };
+      yield { messageStop: { stopReason: "end_turn" } };
       yield { metadata: { usage: { inputTokens: 1, outputTokens: 1 } } };
     })(),
   });
@@ -1033,6 +1042,9 @@ describe("BedrockApi stream events", () => {
               $metadata: { requestId: "req-1" },
               stream: (async function* () {
                 for (const e of events) yield e;
+                if (!events.some((e: any) => e.messageStop)) {
+                  yield { messageStop: { stopReason: "end_turn" } };
+                }
               })(),
             };
           },
@@ -1376,6 +1388,9 @@ describe("BedrockApi tools through Converse (Llama 4, Qwen3 32B; probed live 202
               $metadata: { requestId: "req-s" },
               stream: (async function* () {
                 for (const e of events) yield e;
+                if (!events.some((e: any) => e.messageStop)) {
+                  yield { messageStop: { stopReason: "end_turn" } };
+                }
               })(),
             };
           },
@@ -1687,6 +1702,9 @@ describe("BedrockApi Nova <thinking> tags (Nova Pro, seen live 2026-11-08)", () 
             $metadata: { requestId: "req-1" },
             stream: (async function* () {
               for (const e of events) yield e;
+              if (!events.some((e: any) => e.messageStop)) {
+                yield { messageStop: { stopReason: "end_turn" } };
+              }
             })(),
           }),
         } as any;
@@ -1776,6 +1794,9 @@ describe("BedrockApi Qwen XML tool calls written as text (recovery, off by defau
             $metadata: { requestId: "req-1" },
             stream: (async function* () {
               for (const e of events) yield e;
+              if (!events.some((e: any) => e.messageStop)) {
+                yield { messageStop: { stopReason: "end_turn" } };
+              }
             })(),
           }),
         } as any;
@@ -1914,6 +1935,9 @@ describe("BedrockApi Python-syntax tool calls written as text (Nova 2 Lite, reco
             $metadata: { requestId: "req-1" },
             stream: (async function* () {
               for (const e of events) yield e;
+              if (!events.some((e: any) => e.messageStop)) {
+                yield { messageStop: { stopReason: "end_turn" } };
+              }
             })(),
           }),
         } as any;

@@ -19,6 +19,7 @@ import {
 import { ContinueError, ContinueErrorReason } from "../util/errors";
 import { canParseUrl } from "../util/url";
 import { BuiltInToolNames } from "./builtIn";
+import { mcpToolResultItems, mcpToolResultText } from "./mcpToolResult";
 
 import { CommandOutputToolNames } from "./definitions/commandOutput";
 import { codebaseToolImpl } from "./implementations/codebaseTool";
@@ -203,9 +204,7 @@ async function callToolFromUri(
 
       if (response.isError === true) {
         throw new Error(
-          [changedNote, JSON.stringify(response.content)]
-            .filter(Boolean)
-            .join("\n"),
+          [changedNote, mcpToolResultText(response)].filter(Boolean).join("\n"),
         );
       }
 
@@ -250,42 +249,14 @@ async function callToolFromUri(
           icon: extras.tool.faviconUrl,
         });
       }
-      (response.content as any).forEach((item: any) => {
-        if (item.type === "text") {
-          contextItems.push({
-            name: extras.tool.displayTitle,
-            description: "Tool output",
-            content: item.text,
-            icon: extras.tool.faviconUrl,
-          });
-        } else if (item.type === "resource") {
-          // TODO resource change subscribers https://modelcontextprotocol.io/docs/concepts/resources
-          if (item.resource?.blob) {
-            contextItems.push({
-              name: extras.tool.displayTitle,
-              description: "MCP Item Error",
-              content:
-                "Error: tool call received unsupported blob resource item",
-              icon: extras.tool.faviconUrl,
-            });
-          }
-          // TODO account for mimetype? // const mimeType = item.resource.mimeType
-          // const uri = item.resource.uri;
-          contextItems.push({
-            name: extras.tool.displayTitle,
-            description: "Tool output",
-            content: item.resource.text,
-            icon: extras.tool.faviconUrl,
-          });
-        } else {
-          contextItems.push({
-            name: extras.tool.displayTitle,
-            description: "MCP Item Error",
-            content: `Error: tool call received unsupported item of type "${item.type}"`,
-            icon: extras.tool.faviconUrl,
-          });
-        }
-      });
+      for (const item of mcpToolResultItems(response)) {
+        contextItems.push({
+          name: extras.tool.displayTitle,
+          description: item.description,
+          content: item.content,
+          icon: extras.tool.faviconUrl,
+        });
+      }
       return { contextItems, mcpUiState };
     default:
       throw new Error(`Unsupported protocol: ${parsedUri?.protocol}`);

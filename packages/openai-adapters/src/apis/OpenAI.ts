@@ -212,9 +212,20 @@ export class OpenAIApi implements BaseLlmApi {
       signal,
     });
     let lastChunkWithUsage: ChatCompletionChunk | undefined;
+    let sawOutput = false;
+    let finishReason: string | undefined;
     for await (const result of stage
       ? recoverChatStream(response, stage)
       : response) {
+      const choice = result.choices?.[0];
+      if (choice?.finish_reason) finishReason = choice.finish_reason;
+      if (
+        choice?.delta?.content ||
+        choice?.delta?.tool_calls?.length ||
+        (choice?.delta as { reasoning?: string } | undefined)?.reasoning
+      ) {
+        sawOutput = true;
+      }
       // Check if this chunk contains usage information
       if (result.usage) {
         // Store it to emit after all content chunks
@@ -226,6 +237,11 @@ export class OpenAIApi implements BaseLlmApi {
     // Emit the usage chunk at the end if we have one
     if (lastChunkWithUsage) {
       yield lastChunkWithUsage;
+    }
+    if (sawOutput && !finishReason && !signal.aborted) {
+      throw new Error(
+        "The stream ended before the response was complete (no finish_reason).",
+      );
     }
   }
   async completionNonStream(
@@ -354,11 +370,29 @@ export class OpenAIApi implements BaseLlmApi {
       signal,
     });
 
+    let sawOutput = false;
+    let finished = false;
     for await (const event of stream as AsyncIterable<ResponseStreamEvent>) {
+      if (
+        event.type === "response.completed" ||
+        event.type === "response.incomplete"
+      ) {
+        finished = true;
+      }
       const chunk = fromResponsesChunk(state, event);
       if (chunk) {
+        const choice = chunk.choices?.[0];
+        if (choice?.finish_reason) finished = true;
+        if (choice?.delta?.content || choice?.delta?.tool_calls?.length) {
+          sawOutput = true;
+        }
         yield chunk;
       }
+    }
+    if (sawOutput && !finished && !signal.aborted) {
+      throw new Error(
+        "The stream ended before the response was complete (no finish_reason).",
+      );
     }
   }
 }

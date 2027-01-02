@@ -58,6 +58,11 @@ export class CompletionStreamer {
     const fullStop = () =>
       this.generatorReuseManager.currentGenerator?.cancel();
 
+    await llm.prepareForCompletion?.(token);
+    if (token.aborted) {
+      return;
+    }
+
     // Try to reuse pending requests if what the user typed matches start of completion
     const generator = this.generatorReuseManager.getGenerator(
       prefix,
@@ -91,11 +96,31 @@ export class CompletionStreamer {
 
     // LLM
     const generatorWithCancellation = async function* () {
-      for await (const update of generator) {
+      const iterator = generator[Symbol.asyncIterator]();
+      const aborted = new Promise<"abort">((resolve) => {
         if (token.aborted) {
+          resolve("abort");
           return;
         }
-        yield update;
+        token.addEventListener("abort", () => resolve("abort"), { once: true });
+      });
+      while (true) {
+        if (token.aborted) {
+          // Leave the shared generator running: the next keystroke may reuse
+          // it. cancelUnlessReusable stops it when the prefix changed.
+          return;
+        }
+        const winner = await Promise.race([
+          iterator.next().then((r) => ({ tag: "next" as const, r })),
+          aborted.then(() => ({ tag: "abort" as const })),
+        ]);
+        if (winner.tag === "abort") {
+          return;
+        }
+        if (winner.r.done) {
+          return;
+        }
+        yield winner.r.value;
       }
     };
 

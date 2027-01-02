@@ -33,11 +33,29 @@ function sessionHistory(): readonly ChatHistoryItem[] {
   }
 }
 
-/** Whether a compaction has replaced part of the conversation. */
+const CLEAR_MIN_RESULT_CHARS = 600;
+
+function resultChars(item: ChatHistoryItem): number {
+  if (item.message.role === "tool") {
+    return String(item.message.content ?? "").length;
+  }
+  return (item.toolCallStates ?? []).reduce(
+    (n, state) =>
+      n +
+      (state.output ?? []).reduce(
+        (m, part) => m + String(part.content ?? "").length,
+        0,
+      ),
+    0,
+  );
+}
+
+/** Whether Recall can return a result the request may leave out. */
 export function historyToolsOffered(
   history: readonly ChatHistoryItem[] = sessionHistory(),
 ): boolean {
-  return history.some((item) => !!item.conversationSummary);
+  if (history.some((item) => !!item.conversationSummary)) return true;
+  return history.some((item) => resultChars(item) >= CLEAR_MIN_RESULT_CHARS);
 }
 
 export const searchHistoryTool: Tool = {

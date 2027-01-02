@@ -53,7 +53,10 @@ describe("awaitReply", () => {
 
 describe("defaultRequestDeadlineMs", () => {
   it("covers quick calls and leaves long-running ones open", () => {
-    expect(defaultRequestDeadlineMs("history/save")).toBe(
+    expect(defaultRequestDeadlineMs("history/save")).toBeUndefined();
+    expect(defaultRequestDeadlineMs("history/load")).toBeUndefined();
+    expect(defaultRequestDeadlineMs("history/saveDelta")).toBeUndefined();
+    expect(defaultRequestDeadlineMs("history/list")).toBe(
       SHORT_REQUEST_DEADLINE_MS,
     );
     expect(defaultRequestDeadlineMs("history/share")).toBeUndefined();

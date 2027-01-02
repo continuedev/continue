@@ -103,7 +103,7 @@ export async function streamSideQuestion(args: {
   } = args;
 
   const history = chatHistory.filter((item) => item.message.role !== "system");
-  const sent = sentHistory(history, false, model.model);
+  const sent = sentHistory(history, false, model.model, givenSystem);
   let systemMessage = givenSystem;
   let turnTail = givenTail;
   if (systemMessage === undefined) {

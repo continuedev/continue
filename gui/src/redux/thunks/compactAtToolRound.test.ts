@@ -238,12 +238,12 @@ describe("toolRoundCompactionNeed", () => {
     expect(toolRoundCompactionNeed(state)).toBeUndefined();
   });
 
-  it("is not due with planned compaction off", () => {
+  it("is due with planned compaction off when core would prune", () => {
     const state = loopState(21, {
       ...strata,
       contextManagement: { plannedCompaction: false },
     });
-    expect(toolRoundCompactionNeed(state)).toBeUndefined();
+    expect(toolRoundCompactionNeed(state)).toBeDefined();
   });
 
   it("is due when core would prune even if the scaled plan is under force", () => {
@@ -332,6 +332,49 @@ describe("compactAtToolRound", () => {
     expect(toolRoundCompactionNeed(t.getState())).toBeUndefined();
   });
 
+  it("aborts a running prepare before making the force summary", async () => {
+    const state = loopState(21);
+    const plan = currentCompactionPlan(state)!;
+    const t = setup(state);
+    t.dispatch(
+      setPreparedCompaction({
+        sessionId: "s1",
+        planId: plan.id,
+        spanStart: plan.spanStart,
+        spanEnd: plan.spanEnd,
+        status: "running",
+        requestId: "prep-1",
+      }),
+    );
+    expect(await t.run()).toBe("summarized");
+    expect(t.posts).toContainEqual(["abort", undefined, "prep-1"]);
+    expect(t.getState().session.preparedCompaction).toBeUndefined();
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("returns failed when saving a prepared summary throws", async () => {
+    const state = loopState(21);
+    const plan = currentCompactionPlan(state)!;
+    const t = setup(state);
+    t.dispatch(
+      setPreparedCompaction({
+        sessionId: "s1",
+        planId: plan.id,
+        spanStart: plan.spanStart,
+        spanEnd: plan.spanEnd,
+        status: "ready",
+        summary: "Prepared earlier.",
+      }),
+    );
+    t.messenger.responseHandlers["history/save"] = (async () => {
+      throw new Error("disk full");
+    }) as any;
+    t.messenger.responseHandlers["history/saveDelta"] = (async () => {
+      throw new Error("disk full");
+    }) as any;
+    expect(await t.run()).toBe("failed");
+  });
+
   it("saves a ready summary with no request", async () => {
     const state = loopState(21);
     const plan = currentCompactionPlan(state)!;
@@ -353,6 +396,32 @@ describe("compactAtToolRound", () => {
     expect(
       t.getState().session.history[plan.spanEnd - 1].conversationSummary,
     ).toBe("Prepared earlier.");
+  });
+
+  it("with planned compaction off, does not summarise and does not prune", async () => {
+    const t = setup(
+      loopState(21, {
+        ...strata,
+        contextManagement: { plannedCompaction: false },
+      }),
+    );
+    expect(toolRoundCompactionNeed(t.getState())).toBeDefined();
+    expect(await t.run()).toBe("none");
+    expect(t.calls).toHaveLength(0);
+  });
+
+  it("rolls the summary back when the save fails", async () => {
+    const t = setup(loopState(21));
+    t.messenger.responseHandlers["history/save"] = (async () => {
+      throw new Error("disk full");
+    }) as any;
+    t.messenger.responseHandlers["history/saveDelta"] = (async () => {
+      throw new Error("disk full");
+    }) as any;
+    expect(await t.run()).toBe("failed");
+    expect(
+      t.getState().session.history.some((h) => h.conversationSummary),
+    ).toBe(false);
   });
 
   it("on a cloud provider uses only a ready summary, and never asks for one", async () => {
@@ -506,6 +575,7 @@ describe("the tool loop compacts instead of dropping (C117)", () => {
     expect(detail).toContain("Compaction failed");
     expect(detail).toContain("did not free enough room");
     expect(detail).toContain("could not be built");
+    expect(detail).toContain("server gone");
     expect(detail).toContain("100,000");
     expect(detail).toContain("Context & cost");
   });

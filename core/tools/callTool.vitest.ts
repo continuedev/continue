@@ -169,3 +169,98 @@ describe("callTool reads strings as the schema's type", () => {
     expect(result.argRepairs?.map((r) => r.argument)).toEqual(["edits"]);
   });
 });
+
+describe("callTool keeps MCP images, blobs and structured results", () => {
+  const mcpTool: Tool = {
+    type: "function",
+    displayTitle: "Snap",
+    group: "srv",
+    readonly: true,
+    uri: encodeMCPToolUri("srv", "snap"),
+    function: { name: "snap", parameters: { type: "object", properties: {} } },
+  };
+
+  test("an image result is a type-and-size placeholder, not base64", async () => {
+    mcpServer.answer = () => ({
+      content: [{ type: "image", data: "AAAA", mimeType: "image/png" }],
+    });
+    try {
+      const result = await callTool(
+        mcpTool,
+        toolCall("snap", {}),
+        extras(mcpTool),
+      );
+      expect(result.errorMessage).toBeUndefined();
+      expect(result.contextItems[0].content).toBe("[image image/png, 3 bytes]");
+      expect(result.contextItems[0].content).not.toContain("AAAA");
+    } finally {
+      mcpServer.answer = undefined;
+    }
+  });
+
+  test("a blob resource is described instead of dropped", async () => {
+    mcpServer.answer = () => ({
+      content: [
+        {
+          type: "resource",
+          resource: {
+            uri: "file:///tmp/a.bin",
+            blob: "AAAA",
+            mimeType: "application/octet-stream",
+          },
+        },
+      ],
+    });
+    try {
+      const result = await callTool(
+        mcpTool,
+        toolCall("snap", {}),
+        extras(mcpTool),
+      );
+      expect(result.contextItems[0].content).toContain("file:///tmp/a.bin");
+      expect(result.contextItems[0].content).toContain(
+        "application/octet-stream",
+      );
+    } finally {
+      mcpServer.answer = undefined;
+    }
+  });
+
+  test("a long text result is capped with one truncation note", async () => {
+    mcpServer.answer = () => ({
+      content: [{ type: "text", text: "a".repeat(30_100) }],
+    });
+    try {
+      const result = await callTool(
+        mcpTool,
+        toolCall("snap", {}),
+        extras(mcpTool),
+      );
+      expect(
+        result.contextItems[0].content.startsWith("a".repeat(30_000)),
+      ).toBe(true);
+      expect(result.contextItems[0].content).toContain(
+        "(100 characters of MCP tool result truncated)",
+      );
+    } finally {
+      mcpServer.answer = undefined;
+    }
+  });
+
+  test("structured content is used when the content list is empty", async () => {
+    mcpServer.answer = () => ({
+      content: [],
+      structuredContent: { ok: true },
+    });
+    try {
+      const result = await callTool(
+        mcpTool,
+        toolCall("snap", {}),
+        extras(mcpTool),
+      );
+      expect(result.contextItems[0].content).toContain('"ok": true');
+    } finally {
+      mcpServer.answer = undefined;
+    }
+  });
+});

@@ -11,7 +11,11 @@ vi.mock("../compaction.js", () => ({
   shouldPrepareCompact: vi.fn(() => false),
   getAutoCompactMessage: vi.fn(),
   lastRequestPrefix: vi.fn(() => undefined),
-  planCliCompaction: vi.fn(() => undefined),
+  planCliCompaction: vi.fn(() => ({
+    id: "plan-1",
+    spanStart: 0,
+    spanEnd: 1,
+  })),
   usablePreparedCliCompaction: vi.fn(() => undefined),
   rememberPreparedCliCompaction: vi.fn(),
 }));
@@ -255,6 +259,53 @@ describe("handleAutoCompaction", () => {
     });
 
     expect(mockCallbacks.onSystemMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not prepare a summary when there is no compaction plan", async () => {
+    const {
+      compactChatHistory,
+      planCliCompaction,
+      shouldAutoCompact,
+      shouldPrepareCompact,
+    } = await import("../compaction.js");
+    vi.mocked(shouldAutoCompact).mockReturnValue(false);
+    vi.mocked(shouldPrepareCompact).mockReturnValue(true);
+    vi.mocked(planCliCompaction).mockReturnValue(undefined);
+
+    const result = await handleAutoCompaction(
+      mockChatHistory,
+      mockModel,
+      mockLlmApi,
+      {},
+    );
+
+    expect(compactChatHistory).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      chatHistory: mockChatHistory,
+      compactionIndex: null,
+      wasCompacted: false,
+    });
+  });
+
+  it("does not compact when force is due and there is no compaction plan", async () => {
+    const { compactChatHistory, planCliCompaction, shouldAutoCompact } =
+      await import("../compaction.js");
+    vi.mocked(shouldAutoCompact).mockReturnValue(true);
+    vi.mocked(planCliCompaction).mockReturnValue(undefined);
+
+    const result = await handleAutoCompaction(
+      mockChatHistory,
+      mockModel,
+      mockLlmApi,
+      {},
+    );
+
+    expect(compactChatHistory).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      chatHistory: mockChatHistory,
+      compactionIndex: null,
+      wasCompacted: false,
+    });
   });
 
   it("should handle missing model gracefully", async () => {

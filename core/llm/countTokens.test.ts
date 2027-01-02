@@ -45,6 +45,13 @@ describe("countTokensAsync", () => {
     const tokenCount = await countTokensAsync(content, "gpt-4");
     expect(tokenCount).toBeGreaterThan(0);
   });
+
+  it("counts a long unbroken run without stalling", async () => {
+    const started = Date.now();
+    const tokenCount = await countTokensAsync("=".repeat(16_000), "gpt-4");
+    expect(tokenCount).toBeGreaterThan(0);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
 });
 
 describe("pruneLinesFromTop", () => {

@@ -147,7 +147,7 @@ function modelAt(
       yield {
         id: "c",
         object: "chat.completion.chunk",
-        choices: [{ index: 0, delta: { content: "x" }, finish_reason: null }],
+        choices: [{ index: 0, delta: { content: "x" }, finish_reason: "stop" }],
       };
     },
   };

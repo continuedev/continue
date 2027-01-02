@@ -116,7 +116,7 @@ describe("streamChatResponse - auto-continuation after compaction", () => {
         {
           index: 0,
           delta: { content },
-          finish_reason: null,
+          finish_reason: "stop",
         },
       ],
     };
@@ -281,7 +281,7 @@ describe("streamChatResponse - auto-continuation after compaction", () => {
                   },
                 ],
               },
-              finish_reason: null,
+              finish_reason: "stop",
             },
           ],
         };

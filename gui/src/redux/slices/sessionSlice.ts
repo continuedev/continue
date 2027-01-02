@@ -428,6 +428,11 @@ export function applySummaryToSession(
     conversationSummaryHistoryLength: state.history.length,
   };
   state.promptCache = { ...INITIAL_PROMPT_CACHE_STATE };
+  // The last request counted the conversation before this summary.
+  if (state.usage?.lastRequest) {
+    state.usage = { ...state.usage, lastRequest: undefined };
+  }
+  state.contextPercentage = undefined;
   state.sentToolList = undefined;
   state.applyToolChangesNext = undefined;
   state.toolChangeChoiceMade = undefined;
@@ -1766,7 +1771,11 @@ export const sessionSlice = createSlice({
       state.compactionHold = undefined;
       state.compactionHoldContinued = undefined;
       state.prewarmOffNoted = undefined;
-      state.usage = payload?.usage;
+      // The saved fill counted the prompt as it was sent. A reload rebuilds
+      // the system message and tools, so the planner must not scale from it.
+      state.usage = payload?.usage
+        ? { ...payload.usage, lastRequest: undefined }
+        : payload?.usage;
       // A different conversation shares nothing with the cached one: its size,
       // timing, misses and what Auto learned all start over. Each conversation
       // starts on the 5-minute lifetime and earns the 1-hour one from its own
@@ -2285,7 +2294,7 @@ export const sessionSlice = createSlice({
         state.history,
         action.payload.toolCallId,
       );
-      if (toolCallState) {
+      if (toolCallState && toolCallState.status !== "canceled") {
         toolCallState.status = "done";
         endToolCallTiming(toolCallState);
       }
@@ -2572,6 +2581,43 @@ export const sessionSlice = createSlice({
     ) => {
       applySummaryToSession(state, payload.index, payload.summary);
     },
+    /** Puts the conversation back when the applied summary could not be saved. */
+    restoreAppliedSummary: (
+      state,
+      {
+        payload,
+      }: PayloadAction<{
+        index: number;
+        item: ChatHistoryItemWithMessageId;
+        usage: SessionState["usage"];
+        promptCache: SessionState["promptCache"];
+        contextPercentage: SessionState["contextPercentage"];
+        sentToolList: SessionState["sentToolList"];
+        applyToolChangesNext: SessionState["applyToolChangesNext"];
+        toolChangeChoiceMade: SessionState["toolChangeChoiceMade"];
+        thinkingCutAt: SessionState["thinkingCutAt"];
+        isPruned: SessionState["isPruned"];
+        contextRemovalUndo: SessionState["contextRemovalUndo"];
+        compactionPlan: SessionState["compactionPlan"];
+        preparedCompaction: SessionState["preparedCompaction"];
+        compactionHold: SessionState["compactionHold"];
+      }>,
+    ) => {
+      if (!state.history[payload.index]) return;
+      state.history[payload.index] = payload.item;
+      state.usage = payload.usage;
+      state.promptCache = payload.promptCache;
+      state.contextPercentage = payload.contextPercentage;
+      state.sentToolList = payload.sentToolList;
+      state.applyToolChangesNext = payload.applyToolChangesNext;
+      state.toolChangeChoiceMade = payload.toolChangeChoiceMade;
+      state.thinkingCutAt = payload.thinkingCutAt;
+      state.isPruned = payload.isPruned;
+      state.contextRemovalUndo = payload.contextRemovalUndo;
+      state.compactionPlan = payload.compactionPlan;
+      state.preparedCompaction = payload.preparedCompaction;
+      state.compactionHold = payload.compactionHold;
+    },
     /** "Not now" on the prepared notice. */
     dismissPreparedCompaction: (state) => {
       if (state.preparedCompaction) state.preparedCompaction.dismissed = true;
@@ -2831,6 +2877,7 @@ export const {
   setCompactionPlan,
   setPreparedCompaction,
   applyPreparedSummary,
+  restoreAppliedSummary,
   dismissPreparedCompaction,
   setCompactionHold,
   continueAfterCompactionHold,

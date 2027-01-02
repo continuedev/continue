@@ -47,6 +47,34 @@ describe("compactConversation", () => {
     expect(saved.sessionId).toBe("s1");
   });
 
+  it("drops the last request count so the meter does not keep the pre-compact fill", async () => {
+    const session = {
+      ...sessionWithCache(),
+      usage: {
+        lastRequest: {
+          provider: "openai",
+          model: "qwen",
+          inputTokens: 90_000,
+          outputTokens: 20,
+        },
+      },
+    };
+    const historyManager = {
+      load: vi.fn(() => session),
+      save: vi.fn(),
+    } as any;
+    await compactConversation({
+      sessionId: "s1",
+      index: 1,
+      historyManager,
+      currentModel: {
+        chat: vi.fn(async () => ({ role: "assistant", content: "a summary" })),
+      } as any,
+    });
+    const saved = historyManager.save.mock.calls[0][0] as Session;
+    expect(saved.usage?.lastRequest).toBeUndefined();
+  });
+
   it("stops when the compact request is aborted", async () => {
     const session = sessionWithCache();
     const historyManager = { load: () => session, save: vi.fn() } as any;

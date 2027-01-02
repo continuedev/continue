@@ -18,6 +18,13 @@ class ContinueCompletionService(private val project: Project) : CompletionServic
         val modelTimeout = project.service<ProfileInfoService>().fetchModelTimeoutOrNull() ?: 1000.0
         return withTimeoutOrNull(modelTimeout.milliseconds * 3) {
             suspendCancellableCoroutine { continuation ->
+                continuation.invokeOnCancellation {
+                    project.service<ContinuePluginService>().coreMessenger?.request(
+                        "autocomplete/cancel",
+                        null,
+                        null
+                    ) {}
+                }
                 project.service<ContinuePluginService>().coreMessenger?.request(
                     "autocomplete/complete",
                     requestInput,

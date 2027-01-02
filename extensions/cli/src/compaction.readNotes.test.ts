@@ -114,7 +114,10 @@ describe("what a request sends counts a note as the text it is sent as", () => {
     }
     // The newest turn: a note standing for far more than the tail may hold
     history.push(user("last"), note("n1", "c-earlier", 4000));
-    // window 10,000: the verbatim tail may be about 1,000 tokens
-    expect(tailStart(history, model(10_000, 500))).toBe(history.length);
+    // window 10,000: the verbatim tail may be about 1,000 tokens.
+    // The newest turn stays even when its full Read note is over that share.
+    const end = tailStart(history, model(10_000, 500));
+    expect(end).toBeLessThan(history.length);
+    expect(history[end]?.message.role).toBe("user");
   });
 });

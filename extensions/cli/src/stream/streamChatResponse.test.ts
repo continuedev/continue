@@ -38,7 +38,7 @@ describe("processStreamingResponse - content preservation", () => {
         {
           index: 0,
           delta: { content },
-          finish_reason: null,
+          finish_reason: "stop",
         },
       ],
     };
@@ -71,7 +71,7 @@ describe("processStreamingResponse - content preservation", () => {
               },
             ],
           },
-          finish_reason: null,
+          finish_reason: "stop",
         },
       ],
     };
@@ -103,7 +103,7 @@ describe("processStreamingResponse - content preservation", () => {
         {
           index: 0,
           delta: { tool_calls: [toolCall] },
-          finish_reason: null,
+          finish_reason: "stop",
         },
       ],
     };
@@ -268,7 +268,7 @@ describe("processStreamingResponse - content preservation", () => {
           {
             index: 0,
             delta: { role: "assistant" },
-            finish_reason: null,
+            finish_reason: "stop",
           },
         ],
       },
@@ -281,7 +281,7 @@ describe("processStreamingResponse - content preservation", () => {
           {
             index: 0,
             delta: { content: "Analyzing repository…" },
-            finish_reason: null,
+            finish_reason: "stop",
           },
         ],
       },
@@ -306,7 +306,7 @@ describe("processStreamingResponse - content preservation", () => {
                 },
               ],
             },
-            finish_reason: null,
+            finish_reason: "stop",
           },
         ],
       },
@@ -329,7 +329,7 @@ describe("processStreamingResponse - content preservation", () => {
                 },
               ],
             },
-            finish_reason: null,
+            finish_reason: "stop",
           },
         ],
       },

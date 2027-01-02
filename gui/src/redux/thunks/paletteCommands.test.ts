@@ -84,7 +84,7 @@ describe("palette Stop Response", () => {
     expect(request).toHaveBeenCalledWith("process/killTerminalProcess", {
       toolCallId: "t1",
     });
-    expect(calls).toEqual([]);
+    expect(calls).toEqual(["cancelStream"]);
   });
 
   it("kills a backgrounded terminal command that is still running", async () => {

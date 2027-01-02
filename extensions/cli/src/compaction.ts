@@ -1,18 +1,16 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem, ChatMessage } from "core/index.js";
-import { contextClassFor } from "core/llm/contextThresholds.js";
+import { countBounded } from "core/llm/boundedTokenCount.js";
 import {
   expandOrphanedReadNotes,
   withReadNotesAsFull,
 } from "core/tools/readDedupWindow.js";
 import {
-  COMPACTION_THRESHOLDS,
   firstAfterSummary,
   firstRequestToQuote,
   isCompactionPlan,
   planCompaction,
-  tailBudget,
   withQuotedFirstRequest,
 } from "core/util/compactionPlan.js";
 import {
@@ -29,10 +27,18 @@ import { summaryMessageText } from "core/util/summaryMessage.js";
 import { encode } from "gpt-tokenizer";
 import { ChatCompletionFunctionTool } from "openai/resources.mjs";
 
+function encodeCount(text: string): number {
+  return countBounded((piece) => encode(piece).length, text);
+}
+
+import { expandCliHistoryForPlan, nativeIndex } from "./compactionCliExpand.js";
 import {
   cliCompactionShares,
   getPrepareThreshold,
+  headTokensForPlan,
   lastRequestPrefix,
+  newestTurnStart,
+  summaryTextForPlan,
 } from "./compactionCliPlan.js";
 import { runPreCompactHooks } from "./hooks/lifecycleHooks.js";
 import { fromCheckpoint } from "./stream/checkpoint.js";
@@ -119,43 +125,72 @@ export function compactionSpan(
  * The end of the history (everything summarised, as before) when no boundary
  * fits.
  */
+function idleCompactEnd(history: ChatHistoryItem[]): number {
+  const start = firstAfterSummary(history);
+  const protect = newestTurnStart(history);
+  const earlier = history
+    .slice(start, protect)
+    .some(
+      (item) =>
+        (item.message.role === "user" &&
+          item.conversationSummary === undefined) ||
+        !!item.toolCallStates?.length,
+    );
+  return earlier ? protect : history.length;
+}
+
 export function tailStart(
   chatHistory: ChatHistoryItem[],
   model: ModelConfig,
+  head?: {
+    systemMessage?: string;
+    tools?: ChatCompletionFunctionTool[];
+    summaryText?: string;
+    turnTail?: string;
+    taskList?: string;
+  },
 ): number {
   const window = getModelContextLimit(model);
   const thresholds = {
-    ...COMPACTION_THRESHOLDS[contextClassFor(model.apiBase)],
+    ...cliCompactionShares(model),
     prepare: 0,
     force: 0,
   };
   // The planner reads sizes only from the item after the newest summary: the
   // turns before it are kept for the screen and a rewind, and counting them
   // on every compaction would grow with the whole session
-  const from = firstAfterSummary(chatHistory);
+  const expanded = expandCliHistoryForPlan(chatHistory);
+  const from = firstAfterSummary(expanded.history);
   const plan = planCompaction({
-    history: chatHistory,
-    itemTokens: chatHistory.map((item, i) =>
+    history: expanded.history,
+    itemTokens: expanded.history.map((item, i) =>
       i < from || item.message.role === "system"
         ? 0
         : // A Read note is counted as its full text: once its copy is in
           // the summarised span, the request sends that text instead
           countChatHistoryItemTokens(withReadNotesAsFull(item), model),
     ),
-    headTokens: 0,
+    headTokens: head ? headTokensForPlan({ chatHistory, ...head }) : 0,
     window,
     thresholds,
   });
-  if (!isCompactionPlan(plan)) return chatHistory.length;
-  // Over the budget the tail would not make room, and a span with no request
-  // of the person's has nothing to summarise: summarise everything instead
+  if (!isCompactionPlan(plan)) return idleCompactEnd(chatHistory);
+  const nativeEnd = nativeIndex(plan.spanEnd, expanded, chatHistory.length);
+  const nativeStart = nativeIndex(plan.spanStart, expanded, chatHistory.length);
+  // A span that is only the system message is not a conversation to summarise.
   const asked = chatHistory
-    .slice(plan.spanStart, plan.spanEnd)
-    .some((item) => item.message.role === "user");
-  if (!asked || plan.tokens.tail > tailBudget({ window, thresholds })) {
-    return chatHistory.length;
-  }
-  return plan.spanEnd;
+    .slice(nativeStart, nativeEnd)
+    .some(
+      (item) =>
+        (item.message.role === "user" &&
+          item.conversationSummary === undefined) ||
+        !!item.toolCallStates?.length ||
+        item.message.role === "tool",
+    );
+  if (!asked) return idleCompactEnd(chatHistory);
+  // Keep the planner's tail even when it is over budget. Recall and prune
+  // handle overflow; summarising the newest turn would drop the current step.
+  return nativeEnd;
 }
 
 /**
@@ -283,7 +318,7 @@ export async function compactChatHistory(
 
   /** One summary request: the system message, then the prompt. */
   const complete = async (request: SummaryRequest): Promise<string> => {
-    lastRequestEstimate = head + encode(request.prompt).length;
+    lastRequestEstimate = head + encodeCount(request.prompt);
     let text = "";
     const streamCallbacks: StreamCallbacks = {
       onContent: (content: string) => {
@@ -294,25 +329,31 @@ export async function compactChatHistory(
         callbacks?.onStreamComplete?.();
       },
     };
-    await streamChatResponse(
-      [
-        ...(systemMessage ? [systemMessage] : []),
+    const run = async (tools?: NonNullable<typeof prefix>["tools"]) => {
+      text = "";
+      await streamChatResponse(
+        [
+          ...(systemMessage ? [systemMessage] : []),
+          {
+            message: { role: "user", content: request.prompt },
+            contextItems: [],
+          },
+        ],
+        model,
+        llmApi,
+        controller,
+        streamCallbacks,
+        true,
         {
-          message: { role: "user", content: request.prompt },
-          contextItems: [],
+          persistSession: false,
+          ...(tools && { tools }),
+          ...(prefix?.systemMessage && { systemMessage: prefix.systemMessage }),
         },
-      ],
-      model,
-      llmApi,
-      controller,
-      streamCallbacks,
-      true,
-      {
-        persistSession: false,
-        ...(prefix?.tools && { tools: prefix.tools }),
-        ...(prefix?.systemMessage && { systemMessage: prefix.systemMessage }),
-      },
-    );
+      );
+      return text;
+    };
+    await run(prefix?.tools);
+    if (!text.trim()) await run(undefined);
     return text;
   };
 
@@ -320,8 +361,14 @@ export async function compactChatHistory(
     // The recent turns stay word for word after the summary
     const end =
       preparedSpanEnd === undefined
-        ? tailStart(chatHistory, model)
+        ? tailStart(chatHistory, model, {
+            systemMessage: prefix?.systemMessage,
+            tools: prefix?.tools,
+            summaryText: summaryTextForPlan(chatHistory),
+          })
         : preparedSpanEnd;
+    // Head extras that need services are filled by handleAutoCompaction.
+    // /compact still sizes the summary; turn tail and task list are optional.
     if (preparedSummary !== undefined) {
       return applySummaryAt(chatHistory, end, preparedSummary, abortController);
     }
@@ -334,7 +381,7 @@ export async function compactChatHistory(
           previousSummary: span.previousSummary,
           messages: span.messages,
           requestTokens: budget,
-          countTokens: (text) => encode(text).length,
+          countTokens: (text) => encodeCount(text),
           complete,
         }),
       {
@@ -352,7 +399,7 @@ export async function compactChatHistory(
       .filter((h) => !h.conversationSummary);
     const compactionContent = withQuotedFirstRequest(
       summary,
-      firstRequestToQuote(before, before.length, (text) => encode(text).length),
+      firstRequestToQuote(before, before.length, (text) => encodeCount(text)),
     );
 
     if (prepareOnly) {
@@ -555,7 +602,7 @@ export function shouldAutoCompact(params: AutoCompactParams): boolean {
   );
 
   const toolTokens = tools ? countToolDefinitionTokens(tools) : 0;
-  const systemTokens = systemMessage ? encode(systemMessage).length : 0;
+  const systemTokens = systemMessage ? encodeCount(systemMessage) : 0;
   let shouldCompact = inputTokens >= compactionThreshold;
 
   // Compaction only shrinks the history. If the system message and tools

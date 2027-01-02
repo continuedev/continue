@@ -14,6 +14,7 @@ import {
   shouldPrepareCompact,
   tailStart,
 } from "./compaction.js";
+import { headTokensForPlan } from "./compactionCliPlan.js";
 import { handleAutoCompaction } from "./stream/streamChatResponse.autoCompaction.js";
 import { streamChatResponse } from "./stream/streamChatResponse.js";
 
@@ -116,6 +117,128 @@ describe("CLI planned compaction shares", () => {
     expect(
       plan === undefined || plan.spanEnd === end || end < history.length,
     ).toBe(true);
+  });
+
+  it("keeps the planned tail on a second compact with only tool rounds", () => {
+    const history: ChatHistoryItem[] = [
+      {
+        message: { role: "user", content: "Conversation summary" },
+        contextItems: [],
+        conversationSummary: "Conversation summary",
+      },
+    ];
+    for (let i = 0; i < 20; i++) {
+      history.push(
+        {
+          message: {
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              {
+                id: `c${i}`,
+                type: "function",
+                function: { name: "Read", arguments: "{}" },
+              },
+            ],
+          },
+          contextItems: [],
+        },
+        {
+          message: {
+            role: "tool",
+            content: "result " + "x".repeat(200),
+            toolCallId: `c${i}`,
+          },
+          contextItems: [],
+        },
+        answer(`step ${i}`),
+      );
+    }
+    const end = tailStart(history, cloud(2_000, 200));
+    expect(end).toBeLessThan(history.length);
+    expect(end).toBeGreaterThan(0);
+  });
+
+  it("keeps a short chat intact when /compact has nothing earlier to summarise", () => {
+    const history: ChatHistoryItem[] = [
+      {
+        message: { role: "system", content: "System message" },
+        contextItems: [],
+      },
+      user("Hello"),
+      answer("Hi there"),
+    ];
+    expect(tailStart(history, cloud(200_000, 200))).toBe(history.length);
+  });
+
+  it("counts the summary in the planner head after a compaction", () => {
+    const history: ChatHistoryItem[] = [
+      user("first"),
+      answer("ok"),
+      {
+        message: {
+          role: "user",
+          content: "Previous conversation summary:\n\nS",
+        },
+        contextItems: [],
+        conversationSummary: "S",
+      },
+      user("next " + "q".repeat(400)),
+      answer("done"),
+    ];
+    expect(
+      headTokensForPlan({
+        chatHistory: history,
+        summaryText: "short",
+      }),
+    ).toBeLessThan(
+      headTokensForPlan({
+        chatHistory: history,
+        summaryText: "S".repeat(2_000),
+      }),
+    );
+  });
+
+  it("plans a native CLI loop whose tool results sit on toolCallStates", () => {
+    const history: ChatHistoryItem[] = [user("do the work")];
+    for (let i = 0; i < 16; i++) {
+      history.push({
+        message: { role: "assistant", content: "" },
+        contextItems: [],
+        toolCallStates: [
+          {
+            toolCallId: `c${i}`,
+            toolCall: {
+              id: `c${i}`,
+              type: "function",
+              function: { name: "Read", arguments: "{}" },
+            },
+            status: "done",
+            parsedArgs: {},
+            output: [
+              {
+                name: "Read",
+                description: "",
+                content: "result " + "x".repeat(400),
+              },
+            ],
+          },
+        ],
+      });
+    }
+    const plan = planCliCompaction({
+      chatHistory: history,
+      model: cloud(2_000, 200),
+    });
+    expect(plan).toBeDefined();
+    expect(plan!.spanEnd).toBeLessThan(history.length);
+    expect(history[plan!.spanEnd]?.toolCallStates?.length).toBeGreaterThan(0);
+    const again = planCliCompaction({
+      chatHistory: history,
+      model: cloud(2_000, 200),
+    });
+    expect(again?.spanEnd).toBe(plan!.spanEnd);
+    expect(again?.id).toBe(plan!.id);
   });
 
   it("prepares immediately in a CLI turn and does not apply until force", async () => {

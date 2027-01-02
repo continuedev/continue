@@ -35,7 +35,11 @@ import {
   countingSafetyBuffer,
   MIN_RESPONSE_TOKENS,
 } from "./contextThresholds.js";
-import { countBounded, memoFor } from "./boundedTokenCount.js";
+import {
+  countBounded,
+  MAX_UNBROKEN_RUN,
+  memoFor,
+} from "./boundedTokenCount.js";
 import { getAdjustedTokenCountFromModel } from "./getAdjustedTokenCount.js";
 import llamaTokenizer from "./llamaTokenizer.js";
 interface Encoding {
@@ -109,6 +113,28 @@ function countImageTokens(content: MessagePart): number {
   throw new Error("Non-image content type");
 }
 
+async function countTextAsync(
+  encoding: AsyncEncoder,
+  text: string,
+): Promise<number> {
+  if (text.length <= MAX_UNBROKEN_RUN) {
+    return (await encoding.encode(text)).length;
+  }
+  // Same stall as sync counting: one unbroken run is quadratic in js-tiktoken.
+  let total = 0;
+  let i = 0;
+  while (i < text.length) {
+    let end = Math.min(text.length, i + MAX_UNBROKEN_RUN);
+    const code = text.charCodeAt(end);
+    if (end < text.length && code >= 0xdc00 && code <= 0xdfff && end - 1 > i) {
+      end--;
+    }
+    total += (await encoding.encode(text.slice(i, end))).length;
+    i = end;
+  }
+  return total;
+}
+
 async function countTokensAsync(
   content: MessageContent,
   // defaults to llama2 because the tokenizer tends to produce more tokens
@@ -120,11 +146,11 @@ async function countTokensAsync(
       if (part.type === "imageUrl") {
         return countImageTokens(part);
       }
-      return (await encoding.encode(part.text ?? "")).length;
+      return countTextAsync(encoding, part.text ?? "");
     });
     return (await Promise.all(promises)).reduce((sum, val) => sum + val, 0);
   }
-  return (await encoding.encode(content ?? "")).length;
+  return countTextAsync(encoding, content ?? "");
 }
 
 /**
@@ -394,19 +420,44 @@ function pruneLinesFromBottom(
   return lines.slice(0, end).join("\n");
 }
 
+function countForPrune(modelName: string, text: string): number {
+  return countText(encodingForModel(modelName), modelName, text);
+}
+
+function cutWithoutSplittingPair(text: string, index: number): number {
+  if (
+    index > 0 &&
+    index < text.length &&
+    text.charCodeAt(index) >= 0xdc00 &&
+    text.charCodeAt(index) <= 0xdfff
+  ) {
+    return index - 1;
+  }
+  return index;
+}
+
 function pruneStringFromBottom(
   modelName: string,
   maxTokens: number,
   prompt: string,
 ): string {
-  const encoding = encodingForModel(modelName);
-
-  const tokens = encoding.encode(prompt, "all", []);
-  if (tokens.length <= maxTokens) {
+  if (maxTokens <= 0) return "";
+  if (countForPrune(modelName, prompt) <= maxTokens) {
     return prompt;
   }
-
-  return encoding.decode(tokens.slice(0, maxTokens));
+  let lo = 0;
+  let hi = prompt.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    let cut = cutWithoutSplittingPair(prompt, mid);
+    if (cut <= lo) cut = mid;
+    if (countForPrune(modelName, prompt.slice(0, cut)) <= maxTokens) {
+      lo = cut;
+    } else {
+      hi = cut - 1;
+    }
+  }
+  return prompt.slice(0, lo);
 }
 
 function pruneStringFromTop(
@@ -414,14 +465,23 @@ function pruneStringFromTop(
   maxTokens: number,
   prompt: string,
 ): string {
-  const encoding = encodingForModel(modelName);
-
-  const tokens = encoding.encode(prompt, "all", []);
-  if (tokens.length <= maxTokens) {
+  if (maxTokens <= 0) return "";
+  if (countForPrune(modelName, prompt) <= maxTokens) {
     return prompt;
   }
-
-  return encoding.decode(tokens.slice(tokens.length - maxTokens));
+  let lo = 0;
+  let hi = prompt.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    let cut = cutWithoutSplittingPair(prompt, mid);
+    if (cut >= hi) cut = mid;
+    if (countForPrune(modelName, prompt.slice(cut)) <= maxTokens) {
+      hi = cut;
+    } else {
+      lo = cut + 1;
+    }
+  }
+  return prompt.slice(hi);
 }
 
 export function getTokenCountingBufferSafety(contextLength: number) {

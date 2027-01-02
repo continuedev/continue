@@ -125,6 +125,16 @@ describe("GeneratorReuseManager", () => {
     // Ensure it stops after the first newline
   });
 
+  test("cancels the model when a single-line completion hits a newline", async () => {
+    const data = ["first line\n", "second line"];
+    const newGenerator = createMockGenerator(data);
+    const generator = reuseManager.getGenerator("", newGenerator, false);
+    for await (const _chunk of generator) {
+      // drain
+    }
+    expect(reuseManager.currentGenerator).toBeUndefined();
+  });
+
   test("handles multiline=true by not stopping at newline", async () => {
     const data = ["first line\n", "second line"];
     const newGenerator = createMockGenerator(data);
@@ -158,7 +168,14 @@ describe("GeneratorReuseManager", () => {
 
     reuseManager.cancelUnlessReusable("other");
     expect(aborted).toBe(true);
-    await consume;
+    await expect(
+      Promise.race([
+        consume,
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("cancelUnlessReusable hung")), 500),
+        ),
+      ]),
+    ).resolves.toBeUndefined();
   });
 
   test("cancels previous generator when creating a new one", async () => {

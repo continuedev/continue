@@ -19,6 +19,7 @@ export function useContextBreakdown() {
   const history = useAppSelector((s) => s.session.history);
   const undo = useAppSelector((s) => s.session.contextRemovalUndo);
   const model = useAppSelector(selectSelectedChatModel);
+  const isPruned = useAppSelector((s) => s.session.isPruned);
   const { usage, contextLength } = useLastRequestContext();
 
   return useMemo(() => {
@@ -29,7 +30,9 @@ export function useContextBreakdown() {
     } catch {
       // No chat model selected: the conversation is still counted
     }
-    const last = usage?.lastRequest;
+    // A pruned request counted only what was left; after a compaction the
+    // last count is of the conversation before the summary.
+    const last = isPruned ? undefined : usage?.lastRequest;
     const breakdown = currentBreakdown({
       segments,
       history,
@@ -47,5 +50,5 @@ export function useContextBreakdown() {
       modelName: model?.model,
     });
     return { segments, breakdown, history };
-  }, [store, history, undo, usage, contextLength, model]);
+  }, [store, history, undo, usage, contextLength, model, isPruned]);
 }

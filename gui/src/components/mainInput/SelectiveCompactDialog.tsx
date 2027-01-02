@@ -195,7 +195,10 @@ export function SelectiveCompactDialog({ onClose }: { onClose: () => void }) {
   const cacheState = useAppSelector((s) => s.session.promptCache);
   const now = useNow();
 
-  const keepModel = useMemo(() => listRemovable(history), [history]);
+  const keepModel = useMemo(
+    () => listRemovable(history, model?.model),
+    [history, model?.model],
+  );
   const [selection, setSelection] = useState<Set<string>>(() =>
     initialSelection(keepModel),
   );

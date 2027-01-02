@@ -41,6 +41,7 @@ export function pruneToFit<T extends FitItem, V extends FitCheck>(
   history: T[],
   validate: (history: T[]) => V,
   _prune?: (history: T[]) => T[],
+  idHistory?: readonly ChatHistoryItem[],
 ): PruneToFitResult<T, V> {
   const validation = validate(history);
   if (validation.isValid) {
@@ -55,6 +56,7 @@ export function pruneToFit<T extends FitItem, V extends FitCheck>(
   const fitted = recallOldestPostSummaryToolResults(
     history as unknown as ChatHistoryItem[],
     (next) => validate(next as unknown as T[]).isValid,
+    idHistory,
   );
   const next = fitted.history as unknown as T[];
   const after = validate(next);

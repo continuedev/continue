@@ -553,8 +553,10 @@ function ContextPanel({
 export function ContextMeter() {
   const tier = useToolbarWidthTier();
   const { context } = useLastRequestContext();
+  const { breakdown } = useContextBreakdown();
   const estimate = useAppSelector((s) => s.session.contextPercentage);
   const isPruned = useAppSelector((s) => s.session.isPruned);
+  const history = useAppSelector((s) => s.session.history);
   const model = useAppSelector(selectSelectedChatModel);
   const lastInput = useAppSelector(
     (s) => s.session.promptCache?.lastInputTokens ?? 0,
@@ -568,7 +570,23 @@ export function ContextMeter() {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [keepOpen, setKeepOpen] = useState(false);
 
-  const fraction = context?.fraction ?? estimate;
+  const fromHistory =
+    breakdown.window && breakdown.window > 0
+      ? breakdown.usedTokens / breakdown.window
+      : undefined;
+  // After a prune the last request counted only what was left. After a
+  // compaction that count is of the conversation before the summary, so
+  // the meter uses the tokenizer fill of the history that remains.
+  const summarised = history.some((item) => item.conversationSummary);
+  const fraction = isPruned
+    ? (estimate ?? fromHistory)
+    : context?.fraction !== undefined
+      ? context.fraction
+      : estimate !== undefined
+        ? estimate
+        : summarised
+          ? fromHistory
+          : undefined;
   if (fraction === undefined) return null;
 
   const percent = Math.round(Math.min(fraction, 1) * 100);

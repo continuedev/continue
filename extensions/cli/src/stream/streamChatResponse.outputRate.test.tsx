@@ -87,7 +87,7 @@ const history: ChatHistoryItem[] = [
 const chunk = (delta: object, usage?: object) => ({
   id: "c",
   object: "chat.completion.chunk",
-  choices: [{ index: 0, delta, finish_reason: null }],
+  choices: [{ index: 0, delta, finish_reason: "stop" }],
   ...(usage && { usage }),
 });
 

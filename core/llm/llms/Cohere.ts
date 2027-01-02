@@ -259,18 +259,22 @@ class Cohere extends BaseLLM {
 
     let lastToolUseId: string | undefined;
     let lastToolUseName: string | undefined;
+    let sawOutput = false;
+    let sawMessageEnd = false;
     for await (const value of streamSse(resp)) {
       // https://docs.cohere.com/v2/docs/streaming#stream-events
       switch (value.type) {
         // https://docs.cohere.com/v2/docs/streaming#content-delta
         case "content-delta":
           if (value.delta.message.content.thinking) {
+            sawOutput = true;
             yield {
               role: "thinking",
               content: value.delta.message.content.thinking,
             };
             break;
           }
+          sawOutput = true;
           yield {
             role: "assistant",
             content: value.delta.message.content.text,
@@ -326,6 +330,7 @@ class Cohere extends BaseLLM {
           break;
         // The last event carries why the reply ended and the token counts
         case "message-end": {
+          sawMessageEnd = true;
           const usage = cohereMessageEndUsage(value.delta);
           if (usage) yield { role: "assistant", content: "", usage };
           break;
@@ -333,6 +338,11 @@ class Cohere extends BaseLLM {
         default:
           break;
       }
+    }
+    if (sawOutput && !sawMessageEnd && !signal.aborted) {
+      throw new Error(
+        "The Cohere stream ended before the response was complete (no message-end).",
+      );
     }
   }
 

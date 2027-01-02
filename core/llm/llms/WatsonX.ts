@@ -342,9 +342,16 @@ class WatsonX extends BaseLLM {
     // The finish_reason arrives on a chunk before the usage chunk; it goes
     // onto the usage so an empty reply can say why it stopped
     let finishReason: string | undefined;
+    let sawOutput = false;
     for await (const value of streamSse(response)) {
       const reason = value?.choices?.[0]?.finish_reason;
       if (reason) finishReason = reason;
+      if (
+        value?.choices?.[0]?.delta?.content ||
+        value?.choices?.[0]?.delta?.tool_calls?.length
+      ) {
+        sawOutput = true;
+      }
       for (const message of messagesFromChatCompletionChunk(value)) {
         if (message.role !== "assistant") {
           yield message;
@@ -406,6 +413,11 @@ class WatsonX extends BaseLLM {
           yield message;
         }
       }
+    }
+    if (sawOutput && !finishReason && !signal.aborted) {
+      throw new Error(
+        "The stream ended before the response was complete (no finish_reason).",
+      );
     }
   }
 

@@ -1,4 +1,5 @@
 import { streamLines } from "../../../diff/util";
+import { stopOnTokenTimeouts } from "../../generation/utils";
 import { HelperVars } from "../../util/HelperVars";
 
 import { stopAtStartOf, stopAtStopTokens } from "./charStream";
@@ -29,11 +30,22 @@ export class StreamTransformPipeline {
   ): AsyncGenerator<string> {
     let charGenerator = generator;
 
-    charGenerator = stopAtStopTokens(generator, [
-      ...stopTokens,
-      ...STOP_AT_PATTERNS,
-    ]);
-    charGenerator = stopAtStartOf(charGenerator, suffix);
+    const timeoutValue = helper.options.modelTimeout;
+    if (timeoutValue) {
+      charGenerator = stopOnTokenTimeouts(
+        charGenerator,
+        timeoutValue,
+        timeoutValue,
+        fullStop,
+      );
+    }
+
+    charGenerator = stopAtStopTokens(
+      charGenerator,
+      [...stopTokens, ...STOP_AT_PATTERNS],
+      fullStop,
+    );
+    charGenerator = stopAtStartOf(charGenerator, suffix, 20, fullStop);
     for (const charFilter of helper.lang.charFilters ?? []) {
       charGenerator = charFilter({
         chars: charGenerator,
@@ -60,7 +72,7 @@ export class StreamTransformPipeline {
     );
     lineGenerator = avoidPathLine(lineGenerator, helper.lang.singleLineComment);
     lineGenerator = skipPrefixes(lineGenerator);
-    lineGenerator = noDoubleNewLine(lineGenerator);
+    lineGenerator = noDoubleNewLine(lineGenerator, fullStop);
 
     for (const lineFilter of helper.lang.lineFilters ?? []) {
       lineGenerator = lineFilter({ lines: lineGenerator, fullStop });
@@ -72,9 +84,11 @@ export class StreamTransformPipeline {
       fullStop,
     );
 
-    const timeoutValue = helper.options.modelTimeout;
-
-    lineGenerator = showWhateverWeHaveAtXMs(lineGenerator, timeoutValue!);
+    lineGenerator = showWhateverWeHaveAtXMs(
+      lineGenerator,
+      timeoutValue!,
+      fullStop,
+    );
 
     const finalGenerator = streamWithNewLines(lineGenerator);
     for await (const update of finalGenerator) {

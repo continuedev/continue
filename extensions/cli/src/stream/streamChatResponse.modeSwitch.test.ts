@@ -129,7 +129,7 @@ describe("streamChatResponse - Mode Switch During Streaming", () => {
                 choices: [
                   {
                     delta: { content: "I'll help you with that." },
-                    finish_reason: null,
+                    finish_reason: "stop",
                   },
                 ],
               };
@@ -150,7 +150,7 @@ describe("streamChatResponse - Mode Switch During Streaming", () => {
                         },
                       ],
                     },
-                    finish_reason: null,
+                    finish_reason: "stop",
                   },
                 ],
               };

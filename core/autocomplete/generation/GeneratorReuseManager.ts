@@ -95,6 +95,7 @@ export class GeneratorReuseManager {
       const newLineIndex = chunk.indexOf("\n");
       if (newLineIndex >= 0 && !multiline) {
         yield chunk.slice(0, newLineIndex);
+        this.cancel();
         break;
       } else if (chunk !== "") {
         yield chunk;

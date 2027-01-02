@@ -75,6 +75,8 @@ export const cancelToolCallThunk = createAsyncThunk<
       );
     }
 
+    extra.ideMessenger.post("cancelApply", undefined);
+
     // Dispatch the actual cancel action
     dispatch(cancelToolCallAction({ toolCallId }));
 

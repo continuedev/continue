@@ -13,12 +13,14 @@ import type { CompactionPrefix } from "../../util/compactionPrefix";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import {
   applyPreparedSummary,
+  restoreAppliedSummary,
   dropTrailingEmptyAssistant,
   pauseQueuedMessages,
   setCompactionLoading,
   setCompactionPlan,
   setInactive,
   setInlineErrorMessage,
+  setPreparedCompaction,
 } from "../slices/sessionSlice";
 import type { AppThunkDispatch, RootState, ThunkExtrasType } from "../store";
 import { buildChatRequest } from "../util/buildChatRequest";
@@ -28,7 +30,10 @@ import {
   isLocalModel,
   planHeadTokens,
   planningWindow,
+  plannedCompactionEnabled,
   unscaledCompactionPlan,
+  unscaledPlanIgnoringSetting,
+  usableLastRequest,
   usablePreparedCompaction,
   withQuotedRequest,
 } from "./prepareCompaction";
@@ -72,6 +77,39 @@ import { persistAppliedCompaction, saveSessionNow } from "./session";
  */
 export type ToolRoundCompaction =
   "none" | "applied-prepared" | "summarized" | "aborted" | "failed";
+
+function snapshotBeforeSummary(state: RootState, index: number) {
+  const item = state.session.history[index];
+  if (!item) return undefined;
+  return {
+    index,
+    item,
+    usage: state.session.usage,
+    promptCache: state.session.promptCache,
+    contextPercentage: state.session.contextPercentage,
+    sentToolList: state.session.sentToolList,
+    applyToolChangesNext: state.session.applyToolChangesNext,
+    toolChangeChoiceMade: state.session.toolChangeChoiceMade,
+    thinkingCutAt: state.session.thinkingCutAt,
+    isPruned: state.session.isPruned,
+    contextRemovalUndo: state.session.contextRemovalUndo,
+    compactionPlan: state.session.compactionPlan,
+    preparedCompaction: state.session.preparedCompaction,
+    compactionHold: state.session.compactionHold,
+  };
+}
+
+/** Why the last tool-round summary failed, for the message the person sees. */
+let lastCompactionFailure: string | undefined;
+
+export function compactionFailureReason(): string | undefined {
+  return lastCompactionFailure;
+}
+
+function failCompaction(reason: string): "failed" {
+  lastCompactionFailure = reason;
+  return "failed";
+}
 
 export interface ToolRoundCompactionNeed {
   plan: CompactionPlan;
@@ -124,9 +162,7 @@ export function coreWouldPrune(
     newTokens;
   if (estimated >= forceAt) return true;
   // Last successful request's fill, when it still describes this conversation
-  const last = state.session.isPruned
-    ? undefined
-    : state.session.usage?.lastRequest;
+  const last = usableLastRequest(state, model);
   if (!last) return false;
   const reported = last.inputTokens + last.outputTokens;
   // A count at the window below the tokenizer is a silent truncation, not a
@@ -151,7 +187,8 @@ export function toolRoundCompactionNeed(
   const prune = coreWouldPrune(state, model, extra);
   const plan =
     currentCompactionPlan(state) ??
-    (prune ? unscaledCompactionPlan(state) : undefined);
+    (prune ? unscaledCompactionPlan(state) : undefined) ??
+    (prune ? unscaledPlanIgnoringSetting(state) : undefined);
   if (!plan) return undefined;
   // The person chose the drop for this plan at the hold
   if (state.session.compactionHoldContinued === plan.id) return undefined;
@@ -219,20 +256,46 @@ export async function compactAtToolRound(args: {
   signal?: AbortSignal;
 }): Promise<ToolRoundCompaction> {
   const { need, dispatch, getState, extra, signal } = args;
+  lastCompactionFailure = undefined;
   if (need.prepared) {
+    const snapshot = snapshotBeforeSummary(getState(), need.prepared.index);
     try {
       dispatch(applyPreparedSummary(need.prepared));
-    } catch {
-      return "failed";
+    } catch (error) {
+      return failCompaction(
+        error instanceof Error ? error.message : String(error),
+      );
     }
     if (!getState().session.history[need.prepared.index]?.conversationSummary) {
-      return "failed";
+      return failCompaction("the prepared summary was not saved on the item");
     }
-    await persistAppliedCompaction(getState, extra.ideMessenger);
+    try {
+      await persistAppliedCompaction(getState, extra.ideMessenger);
+    } catch (error) {
+      if (snapshot) dispatch(restoreAppliedSummary(snapshot));
+      return failCompaction(
+        error instanceof Error ? error.message : String(error),
+      );
+    }
     return "applied-prepared";
   }
-  // A cloud summary costs money; only a ready one is used (C114)
-  if (!isLocalModel(need.model)) return "none";
+  // A cloud summary costs money; only a ready one is used (C114). Planned
+  // compaction off is the same: the loop stops rather than pruning in silence.
+  if (!isLocalModel(need.model) || !plannedCompactionEnabled(need.model)) {
+    return "none";
+  }
+
+  // A background prepare for this plan may still be running. Compact now
+  // already aborts it; the tool-round path must too, or two summaries race.
+  const running = getState().session.preparedCompaction;
+  if (running?.status === "running" && running.requestId) {
+    extra.ideMessenger.post("abort", undefined, running.requestId);
+    if (
+      getState().session.preparedCompaction?.requestId === running.requestId
+    ) {
+      dispatch(setPreparedCompaction(undefined));
+    }
+  }
 
   const { plan } = need;
   const index = plan.spanEnd - 1;
@@ -264,9 +327,14 @@ export async function compactAtToolRound(args: {
     const content =
       response.status === "success" ? response.content : undefined;
     if (!content || !("summary" in content) || !content.summary.trim()) {
-      return content && "aborted" in content && content.aborted
-        ? "aborted"
-        : "failed";
+      if (content && "aborted" in content && content.aborted) return "aborted";
+      const reason =
+        response.status === "error"
+          ? response.error
+          : content && "error" in content && content.error
+            ? content.error
+            : "the model returned no summary";
+      return failCompaction(reason);
     }
     // Nothing should move the span during the request, but if it did the
     // summary describes another one
@@ -275,8 +343,11 @@ export async function compactAtToolRound(args: {
       after.session.id !== sessionId ||
       currentCompactionPlan(after, plan.window)?.id !== plan.id
     ) {
-      return "failed";
+      return failCompaction(
+        "the conversation changed while the summary was made",
+      );
     }
+    const snapshot = snapshotBeforeSummary(getState(), index);
     dispatch(
       applyPreparedSummary({
         index,
@@ -284,12 +355,19 @@ export async function compactAtToolRound(args: {
       }),
     );
     if (!getState().session.history[index]?.conversationSummary) {
-      return "failed";
+      return failCompaction("the summary was not saved on the item");
     }
-    await persistAppliedCompaction(getState, extra.ideMessenger);
+    try {
+      await persistAppliedCompaction(getState, extra.ideMessenger);
+    } catch (error) {
+      if (snapshot) dispatch(restoreAppliedSummary(snapshot));
+      throw error;
+    }
     return "summarized";
-  } catch {
-    return "failed";
+  } catch (error) {
+    return failCompaction(
+      error instanceof Error ? error.message : String(error),
+    );
   } finally {
     signal?.removeEventListener("abort", onAbort);
     dispatch(setCompactionLoading({ index, loading: false }));
@@ -304,6 +382,7 @@ export function compactionBlockedDetail(
   result: "failed" | "none",
   model: ModelDescription,
   plan: CompactionPlan,
+  reason?: string,
 ): string {
   const tokens =
     planningWindow(model) ?? model.contextLength ?? DEFAULT_CONTEXT_LENGTH;
@@ -320,7 +399,10 @@ export function compactionBlockedDetail(
   if (result === "none") {
     return `The agent stopped after a tool result so the prompt would not be re-read from the start. Compaction was not run because this is a cloud model and no summary is prepared. Compaction did not free enough room. ${window} ${where}`;
   }
-  return `The agent stopped after a tool result so the prompt would not be re-read from the start. Compaction failed and did not free enough room. The summary could not be built. ${window} ${where}`;
+  const why = reason?.trim()
+    ? ` The summary could not be built: ${reason.trim()}`
+    : " The summary could not be built.";
+  return `The agent stopped after a tool result so the prompt would not be re-read from the start. Compaction failed and did not free enough room.${why} ${window} ${where}`;
 }
 
 /** Stop the turn and say why, instead of pruning and sending anyway. */
@@ -330,7 +412,13 @@ export function explainCompactionBlocked(
   need: ToolRoundCompactionNeed,
   getState: () => RootState,
 ): void {
-  const detail = compactionBlockedDetail(result, need.model, need.plan);
+  const detail = compactionBlockedDetail(
+    result,
+    need.model,
+    need.plan,
+    result === "failed" ? lastCompactionFailure : undefined,
+  );
+  lastCompactionFailure = undefined;
   noteContextWindow(detail);
   dispatch(dropTrailingEmptyAssistant());
   dispatch(setInactive());

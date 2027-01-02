@@ -355,7 +355,10 @@ class VertexAI extends BaseLLM {
       body: JSON.stringify(body),
       signal,
     });
-    yield* this.geminiInstance.processGeminiResponse(streamResponse(response));
+    yield* this.geminiInstance.processGeminiResponse(
+      streamResponse(response),
+      signal,
+    );
   }
 
   private async *streamChatBison(

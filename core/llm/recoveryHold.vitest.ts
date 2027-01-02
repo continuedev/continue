@@ -13,7 +13,7 @@ const holdChunk = (phase: string) =>
   ({
     id: "c",
     object: "chat.completion.chunk",
-    choices: [{ index: 0, delta: {}, finish_reason: null }],
+    choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
     [RECOVERY_HOLD_FIELD]: phase,
   }) as any;
 
@@ -33,7 +33,9 @@ describe("a held reply signal in the OpenAI-compatible stream", () => {
       messagesFromChatCompletionChunk({
         id: "c",
         object: "chat.completion.chunk",
-        choices: [{ index: 0, delta: { content: "hi" }, finish_reason: null }],
+        choices: [
+          { index: 0, delta: { content: "hi" }, finish_reason: "stop" },
+        ],
       } as any),
     ).toEqual([{ role: "assistant", content: "hi" }]);
   });

@@ -70,6 +70,15 @@ export class ContinueCompletionProvider
 
   private isNextEditActive: boolean = false;
   private usingFullFileDiff: boolean = true;
+  private lastCompletionId: string | undefined;
+  /** Longer than the default debounce so the next keystroke can claim the id. */
+  private static readonly leftoverCancelDelayMs = 400;
+
+  private stopLeftoverIfOwner(completionId: string) {
+    if (this.lastCompletionId === completionId) {
+      this.completionProvider.cancel();
+    }
+  }
 
   public activateNextEdit() {
     this.isNextEditActive = true;
@@ -211,6 +220,7 @@ export class ContinueCompletionProvider
       const abortController = new AbortController();
       const signal = abortController.signal;
       const completionId = uuidv4();
+      this.lastCompletionId = completionId;
 
       if (this.isNextEditActive) {
         this.nextEditLoggingService.trackPendingCompletion(completionId);
@@ -218,6 +228,15 @@ export class ContinueCompletionProvider
 
       token.onCancellationRequested(() => {
         abortController.abort();
+        // A later keystroke may reuse this generation. cancelUnlessReusable
+        // stops it when the prefix no longer matches. If nothing follows
+        // (Escape), stop the model so Ollama is not left generating.
+        const cancelledId = completionId;
+        setTimeout(() => {
+          if (this.lastCompletionId === cancelledId) {
+            this.completionProvider.cancel();
+          }
+        }, ContinueCompletionProvider.leftoverCancelDelayMs);
         if (this.isNextEditActive) {
           this.nextEditLoggingService.handleAbort(completionId);
         }
@@ -428,6 +447,7 @@ export class ContinueCompletionProvider
 
             // Don't display anything yet. This will be handled in Case 2.
             // Recall from above that provideInlineCompletions runs on every cursor movement.
+            this.stopLeftoverIfOwner(completionId);
             return undefined;
           }
         }
@@ -437,6 +457,7 @@ export class ContinueCompletionProvider
           //   "No suitable jump location found after trying all positions",
           // );
           this.nextEditProvider.deleteChain();
+          this.stopLeftoverIfOwner(completionId);
           return undefined;
         }
       } else {
@@ -468,6 +489,7 @@ export class ContinueCompletionProvider
               (!outcome.completion && outcome.diffLines.length === 0))
           ) {
             // No next edit outcome after resetting chain; returning null
+            this.stopLeftoverIfOwner(completionId);
             return null;
           }
 
@@ -509,6 +531,7 @@ export class ContinueCompletionProvider
           !(outcome as NextEditOutcome).completion &&
           (outcome as NextEditOutcome).diffLines.length === 0)
       ) {
+        this.stopLeftoverIfOwner(completionId);
         return null;
       }
 
@@ -535,6 +558,7 @@ export class ContinueCompletionProvider
         outcome,
       );
       if (!willDisplay) {
+        this.stopLeftoverIfOwner(completionId);
         return null;
       }
 
@@ -582,6 +606,7 @@ export class ContinueCompletionProvider
         );
 
         if (result === undefined) {
+          this.stopLeftoverIfOwner(completionId);
           return undefined;
         }
 
@@ -631,6 +656,7 @@ export class ContinueCompletionProvider
       // We don't need to show the next edit window if the predicted edits are identical to the previous version.
       if (oldEditRangeSlice === newEditRangeSlice) {
         this.nextEditLoggingService.cancelRejectionTimeout(completionId);
+        this.stopLeftoverIfOwner(completionId);
         return undefined;
       }
 
@@ -651,6 +677,7 @@ export class ContinueCompletionProvider
         if (!fimText) {
           // console.debug("deleteChain from completionProvider.ts: !fimText");
           this.nextEditProvider.deleteChain();
+          this.stopLeftoverIfOwner(completionId);
           return undefined;
         }
 
@@ -708,6 +735,7 @@ export class ContinueCompletionProvider
         );
       }
 
+      this.stopLeftoverIfOwner(completionId);
       return undefined;
     } finally {
       stopStatusBarLoading();

@@ -13,7 +13,7 @@ import {
   setCompactionLoading,
 } from "../redux/slices/sessionSlice";
 import type { RootState } from "../redux/store";
-import { withSession } from "../redux/sessions/scope";
+import { selectRuntime, withSession } from "../redux/sessions/scope";
 import {
   currentCompactionPlan,
   isLocalModel,
@@ -80,11 +80,23 @@ export const useCompactConversation = () => {
     // exactly the one the pre-warm (C106) built its request from.
     const prepared = usablePreparedCompaction(store.getState(), requestedIndex);
     if (prepared) {
-      dispatch(applyPreparedSummary(prepared));
-      await dispatch(
-        saveCurrentSession({ openNewSession: false, generateTitle: false }),
+      dispatch(
+        withSession(currentSessionId, (d) => {
+          d(applyPreparedSummary(prepared));
+        }),
       );
-      return summaryIndexOf(store.getState().session.history) >= 0;
+      await dispatch(
+        withSession(currentSessionId, (d) =>
+          d(
+            saveCurrentSession({ openNewSession: false, generateTitle: false }),
+          ),
+        ),
+      );
+      return (
+        summaryIndexOf(
+          selectRuntime(store.getState(), currentSessionId)?.history ?? [],
+        ) >= 0
+      );
     }
     // Compact now on the last item, with a plan and no prepared summary,
     // still keeps the planned tail: summarise up to the plan's boundary
@@ -167,11 +179,20 @@ export const useCompactConversation = () => {
         ]);
         return false;
       }
-      dispatch(applyPreparedSummary({ index, summary }));
-      await dispatch(
-        saveCurrentSession({ openNewSession: false, generateTitle: false }),
+      dispatch(
+        withSession(currentSessionId, (d) => {
+          d(applyPreparedSummary({ index, summary }));
+        }),
       );
-      return !!store.getState().session.history[index]?.conversationSummary;
+      await dispatch(
+        withSession(currentSessionId, (d) =>
+          d(
+            saveCurrentSession({ openNewSession: false, generateTitle: false }),
+          ),
+        ),
+      );
+      return !!selectRuntime(store.getState(), currentSessionId)?.history[index]
+        ?.conversationSummary;
     } catch (error) {
       if (cancelledCompactIds.has(requestId)) {
         await ideMessenger.request("history/deleteCompaction", {

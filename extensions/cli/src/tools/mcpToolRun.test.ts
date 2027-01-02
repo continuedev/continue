@@ -57,4 +57,17 @@ describe("an MCP tool runs on the server it was listed under (TR23)", () => {
       stop.signal,
     );
   });
+
+  it("caps a long MCP text result once", async () => {
+    runTool.mockResolvedValueOnce({
+      content: [{ type: "text", text: "a".repeat(30_100) }],
+    } as any);
+    const wiki = convertMcpToolToContinueTool(mcpTool("wiki"), "wiki_search");
+    const text = await wiki.run({ q: 1 });
+    expect(text.startsWith("a".repeat(30_000))).toBe(true);
+    expect(text).toContain("(100 characters of MCP tool result truncated)");
+    expect(
+      text.split("(100 characters of MCP tool result truncated)"),
+    ).toHaveLength(2);
+  });
 });

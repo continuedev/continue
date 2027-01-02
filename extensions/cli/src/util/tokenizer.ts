@@ -1,5 +1,6 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import type { ChatHistoryItem } from "core/index.js";
+import { countBounded } from "core/llm/boundedTokenCount.js";
 import { getAdjustedTokenCountFromModel } from "core/llm/getAdjustedTokenCount.js";
 import {
   type CapacityEntry,
@@ -8,6 +9,10 @@ import {
 } from "core/util/measuredCapacity.js";
 import { encode } from "gpt-tokenizer";
 import type { ChatCompletionFunctionTool } from "openai/resources/chat/completions.mjs";
+
+function encodeCount(text: string): number {
+  return countBounded((piece) => encode(piece).length, text);
+}
 
 import { logger } from "./logger.js";
 import { usableServerWindow } from "./serverFactsChecks.js";
@@ -71,7 +76,7 @@ function countContentTokens(
   model: ModelConfig,
 ): number {
   if (typeof content === "string") {
-    const count = encode(content).length;
+    const count = encodeCount(content);
     return getAdjustedTokenCountFromModel(count, model.model ?? "");
   }
 
@@ -79,7 +84,7 @@ function countContentTokens(
     let tokenCount = 0;
     for (const part of content) {
       if (part.type === "text" && part.text) {
-        tokenCount += encode(part.text).length;
+        tokenCount += encodeCount(part.text);
       }
       if (part.type === "imageUrl") {
         tokenCount += 1024; // Rough estimate for image tokens
@@ -102,8 +107,8 @@ function countToolCallFunctionTokens(
   }
 
   let tokenCount = 0;
-  tokenCount += encode(toolCallFunction.name ?? "").length + 10; // Function name and structure overhead
-  tokenCount += encode(toolCallFunction.arguments ?? "").length; // Arguments
+  tokenCount += encodeCount(toolCallFunction.name ?? "") + 10; // Function name and structure overhead
+  tokenCount += encodeCount(toolCallFunction.arguments ?? ""); // Arguments
   return tokenCount;
 }
 
@@ -120,7 +125,7 @@ function countToolOutputTokens(
   let tokenCount = 0;
   for (const item of output) {
     if (item.content) {
-      tokenCount += encode(item.content).length;
+      tokenCount += encodeCount(item.content);
     }
     // Note: item.name is not sent to the model, only used for internal tracking
     tokenCount += 5; // Output structure overhead
@@ -167,8 +172,8 @@ export function countChatHistoryItemTokens(
 
     // Add tokens for context items
     for (const contextItem of historyItem.contextItems) {
-      tokenCount += encode(contextItem.content).length;
-      tokenCount += encode(contextItem.name).length;
+      tokenCount += encodeCount(contextItem.content);
+      tokenCount += encodeCount(contextItem.name);
       tokenCount += 5; // Context item structure overhead
     }
 
@@ -253,19 +258,19 @@ function countParameterFieldTokens(
 
   if (fieldType && typeof fieldType === "string") {
     tokens += 2; // Structure overhead for type
-    tokens += encode(fieldType).length;
+    tokens += encodeCount(fieldType);
   }
 
   if (fieldDesc && typeof fieldDesc === "string") {
     tokens += 2; // Structure overhead for description
-    tokens += encode(fieldDesc).length;
+    tokens += encodeCount(fieldDesc);
   }
 
   if (fieldEnum && Array.isArray(fieldEnum) && fieldEnum.length > 0) {
     tokens -= 3;
     for (const e of fieldEnum) {
       tokens += 3;
-      tokens += typeof e === "string" ? encode(e).length : 5;
+      tokens += typeof e === "string" ? encodeCount(e) : 5;
     }
   }
 
@@ -278,10 +283,10 @@ function countParameterFieldTokens(
  * @returns Token count for this tool
  */
 function countSingleToolTokens(tool: ChatCompletionFunctionTool): number {
-  let tokens = encode(tool.function.name).length;
+  let tokens = encodeCount(tool.function.name);
 
   if (tool.function.description) {
-    tokens += encode(tool.function.description).length;
+    tokens += encodeCount(tool.function.description);
   }
 
   const params = tool.function.parameters as
@@ -290,7 +295,7 @@ function countSingleToolTokens(tool: ChatCompletionFunctionTool): number {
 
   if (props) {
     for (const key in props) {
-      tokens += encode(key).length;
+      tokens += encodeCount(key);
       tokens += countParameterFieldTokens(
         props[key] as Record<string, unknown> | undefined,
       );
@@ -352,7 +357,7 @@ export function countTotalInputTokens(params: TotalInputTokenParams): number {
       (item) => item.message.role === "system",
     );
     if (!hasSystemInHistory) {
-      totalTokens += encode(systemMessage).length;
+      totalTokens += encodeCount(systemMessage);
       totalTokens += 4; // Message structure overhead (role + formatting)
     }
   }

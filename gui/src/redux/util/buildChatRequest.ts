@@ -460,11 +460,11 @@ export function buildChatRequest(
     model,
     activeTools,
     completionOptions,
-    // With history ageing on, each tool result carries its id in the saved
-    // session (rN), so a masked result's stub names an id that recall still
-    // answers after a compaction or a reload. Metadata is not sent.
+    // Each tool result carries its id in the saved session (rN), so a
+    // cleared or aged stub names an id that recall still answers after a
+    // compaction or a reload. Metadata is not sent.
     messages:
-      state.config.config.historyAgeing && history === state.session.history
+      history === state.session.history
         ? stampResultIds(messages, resultIdsByCallId(history))
         : messages,
     taskListMessage,

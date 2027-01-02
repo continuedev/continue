@@ -41,6 +41,20 @@ describe("withOverflowRetry", () => {
     expect(run).toHaveBeenCalledTimes(MAX_OVERFLOW_RETRIES + 1);
   });
 
+  it("runs again with a smaller budget after a KV capacity refusal", async () => {
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "the KV pool has no room for this prompt (the KV pool has no room and no running slot to preempt)",
+        ),
+      )
+      .mockImplementationOnce(async (n: number) => n);
+    const got = await withOverflowRetry(810_000, run, { headTokens: 10_000 });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(got).toBe(Math.floor(820_000 * 0.7) - 10_000);
+  });
+
   it("does not retry another error, or after an abort", async () => {
     const other = vi.fn().mockRejectedValue(new Error("connection reset"));
     await expect(

@@ -31,12 +31,18 @@ import {
   acceptToolCall,
   cancelToolCall,
   errorToolCall,
+  setActive,
   updateApplyState,
   updateToolCallOutput,
 } from "../slices/sessionSlice";
 import { ThunkApiType } from "../store";
 import { findToolCallById, logToolUsage } from "../util";
 import { exitEdit } from "./edit";
+import {
+  applyTurnSignal,
+  captureApplyTurnSignal,
+  clearApplyTurnSignal,
+} from "./applyTurnSignals";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
 
 /**
@@ -183,7 +189,15 @@ export const handleApplyStateUpdate = createAsyncThunk<
             }
 
             if (accepted) {
+              const turnSignal =
+                applyTurnSignal(applyState.toolCallId) ??
+                getState().session.streamAborter?.signal;
               if (toolCallState.status !== "errored") {
+                // Stop already ended this turn. setActive would start it again
+                // after the apply finished.
+                if (!turnSignal?.aborted) {
+                  dispatch(setActive());
+                }
                 dispatch(
                   acceptToolCall({
                     toolCallId: applyState.toolCallId,
@@ -300,11 +314,22 @@ export const handleApplyStateUpdate = createAsyncThunk<
                 );
               }
 
+              if (
+                turnSignal?.aborted ||
+                findToolCallById(
+                  getState().session.history,
+                  applyState.toolCallId,
+                )?.status === "canceled"
+              ) {
+                clearApplyTurnSignal(applyState.toolCallId);
+                return;
+              }
               void dispatch(
                 streamResponseAfterToolCall({
                   toolCallId: applyState.toolCallId,
                 }),
               );
+              clearApplyTurnSignal(applyState.toolCallId);
             }
           }
         }
@@ -319,6 +344,8 @@ export const applyForEditTool = createAsyncThunk<
   ThunkApiType
 >("apply/editTool", async (payload, { dispatch, getState, extra }) => {
   const { toolCallId, streamId } = payload;
+  const turnSignal = getState()?.session?.streamAborter?.signal;
+  if (turnSignal) captureApplyTurnSignal(toolCallId, turnSignal);
   dispatch(
     updateApplyState({
       streamId,

@@ -135,6 +135,53 @@ describe("ListenableGenerator", () => {
     expect(lg["_isEnded"]).toBe(true);
   });
 
+  it("wakes a waiting tee() when cancel runs before any yield", async () => {
+    vi.useRealTimers();
+    async function* neverYields() {
+      await new Promise(() => {});
+    }
+    const lg = new ListenableGenerator<number>(
+      neverYields(),
+      vi.fn(),
+      new AbortController(),
+    );
+    const consume = (async () => {
+      const result: number[] = [];
+      for await (const value of lg.tee()) {
+        result.push(value);
+      }
+      return result;
+    })();
+    await Promise.resolve();
+    lg.cancel();
+    await expect(
+      Promise.race([
+        consume,
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("tee hung after cancel")), 500),
+        ),
+      ]),
+    ).resolves.toEqual([]);
+  });
+
+  it("lets listen() after cancel receive buffered values then null", async () => {
+    const values = [1, 2, 3];
+    const source = asyncGenerator(values);
+    const lg = new ListenableGenerator<number>(
+      source,
+      vi.fn(),
+      new AbortController(),
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    lg.cancel();
+    const listener = vi.fn();
+    lg.listen(listener);
+    expect(listener).toHaveBeenCalledWith(1);
+    expect(listener).toHaveBeenCalledWith(2);
+    expect(listener).toHaveBeenCalledWith(3);
+    expect(listener).toHaveBeenCalledWith(null);
+  });
+
   it("should call onError when the source generator throws an error", async () => {
     async function* errorGenerator() {
       yield 1;

@@ -63,7 +63,7 @@ const history: ChatHistoryItem[] = [
 ];
 
 const delta = (d: Record<string, unknown>) => ({
-  choices: [{ index: 0, delta: d, finish_reason: null }],
+  choices: [{ index: 0, delta: d, finish_reason: "stop" }],
 });
 
 function llmApiStreaming(chunks: unknown[]) {

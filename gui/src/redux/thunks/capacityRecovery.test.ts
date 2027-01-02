@@ -306,6 +306,26 @@ describe("a capacity failure in the agent loop", () => {
     expect(t.dialogDetail()).toContain("Compacting it failed");
   });
 
+  it("closes the ask on Stop and ignores a later Lower click", async () => {
+    const t = failingTurn(15);
+    const pending = t.run(async () => failOnce());
+    for (let i = 0; i < 50; i++) {
+      if (t.getState().ui.showDialog) break;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(t.getState().ui.showDialog).toBe(true);
+    const props = (t.getState().ui.dialogMessage as any)?.props;
+    await t.store.dispatch(cancelStream() as any);
+    await new Promise((r) => setTimeout(r, 150));
+    props?.onLower?.();
+    await pending;
+    expect(t.recorded).toHaveLength(0);
+    expect(t.summaries).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+    expect(t.failures()[0]?.recovery).toBe("stopped");
+    expect(t.getState().ui.showDialog).toBe(false);
+  });
+
   it("ends the turn as Stop does when the person stops the compaction", async () => {
     const t = failingTurn(15);
     t.summarizeWith(async () => {

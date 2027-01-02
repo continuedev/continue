@@ -9,7 +9,7 @@ vi.mock("@continuedev/fetch", async (importOriginal) => ({
     const path = new URL(url).pathname;
     sent.push({ path, body: init?.body ? JSON.parse(init.body) : undefined });
     return new Response(
-      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: null }] })}\n\ndata: [DONE]\n\n`,
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
       { status: 200, headers: { "content-type": "text/event-stream" } },
     );
   },

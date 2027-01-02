@@ -79,7 +79,7 @@ function loopState(rounds: number, model: ModelDescription): RootState {
             {
               name: "file",
               description: "file",
-              content: `${r} ${"r".repeat(16_000)}`,
+              content: `${r} ${"word ".repeat(3_200)}`,
             },
           ],
         },
@@ -89,7 +89,7 @@ function loopState(rounds: number, model: ModelDescription): RootState {
       message: {
         id: `t${r}`,
         role: "tool",
-        content: `${r} ${"r".repeat(16_000)}`,
+        content: `${r} ${"word ".repeat(3_200)}`,
         toolCallId: id,
       },
       contextItems: [],
@@ -180,7 +180,7 @@ describe("resumeTurn", () => {
           message: {
             id: `u${t}`,
             role: "user",
-            content: `${t} ${"q".repeat(14_400)}`,
+            content: `${t} ${"word ".repeat(2_880)}`,
           },
           contextItems: [],
           editorState: { type: "doc" },
@@ -189,7 +189,7 @@ describe("resumeTurn", () => {
           message: {
             id: `a${t}`,
             role: "assistant",
-            content: t === 13 ? "" : `${t} ${"a".repeat(14_400)}`,
+            content: t === 13 ? "" : `${t} ${"word ".repeat(2_880)}`,
           },
           contextItems: [],
           ...(t === 13 ? { interrupted: "reloaded" } : {}),

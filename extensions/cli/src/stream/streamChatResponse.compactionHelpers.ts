@@ -10,6 +10,7 @@ import { logger } from "../util/logger.js";
 import { validateContextLength } from "../util/tokenizer.js";
 
 import { fromCheckpoint } from "./checkpoint.js";
+import { pruneToFit } from "./pruneToFit.js";
 import { handleAutoCompaction } from "./streamChatResponse.autoCompaction.js";
 import { StreamCallbacks } from "./streamChatResponse.types.js";
 
@@ -55,7 +56,6 @@ export async function handlePreApiCompaction(
       isHeadless,
       callbacks: {
         onSystemMessage: callbacks?.onSystemMessage,
-        onContent: callbacks?.onContent,
       },
       systemMessage,
       tools,
@@ -83,7 +83,6 @@ export async function handlePreApiCompaction(
         isHeadless,
         callbacks: {
           onSystemMessage: callbacks?.onSystemMessage,
-          onContent: callbacks?.onContent,
         },
         systemMessage,
         tools,
@@ -99,12 +98,21 @@ export async function handlePreApiCompaction(
       !abortController?.signal.aborted &&
       !fits(preCompactHistory).isValid
     ) {
-      logger.error(
-        "Overflow compaction failed; not continuing with the uncompacted request",
+      const fit = pruneToFit(
+        preCompactHistory,
+        (history) => fits(history),
+        undefined,
+        preCompactHistory,
       );
-      throw new Error(
-        "Context limit exceeded and compaction failed. Unable to continue.",
-      );
+      if (!fit.validation.isValid) {
+        logger.error(
+          "Overflow compaction failed; not continuing with the uncompacted request",
+        );
+        throw new Error(
+          "Context limit exceeded and compaction failed. Unable to continue.",
+        );
+      }
+      return { chatHistory: fit.history, wasCompacted: false };
     }
   }
 
@@ -180,7 +188,6 @@ export async function handlePostToolValidation(
         isHeadless,
         callbacks: {
           onSystemMessage: callbacks?.onSystemMessage,
-          onContent: callbacks?.onContent,
         },
         systemMessage,
         tools,
@@ -210,16 +217,32 @@ export async function handlePostToolValidation(
       });
 
       if (!postCompactionValidation.isValid) {
-        logger.error(
-          "Compaction failed to bring context under limit, stopping execution",
-          {
-            inputTokens: postCompactionValidation.inputTokens,
-            contextLimit: postCompactionValidation.contextLimit,
-          },
+        const fit = pruneToFit(
+          chatHistory,
+          (history) =>
+            validateContextLength({
+              chatHistory: expandOrphanedReadNotes(fromCheckpoint(history)),
+              model,
+              safetyBuffer: SAFETY_BUFFER,
+              systemMessage,
+              tools,
+            }),
+          undefined,
+          chatHistory,
         );
-        throw new Error(
-          `Context limit exceeded even after compaction: ${postCompactionValidation.error}`,
-        );
+        if (!fit.validation.isValid) {
+          logger.error(
+            "Compaction failed to bring context under limit, stopping execution",
+            {
+              inputTokens: fit.validation.inputTokens,
+              contextLimit: fit.validation.contextLimit,
+            },
+          );
+          throw new Error(
+            `Context limit exceeded even after compaction: ${fit.validation.error}`,
+          );
+        }
+        // Keep the saved history unstubbed. The send path Recalls again.
       }
 
       logger.info("Successfully compacted after tool overflow", {
@@ -231,11 +254,26 @@ export async function handlePostToolValidation(
       // Stopped, not failed: the turn ends without an error
       return { chatHistory, wasCompacted: false };
     } else {
-      // Compaction failed, cannot continue
-      logger.error("Failed to compact history after tool execution overflow");
-      throw new Error(
-        "Context limit exceeded and compaction failed. Unable to continue.",
+      const fit = pruneToFit(
+        chatHistory,
+        (history) =>
+          validateContextLength({
+            chatHistory: expandOrphanedReadNotes(fromCheckpoint(history)),
+            model,
+            safetyBuffer: SAFETY_BUFFER,
+            systemMessage,
+            tools,
+          }),
+        undefined,
+        chatHistory,
       );
+      if (!fit.validation.isValid) {
+        logger.error("Failed to compact history after tool execution overflow");
+        throw new Error(
+          "Context limit exceeded and compaction failed. Unable to continue.",
+        );
+      }
+      return { chatHistory: fit.history, wasCompacted: false };
     }
   }
 
@@ -279,7 +317,6 @@ export async function handleNormalAutoCompaction(
       isHeadless,
       callbacks: {
         onSystemMessage: callbacks?.onSystemMessage,
-        onContent: callbacks?.onContent,
       },
       systemMessage,
       tools,

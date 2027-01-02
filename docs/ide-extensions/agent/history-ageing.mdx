@@ -43,7 +43,7 @@ An id is the position of the tool call in the saved session (`r12` is the twelft
 
 When an id cannot be answered, the reply says why and what to use instead: the range of ids the conversation has, `search_history` to find the right one, or the file to read when you took the result out of the conversation yourself.
 
-The terminal agent (`cn`) has the same two tools as `SearchHistory` and `Recall`, offered once a session has been compacted.
+The terminal agent (`cn`) has the same two tools as `SearchHistory` and `Recall`. They are offered once a session has been compacted, or once a saved tool result is long enough that a later request may leave it out.
 
 ## What a summary lists
 

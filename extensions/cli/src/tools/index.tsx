@@ -1,6 +1,7 @@
 import { toolCallUsage } from "core/tools/callUsage.js";
 import { limitMcpTool } from "core/tools/mcpDescriptionLimits.js";
 import { assignMcpToolNames } from "core/tools/mcpToolName.js";
+import { mcpToolResultText } from "core/tools/mcpToolResult.js";
 import { effectiveWebLevel } from "core/tools/permissions/webPolicy.js";
 import {
   stableToolOrder,
@@ -360,7 +361,11 @@ export function convertMcpToolToContinueTool(
             undefined,
             context?.abortSignal,
           );
-      return JSON.stringify(result?.content) ?? "";
+      const mapped = mcpToolResultText(result ?? {});
+      if (result?.isError) {
+        throw new Error(mapped || "MCP tool failed");
+      }
+      return mapped;
     },
   };
 }

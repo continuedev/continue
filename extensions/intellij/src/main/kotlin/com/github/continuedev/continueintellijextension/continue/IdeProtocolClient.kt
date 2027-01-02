@@ -20,6 +20,8 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.SelectionModel
+import com.intellij.openapi.fileChooser.FileChooser
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
@@ -382,6 +384,21 @@ class IdeProtocolClient(
                             val toolWindow = toolWindowManager.getToolWindow("Continue")
                             toolWindow?.hide()
                         }
+                    }
+
+                    "pickFolder" -> {
+                        var path: String? = null
+                        try {
+                            ApplicationManager.getApplication().invokeAndWait {
+                                val descriptor =
+                                    FileChooserDescriptorFactory.createSingleFolderDescriptor()
+                                descriptor.title = "Look for an MCP server here"
+                                path = FileChooser.chooseFile(descriptor, project, null)?.path
+                            }
+                        } catch (_: Exception) {
+                            path = null
+                        }
+                        respond(path)
                     }
 
                     "getSearchResults" -> {

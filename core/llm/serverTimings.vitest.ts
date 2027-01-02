@@ -78,7 +78,7 @@ describe("llama.cpp timings", () => {
     const [, text] = llamaCpp.chunks as any[];
     const usage = await usageOfStream(
       [
-        text,
+        { ...text, choices: [{ ...text.choices[0], finish_reason: "stop" }] },
         {
           id: "c",
           object: "chat.completion.chunk",

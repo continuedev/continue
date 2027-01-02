@@ -1360,7 +1360,17 @@ export class BedrockApi implements BaseLlmApi {
           body,
         );
 
+      let sawOutput = false;
+      let sawMessageStop = false;
       for await (const chunk of response.stream) {
+        if (chunk.messageStop) sawMessageStop = true;
+        if (
+          chunk.contentBlockDelta?.delta?.text ||
+          chunk.contentBlockDelta?.delta?.toolUse ||
+          chunk.contentBlockStart?.start?.toolUse
+        ) {
+          sawOutput = true;
+        }
         if (chunk.contentBlockStart?.start?.toolUse) {
           if (yield* this.settleToolCall(gate, body.model)) {
             yield* retryThroughConverse();
@@ -1513,6 +1523,11 @@ export class BedrockApi implements BaseLlmApi {
       if (yield* this.settleToolCall(gate, body.model)) {
         yield* retryThroughConverse();
         return;
+      }
+      if (sawOutput && !sawMessageStop && !signal.aborted) {
+        throw new Error(
+          "The Bedrock stream ended before the response was complete (no messageStop).",
+        );
       }
     } catch (error) {
       const accessMessage = bedrockModelAccessMessage(

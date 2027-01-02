@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as vscode from "vscode";
 
@@ -183,6 +183,86 @@ describe("ContinueCompletionProvider triggering logic", () => {
   });
 });
 
+describe("ContinueCompletionProvider leftover cancel", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stops leftover generation when cancel has no following request", async () => {
+    vi.useFakeTimers();
+    const document = createDocument();
+    setActiveEditor(document);
+    const provider = buildProvider();
+    provider.deactivateNextEdit();
+    const token = createToken();
+    const pending = provider.provideInlineCompletionItems(
+      document,
+      createPosition(),
+      createContext(),
+      token,
+    );
+    token.cancel();
+    await vi.advanceTimersByTimeAsync(400);
+    await pending;
+    expect((provider as any).completionProvider.cancel).toHaveBeenCalled();
+  });
+
+  it("does not cancel when a later request claims the in-flight id", async () => {
+    vi.useFakeTimers();
+    const document = createDocument();
+    setActiveEditor(document);
+    const provider = buildProvider();
+    provider.deactivateNextEdit();
+    (
+      provider as any
+    ).completionProvider.provideInlineCompletionItems.mockImplementation(
+      () => new Promise(() => {}),
+    );
+    const first = createToken();
+    void provider.provideInlineCompletionItems(
+      document,
+      createPosition(),
+      createContext(),
+      first,
+    );
+    first.cancel();
+    void provider.provideInlineCompletionItems(
+      document,
+      createPosition(),
+      createContext(),
+      createToken(),
+    );
+    await vi.advanceTimersByTimeAsync(400);
+    expect((provider as any).completionProvider.cancel).not.toHaveBeenCalled();
+  });
+
+  it("still stops leftover generation after an early-return gate", async () => {
+    vi.useFakeTimers();
+    const document = createDocument();
+    setActiveEditor(document);
+    const provider = buildProvider();
+    provider.deactivateNextEdit();
+    const token = createToken();
+    const pending = provider.provideInlineCompletionItems(
+      document,
+      createPosition(),
+      createContext(),
+      token,
+    );
+    token.cancel();
+    (vscode.window as any).activeTextEditor.selections = [{}, {}];
+    await provider.provideInlineCompletionItems(
+      document,
+      createPosition(),
+      createContext(),
+      createToken(),
+    );
+    await vi.advanceTimersByTimeAsync(400);
+    await pending;
+    expect((provider as any).completionProvider.cancel).toHaveBeenCalled();
+  });
+});
+
 function buildProvider(options: { usingFullFileDiff?: boolean } = {}) {
   const usingFullFileDiff = options.usingFullFileDiff ?? true;
   const configHandler = {
@@ -257,9 +337,17 @@ function createPosition(line = 0, character = 0) {
 }
 
 function createToken(): any {
+  const listeners: Array<() => void> = [];
   return {
     isCancellationRequested: false,
-    onCancellationRequested: vi.fn(),
+    onCancellationRequested: (listener: () => void) => {
+      listeners.push(listener);
+      return { dispose: vi.fn() };
+    },
+    cancel() {
+      this.isCancellationRequested = true;
+      for (const listener of listeners) listener();
+    },
   };
 }
 
@@ -392,6 +480,7 @@ vi.mock("core/autocomplete/CompletionProvider", () => {
     CompletionProvider: class {
       provideInlineCompletionItems = vi.fn();
       markDisplayed = vi.fn();
+      cancel = vi.fn();
     },
   };
 });

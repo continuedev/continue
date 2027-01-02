@@ -77,6 +77,16 @@ describe("extractPinnedConstraints", () => {
     ]);
   });
 
+  it("keeps the newest constraints when there are more than the line cap", () => {
+    const history = Array.from({ length: 41 }, (_, i) =>
+      user(`Do not drop constraint ${i}.`),
+    );
+    const lines = extractPinnedConstraints({ history });
+    expect(lines).toHaveLength(40);
+    expect(lines[0]).toBe("Do not drop constraint 1.");
+    expect(lines.at(-1)).toBe("Do not drop constraint 40.");
+  });
+
   it("does not take a constraint from an environment block", () => {
     const lines = extractPinnedConstraints({
       history: [
@@ -111,6 +121,23 @@ describe("formatPinnedConstraints", () => {
     expect(block.startsWith(PINNED_CONSTRAINTS_OPEN)).toBe(true);
     expect(block).toContain("- Do not commit.");
     expect(block).not.toMatch(/\/btw/i);
+  });
+
+  it("keeps the newest lines when the character cap is hit", () => {
+    const lines = Array.from(
+      { length: 20 },
+      (_, i) => `Do not drop constraint ${i} ${"x".repeat(250)}.`,
+    );
+    const block = formatPinnedConstraints(lines);
+    expect(block).toContain("Do not drop constraint 19");
+    expect(block).not.toContain("Do not drop constraint 0");
+  });
+
+  it("skips an oversized newest line and still pins an older one", () => {
+    const huge = `Never drop this oversized rule ${"x".repeat(5_000)}`;
+    const block = formatPinnedConstraints(["Do not commit.", huge]);
+    expect(block).toContain("- Do not commit.");
+    expect(block).not.toContain("Never drop this oversized rule");
   });
 });
 

@@ -102,6 +102,10 @@ export async function compactConversation(
     ...session,
     history: updatedHistory,
     promptCache: undefined,
+    // The last request counted the conversation before this summary.
+    usage: session.usage
+      ? { ...session.usage, lastRequest: undefined }
+      : session.usage,
   };
 
   historyManager.save(updatedSession);
@@ -252,7 +256,13 @@ export async function summarizeConversationWithRecord({
   const headTokens =
     head.reduce((n, m) => n + count(stripImages(m.content)), 0) +
     (headOptions.tools ? count(JSON.stringify(headOptions.tools)) : 0);
-  const window = currentModel.contextLength || DEFAULT_CONTEXT_LENGTH;
+  // Plan against the same window the GUI uses: an accepted capacity cap
+  // lowers it, and a summary sized for the configured window can be refused
+  // by a server that already ran out of room.
+  const window =
+    currentModel.planningContextLength ||
+    currentModel.contextLength ||
+    DEFAULT_CONTEXT_LENGTH;
   const limits = contextLimits(
     window,
     undefined,

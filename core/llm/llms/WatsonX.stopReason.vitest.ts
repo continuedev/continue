@@ -32,7 +32,7 @@ async function run(): Promise<ChatMessage[]> {
 describe("WatsonX stop reason", () => {
   test("the finish_reason goes onto the usage that follows it", async () => {
     chunks.list = [
-      { choices: [{ delta: { content: "Hi" }, finish_reason: null }] },
+      { choices: [{ delta: { content: "Hi" }, finish_reason: "stop" }] },
       { choices: [{ delta: {}, finish_reason: "length" }] },
       {
         choices: [],
@@ -49,13 +49,13 @@ describe("WatsonX stop reason", () => {
     });
   });
 
-  test("a usage with no finish_reason before it gets no stop reason", async () => {
+  test("a usage with no finish_reason before it is cut off", async () => {
     chunks.list = [
       { choices: [{ delta: { content: "Hi" }, finish_reason: null }] },
       { choices: [], usage: { prompt_tokens: 1, completion_tokens: 1 } },
     ];
-    const out = await run();
-    const u = (out.find((m) => (m as any).usage) as any).usage;
-    expect(u.response).toBeUndefined();
+    await expect(run()).rejects.toThrow(
+      /ended before the response was complete/,
+    );
   });
 });
