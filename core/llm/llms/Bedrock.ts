@@ -1216,12 +1216,8 @@ class Bedrock extends BaseLLM {
         if (chunk.metadata?.serviceTier?.type) {
           serviceTier = chunk.metadata.serviceTier.type;
         }
-        if (chunk.messageStop) {
-          sawMessageStop = true;
-        }
-        if (chunk.messageStop?.stopReason) {
-          stopReason = chunk.messageStop.stopReason;
-        }
+        sawMessageStop = sawMessageStop || !!chunk.messageStop;
+        stopReason = chunk.messageStop?.stopReason ?? stopReason;
         if (chunk.contentBlockStop || chunk.messageStop) {
           for (const held of flushHeldText(state)) {
             gate.noteOutput();
@@ -1298,11 +1294,7 @@ class Bedrock extends BaseLLM {
           }),
         };
       }
-      if (sawOutput && !sawMessageStop && !signal.aborted) {
-        throw new Error(
-          "The Bedrock stream ended before the response was complete (no messageStop).",
-        );
-      }
+      throwIfBedrockCutOff(sawOutput, sawMessageStop, signal.aborted);
     } catch (error: unknown) {
       // Clean up state and let the original error bubble up for retry handling
       throw error;
@@ -2115,6 +2107,18 @@ class Bedrock extends BaseLLM {
         "Error in BedrockReranker.rerank: Unknown error occurred",
       );
     }
+  }
+}
+
+function throwIfBedrockCutOff(
+  sawOutput: boolean,
+  sawMessageStop: boolean,
+  aborted: boolean,
+): void {
+  if (sawOutput && !sawMessageStop && !aborted) {
+    throw new Error(
+      "The Bedrock stream ended before the response was complete (no messageStop).",
+    );
   }
 }
 

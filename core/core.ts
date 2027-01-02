@@ -2075,6 +2075,9 @@ export class Core {
         msg.data.index,
       );
     });
+    on("nextEdit/cancel", async () => {
+      this.nextEditProvider.cancel();
+    });
   }
 
   /**
@@ -2899,9 +2902,6 @@ export class Core {
     });
 
     // Next Edit
-    on("nextEdit/cancel", async () => {
-      this.nextEditProvider.cancel();
-    });
     on("nextEdit/predict", async (msg) => {
       const outcome = await this.nextEditProvider.provideInlineCompletionItems(
         msg.data.input,
