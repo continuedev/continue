@@ -122,9 +122,8 @@ export const callToolById = createAsyncThunk<
     allowOutside: allowOutsideWorkspaceOf(state),
   });
   if (
-    streamAbortSignal.aborted ||
     findToolCallById(getState().session.history, toolCallId)?.status ===
-      "canceled"
+    "canceled"
   ) {
     return;
   }

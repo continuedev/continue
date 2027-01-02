@@ -463,10 +463,7 @@ export function buildChatRequest(
     // Each tool result carries its id in the saved session (rN), so a
     // cleared or aged stub names an id that recall still answers after a
     // compaction or a reload. Metadata is not sent.
-    messages:
-      history === state.session.history
-        ? stampResultIds(messages, resultIdsByCallId(history))
-        : messages,
+    messages: stampResultIds(messages, resultIdsByCallId(history)),
     taskListMessage,
     appliedRules,
     appliedRuleIndex,

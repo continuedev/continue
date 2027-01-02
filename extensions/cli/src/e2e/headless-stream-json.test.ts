@@ -29,6 +29,39 @@ const CANARY = "sk-ant-api03-CANARYCANARYCANARYCANARY0123456789";
 function sse(res: http.ServerResponse, chunks: unknown[]) {
   res.writeHead(200, { "Content-Type": "text/event-stream" });
   for (const c of chunks) res.write(`data: ${JSON.stringify(c)}\n\n`);
+  const hadFinish = chunks.some(
+    (c) =>
+      typeof c === "object" &&
+      c !== null &&
+      Array.isArray(
+        (c as { choices?: { finish_reason?: unknown }[] }).choices,
+      ) &&
+      (c as { choices: { finish_reason?: unknown }[] }).choices[0]
+        ?.finish_reason,
+  );
+  if (!hadFinish) {
+    const hadTools = chunks.some(
+      (c) =>
+        typeof c === "object" &&
+        c !== null &&
+        Array.isArray(
+          (c as { choices?: { delta?: { tool_calls?: unknown } }[] }).choices,
+        ) &&
+        (c as { choices: { delta?: { tool_calls?: unknown } }[] }).choices[0]
+          ?.delta?.tool_calls,
+    );
+    res.write(
+      `data: ${JSON.stringify({
+        choices: [
+          {
+            index: 0,
+            delta: {},
+            finish_reason: hadTools ? "tool_calls" : "stop",
+          },
+        ],
+      })}\n\n`,
+    );
+  }
   res.write("data: [DONE]\n\n");
   res.end();
 }

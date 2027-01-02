@@ -9,7 +9,6 @@ import {
 import { callToolById } from "../../../../redux/thunks/callToolById";
 import { askToStopResponse } from "../../../../redux/thunks/interruptConfirm";
 import { stopResponseThunk } from "../../../../redux/thunks/paletteCommands";
-import { selectTurnBusy } from "../../../../redux/thunks/turnWaits";
 import {
   isTerminalToolCall,
   useLiveBackgroundedTerminalIds,
@@ -49,9 +48,13 @@ export type LumpToolbarKind =
 export function useLumpToolbarKind(): LumpToolbarKind {
   const ttsActive = useAppSelector((state) => state.ui.ttsActive);
   // Not while a pause holds a retry: the paused notice stands for that
-  const isBusy = useAppSelector(
-    (state) => selectTurnBusy(state) && state.session.run?.resumeAs !== "retry",
-  );
+  const isBusy = useAppSelector((state) => {
+    const { isStreaming, preparing, retryNotice } = state.session;
+    return (
+      (isStreaming || !!preparing || !!retryNotice?.local) &&
+      state.session.run?.resumeAs !== "retry"
+    );
+  });
   const isInEdit = useAppSelector((state) => state.session.isInEdit);
   const pendingToolCalls = useAppSelector(selectPendingToolCalls);
   const editApplyStatus = useAppSelector(

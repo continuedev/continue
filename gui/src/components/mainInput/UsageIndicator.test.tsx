@@ -118,7 +118,10 @@ describe("UsageIndicator", () => {
         } as any),
       );
     });
-    expect(store.getState().session.usage).toEqual(saved);
+    expect(store.getState().session.usage).toEqual({
+      ...saved,
+      lastRequest: undefined,
+    });
   });
 });
 
